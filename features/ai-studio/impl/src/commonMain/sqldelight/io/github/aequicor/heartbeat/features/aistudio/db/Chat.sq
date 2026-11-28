@@ -7,7 +7,7 @@ VALUES ('local', ?, ?, ?);
 
 chatConversation:
 SELECT c.engine_id, c.model_name, c.reasoning_level, c.engine_session_id, c.engine_context_stale,
-       c.context_used_tokens, c.context_size_tokens, c.security_config_json
+       c.context_used_tokens, c.context_size_tokens, c.security_config_json, s.project_id
 FROM chat c JOIN studio_session s ON s.id = c.session_id
 WHERE c.session_id = :session_id AND s.status = 'ACTIVE';
 

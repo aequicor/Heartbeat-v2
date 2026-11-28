@@ -5,6 +5,8 @@ import io.github.aequicor.heartbeat.features.acp.api.AcpProviderFactory
 import io.github.aequicor.heartbeat.features.aiengine.api.AiEngineConnection
 import io.github.aequicor.heartbeat.features.aiengine.api.AiEngineKey
 import io.github.aequicor.heartbeat.features.aiengine.api.AiEngineProvider
+import io.github.aequicor.heartbeat.features.mcp.api.McpProjectEndpointFactory
+import io.github.aequicor.heartbeat.features.mcp.api.McpDelegatedServerSource
 import kotlinx.coroutines.CoroutineScope
 import java.nio.file.Path
 
@@ -16,11 +18,17 @@ internal class AcpAiEngineProvider(
     private val projectDirectory: suspend (projectId: String) -> Path?,
     private val currentKey: () -> AiEngineKey = { key },
     private val ungroupedDirectory: (() -> Path)? = null,
+    private val endpointFactory: McpProjectEndpointFactory? = null,
+    private val delegatedServers: McpDelegatedServerSource? = null,
 ) : AiEngineProvider {
 
     init {
         require(key.connection == AiEngineConnection.ACP) { "An ACP engine key is required" }
     }
 
-    override fun create(): AiEngine = AcpAiEngine(currentKey, launch, scope, projectDirectory, ungroupedDirectory)
+    override fun create(): AiEngine =
+        AcpAiEngine(
+            currentKey, launch, scope, projectDirectory, ungroupedDirectory,
+            endpointFactory = endpointFactory, delegatedServers = delegatedServers,
+        )
 }

@@ -29,6 +29,7 @@ import io.github.aequicor.heartbeat.designsystem.foundation.HbAppearance
 import io.github.aequicor.heartbeat.designsystem.resources.Res
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 import io.github.aequicor.heartbeat.di.DesktopGraph
+import io.github.aequicor.heartbeat.features.mcp.ui.McpToolConfirmationHost
 import io.github.aequicor.heartbeat.shell.ui.ShellScreen
 import java.awt.EventQueue
 import java.awt.Window
@@ -63,6 +64,11 @@ fun main() {
 
     val graph = createGraphFactory<DesktopGraph.Factory>().create(dataDirectory)
     initializeStorage(graph)
+    graph.appCoroutineScope.launch {
+        if (!graph.mcpStorageStartup.recover()) {
+            System.err.println("MCP secret recovery deferred")
+        }
+    }
 
     val lifecycle = LifecycleRegistry()
     lifecycle.resume()
@@ -108,6 +114,7 @@ fun main() {
             HbTheme(appearance = appearance, fontFamily = HbAuroraFont(), codeFontFamily = codeFont) {
                 HbDesktopFocusIndication(Modifier.fillMaxSize()) {
                     ShellScreen(component = shell, renderers = renderers, modifier = shellModifier)
+                    McpToolConfirmationHost(graph.mcpToolConfirmations)
                 }
             }
         }

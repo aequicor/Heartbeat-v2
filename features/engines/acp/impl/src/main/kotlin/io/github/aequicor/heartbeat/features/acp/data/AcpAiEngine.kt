@@ -15,9 +15,16 @@ import io.github.aequicor.heartbeat.features.aiengine.api.AiEngineState
 import io.github.aequicor.heartbeat.features.aiengine.api.session.Session
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionConfig
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionKey
+import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionMcpConnectionState
+import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionMcpServer
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionListConfig
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionPage
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionStatus
+import io.github.aequicor.heartbeat.features.mcp.api.McpDelegatedConnectionState
+import io.github.aequicor.heartbeat.features.mcp.api.McpExecutableUnavailableException
+import io.github.aequicor.heartbeat.features.mcp.api.McpProjectEndpoint
+import io.github.aequicor.heartbeat.features.mcp.api.McpProjectEndpointFactory
+import io.github.aequicor.heartbeat.features.mcp.api.McpDelegatedServerSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -48,6 +55,8 @@ internal class AcpAiEngine(
     private val projectDirectory: suspend (String) -> Path?,
     private val ungroupedDirectory: (() -> Path)? = null,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val endpointFactory: McpProjectEndpointFactory? = null,
+    private val delegatedServers: McpDelegatedServerSource? = null,
 ) : AiEngine {
     private val scope = CoroutineScope(parentScope.coroutineContext + SupervisorJob(parentScope.coroutineContext[Job]))
     private val lifecycle = Mutex()
@@ -93,11 +102,14 @@ internal class AcpAiEngine(
         }
     }
 
-    override suspend fun getOrCreateSession(config: SessionConfig, existing: SessionKey?): Session = request { active ->
+    override suspend fun getOrCreateSession(config: SessionConfig, existing: SessionKey?): Session = request(120.seconds) { active ->
         require(existing == null || existing.engine.id == key.id) { "Session belongs to another engine" }
         val cached = existing?.let(openSessions::get)
         if (cached != null) {
-            if (cached.state.value.status != SessionStatus.Closed) return@request cached
+            if (cached.state.value.status != SessionStatus.Closed) {
+                require(cached.projectId == config.projectId) { "Session belongs to another project context" }
+                return@request cached
+            }
             releaseClosedSession(active, cached)
         }
         openSession(active, config, existing)
@@ -166,9 +178,13 @@ internal class AcpAiEngine(
         try {
             val active = withContext(ioDispatcher) {
                 val settings = launch()
+                val processEnvironment = mergeAcpEnvironment(
+                    System.getenv(), settings.environment,
+                    System.getProperty("os.name").startsWith("Windows", ignoreCase = true),
+                )
                 val process = startAcpProcess(settings.command, settings.environment, ProcessBuilder.Redirect.INHERIT)
                 try {
-                    AcpConnection(process, scope, ioDispatcher).also { connection = it }
+                    AcpConnection(process, scope, ioDispatcher, processEnvironment).also { connection = it }
                 } finally {
                     if (connection == null) process.terminateTree()
                 }
@@ -217,46 +233,83 @@ internal class AcpAiEngine(
         val directory = requested?.let { Path.of(it).absolute() } ?: withContext(ioDispatcher) {
             requireNotNull(ungroupedDirectory).invoke().absolute()
         }
-        val session = if (existing == null) {
-            active.create(directory) { id ->
-                newSession(active, SessionKey(key, id.value, workingDirectory = directory), replay = false)
+        val capabilities = active.agent.agentCapabilities
+        val canAttach = capabilities.mcpCapabilities.http &&
+            (existing == null || capabilities.loadSession || capabilities.sessionCapabilities.resume != null)
+        val canDelegate = existing == null || capabilities.loadSession || capabilities.sessionCapabilities.resume != null
+        val endpoint = config.projectId?.takeIf { canAttach }?.let { endpointFactory?.open(it) }
+        var ownsEndpoint = true
+        try {
+            val approved = if (canDelegate) delegatedServers?.approvedFor(key.id).orEmpty() else emptyList()
+            val delegated = try {
+                withContext(ioDispatcher) { approved.map { resolveMcpServer(it, active.processEnvironment, Path.of(directory)) } }
+            } catch (failure: McpExecutableUnavailableException) {
+                recordMcpState(approved.map { it.id }.toSet(), McpDelegatedConnectionState.Disconnected)
+                throw failure
             }
-        } else {
-            val sessionKey = SessionKey(key, existing.id, existing.title, directory, existing.updatedAt)
-            val loading = newSession(active, sessionKey, replay = active.agent.agentCapabilities.loadSession)
-            var opened = false
-            try {
-                active.reopen(loading, directory)
-                opened = true
-                loading
-            } finally {
-                if (!opened) {
-                    active.forget(loading)
-                    loading.terminate(SessionStatus.Closed)
+            val session = if (existing == null) {
+                active.create(directory, endpoint, delegated) { id ->
+                    val sessionKey = SessionKey(key, id.value, workingDirectory = directory)
+                    newSession(active, sessionKey, replay = false, projectId = config.projectId, endpoint = endpoint, delegated = delegated)
+                }
+            } else {
+                val sessionKey = SessionKey(key, existing.id, existing.title, directory, existing.updatedAt)
+                val loading = newSession(active, sessionKey, capabilities.loadSession, config.projectId, endpoint, delegated)
+                var reopened = false
+                try {
+                    active.reopen(loading, directory, endpoint, delegated)
+                    reopened = true
+                    loading
+                } finally {
+                    if (!reopened) {
+                        active.forget(loading)
+                        loading.terminate(SessionStatus.Closed)
+                    }
                 }
             }
+            openSessions[session.key] = session
+            ownsEndpoint = false
+            sessionStatuses.update { it + (session.key to session.state.value.status) }
+            session.opened()
+            recordMcpState(delegated.map { it.id }.toSet(), McpDelegatedConnectionState.Connected)
+            return session
+        } finally {
+            if (ownsEndpoint) endpoint?.close()
         }
-        openSessions[session.key] = session
-        sessionStatuses.update { it + (session.key to session.state.value.status) }
-        session.opened()
-        return session
     }
 
-    private fun newSession(active: AcpConnection, key: SessionKey, replay: Boolean): AcpSession =
+    private suspend fun recordMcpState(connectionIds: Set<String>, state: McpDelegatedConnectionState) {
+        if (connectionIds.isEmpty()) return
+        delegatedServers?.recordState(key.id, connectionIds, state)
+    }
+
+    private fun newSession(
+        active: AcpConnection,
+        key: SessionKey,
+        replay: Boolean,
+        projectId: String?,
+        endpoint: McpProjectEndpoint?,
+        delegated: List<McpDelegatedServerSource.Server>,
+    ): AcpSession =
         AcpSession(
             key, currentKey, active.protocol, scope, replay,
             dshAgent = active.agent.agentInfo?.name == "deepseek-harness-acp",
             imagePrompts = active.agent.agentCapabilities.promptCapabilities.image,
             embeddedContext = active.agent.agentCapabilities.promptCapabilities.embeddedContext,
+            projectId = projectId,
+            mcpEndpoint = endpoint,
+            mcpServers = delegated.map {
+                SessionMcpServer(it.id, it.name, SessionMcpConnectionState.Connected)
+            },
         ) { status ->
             sessionStatuses.update { if (key in it) it + (key to status) else it }
         }
 
-    private suspend fun <T : Any> request(block: suspend (AcpConnection) -> T): T = lifecycle.withLock {
+    private suspend fun <T : Any> request(timeout: kotlin.time.Duration = 15.seconds, block: suspend (AcpConnection) -> T): T = lifecycle.withLock {
         val active = checkNotNull(connection) { "ACP engine is disconnected" }
         check(engineState.value == AiEngineState.Ready) { "ACP engine is not ready" }
         try {
-            withinRequestTimeout { block(active) }
+            withTimeoutOrNull(timeout) { block(active) } ?: error("ACP request timed out")
         } catch (error: JsonRpcException) {
             if (error.code == JsonRpcErrorCode.AUTH_REQUIRED.code) {
                 val auth = active.agent.authMethods.firstOrNull()?.id?.value

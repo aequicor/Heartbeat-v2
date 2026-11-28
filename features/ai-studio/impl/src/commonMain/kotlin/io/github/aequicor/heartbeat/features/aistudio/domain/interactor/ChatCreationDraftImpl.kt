@@ -1,5 +1,7 @@
 package io.github.aequicor.heartbeat.features.aistudio.domain.interactor
 
+import io.github.aequicor.heartbeat.features.mcp.api.McpExecutableUnavailableException
+
 import io.github.aequicor.heartbeat.features.aistudio.domain.datasource.ChatEngineDataSource
 import io.github.aequicor.heartbeat.features.aistudio.domain.datasource.ProjectDataSource
 import io.github.aequicor.heartbeat.features.aistudio.domain.datasource.SessionsDataSource
@@ -267,11 +269,11 @@ internal class ChatCreationDraftImpl(
 
     private suspend fun perform(operation: suspend () -> Unit): Result<Unit> {
         retryOperation = null
-        current.value = current.value.copy(busy = true, failed = false)
+        current.value = current.value.copy(busy = true, failed = false, failureMessage = null)
         return try {
-            runCatching { operation() }.rethrowCancellation().onFailure {
+            runCatching { operation() }.rethrowCancellation().onFailure { failure ->
                 retryOperation = operation
-                current.value = current.value.copy(failed = true)
+                current.value = current.value.copy(failed = true, failureMessage = (failure as? McpExecutableUnavailableException)?.message)
             }
         } finally {
             current.value = current.value.copy(busy = false)
@@ -282,7 +284,7 @@ internal class ChatCreationDraftImpl(
         release(candidate)
         candidate = null
         retryOperation = null
-        current.value = current.value.copy(editing = null, options = null, busy = false, failed = false)
+        current.value = current.value.copy(editing = null, options = null, busy = false, failed = false, failureMessage = null)
     }
 
     suspend fun close() = mutex.withLock {

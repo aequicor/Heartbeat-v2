@@ -242,7 +242,7 @@ private fun EngineMenu(
                         if (failure == Failure.ApplyConfiguration) {
                             MenuChoices(state.levels.orEmpty(), state.level, target) { onAction(EnginePicker.Reasoning(it)) }
                         }
-                        val message = when (failure) {
+                        val message = state.failureMessage ?: when (failure) {
                             Failure.ApplyConfiguration -> "Не удалось применить настройки"
                             Failure.LoadOptions -> when (step) {
                                 Step.Engine -> "Не удалось загрузить движки"

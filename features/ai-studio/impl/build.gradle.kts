@@ -41,6 +41,8 @@ kotlin {
         api(libs.kotlinx.coroutines.core)
         implementation(project(":di:api"))
         implementation(project(":features:ai-engine-facade:api"))
+        implementation(project(":features:ai-studio:api"))
+        implementation(project(":features:mcp:api"))
         implementation(project(":core:preferences:api"))
         implementation(project(":core:database"))
     }

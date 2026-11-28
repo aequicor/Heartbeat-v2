@@ -24,6 +24,11 @@ public interface DesktopDispatcherBindings {
         public fun provideStudioDefaultDispatcher(): CoroutineDispatcher = Dispatchers.Default
 
         @Provides
+        @Named("mcp-default")
+        @Suppress("InjectDispatcher")
+        public fun provideMcpDefaultDispatcher(): CoroutineDispatcher = Dispatchers.Default
+
+        @Provides
         @Named("engine-settings-default")
         @Suppress("InjectDispatcher")
         public fun provideEngineSettingsDefaultDispatcher(): CoroutineDispatcher = Dispatchers.Default

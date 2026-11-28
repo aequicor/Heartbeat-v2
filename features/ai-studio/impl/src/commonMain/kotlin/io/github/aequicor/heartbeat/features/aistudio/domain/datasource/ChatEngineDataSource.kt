@@ -4,6 +4,8 @@ import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatEngineOpt
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.PreparedChatSession
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ProjectId
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
+import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionMcpServer
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.Throws as Throwable
 
@@ -13,6 +15,11 @@ internal interface ChatEngineDataSource {
     suspend fun selectSecurityMode(chatId: String, value: String?, directory: String?)
 
     val engines: Flow<List<ChatEngineOptions.Choice>>
+
+    val mcpServers: StateFlow<Map<String, List<SessionMcpServer>>>
+
+    @Throwable(Exception::class, CancellationException::class)
+    suspend fun configuredMcpServers(engineId: String): List<SessionMcpServer>
 
     @Throwable(Exception::class, CancellationException::class)
     suspend fun open(projectId: ProjectId, engineId: String, directory: String?): PreparedChatSession

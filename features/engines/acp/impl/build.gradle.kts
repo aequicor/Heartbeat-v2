@@ -15,6 +15,7 @@ kotlin {
 
 dependencies {
     api(project(":features:engines:acp:api"))
+    api(project(":features:mcp:api"))
     api(project(":di:api"))
     implementation(libs.acp)
     implementation(libs.snakeyaml)

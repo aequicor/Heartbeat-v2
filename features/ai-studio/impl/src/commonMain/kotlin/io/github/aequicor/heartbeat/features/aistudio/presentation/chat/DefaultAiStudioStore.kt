@@ -13,6 +13,8 @@ import io.github.aequicor.heartbeat.features.aistudio.domain.model.AttachmentFil
 import io.github.aequicor.heartbeat.features.aistudio.domain.usecase.SaveEditedImageCopyUseCase
 
 import io.github.aequicor.heartbeat.core.preferences.api.PreferencesStore
+import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionMcpConnectionState
+import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionMcpServer
 import io.github.aequicor.heartbeat.features.aistudio.domain.exception.StudioRepositoryException
 import io.github.aequicor.heartbeat.features.aistudio.domain.interactor.ChatTurnInteractor
 import io.github.aequicor.heartbeat.features.aistudio.domain.interactor.ProjectsSessionsInteractor
@@ -60,6 +62,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.retryWhen
@@ -143,6 +146,31 @@ internal class DefaultAiStudioStore(
     }
 
     init {
+        if (sessionBootstrap != null) scope.launch {
+            screen.map { it.sessionBootstrap?.let { draft -> draft.id to draft.picker.confirmed?.engine?.id } }
+                .distinctUntilChanged().collectLatest { selection ->
+                    screen.update { it.copy(bootstrapMcpServers = emptyList()) }
+                    val (draftId, engineId) = selection ?: return@collectLatest
+                    if (engineId == null) return@collectLatest
+                    val servers = withContext(defaultDispatcher) {
+                        sessionBootstrap.configuredMcpServers(engineId).getOrDefault(emptyList())
+                    }
+                    screen.update { state ->
+                        if (state.sessionBootstrap?.id == draftId && state.sessionBootstrap.picker.confirmed?.engine?.id == engineId) {
+                            state.copy(bootstrapMcpServers = servers.map { it.toScreen() })
+                        } else state
+                    }
+                }
+        }
+        if (sessionBootstrap != null) scope.launch {
+            combine(screen.map { it.chat?.id }.distinctUntilChanged(), sessionBootstrap.mcpServers) { id, servers ->
+                id to servers[id].orEmpty()
+            }.collect { (id, servers) ->
+                screen.update {
+                    if (it.chat?.id == id) it.copy(mcpServers = servers.map { server -> server.toScreen() }) else it
+                }
+            }
+        }
         if (persistence != null) scope.launch {
             screen.map { it.chat?.takeIf { chat -> chat.configuration != null }?.id }
                 .distinctUntilChanged().collectLatest { id ->
@@ -1844,3 +1872,12 @@ internal class DefaultAiStudioStore(
         const val MockTime = "14:04"
     }
 }
+
+private fun SessionMcpServer.toScreen(): AiStudioScreenState.McpServer = AiStudioScreenState.McpServer(
+    name,
+    when (connection) {
+        SessionMcpConnectionState.Unknown -> AiStudioScreenState.McpServer.Status.Unknown
+        SessionMcpConnectionState.Connected -> AiStudioScreenState.McpServer.Status.Connected
+        SessionMcpConnectionState.Disconnected -> AiStudioScreenState.McpServer.Status.Disconnected
+    },
+)

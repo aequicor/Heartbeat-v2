@@ -45,11 +45,15 @@ import io.github.aequicor.heartbeat.navigation.decompose.WorkspaceRegistration
 internal fun WorkspaceRail(
     workspaces: List<WorkspaceRegistration>,
     activeFeature: String,
+    captionReserved: Boolean = false,
     open: (AppRoute) -> Unit,
 ) {
     val caption = HbWindowCaption.current
-    val top = if (caption.leftInset > Dp.Hairline) Layout.NavigationRailCaptionOffset else Dp.Hairline
-    val railShape = RoundedCornerShape(topStart = Layout.ContentInset, bottomStart = Layout.ContentInset)
+    val top = if (!captionReserved && caption.leftInset > Dp.Hairline) Layout.NavigationRailCaptionOffset else Dp.Hairline
+    val railShape = RoundedCornerShape(
+        topStart = if (captionReserved) Dp.Hairline else Layout.ContentInset,
+        bottomStart = Layout.ContentInset,
+    )
     Column(
         Modifier.width(Layout.WorkspaceRailWidth).fillMaxHeight().background(HbAuroraColors.WorkspaceRail, railShape)
             .padding(horizontal = Layout.SmallGap)

@@ -33,10 +33,12 @@ import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionKey
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionQuestionnaire
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionSubagents
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionState
+import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionMcpServer
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionStatus
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionTimelineItem
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionTurn
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionSettings
+import io.github.aequicor.heartbeat.features.mcp.api.McpProjectEndpoint
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -58,6 +60,9 @@ internal class AcpSession(
     private val dshAgent: Boolean,
     private val imagePrompts: Boolean,
     private val embeddedContext: Boolean,
+    val projectId: String? = null,
+    private val mcpEndpoint: McpProjectEndpoint? = null,
+    private val mcpServers: List<SessionMcpServer> = emptyList(),
     private val onStatus: (SessionStatus) -> Unit,
 ) : Session, SessionSubagents {
 
@@ -257,18 +262,21 @@ internal class AcpSession(
         }
     }
 
-    fun terminate(finalStatus: SessionStatus, cancelTurn: Boolean = false) = synchronized(lock) {
-        if (cancelTurn) cancel()
-        terminated = true
-        val currentTurn = turn
-        if (currentTurn?.status == SessionTurn.Status.Running) {
-            turn = currentTurn.copy(status = promptFailureStatus())
+    fun terminate(finalStatus: SessionStatus, cancelTurn: Boolean = false) {
+        mcpEndpoint?.close()
+        synchronized(lock) {
+            if (cancelTurn) cancel()
+            terminated = true
+            val currentTurn = turn
+            if (currentTurn?.status == SessionTurn.Status.Running) {
+                turn = currentTurn.copy(status = promptFailureStatus())
+            }
+            status = finalStatus
+            children.disconnect()
+            clearRequests(includeChildren = true)
+            prompt?.cancel()
+            publish()
         }
-        status = finalStatus
-        children.disconnect()
-        clearRequests(includeChildren = true)
-        prompt?.cancel()
-        publish()
     }
 
     private fun rejectPrompt(event: SessionEvent.SendPrompt, failure: SessionTurn.Failure, message: String) {
@@ -487,6 +495,7 @@ internal class AcpSession(
                 contextWindowUsage = contextWindowUsage,
                 questionnaires = questionnaires.values.map(Questionnaire::request),
                 backgroundTurns = backgroundTurns.values.toList(),
+                mcpServers = if (terminated) emptyList() else mcpServers,
             )
         }
 

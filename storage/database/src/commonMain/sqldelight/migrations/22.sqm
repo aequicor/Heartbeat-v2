@@ -1,0 +1,6 @@
+CREATE TABLE mcp_engine_connection (
+    connection_id TEXT NOT NULL REFERENCES mcp_connection(id) ON DELETE CASCADE,
+    engine_id TEXT NOT NULL CHECK (engine_id <> ''),
+    connected INTEGER NOT NULL CHECK (connected IN (0, 1)),
+    PRIMARY KEY (connection_id, engine_id)
+);

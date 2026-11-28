@@ -9,7 +9,10 @@ import com.agentclientprotocol.model.ElicitationAction
 import com.agentclientprotocol.model.ElicitationMode
 import com.agentclientprotocol.model.ElicitationScope
 import com.agentclientprotocol.model.InitializeResponse
+import com.agentclientprotocol.model.HttpHeader
+import com.agentclientprotocol.model.EnvVariable
 import com.agentclientprotocol.model.LoadSessionRequest
+import com.agentclientprotocol.model.McpServer
 import com.agentclientprotocol.model.NewSessionRequest
 import com.agentclientprotocol.model.PROTOCOL_VERSION_V1
 import com.agentclientprotocol.model.RequestPermissionOutcome
@@ -24,6 +27,9 @@ import com.agentclientprotocol.protocol.setRequestHandler
 import com.agentclientprotocol.rpc.ACPJson
 import com.agentclientprotocol.transport.StdioTransport
 import com.agentclientprotocol.transport.Transport
+import io.github.aequicor.heartbeat.features.mcp.api.McpProjectEndpoint
+import io.github.aequicor.heartbeat.features.mcp.api.McpDelegatedServerSource
+import java.net.URI
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.first
@@ -40,6 +46,7 @@ internal class AcpConnection(
     private val process: Process,
     scope: CoroutineScope,
     ioDispatcher: CoroutineDispatcher,
+    val processEnvironment: Map<String, String> = emptyMap(),
 ) : AutoCloseable {
     private val output = process.outputStream.bufferedWriter(Charsets.UTF_8)
     private val transport = StdioTransport(
@@ -117,10 +124,15 @@ internal class AcpConnection(
         transport.state.first { it == Transport.State.CLOSED }
     }
 
-    suspend fun create(directory: String, createSession: (SessionId) -> AcpSession): AcpSession {
+    suspend fun create(
+        directory: String,
+        endpoint: McpProjectEndpoint?,
+        delegated: List<McpDelegatedServerSource.Server>,
+        createSession: (SessionId) -> AcpSession,
+    ): AcpSession {
         synchronized(routingLock) { creating = true }
         return try {
-            val response = V1.SessionNew(protocol, NewSessionRequest(directory, listOf()))
+            val response = V1.SessionNew(protocol, NewSessionRequest(directory, mcpServers(endpoint, delegated)))
             synchronized(routingLock) {
                 check(response.sessionId !in sessions) { "Agent returned an already open session ID" }
                 createSession(response.sessionId).also { session ->
@@ -137,21 +149,61 @@ internal class AcpConnection(
         }
     }
 
-    suspend fun reopen(session: AcpSession, directory: String) {
+    suspend fun reopen(
+        session: AcpSession,
+        directory: String,
+        endpoint: McpProjectEndpoint?,
+        delegated: List<McpDelegatedServerSource.Server>,
+    ) {
         val replay = agent.agentCapabilities.loadSession
         check(replay || agent.agentCapabilities.sessionCapabilities.resume != null) {
             "Agent does not support reopening sessions"
         }
         val id = SessionId(session.key.id)
+        val servers = mcpServers(endpoint, delegated)
         synchronized(routingLock) { sessions[id] = session }
         val response = if (replay) {
-            V1.SessionLoad(protocol, LoadSessionRequest(id, directory, listOf()))
+            V1.SessionLoad(protocol, LoadSessionRequest(id, directory, servers))
         } else {
-            V1.SessionResume(protocol, ResumeSessionRequest(id, directory))
+            V1.SessionResume(protocol, ResumeSessionRequest(id, directory, mcpServers = servers))
         }
         session.configuration.initialize(response)
     }
 
+    private fun mcpServers(
+        endpoint: McpProjectEndpoint?,
+        delegated: List<McpDelegatedServerSource.Server>,
+    ): List<McpServer> {
+        val names = mutableSetOf<String>()
+        val servers = mutableListOf<McpServer>()
+        if (endpoint != null) {
+            servers += httpServer(endpoint)
+            names += HeartbeatMcpServerName
+        }
+        for (server in delegated.sortedBy { it.id }) {
+            val name = uniqueMcpServerName(mcpServerName(server.name, server.id), names)
+            names += name
+            servers += McpServer.Stdio(
+                name = name,
+                command = server.executable,
+                args = server.arguments,
+                env = server.environment.map { (variable, value) -> EnvVariable(variable, value) },
+            )
+        }
+        return servers
+    }
+
+    private fun httpServer(endpoint: McpProjectEndpoint): McpServer.Http {
+        val address = URI.create(endpoint.url)
+        require(address.scheme == "http" && address.host == "127.0.0.1" &&
+            address.port in 1..65535 && address.rawUserInfo == null && address.rawQuery == null && address.rawFragment == null
+        ) { "The MCP endpoint must use the Heartbeat loopback listener" }
+        return McpServer.Http(
+            url = endpoint.url,
+            name = HeartbeatMcpServerName,
+            headers = listOf(HttpHeader("Authorization", "Bearer ${endpoint.bearerToken}")),
+        )
+    }
     fun forget(session: AcpSession) {
         synchronized(routingLock) {
             sessions.remove(SessionId(session.key.id), session)

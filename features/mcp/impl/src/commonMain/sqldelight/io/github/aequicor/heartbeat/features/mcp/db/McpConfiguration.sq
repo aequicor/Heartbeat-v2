@@ -1,0 +1,143 @@
+CREATE TABLE mcp_connection (
+    id TEXT NOT NULL PRIMARY KEY,
+    name TEXT NOT NULL,
+    transport TEXT NOT NULL CHECK (transport IN ('http', 'stdio', 'agent')),
+    parameters_json TEXT NOT NULL,
+    duration_seconds INTEGER DEFAULT 3600 CHECK (
+        duration_seconds IS NULL OR duration_seconds IN (300, 900, 1800, 3600, 10800, 21600)
+    ),
+    expires_at_epoch_millis INTEGER,
+    access_enabled INTEGER NOT NULL DEFAULT 0 CHECK (access_enabled IN (0, 1)),
+    revision INTEGER NOT NULL DEFAULT 0 CHECK (revision >= 0),
+    CHECK (
+        (access_enabled = 0 AND expires_at_epoch_millis IS NULL)
+        OR (access_enabled = 1 AND (
+            (duration_seconds IS NULL AND expires_at_epoch_millis IS NULL)
+            OR (duration_seconds IS NOT NULL AND expires_at_epoch_millis IS NOT NULL)
+        ))
+    )
+);
+
+CREATE TABLE mcp_engine_connection (
+    connection_id TEXT NOT NULL REFERENCES mcp_connection(id) ON DELETE CASCADE,
+    engine_id TEXT NOT NULL CHECK (engine_id <> ''),
+    connected INTEGER NOT NULL CHECK (connected IN (0, 1)),
+    PRIMARY KEY (connection_id, engine_id)
+);
+
+CREATE TABLE mcp_project_access (
+    connection_id TEXT NOT NULL REFERENCES mcp_connection(id) ON DELETE CASCADE,
+    project_id TEXT NOT NULL CHECK (project_id <> '00000000-0000-0000-0000-000000000000'),
+    resource_scope_json TEXT NOT NULL,
+    PRIMARY KEY (connection_id, project_id)
+);
+
+CREATE INDEX mcp_project_access_by_project ON mcp_project_access(project_id, connection_id);
+
+CREATE TABLE mcp_tool_permission (
+    connection_id TEXT NOT NULL,
+    project_id TEXT NOT NULL,
+    tool_name TEXT NOT NULL,
+    mode TEXT NOT NULL CHECK (mode IN ('denied', 'confirm', 'allowed')),
+    definition_fingerprint TEXT NOT NULL,
+    PRIMARY KEY (connection_id, project_id, tool_name),
+    FOREIGN KEY (connection_id, project_id)
+        REFERENCES mcp_project_access(connection_id, project_id) ON DELETE CASCADE
+);
+
+CREATE TABLE mcp_secret_reference (
+    reference_id TEXT NOT NULL PRIMARY KEY
+);
+
+CREATE TABLE mcp_connection_secret (
+    connection_id TEXT NOT NULL REFERENCES mcp_connection(id) ON DELETE CASCADE,
+    slot TEXT NOT NULL,
+    reference_id TEXT NOT NULL UNIQUE REFERENCES mcp_secret_reference(reference_id) ON DELETE RESTRICT,
+    PRIMARY KEY (connection_id, slot)
+);
+
+selectConnectionIds:
+SELECT id FROM mcp_connection ORDER BY name, id;
+
+selectConnection:
+SELECT * FROM mcp_connection WHERE id = :id;
+
+selectConnectionRevision:
+SELECT revision FROM mcp_connection WHERE id = :id;
+
+insertConnection:
+INSERT INTO mcp_connection(
+    id, name, transport, parameters_json, duration_seconds, expires_at_epoch_millis, access_enabled
+) VALUES (
+    :id, :name, :transport, :parameters_json, :duration_seconds, :expires_at_epoch_millis, :access_enabled
+);
+
+updateConnection:
+UPDATE mcp_connection
+SET name = :name,
+    transport = :transport,
+    parameters_json = :parameters_json,
+    duration_seconds = :duration_seconds,
+    expires_at_epoch_millis = :expires_at_epoch_millis,
+    access_enabled = :access_enabled,
+    revision = revision + 1
+WHERE id = :id AND revision = :expected_revision;
+
+lastStatementChangeCount:
+SELECT changes();
+
+selectProjectAccess:
+SELECT * FROM mcp_project_access WHERE connection_id = :connection_id ORDER BY project_id;
+
+selectEngineConnections:
+SELECT * FROM mcp_engine_connection WHERE engine_id = :engine_id;
+
+insertEngineConnection:
+INSERT OR REPLACE INTO mcp_engine_connection(connection_id, engine_id, connected)
+VALUES (:connection_id, :engine_id, :connected);
+
+deleteEngineConnections:
+DELETE FROM mcp_engine_connection WHERE connection_id = :connection_id;
+
+selectConnectionIdsForProject:
+SELECT mcp_connection.id
+FROM mcp_project_access
+JOIN mcp_connection ON mcp_connection.id = mcp_project_access.connection_id
+WHERE mcp_project_access.project_id = :project_id AND mcp_connection.access_enabled = 1
+ORDER BY mcp_connection.name, mcp_connection.id;
+
+deleteProjectAccess:
+DELETE FROM mcp_project_access WHERE connection_id = :connection_id;
+
+insertProjectAccess:
+INSERT INTO mcp_project_access(connection_id, project_id, resource_scope_json)
+VALUES (:connection_id, :project_id, :resource_scope_json);
+
+selectToolPermissions:
+SELECT * FROM mcp_tool_permission WHERE connection_id = :connection_id ORDER BY project_id, tool_name;
+
+insertToolPermission:
+INSERT INTO mcp_tool_permission(connection_id, project_id, tool_name, mode, definition_fingerprint)
+VALUES (:connection_id, :project_id, :tool_name, :mode, :definition_fingerprint);
+
+registerSecretReference:
+INSERT INTO mcp_secret_reference(reference_id) VALUES (:reference_id);
+
+selectSecretReferences:
+SELECT * FROM mcp_connection_secret WHERE connection_id = :connection_id ORDER BY slot;
+
+selectUnlinkedSecretReferences:
+SELECT mcp_secret_reference.reference_id
+FROM mcp_secret_reference
+LEFT JOIN mcp_connection_secret ON mcp_connection_secret.reference_id = mcp_secret_reference.reference_id
+WHERE mcp_connection_secret.reference_id IS NULL;
+
+deleteConnectionSecretLinks:
+DELETE FROM mcp_connection_secret WHERE connection_id = :connection_id;
+
+linkSecretReference:
+INSERT INTO mcp_connection_secret(connection_id, slot, reference_id)
+VALUES (:connection_id, :slot, :reference_id);
+
+deleteSecretReference:
+DELETE FROM mcp_secret_reference WHERE reference_id = :reference_id;

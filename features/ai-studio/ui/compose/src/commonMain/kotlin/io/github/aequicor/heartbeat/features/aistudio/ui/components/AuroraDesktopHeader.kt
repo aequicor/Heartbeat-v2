@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
@@ -31,6 +33,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import io.github.aequicor.heartbeat.designsystem.components.HbIcon
 import io.github.aequicor.heartbeat.designsystem.components.HbMenu
 import io.github.aequicor.heartbeat.designsystem.components.HbMenuAction
@@ -78,6 +81,7 @@ internal fun AuroraDesktopHeader(
         val compact = maxWidth - edgeInset * 2 < AuroraLayout.HeaderMetricsCompactAt
         val inset = Modifier.padding(horizontal = edgeInset)
         val projectWidth = minOf(maxWidth / 3, AuroraLayout.NavigationWidth)
+        val mcpServers = if (state.sessionBootstrap == null) state.mcpServers else state.bootstrapMcpServers
         Column(
             Modifier.fillMaxWidth().padding(top = AuroraLayout.HeaderTop),
             verticalArrangement = Arrangement.spacedBy(AuroraLayout.HeaderRowGap),
@@ -113,6 +117,7 @@ internal fun AuroraDesktopHeader(
                             subagents, onAction, onFocusChange = { subagentsFocused = it }, compact = compact,
                         )
                     }
+                    if (mcpServers.isNotEmpty()) AuroraMcpBadge(mcpServers)
                     if (!compact) HeaderAccessControl(state, chat, onAction)
                 }
             }
@@ -134,6 +139,59 @@ internal fun AuroraDesktopHeader(
         }
     }
 }
+
+@Composable
+private fun AuroraMcpBadge(servers: List<AiStudioScreenState.McpServer>) {
+    val label = "MCP · ${servers.size}"
+    val status = servers.combinedStatus()
+    val actions = servers.map { server ->
+        HbMenuAction("${server.name} · ${server.status.label()}", {})
+    }
+    HbWindowClientArea { clientArea ->
+        AuroraHeaderMenu(actions, clientArea) { trigger, open ->
+            AuroraHeaderButton(
+                "$label, ${status.description()}", open,
+                trigger.auroraFloatingHeaderSurface(AuroraColors.FloatingHeaderSurface, AuroraColors.FloatingHeaderRim),
+                radius = AuroraLayout.FloatingHeaderRadius,
+                contentPadding = PaddingValues(horizontal = AuroraLayout.ChromeInset),
+            ) {
+                AuroraHeaderText(label)
+                Spacer(Modifier.width(AuroraLayout.ControlGap))
+                Box(
+                    Modifier.size(McpStatusDotSize)
+                        .background(status.dotColor(), CircleShape),
+                )
+            }
+        }
+    }
+}
+
+private fun List<AiStudioScreenState.McpServer>.combinedStatus(): AiStudioScreenState.McpServer.Status = when {
+    isEmpty() -> AiStudioScreenState.McpServer.Status.Unknown
+    all { it.status == AiStudioScreenState.McpServer.Status.Connected } -> AiStudioScreenState.McpServer.Status.Connected
+    any { it.status == AiStudioScreenState.McpServer.Status.Disconnected } -> AiStudioScreenState.McpServer.Status.Disconnected
+    else -> AiStudioScreenState.McpServer.Status.Unknown
+}
+
+private fun AiStudioScreenState.McpServer.Status.label(): String = when (this) {
+    AiStudioScreenState.McpServer.Status.Unknown -> "статус неизвестен"
+    AiStudioScreenState.McpServer.Status.Connected -> "подключён"
+    AiStudioScreenState.McpServer.Status.Disconnected -> "не подключён"
+}
+
+private fun AiStudioScreenState.McpServer.Status.description(): String = when (this) {
+    AiStudioScreenState.McpServer.Status.Unknown -> "состояние подключений неизвестно"
+    AiStudioScreenState.McpServer.Status.Connected -> "подключены"
+    AiStudioScreenState.McpServer.Status.Disconnected -> "есть неподключённые подключения"
+}
+
+private fun AiStudioScreenState.McpServer.Status.dotColor(): Color = when (this) {
+    AiStudioScreenState.McpServer.Status.Unknown -> AuroraColors.Muted
+    AiStudioScreenState.McpServer.Status.Connected -> AuroraColors.Green
+    AiStudioScreenState.McpServer.Status.Disconnected -> AuroraColors.Error
+}
+
+private val McpStatusDotSize = 7.dp
 
 @Composable
 private fun HeaderAccessControl(state: AiStudioScreenState, chat: Chat, onAction: (AiStudioAction) -> Unit) {

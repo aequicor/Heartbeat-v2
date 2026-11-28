@@ -13,6 +13,9 @@ interface ComposeFeatureRenderer {
 
     val featureId: String
 
+    /** Reserve a full-width caption above this workspace when the window uses overlay decorations. */
+    val usesWindowTitleBar: Boolean get() = false
+
     /** Complete or confirm pending edits before switching to a different workspace. */
     @Throwable(CancellationException::class)
     suspend fun requestLeave(component: FeatureRoot, leave: () -> Unit) = leave()

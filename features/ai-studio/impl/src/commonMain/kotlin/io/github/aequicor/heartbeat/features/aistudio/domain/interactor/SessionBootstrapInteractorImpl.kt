@@ -33,6 +33,11 @@ internal class SessionBootstrapInteractorImpl(
     private val chatTurns: ChatTurnInteractor,
 ) : SessionBootstrapInteractor {
 
+    override val mcpServers get() = runtime.mcpServers
+
+    override suspend fun configuredMcpServers(engineId: String): Result<List<io.github.aequicor.heartbeat.features.aiengine.api.session.SessionMcpServer>> =
+        runCatching { runtime.configuredMcpServers(engineId) }.rethrowCancellation()
+
     @Throwable(CancellationException::class)
     override suspend fun registerProject(directory: ProjectDirectory, name: String?): Result<ProjectCreationResult> = runCatching {
         val path = (directory as? ProjectDirectory.Local)?.path

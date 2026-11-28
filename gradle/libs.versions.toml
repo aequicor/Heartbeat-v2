@@ -17,6 +17,10 @@ junit = "4.13.2"
 konsist = "1.0.0-beta.1"
 jewel = "0.42.0-263.7307.200"
 jbr-api = "1.9.0"
+jna = "5.19.1"
+ktor = "3.5.2"
+mcp-sdk = "0.16.0"
+okhttp = "5.5.0"
 sqldelight = "2.4.1"
 datastore = "1.2.1"
 okio = "3.18.2"
@@ -68,6 +72,14 @@ kotlin-compiler-embeddable = { module = "org.jetbrains.kotlin:kotlin-compiler-em
 jewel-int-ui-standalone = { module = "org.jetbrains.jewel:jewel-int-ui-standalone", version.ref = "jewel" }
 jewel-decorated-window = { module = "org.jetbrains.jewel:jewel-decorated-window", version.ref = "jewel" }
 jetbrains-runtime-api = { module = "org.jetbrains.runtime:jbr-api", version.ref = "jbr-api" }
+jna = { module = "net.java.dev.jna:jna", version.ref = "jna" }
+windows-jna = { module = "net.java.dev.jna:jna-platform", version.ref = "jna" }
+ktor-server-cio = { module = "io.ktor:ktor-server-cio", version.ref = "ktor" }
+ktor-server-content-negotiation = { module = "io.ktor:ktor-server-content-negotiation", version.ref = "ktor" }
+ktor-serialization-json = { module = "io.ktor:ktor-serialization-kotlinx-json", version.ref = "ktor" }
+mcp-sdk-client = { module = "io.modelcontextprotocol:kotlin-sdk-client", version.ref = "mcp-sdk" }
+mcp-sdk-server = { module = "io.modelcontextprotocol:kotlin-sdk-server", version.ref = "mcp-sdk" }
+okhttp = { module = "com.squareup.okhttp3:okhttp", version.ref = "okhttp" }
 jcef-api = { module = "me.friwi:jcef-api", version = "jcef-17e805a+cef-152.0.6+g708dc14+chromium-152.0.7977.83" }
 detekt-gradle-plugin = { module = "dev.detekt:detekt-gradle-plugin", version.ref = "detekt" }
 detekt-compose-rules = { module = "io.nlopez.compose.rules:detekt", version.ref = "detekt-compose-rules" }

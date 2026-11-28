@@ -27,6 +27,10 @@ import io.github.aequicor.heartbeat.designsystem.resources.ic_lucide_shield
 import io.github.aequicor.heartbeat.designsystem.resources.ic_lucide_shield_alert
 import io.github.aequicor.heartbeat.designsystem.resources.ic_lucide_square_pen
 import io.github.aequicor.heartbeat.designsystem.resources.ic_message_outline
+import io.github.aequicor.heartbeat.designsystem.resources.ic_mcp_connection
+import io.github.aequicor.heartbeat.designsystem.resources.ic_mcp_engine_remove
+import io.github.aequicor.heartbeat.designsystem.resources.ic_mcp_info
+import io.github.aequicor.heartbeat.designsystem.resources.ic_mcp_variable_delete
 import io.github.aequicor.heartbeat.designsystem.resources.ic_minus
 import io.github.aequicor.heartbeat.designsystem.resources.ic_more
 import io.github.aequicor.heartbeat.designsystem.resources.ic_plus
@@ -34,9 +38,10 @@ import io.github.aequicor.heartbeat.designsystem.resources.ic_search
 import io.github.aequicor.heartbeat.designsystem.resources.ic_send
 import io.github.aequicor.heartbeat.designsystem.resources.ic_stop
 import io.github.aequicor.heartbeat.designsystem.resources.ic_terminal
-import io.github.aequicor.heartbeat.designsystem.resources.ic_workspace_chat
-import io.github.aequicor.heartbeat.designsystem.resources.ic_workspace_settings
-import io.github.aequicor.heartbeat.designsystem.resources.ic_workspace_skills
+import io.github.aequicor.heartbeat.designsystem.resources.ic_workspace_chat_vector
+import io.github.aequicor.heartbeat.designsystem.resources.ic_workspace_mcp
+import io.github.aequicor.heartbeat.designsystem.resources.ic_workspace_settings_vector
+import io.github.aequicor.heartbeat.designsystem.resources.ic_workspace_skills_vector
 import io.github.aequicor.heartbeat.designsystem.theme.HbSizes
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 import org.jetbrains.compose.resources.DrawableResource
@@ -85,9 +90,14 @@ private val glyphAssets: Map<HbIconGlyph, DrawableResource> = mapOf(
     HbIconGlyph.Thinking to Res.drawable.ic_lucide_brain,
     HbIconGlyph.Branch to Res.drawable.ic_lucide_git_branch,
     HbIconGlyph.ArrowUp to Res.drawable.ic_lucide_arrow_up,
-    HbIconGlyph.SkillsWorkspace to Res.drawable.ic_workspace_skills,
-    HbIconGlyph.ChatWorkspace to Res.drawable.ic_workspace_chat,
-    HbIconGlyph.SettingsWorkspace to Res.drawable.ic_workspace_settings,
+    HbIconGlyph.SkillsWorkspace to Res.drawable.ic_workspace_skills_vector,
+    HbIconGlyph.ChatWorkspace to Res.drawable.ic_workspace_chat_vector,
+    HbIconGlyph.McpWorkspace to Res.drawable.ic_workspace_mcp,
+    HbIconGlyph.McpConnection to Res.drawable.ic_mcp_connection,
+    HbIconGlyph.McpInfo to Res.drawable.ic_mcp_info,
+    HbIconGlyph.McpVariableDelete to Res.drawable.ic_mcp_variable_delete,
+    HbIconGlyph.McpEngineRemove to Res.drawable.ic_mcp_engine_remove,
+    HbIconGlyph.SettingsWorkspace to Res.drawable.ic_workspace_settings_vector,
     HbIconGlyph.Settings to Res.drawable.ic_lucide_settings,
     HbIconGlyph.Copy to Res.drawable.ic_lucide_copy,
     HbIconGlyph.Pencil to Res.drawable.ic_lucide_pencil,

@@ -11,6 +11,7 @@ internal data class ChatDraftState(
     val securityModeError: String? = null,
     val busy: Boolean = false,
     val failed: Boolean = false,
+    val failureMessage: String? = null,
 ) {
 
     data class Selection(val engine: Choice, val model: Choice? = null, val level: Choice? = null) {

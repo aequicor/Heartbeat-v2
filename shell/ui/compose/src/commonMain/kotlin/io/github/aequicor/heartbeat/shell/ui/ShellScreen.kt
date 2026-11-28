@@ -1,15 +1,28 @@
 package io.github.aequicor.heartbeat.shell.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.arkivanov.decompose.extensions.compose.stack.Children
 import com.arkivanov.decompose.extensions.compose.subscribeAsState
 import io.github.aequicor.heartbeat.designsystem.components.HbText
+import io.github.aequicor.heartbeat.designsystem.components.HbAppName
+import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
+import io.github.aequicor.heartbeat.designsystem.theme.HbWindowCaption
 import io.github.aequicor.heartbeat.navigation.compose.ComposeFeatureRenderer
 import io.github.aequicor.heartbeat.navigation.compose.ComposeWindowOverlayHost
 import io.github.aequicor.heartbeat.shell.ShellComponent
@@ -29,29 +42,43 @@ fun ShellScreen(
 
     val stack = component.childStack.subscribeAsState()
     val scope = rememberCoroutineScope()
+    val caption = HbWindowCaption.current
+    val reserveCaption = caption.height > 0.dp &&
+        registry.find(stack.value.active.configuration.featureId)?.usesWindowTitleBar == true
     ComposeWindowOverlayHost(modifier) {
-        Row(Modifier.fillMaxSize()) {
-            WorkspaceRail(component.workspaces, stack.value.active.configuration.featureId) { route ->
-                val current = stack.value.active
-                if (current.configuration.featureId != route.featureId) {
-                    val renderer = registry.find(current.configuration.featureId)
-                    if (renderer == null) component.open(route)
-                    else scope.launch {
-                        renderer.requestLeave(current.instance) {
-                            if (component.childStack.value.active.instance === current.instance) component.open(route)
+        Column(Modifier.fillMaxSize()) {
+            if (reserveCaption) {
+                Box(
+                    Modifier.fillMaxWidth().height(caption.height).background(HbAuroraColors.WorkspaceRail),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    BasicText(HbAppName, style = HbTypography.Label.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium),
+                        color = { HbAuroraColors.Muted })
+                }
+            }
+            Row(Modifier.weight(1f).fillMaxWidth()) {
+                WorkspaceRail(component.workspaces, stack.value.active.configuration.featureId, reserveCaption) { route ->
+                    val current = stack.value.active
+                    if (current.configuration.featureId != route.featureId) {
+                        val renderer = registry.find(current.configuration.featureId)
+                        if (renderer == null) component.open(route)
+                        else scope.launch {
+                            renderer.requestLeave(current.instance) {
+                                if (component.childStack.value.active.instance === current.instance) component.open(route)
+                            }
                         }
                     }
                 }
-            }
-            Children(
-                stack = component.childStack,
-                modifier = Modifier.weight(1f),
-            ) { child ->
-                val renderer = registry.find(child.configuration.featureId)
-                if (renderer == null) {
-                    MissingFeatureFallback(child.configuration.featureId)
-                } else {
-                    renderer.Render(child.instance)
+                Children(
+                    stack = component.childStack,
+                    modifier = Modifier.weight(1f),
+                ) { child ->
+                    val renderer = registry.find(child.configuration.featureId)
+                    if (renderer == null) {
+                        MissingFeatureFallback(child.configuration.featureId)
+                    } else {
+                        renderer.Render(child.instance)
+                    }
                 }
             }
         }

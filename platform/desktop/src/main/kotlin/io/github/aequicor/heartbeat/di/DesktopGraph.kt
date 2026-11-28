@@ -8,6 +8,8 @@ import io.github.aequicor.heartbeat.core.database.SqlDriverFactory
 import io.github.aequicor.heartbeat.core.preferences.api.PreferencesStoreFactory
 import io.github.aequicor.heartbeat.core.preferences.datastore.DataStorePreferencesStoreFactory
 import io.github.aequicor.heartbeat.features.aienginefacade.api.AiEngineFacade
+import io.github.aequicor.heartbeat.features.mcp.api.McpToolConfirmations
+import io.github.aequicor.heartbeat.features.mcp.api.McpStorageStartup
 import io.github.aequicor.heartbeat.navigation.compose.ComposeFeatureRenderer
 import io.github.aequicor.heartbeat.shell.ShellComponentFactory
 import io.github.aequicor.heartbeat.storage.database.DatabaseInitializer
@@ -32,6 +34,10 @@ interface DesktopGraph {
     val renderers: Set<ComposeFeatureRenderer>
 
     val databaseInitializer: DatabaseInitializer
+
+    val mcpStorageStartup: McpStorageStartup
+
+    val mcpToolConfirmations: McpToolConfirmations
 
     val aiEngineFacade: AiEngineFacade
 

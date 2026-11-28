@@ -1,5 +1,7 @@
 package io.github.aequicor.heartbeat.features.aistudio.domain.usecase
 
+import io.github.aequicor.heartbeat.features.mcp.api.McpExecutableUnavailableException
+
 import dev.zacsweers.metro.Inject
 import io.github.aequicor.heartbeat.features.aistudio.domain.datasource.ChatConversationDataSource
 import io.github.aequicor.heartbeat.features.aistudio.domain.datasource.ChatHistoryDataSource
@@ -287,6 +289,7 @@ internal class SendChatMessageUseCaseImpl(
                 val error = when {
                     !notDispatched -> "Результат отправки неизвестен"
                     failure is StudioRepositoryException -> "Не удалось сохранить черновик"
+                    failure is McpExecutableUnavailableException -> failure.message.orEmpty()
                     else -> turnFailure?.message ?: "Не удалось открыть сессию движка"
                 }
                 finishTurn(turn.interrupted(error, ChatHistoryEntry.ReplyStatus.Failed, retryAllowed = notDispatched), save, update)

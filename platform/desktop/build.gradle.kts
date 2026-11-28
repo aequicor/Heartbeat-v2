@@ -52,6 +52,10 @@ dependencies {
     implementation(project(":features:ai-studio:impl"))
     implementation(project(":features:ai-studio:presentation:decompose"))
     implementation(project(":features:ai-studio:ui:compose"))
+    implementation(project(":features:mcp:impl"))
+    implementation(project(":features:mcp:api"))
+    implementation(project(":features:mcp:presentation:decompose"))
+    implementation(project(":features:mcp:ui:compose"))
     implementation(project(":features:settings:api"))
     implementation(project(":features:settings:impl"))
     implementation(project(":features:settings:presentation:decompose"))
@@ -98,6 +102,7 @@ compose.desktop {
             // SQLite JDBC loads java.sql; DataStore's protobuf adapter uses sun.misc.Unsafe from
             // jdk.unsupported. jpackage includes neither automatically.
             modules("java.sql")
+            modules("jdk.httpserver")
             modules("jdk.unsupported")
             if (jcefJdk.hasJcef) modules("jcef")
             // Windows is packaged by Inno Setup (packageInnoSetup), not by the

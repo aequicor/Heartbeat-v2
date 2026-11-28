@@ -23,6 +23,8 @@ public data class AiStudioScreenState(
     val loading: Boolean = true,
     val chats: List<Chat> = listOf(),
     val chat: Chat? = null,
+    val mcpServers: List<McpServer> = emptyList(),
+    val bootstrapMcpServers: List<McpServer> = emptyList(),
     val chatSearch: String = "",
     val chatSearchVisible: Boolean = false,
     val navigation: List<NavigationRow> = listOf(),
@@ -72,6 +74,16 @@ public data class AiStudioScreenState(
     val protocolSubagents: Map<String, SubagentConversation> = emptyMap(),
     val openProtocolSubagentId: String? = null,
 ) {
+
+    public data class McpServer(val name: String, val status: Status) {
+
+        public enum class Status {
+
+            Unknown,
+            Connected,
+            Disconnected,
+        }
+    }
 
     public val subagentConversation: SubagentConversation?
         get() {
@@ -127,6 +139,7 @@ public data class AiStudioScreenState(
         val level: Choice? = null,
         val loading: Boolean = false,
         val failure: Failure? = null,
+        val failureMessage: String? = null,
         val canApply: Boolean = false,
         val securityMode: SecurityMode? = null,
         val securityModeBusy: Boolean = false,

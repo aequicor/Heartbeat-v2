@@ -18,6 +18,7 @@ import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionSubagen
 import io.github.aequicor.heartbeat.features.aienginefacade.api.AiEngineFacade
 import io.github.aequicor.heartbeat.features.aistudio.data.dao.ChatConversationDao
 import io.github.aequicor.heartbeat.features.aistudio.data.exception.DaoException
+import io.github.aequicor.heartbeat.features.aistudio.data.model.ChatConversationRecord
 import io.github.aequicor.heartbeat.features.aistudio.domain.datasource.ChatAttachmentDataSource
 import io.github.aequicor.heartbeat.features.aistudio.domain.datasource.ChatEngineConversationDataSource
 import io.github.aequicor.heartbeat.features.aistudio.domain.datasource.ChatEngineDataSource
@@ -43,8 +44,16 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionMcpServer
+import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionMcpConnectionState
+import io.github.aequicor.heartbeat.features.mcp.api.McpDelegatedConnectionState
+import io.github.aequicor.heartbeat.features.mcp.api.McpDelegatedServerSource
 import io.github.aequicor.heartbeat.features.aistudio.domain.usecase.ReadSubagentHistoryUseCase.Subagent
 import kotlin.time.Duration.Companion.seconds
+import kotlin.uuid.Uuid
 
 @Inject
 @SingleIn(AppScope::class)
@@ -53,18 +62,26 @@ internal class ChatEngineDataSourceImpl(
     private val attachments: ChatAttachmentDataSource,
     private val conversations: ChatConversationDao,
     private val appScope: AppCoroutineScope,
+    private val delegatedServers: Set<McpDelegatedServerSource>,
 ) : ChatEngineDataSource {
 
     private val observerLock = Mutex()
     private val observers = mutableMapOf<String, UsageObserver>()
+    private val mutableMcpServers = MutableStateFlow<Map<String, List<SessionMcpServer>>>(emptyMap())
+    override val mcpServers = mutableMcpServers.asStateFlow()
 
     private data class UsageObserver(val session: Session, val job: Job, val securityModeLock: Mutex = Mutex())
 
     override val engines = facade.availableEngines.map { keys -> keys.map { ChatEngineOptions.Choice(it.id, it.name) } }
 
+    override suspend fun configuredMcpServers(engineId: String): List<SessionMcpServer> =
+        delegatedServers.flatMap { it.approvedFor(engineId) }.map {
+            SessionMcpServer(it.id, it.name, it.state.toSession())
+        }
+
     override suspend fun open(projectId: ProjectId, engineId: String, directory: String?): PreparedChatSession {
         val engine = connect(engineId)
-        val session = engine.getOrCreateSession(SessionConfig(directory))
+        val session = engine.getOrCreateSession(SessionConfig(directory, projectId.takeUnless { it == ProjectId.Ungrouped }?.value?.toString()))
         return object : PreparedChatSession {
             override val projectId = projectId
             override val engineId = engine.key.id
@@ -87,7 +104,8 @@ internal class ChatEngineDataSourceImpl(
     ): ChatEngineConversationDataSource {
         val engine = connect(engineId)
         val key = SessionKey(engine.key, sessionId, workingDirectory = directory)
-        val session = engine.getOrCreateSession(SessionConfig(directory), existing = key)
+        val chat = conversations.find(chatSessionId)
+        val session = engine.getOrCreateSession(sessionConfig(chat, engineId, sessionId, directory), existing = key)
         check(session.key == key) { "The engine returned another session" }
         observeUsage(chatSessionId, session)
         return ChatEngineConversationDataSourceImpl(
@@ -96,11 +114,17 @@ internal class ChatEngineDataSourceImpl(
     }
 
     @Throwable(Exception::class, CancellationException::class)
-    internal suspend fun observeSubagents(engineId: String, parentId: String, directory: String?): Flow<List<Subagent>> {
+    internal suspend fun observeSubagents(
+        chatId: String, engineId: String, parentId: String, directory: String?,
+    ): Flow<List<Subagent>> {
         val key = facade.availableEngines.value.firstOrNull { it.id == engineId } ?: return emptyFlow()
         if (key.connection != AiEngineConnection.ACP) return emptyFlow()
         val engine = connect(engineId)
-        val parent = engine.getOrCreateSession(SessionConfig(directory), SessionKey(key, parentId, workingDirectory = directory))
+        val chat = conversations.find(chatId)
+        val parent = engine.getOrCreateSession(
+            sessionConfig(chat, engineId, parentId, directory),
+            SessionKey(key, parentId, workingDirectory = directory),
+        )
         val source = parent as? SessionSubagents ?: return emptyFlow()
         return source.subagents.combine(parent.state) { children, state -> children to state.status }
             .takeWhile { (_, status) -> status != SessionStatus.Closed && status != SessionStatus.Unavailable }
@@ -134,11 +158,25 @@ internal class ChatEngineDataSourceImpl(
                 session = null
             }
             if (session == null) {
-                session = engine.getOrCreateSession(SessionConfig(directory), SessionKey(engine.key, sessionId, workingDirectory = directory))
+                session = engine.getOrCreateSession(
+                    sessionConfig(chat, engineId, sessionId, directory),
+                    SessionKey(engine.key, sessionId, workingDirectory = directory),
+                )
                 observeUsage(chatId, session)
             }
         }
         validateSecurityMode(chatId, checkNotNull(session))
+    }
+
+    private fun sessionConfig(
+        chat: ChatConversationRecord?,
+        engineId: String,
+        sessionId: String,
+        directory: String?,
+    ): SessionConfig {
+        val project = chat?.takeIf { it.engineId == engineId && it.sessionId == sessionId }
+            ?.projectId?.let(Uuid::parseOrNull)?.takeUnless { it == Uuid.NIL }
+        return SessionConfig(directory, project?.toString())
     }
 
     private suspend fun validateSecurityMode(chatId: String, session: Session): SessionSettings {
@@ -169,10 +207,14 @@ internal class ChatEngineDataSourceImpl(
         val previous = observers[chatId]
         if (previous?.session === session) return@withLock
         previous?.job?.cancel()
+        mutableMcpServers.update { it + (chatId to session.state.value.mcpServers) }
         val job = appScope.launch {
             var savedSettings: SessionSettings? = null
             var saved: ContextWindowUsage? = null
             session.state.onEach { state ->
+                observerLock.withLock {
+                    if (observers[chatId]?.session === session) mutableMcpServers.update { it + (chatId to state.mcpServers) }
+                }
                 if (state.settings != savedSettings && state.status != SessionStatus.Closed && state.status != SessionStatus.Unavailable) {
                     val observer = observerLock.withLock { observers[chatId] }
                     if (observer?.session === session) observer.securityModeLock.withLock {
@@ -194,7 +236,10 @@ internal class ChatEngineDataSourceImpl(
                 true
             }.first { it.status == SessionStatus.Closed || it.status == SessionStatus.Unavailable }
             observerLock.withLock {
-                if (observers[chatId]?.session === session) observers.remove(chatId)
+                if (observers[chatId]?.session === session) {
+                    observers.remove(chatId)
+                    mutableMcpServers.update { it - chatId }
+                }
             }
         }
         observers[chatId] = UsageObserver(session, job)
@@ -223,3 +268,9 @@ internal fun SessionSettings.toDomain() = ChatEngineOptions(
 private fun SessionSettings.Selector.toDomain() = ChatEngineOptions.Selector(
     id, current, choices.map { ChatEngineOptions.Choice(it.id, it.name, it.description, it.group, it.groupName) }, currentConfirmed,
 )
+
+private fun McpDelegatedConnectionState.toSession(): SessionMcpConnectionState = when (this) {
+    McpDelegatedConnectionState.Unknown -> SessionMcpConnectionState.Unknown
+    McpDelegatedConnectionState.Connected -> SessionMcpConnectionState.Connected
+    McpDelegatedConnectionState.Disconnected -> SessionMcpConnectionState.Disconnected
+}

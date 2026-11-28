@@ -316,7 +316,7 @@ internal class BootstrapEnginePicker(
             level = editing?.level?.display(),
             loading = applying || (state.busy && !showingModelsDuringReasoningLoad) ||
                 (displayedStep != null && displayedStep != Step.Engine && editing == null && !state.failed),
-            failure = failure, canApply = !applying && state.canConfirm,
+            failure = failure, failureMessage = state.failureMessage, canApply = !applying && state.canConfirm,
             securityMode = state.securityMode?.display(), securityModeBusy = state.busy, securityModeError = state.securityModeError,
         )
     }

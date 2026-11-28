@@ -9,4 +9,5 @@ internal data class ChatConversationRecord(
     val used: Long? = null,
     val size: Long? = null,
     val securityModeJson: String? = null,
+    val projectId: String? = null,
 )

@@ -17,6 +17,7 @@ rootProject.name = "Heartbeat"
 include(":platform:android", ":platform:desktop")
 include(":di:api")
 include(":core:platform-api", ":core:network", ":core:database", ":core:filesystem")
+include(":core:process")
 include(
     ":core:preferences:api",
     ":core:preferences:datastore",
@@ -58,6 +59,10 @@ include(
     ":features:home:impl",
     ":features:home:presentation:decompose",
     ":features:home:ui:compose",
+    ":features:mcp:api",
+    ":features:mcp:impl",
+    ":features:mcp:presentation:decompose",
+    ":features:mcp:ui:compose",
     ":features:settings:api",
     ":features:settings:impl",
     ":features:settings:presentation:decompose",
