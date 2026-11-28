@@ -82,6 +82,7 @@ internal fun AuroraDesktopHeader(
         val inset = Modifier.padding(horizontal = edgeInset)
         val projectWidth = minOf(maxWidth / 3, AuroraLayout.NavigationWidth)
         val mcpServers = if (state.sessionBootstrap == null) state.mcpServers else state.bootstrapMcpServers
+        val hasMetrics = chat.contextPercent != null || chat.quota != null
         Column(
             Modifier.fillMaxWidth().padding(top = AuroraLayout.HeaderTop),
             verticalArrangement = Arrangement.spacedBy(AuroraLayout.HeaderRowGap),
@@ -117,7 +118,6 @@ internal fun AuroraDesktopHeader(
                             subagents, onAction, onFocusChange = { subagentsFocused = it }, compact = compact,
                         )
                     }
-                    if (mcpServers.isNotEmpty()) AuroraMcpBadge(mcpServers)
                     if (!compact) HeaderAccessControl(state, chat, onAction)
                 }
             }
@@ -130,9 +130,10 @@ internal fun AuroraDesktopHeader(
                     AuroraChatEngineParameters(state.sessionBootstrap?.picker ?: state.chatEnginePicker, chat.configuration, false, onAction)
                 } else AuroraExecutionParameters(chat, onAction)
                 if (compact) HeaderAccessControl(state, chat, onAction)
-                if (chat.contextPercent != null || chat.quota != null) {
+                if (hasMetrics || mcpServers.isNotEmpty()) {
                     Spacer(Modifier.weight(1f))
-                    AuroraHeaderMetrics(chat, compact)
+                    if (mcpServers.isNotEmpty()) AuroraMcpBadge(mcpServers)
+                    if (hasMetrics) AuroraHeaderMetrics(chat, compact)
                 }
             }
             AuroraHeaderStorageError(state.navigationErrorText(), inset)
