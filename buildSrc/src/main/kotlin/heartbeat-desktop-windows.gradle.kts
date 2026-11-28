@@ -65,7 +65,7 @@ if (isWindows) {
     val runTmpDir = layout.buildDirectory.dir("run-tmp")
     val runDataDir = layout.buildDirectory.dir("run-data")
 
-    // runDev uses the installed JBR so ACP agents inherit the developer's process permissions.
+    // A direct `run` also needs a writable data directory in a sandboxed environment.
     tasks.withType<JavaExec>().matching { it.name == "run" }.configureEach {
         environment("HEARTBEAT_DATA_DIR", runDataDir.get().asFile.absolutePath)
     }

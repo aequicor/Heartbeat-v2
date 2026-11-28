@@ -5,8 +5,8 @@
 - `heartbeat-dev-run` регистрирует `runDev` и `runDev<Os>` для Windows, Linux и macOS. `runDev` выбирает
   точку входа текущего хоста, `runDev<Os>` на другом хосте завершается с подсказкой.
 - `heartbeat-jcef-jdk` выбирает установленный JBR 25 с JCEF или скачивает закреплённый JBRSDK с проверкой
-  SHA-512 для `jlink` и runtime image. `jpackage` использует Gradle JDK; `runDev` продолжает использовать
-  обычный JBR 25.
+  SHA-512 для `jlink` и runtime image. `jpackage` использует Gradle JDK; задача `run` продолжает
+  использовать обычный JBR 25.
 - `heartbeat-inno-setup` находит установленный `ISCC.exe` или скачивает закреплённый Inno Setup с проверкой
   SHA-256 и распаковывает portable-версию в `build`.
 - `heartbeat-desktop-windows` добавляет JNA в ресурсы Windows, настраивает каталоги локального запуска
