@@ -73,12 +73,12 @@ internal val LocalDraftAttachmentImageLoader = staticCompositionLocalOf<DraftAtt
 
 @Composable
 internal fun AuroraAttachmentDialog(draftId: String, file: File, onAction: (AiStudioAction) -> Unit, error: String? = null) {
-    val loaded = rememberDraftAttachmentOriginal(file, LocalDraftAttachmentImageLoader.current)
-    var edited by remember(file.id) { mutableStateOf<ImageEditResult?>(null) }
-    val preview = remember(edited, loaded) { edited?.preview(file) ?: loaded?.getOrNull() }
-    val editSource = attachmentImageEditSource()
     val dismiss = { onAction(AiStudioAction.CancelAttachment(draftId, file.id)) }
     AttachmentDetailsDialog(dismiss) {
+        val loaded = rememberDraftAttachmentOriginal(file, LocalDraftAttachmentImageLoader.current)
+        var edited by remember(file.id) { mutableStateOf<ImageEditResult?>(null) }
+        val preview = remember(edited, loaded) { edited?.preview(file) ?: loaded?.getOrNull() }
+        val editSource = attachmentImageEditSource()
         AuroraAttachmentDetails(
             file = if (edited == null) file else checkNotNull(preview),
             onDismiss = dismiss,
@@ -104,14 +104,14 @@ internal fun AuroraDraftAttachmentEditor(
     onDismiss: () -> Unit,
     onSave: (String, String?, Boolean, AttachmentImportSource?, String?) -> Unit,
 ) {
-    val loader = LocalDraftAttachmentImageLoader.current
-    val canLoadImage = file.image != null && loader != null
-    val loaded = rememberDraftAttachmentOriginal(file, loader)
-    val original = loaded?.getOrNull()
-    var edited by remember(file.id) { mutableStateOf<ImageEditResult?>(null) }
-    val preview = remember(edited, original) { edited?.preview(file) ?: original }
-    val editSource = attachmentImageEditSource()
     AttachmentDetailsDialog(onDismiss) {
+        val loader = LocalDraftAttachmentImageLoader.current
+        val canLoadImage = file.image != null && loader != null
+        val loaded = rememberDraftAttachmentOriginal(file, loader)
+        val original = loaded?.getOrNull()
+        var edited by remember(file.id) { mutableStateOf<ImageEditResult?>(null) }
+        val preview = remember(edited, original) { edited?.preview(file) ?: original }
+        val editSource = attachmentImageEditSource()
         val currentFile = if (edited == null) file else checkNotNull(preview)
         AuroraAttachmentDetails(
             currentFile,
