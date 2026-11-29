@@ -23,6 +23,7 @@ public sealed interface McpWizardAction {
     public data object Verify : McpWizardAction
     public data object Authorize : McpWizardAction
     public data object CancelCheck : McpWizardAction
+    public data class SelectStep(val step: McpWizardState.Step) : McpWizardAction
     public data object Next : McpWizardAction
     public data object Back : McpWizardAction
     public data class SetProject(val id: String, val selected: Boolean) : McpWizardAction

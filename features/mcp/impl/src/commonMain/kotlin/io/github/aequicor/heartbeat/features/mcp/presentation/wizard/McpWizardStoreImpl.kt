@@ -68,6 +68,7 @@ internal class McpWizardStoreImpl(
             McpWizardAction.Authorize -> verify(authorize = true)
             McpWizardAction.CancelCheck -> invalidate { it }
             McpWizardAction.Back -> edit { it.copy(step = if (it.step == Step.Tools) Step.Projects else Step.Connection) }
+            is McpWizardAction.SelectStep -> selectStep(action.step)
             McpWizardAction.Next -> advance()
             is McpWizardAction.SetProject -> edit { editor ->
                 val selected = if (action.selected) editor.selectedProjects + action.id else editor.selectedProjects - action.id
@@ -179,9 +180,46 @@ internal class McpWizardStoreImpl(
         job.join()
     }
 
+    private suspend fun selectStep(step: Step) {
+        val editor = mutable.value.editor ?: return
+        if (editor.saved == null || editor.saving || editor.checking || editor.step == step) return
+        if (step != Step.Connection && editor.transport != McpConnectionSettings.Transport.Agent) {
+            val options = withContext(defaultDispatcher) { projects.activeProjects() }
+            if (mutable.value.editor !== editor) return
+            if (options.isSuccess) {
+                mutable.value = mutable.value.copy(projects = options.getOrThrow().map { McpWizardState.Project(it.id, it.title) })
+            }
+            val availableTools = editor.tools.values.firstOrNull { it.isNotEmpty() }.orEmpty()
+            val tools = editor.selectedProjects.fold(editor.tools) { result, id ->
+                if (id in result) result else result + (id to availableTools.map {
+                    McpConnectionSettings.ToolPermission(it.name, it.fingerprint, McpConnectionSettings.Mode.Denied)
+                })
+            }
+            edit {
+                it.copy(
+                    step = step, projectsUnavailable = options.isFailure, tools = tools,
+                    toolProject = it.toolProject?.takeIf(it.selectedProjects::contains) ?: it.selectedProjects.firstOrNull(),
+                    message = if (options.isFailure) "Не удалось загрузить проекты" else null,
+                )
+            }
+        } else {
+            edit { it.copy(step = step, message = null) }
+        }
+    }
+
     private suspend fun advance() {
         val editor = mutable.value.editor ?: return
         if (editor.checking || editor.saving || editor.name.isBlank()) return
+        if (editor.transport == McpConnectionSettings.Transport.Agent) {
+            if (editor.saved != null) edit {
+                it.copy(step = when (it.step) {
+                    Step.Connection -> Step.Projects
+                    Step.Projects -> Step.Tools
+                    Step.Tools -> Step.Tools
+                })
+            }
+            return
+        }
         val checked = editor.verification as? McpConnectionCheck.Outcome.Verified
         if (checked == null && editor.saved == null) return
         when (editor.step) {
@@ -201,6 +239,13 @@ internal class McpWizardStoreImpl(
             }
             Step.Projects -> {
                 if (editor.projectsUnavailable) return
+                if (checked == null && editor.selectedProjects.any { it !in editor.tools }) {
+                    verify(authorize = false)
+                    val result = mutable.value.editor?.verification
+                    if (result is McpConnectionCheck.Outcome.Verified) advance()
+                    else if (result is McpConnectionCheck.Outcome.AuthorizationRequired) edit { it.copy(step = Step.Connection) }
+                    return
+                }
                 val map = editor.selectedProjects.associateWith { id ->
                     val previous = editor.tools[id].orEmpty().associateBy { it.name }
                     (checked?.tools ?: previous.values.map { McpConnectionCheck.Tool(it.name, "", it.fingerprint) }).map { tool ->

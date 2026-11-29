@@ -153,11 +153,17 @@ private fun McpEditor(editor: McpWizardState.Editor, projects: List<McpWizardSta
             BasicText(editor.saved?.name ?: "Добавить MCP-сервер",
                 style = HbTypography.Title.copy(fontSize = 16.sp, fontWeight = FontWeight.SemiBold), color = { colors.text.primary })
         }
-        if (editor.transport != McpConnectionSettings.Transport.Agent) Row(Modifier.fillMaxWidth()) {
+        if (editor.transport != McpConnectionSettings.Transport.Agent || editor.saved != null) Row(Modifier.fillMaxWidth()) {
             val titles = listOf("Подключение", "Доступ к проектам", "Инструменты")
             Step.entries.forEachIndexed { index, step ->
                 val active = editor.step == step
-                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(
+                    Modifier.weight(1f).clickable(
+                        enabled = editor.saved != null && !editor.checking && !editor.saving,
+                        role = Role.Tab,
+                    ) { dispatch(Action.SelectStep(step)) },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
                     McpText(
                         titles[index],
                         Modifier.padding(vertical = HbAuroraLayout.ChromeInset),
@@ -175,8 +181,12 @@ private fun McpEditor(editor: McpWizardState.Editor, projects: List<McpWizardSta
         ) {
             when (editor.step) {
                 Step.Connection -> McpConnectionForm(editor, dispatch)
-                Step.Projects -> McpProjectsForm(editor, projects, dispatch)
-                Step.Tools -> McpToolsForm(editor, projects, dispatch)
+                Step.Projects -> if (editor.transport == McpConnectionSettings.Transport.Agent) {
+                    McpText("Доступ к проектам управляется доверенным движком.")
+                } else McpProjectsForm(editor, projects, dispatch)
+                Step.Tools -> if (editor.transport == McpConnectionSettings.Transport.Agent) {
+                    McpText("Доступ к инструментам управляется доверенным движком.")
+                } else McpToolsForm(editor, projects, dispatch)
             }
             editor.message?.let { McpText(it, color = colors.status.error.foreground) }
         }
@@ -201,7 +211,7 @@ private fun McpEditorFooter(editor: McpWizardState.Editor, dispatch: (Action) ->
         else Spacer(Modifier.weight(1f))
         if (editor.checking) HbButton("Отменить", { dispatch(Action.CancelCheck) }, variant = HbButtonVariant.Secondary)
         if (saved != null && editor.dirty) HbButton("Сохранить", { dispatch(Action.Save) }, busy = editor.saving)
-        if (editor.step != Step.Connection) HbButton("Назад", { dispatch(Action.Back) }, enabled = !editor.saving, variant = HbButtonVariant.Secondary)
+        if (saved == null && editor.step != Step.Connection) HbButton("Назад", { dispatch(Action.Back) }, enabled = !editor.saving, variant = HbButtonVariant.Secondary)
         when (editor.step) {
             Step.Connection -> when {
                 editor.transport == McpConnectionSettings.Transport.Agent && saved != null -> Unit
@@ -214,12 +224,12 @@ private fun McpEditorFooter(editor: McpWizardState.Editor, dispatch: (Action) ->
                     ) { McpText("Продолжить", color = HbAuroraColors.DesktopOnPrimaryAction) }
                 editor.checking -> McpText("Проверка подключения", color = colors.text.muted)
                 verification is McpConnectionCheck.Outcome.AuthorizationRequired -> HbButton("Авторизоваться", { dispatch(Action.Authorize) })
-                saved != null -> HbButton("Далее", { dispatch(Action.Next) }, enabled = editor.name.isNotBlank() && !editor.checking)
+                saved != null -> Unit
                 verification is McpConnectionCheck.Outcome.Verified -> HbButton("Далее", { dispatch(Action.Next) }, enabled = editor.name.isNotBlank())
                 else -> HbButton("Проверить подключение", { dispatch(Action.Verify) },
                     enabled = editor.transport == McpConnectionSettings.Transport.Http && !editor.saving)
             }
-            Step.Projects -> HbButton("Далее", { dispatch(Action.Next) }, enabled = !editor.projectsUnavailable)
+            Step.Projects -> if (saved == null) HbButton("Далее", { dispatch(Action.Next) }, enabled = !editor.projectsUnavailable)
             Step.Tools -> if (saved == null) HbButton("Сохранить", { dispatch(Action.Save) }, busy = editor.saving)
         }
     }
