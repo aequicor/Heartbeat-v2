@@ -42,7 +42,6 @@ import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.layout.SubcomposeLayout
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -204,7 +203,6 @@ private fun AuroraChatViewport(
     val tailFollow = remember(list) { AuroraTailFollow(list) }
     val documents = remember(list) { AuroraCompletedDocuments() }
     val historyReady = rememberAuroraInitialHistory(state, documents)
-    var topPx by remember { mutableIntStateOf(0) }
     var lowerPanelPx by remember { mutableIntStateOf(0) }
     val hasMessages = state.messages.isNotEmpty() || state.live != null
     val awayFromTail by remember(list) { derivedStateOf { list.canScrollBackward } }
@@ -227,7 +225,16 @@ private fun AuroraChatViewport(
             val headerInset = (AuroraLayout.ContentInset - gutter).coerceAtLeast(Dp.Hairline)
             val viewportWidth = maxWidth
             val viewportHeight = maxHeight
-            AuroraChatLayers(panelHeight = { lowerPanelPx }, controls = {
+            AuroraChatLayers(header = {
+                AuroraHeader(
+                    state, touch, showNavigation, onHeaderAction,
+                    Modifier.align(Alignment.TopCenter).widthIn(max = corridor),
+                    captionClearance = headerCaptionClearance(captionClearance, gutter + headerInset),
+                    captionOnLeft = caption.leftInset > Dp.Hairline,
+                    edgeInset = headerInset,
+                    onDesktopTitleReady = onDesktopTitleReady,
+                )
+            }, panelHeight = { lowerPanelPx }, controls = {
                 AuroraPlaceLowerControls(list, touch, viewportWidth, corridor, awayFromTail && hasMessages, state.request != null,
                     onStop = { onAction(AiStudioAction.CancelTurn) },
                     onTail = tailFollow::returnToTail,
@@ -247,9 +254,9 @@ private fun AuroraChatViewport(
                         },
                     )
                 }
-            }) { panelHeight ->
+            }) { topPx, panelHeight ->
                 val historyPadding = with(density) { auroraHistoryPadding(touch, topPx.toDp(), panelHeight.toDp()) }
-                if (hasMessages && historyReady && topPx > 0 && panelHeight > 0) {
+                if (hasMessages && historyReady) {
                     val historyWithEdges = Modifier.align(Alignment.Center).fillMaxSize().auroraHistoryEdges(
                         topPx,
                         bottomHeightPx = if (!touch && awayFromTail) panelHeight + bottomEdgePx else 0,
@@ -266,35 +273,32 @@ private fun AuroraChatViewport(
                 }
                 AuroraResizeHandles(touch, viewportWidth, corridor, gutter, historyPadding, startPaneSplitterOverlap, onWidthChange)
             }
-            AuroraHeader(
-                state, touch, showNavigation, onHeaderAction,
-                Modifier.align(Alignment.TopCenter).zIndex(1f).widthIn(max = corridor)
-                    .onSizeChanged { topPx = it.height },
-                captionClearance = headerCaptionClearance(captionClearance, gutter + headerInset),
-                captionOnLeft = caption.leftInset > Dp.Hairline,
-                edgeInset = headerInset,
-                onDesktopTitleReady = onDesktopTitleReady,
-            )
         }
     }
 }
 
-/** Measure the composer before the reverse list so its padding and reading anchor change in the same frame. */
+/** Measure the header and composer before composing the history with its initial padding. */
 @Composable
 private fun AuroraChatLayers(
+    header: @Composable BoxScope.() -> Unit,
     panelHeight: () -> Int,
     controls: @Composable BoxScope.() -> Unit,
-    history: @Composable BoxScope.(Int) -> Unit,
+    history: @Composable BoxScope.(Int, Int) -> Unit,
 ) {
     SubcomposeLayout(Modifier.fillMaxSize()) { constraints ->
+        val overlayConstraints = constraints.copy(minHeight = 0)
+        val title = subcompose("header") { Box(Modifier.fillMaxWidth(), content = header) }
+            .single().measure(overlayConstraints)
         val panel = subcompose("controls") { Box(Modifier.fillMaxWidth(), content = controls) }
-            .single().measure(constraints.copy(minHeight = 0))
-        val measuredHeight = panelHeight()
-        val messages = subcompose("history") { Box(Modifier.fillMaxSize()) { history(measuredHeight) } }
-            .single().measure(constraints)
+            .single().measure(overlayConstraints)
+        val measuredPanel = panelHeight().takeIf { it > 0 } ?: panel.height
+        val messages = subcompose("history") {
+            Box(Modifier.fillMaxSize()) { history(title.height, measuredPanel) }
+        }.single().measure(constraints)
         layout(messages.width, messages.height) {
             messages.placeRelative(0, 0)
             panel.placeRelative(0, messages.height - panel.height)
+            title.placeRelative(0, 0)
         }
     }
 }

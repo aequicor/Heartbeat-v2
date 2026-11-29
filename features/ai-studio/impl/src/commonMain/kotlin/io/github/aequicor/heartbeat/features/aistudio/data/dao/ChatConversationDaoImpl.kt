@@ -41,6 +41,14 @@ internal class ChatConversationDaoImpl(
 ) : ChatConversationDao {
 
     @Throwable(DaoException::class, CancellationException::class)
+    override suspend fun bindEngineSession(chatId: String, engineId: String, sessionId: String): Boolean =
+        withContext(ioDispatcher) {
+            accessStudioDatabase("Bind engine session") {
+                ChatQueries(connection.driver).bindNewEngineSession(sessionId, chatId, engineId).value == 1L
+            }
+        }
+
+    @Throwable(DaoException::class, CancellationException::class)
     override suspend fun find(sessionId: String): ChatConversationRecord? = withContext(ioDispatcher) {
         accessStudioDatabase("Read chat conversation") {
             ChatQueries(connection.driver).chatConversation(sessionId, ::ChatConversationRecord).executeAsOneOrNull()
@@ -167,8 +175,9 @@ internal class ChatConversationDaoImpl(
                     ?: return@accessStudioDatabase null
                 val meta = Json.parseToJsonElement(failed.presentation).jsonObject
                 if (meta["retryAllowed"] != JsonPrimitive(true)) return@accessStudioDatabase null
-                val sending = JsonObject(meta - "error" + mapOf(
+                val sending = JsonObject(meta - setOf("error", "resumeQueuedSend") + mapOf(
                     "delivery" to JsonPrimitive("Sending"), "retryAllowed" to JsonPrimitive(false),
+                    "dispatchStarted" to JsonPrimitive(false),
                 )).toString()
                 val header = draftOwnership.claim()?.let(sending::withDraftOwner) ?: sending
                 history.transactionWithResult {
@@ -225,8 +234,9 @@ internal class ChatConversationDaoImpl(
                         ) { "Параметры вложения изменились до отправки" }
                     }
                     check(edit.body.isNotBlank() || decodeChatMessageBody(edit.message_body)?.hasQuotes == true || files.isNotEmpty())
-                    val sending = JsonObject(meta - "error" + mapOf(
+                    val sending = JsonObject(meta - setOf("error", "resumeQueuedSend") + mapOf(
                         "delivery" to JsonPrimitive("Sending"), "retryAllowed" to JsonPrimitive(false),
+                        "dispatchStarted" to JsonPrimitive(false),
                     )).toString()
                     val header = owner?.let(sending::withDraftOwner) ?: sending
                     if (history.insertRetryDraft(

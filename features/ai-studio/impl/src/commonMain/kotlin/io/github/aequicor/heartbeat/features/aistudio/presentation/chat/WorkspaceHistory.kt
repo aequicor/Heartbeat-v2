@@ -95,7 +95,7 @@ internal fun ChatAttachment.display() = File(id, name, kind, content,
 
 internal fun ChatHistoryEntry.Message.display(): Message = when (this) {
     is ChatHistoryEntry.User -> User(id, time, text, files.map(ChatAttachment::display), Delivery.valueOf(delivery.name),
-        error, answers, Scenario.valueOf(scenario.name), promptId, Access.valueOf(access.name), retryAllowed, revisionId, messageBody?.displayReferences())
+        error, answers, Scenario.valueOf(scenario.name), promptId, Access.valueOf(access.name), retryAllowed, revisionId, messageBody?.displayReferences(), resumeQueuedSend)
     is ChatHistoryEntry.Reply -> Reply(id, time, steps.map { step ->
         Step(step.id, step.title, step.details, StepStatus.valueOf(step.status.name), step.events.map { it.display() },
             step.result, step.activeTitle)

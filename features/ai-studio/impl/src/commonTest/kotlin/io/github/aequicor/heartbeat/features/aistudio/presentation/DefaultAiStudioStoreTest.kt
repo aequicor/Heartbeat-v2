@@ -1,32 +1,32 @@
 @file:Suppress("MagicNumber")
 @file:OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 
-package io.github.aequicor.heartbeat.features.aistudio.presentation
+package io.github.aequicor.heartbeat.features.aistudio.presentation.chat
 
-import io.github.aequicor.heartbeat.features.aistudio.presentation.rich.ReplyMarkdownParser
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.ReplyMarkdownParser
 
 import io.github.aequicor.heartbeat.core.preferences.api.PreferencesStore
-import io.github.aequicor.heartbeat.features.aistudio.presentation.mock.AuroraMock
-import io.github.aequicor.heartbeat.features.aistudio.presentation.contract.AiStudioAction
-import io.github.aequicor.heartbeat.features.aistudio.presentation.contract.AiStudioScreenState.Access
-import io.github.aequicor.heartbeat.features.aistudio.presentation.contract.AiStudioScreenState.Activity
-import io.github.aequicor.heartbeat.features.aistudio.presentation.contract.AiStudioScreenState.Anchor
-import io.github.aequicor.heartbeat.features.aistudio.presentation.contract.AiStudioScreenState.Delivery
-import io.github.aequicor.heartbeat.features.aistudio.presentation.contract.AiStudioScreenState.DetailFormat
-import io.github.aequicor.heartbeat.features.aistudio.presentation.contract.AiStudioScreenState.File
-import io.github.aequicor.heartbeat.features.aistudio.presentation.contract.AiStudioScreenState.FileDate
-import io.github.aequicor.heartbeat.features.aistudio.presentation.contract.AiStudioScreenState.NavigationStatus
-import io.github.aequicor.heartbeat.features.aistudio.presentation.contract.AiStudioScreenState.Reply
-import io.github.aequicor.heartbeat.features.aistudio.presentation.contract.AiStudioScreenState.ReplyBlock
-import io.github.aequicor.heartbeat.features.aistudio.presentation.contract.AiStudioScreenState.ReplyStatus
-import io.github.aequicor.heartbeat.features.aistudio.presentation.contract.AiStudioScreenState.Request
-import io.github.aequicor.heartbeat.features.aistudio.presentation.contract.AiStudioScreenState.Scenario
-import io.github.aequicor.heartbeat.features.aistudio.presentation.contract.AiStudioScreenState.StepStatus
-import io.github.aequicor.heartbeat.features.aistudio.presentation.contract.AiStudioScreenState.User
-import io.github.aequicor.heartbeat.features.aistudio.presentation.contract.AiStudioScreenState.WorkEvent
-import io.github.aequicor.heartbeat.features.aistudio.presentation.contract.AiStudioScreenState.WorkEventKind
-import io.github.aequicor.heartbeat.features.aistudio.presentation.state.AuroraWorkspace
-import io.github.aequicor.heartbeat.features.aistudio.presentation.state.prepareFileGroups
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AuroraMock
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioAction
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.Access
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.Activity
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.Anchor
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.Delivery
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.DetailFormat
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.File
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.FileDate
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.NavigationStatus
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.Reply
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ReplyBlock
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ReplyStatus
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.Request
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.Scenario
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.StepStatus
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.User
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.WorkEvent
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.WorkEventKind
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AuroraWorkspace
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.prepareFileGroups
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -116,8 +116,9 @@ class DefaultAiStudioStoreTest {
         assertFalse(state.navigation.any { it.id == archived })
 
         val restored = studio(data)
-        assertEquals(archived, restored.screenState.value.chat?.id)
-        assertEquals("Черновик перед архивированием", restored.draft.value.text)
+        assertTrue(restored.screenState.value.chat?.id in restored.screenState.value.chats.map { it.id })
+        val saved = Json.decodeFromString<AuroraWorkspace>(data.snapshot.value)
+        assertEquals("Черновик перед архивированием", saved.chats.single { it.summary.id == archived }.draft)
         assertFalse(restored.screenState.value.chats.any { it.id == archived })
     }
 
@@ -163,7 +164,9 @@ class DefaultAiStudioStoreTest {
         advance(400)
         val permission = assertIs<Request.Permission>(store.screenState.value.request)
         val live = assertNotNull(store.screenState.value.live)
-        store.dispatch(AiStudioAction.ToggleStep(live.id, "read"))
+        if ("${live.id}/read" !in store.screenState.value.expandedSteps) {
+            store.dispatch(AiStudioAction.ToggleStep(live.id, "read"))
+        }
         store.dispatch(AiStudioAction.ToggleWorkEvent(live.id, "read", "thinking"))
         store.dispatch(AiStudioAction.ToggleStep("sample-recovery", "check"))
         runCurrent()
@@ -731,11 +734,16 @@ private fun TestPreferences.savedNavigationStatus(chatId: String): NavigationSta
 internal class TestPreferences(initial: String = "") : PreferencesStore {
     val snapshot = MutableStateFlow(initial)
 
-    override fun observeString(key: String, default: String) = snapshot
+    private val projectDrafts = mutableMapOf<String, MutableStateFlow<String>>()
+
+    private fun value(key: String, default: String = "") =
+        if (key.startsWith("project-composer:")) projectDrafts.getOrPut(key) { MutableStateFlow(default) } else snapshot
+
+    override fun observeString(key: String, default: String) = value(key, default)
     override fun observeBoolean(key: String, default: Boolean) = flowOf(default)
     override fun observeLong(key: String, default: Long) = flowOf(default)
-    override suspend fun putString(key: String, value: String) { snapshot.value = value }
+    override suspend fun putString(key: String, value: String) { value(key).value = value }
     override suspend fun putBoolean(key: String, value: Boolean) = Unit
     override suspend fun putLong(key: String, value: Long) = Unit
-    override suspend fun remove(key: String) { snapshot.value = "" }
+    override suspend fun remove(key: String) { value(key).value = "" }
 }

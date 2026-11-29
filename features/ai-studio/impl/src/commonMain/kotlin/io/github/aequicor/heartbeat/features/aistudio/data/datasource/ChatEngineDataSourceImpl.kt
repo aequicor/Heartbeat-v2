@@ -104,6 +104,9 @@ internal class ChatEngineDataSourceImpl(
         }
     }
 
+    override suspend fun bind(chatSessionId: String, session: PreparedChatSession): Boolean =
+        conversations.bindEngineSession(chatSessionId, session.engineId, session.sessionId)
+
     override suspend fun resume(
         chatSessionId: String, engineId: String, sessionId: String, directory: String?,
     ): ChatEngineConversationDataSource {

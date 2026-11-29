@@ -84,6 +84,7 @@ internal class ChatEngineConversationDataSourceImpl(
     override suspend fun send(
         text: String,
         snapshots: List<SentMessageAttachment>,
+        beforeDispatch: suspend () -> Unit,
         update: suspend (ChatEngineTurn) -> Unit,
     ) {
         val validated = try {
@@ -107,7 +108,9 @@ internal class ChatEngineConversationDataSourceImpl(
             }
             val offset = state.messages.items.size
             val promptFiles = snapshots.map(::promptResource)
-            session.dispatch(SessionEvent.SendPrompt(text, turnId, promptFiles = promptFiles, validatedSettings = validated))
+            session.dispatch(SessionEvent.SendPrompt(
+                text, turnId, promptFiles = promptFiles, validatedSettings = validated, beforeDispatch = beforeDispatch,
+            ))
             if (session.state.value.turn?.id != turnId) {
                 throw ChatTurnException("Агент не принял сообщение", notDispatched = true)
             }

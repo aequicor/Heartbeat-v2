@@ -43,6 +43,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -330,6 +331,8 @@ internal class AcpSession(
             var stopReason: StopReason? = null
             var failure: Exception? = null
             try {
+                event.beforeDispatch()
+                coroutineContext.ensureActive()
                 stopReason = V1.SessionPrompt(protocol, PromptRequest(id, content)).stopReason
             } catch (error: CancellationException) {
                 finalStatus = SessionStatus.Unavailable

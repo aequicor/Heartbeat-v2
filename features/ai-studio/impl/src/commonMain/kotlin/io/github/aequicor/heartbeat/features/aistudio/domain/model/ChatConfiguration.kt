@@ -7,5 +7,5 @@ internal data class ChatConfiguration(
     val securityMode: ChatSecurityMode? = null,
 ) {
 
-    data class Conversation(val configuration: ChatConfiguration, val engineSessionId: String)
+    data class Conversation(val configuration: ChatConfiguration, val engineSessionId: String?)
 }

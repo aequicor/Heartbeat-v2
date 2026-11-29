@@ -258,7 +258,7 @@ internal fun AuroraBootstrapComposer(
     onAction: (AiStudioAction) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var field by remember(bootstrap.id) { mutableStateOf(TextFieldValue("")) }
+    var field by remember(bootstrap.id, bootstrap.project) { mutableStateOf(TextFieldValue(bootstrap.text)) }
     val submitting = bootstrap.operation == SessionBootstrapState.Operation.CreatingSession
     val error = when (bootstrap.error) {
         SessionBootstrapState.Error.ProjectUnavailable -> Res.string.session_project_unavailable
@@ -273,7 +273,10 @@ internal fun AuroraBootstrapComposer(
     ) {
         error?.let { AuroraHeaderStorageError(stringResource(it)) }
         AuroraComposer(
-            { field }, { field = it }, Activity.Idle, bootstrap.attachments, touch, maxTextHeight,
+            { field }, {
+                field = it
+                onAction(AiStudioAction.EditDraft(bootstrap.id, it.text))
+            }, Activity.Idle, bootstrap.attachments, touch, maxTextHeight,
             submitting = submitting,
             onAction = { action ->
                 if (action == AiStudioAction.Send) {

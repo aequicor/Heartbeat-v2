@@ -14,6 +14,12 @@ WHERE c.session_id = :session_id AND s.status = 'ACTIVE';
 configureNewChat:
 UPDATE chat SET engine_id = ?, model_name = ?, reasoning_level = ?, engine_session_id = ? WHERE session_id = ?;
 
+bindNewEngineSession:
+UPDATE chat SET engine_session_id = :engine_session_id
+WHERE session_id = :session_id AND engine_id = :engine_id AND engine_session_id IS NULL
+    AND engine_context_stale = 0
+    AND EXISTS (SELECT 1 FROM studio_session WHERE id = :session_id AND status = 'ACTIVE');
+
 saveContextUsage:
 UPDATE chat SET context_used_tokens = :used, context_size_tokens = :size
 WHERE session_id = :session_id AND engine_id = :engine_id AND engine_session_id = :engine_session_id
@@ -390,6 +396,16 @@ SELECT EXISTS(SELECT 1 FROM chat_entry WHERE revision_id = :revision_id AND chat
 updateDraft:
 UPDATE message_revision SET presentation = :presentation, status = :status
 WHERE revision_id = :revision_id AND status = 'draft';
+
+-- Prefilter canonical headers. Recovery validates the marker before reserving a retry.
+sessionsWithPendingPrompts:
+SELECT DISTINCT c.session_id
+FROM chat c
+JOIN studio_session s ON s.id = c.session_id
+JOIN chat_entry e ON e.chat_id = c.id
+JOIN message_revision r ON r.revision_id = e.revision_id
+WHERE s.status = 'ACTIVE' AND r.role = 'user'
+    AND (r.status = 'draft' OR (r.status = 'error' AND r.presentation LIKE '%"resumeQueuedSend":true%'));
 
 selectChatDrafts:
 SELECT r.revision_id, r.role, r.presentation

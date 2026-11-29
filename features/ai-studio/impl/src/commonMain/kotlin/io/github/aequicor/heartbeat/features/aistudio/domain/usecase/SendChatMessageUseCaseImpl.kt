@@ -65,15 +65,7 @@ internal class SendChatMessageUseCaseImpl(
         val prompt = text.trim()
         require(messageBody?.canSend(attachments.isNotEmpty(), hasActiveTurn = false)
             ?: ChatPrompt.canSend(prompt, attachments.isNotEmpty(), hasActiveTurn = false))
-        val conversation = if (attachments.isNotEmpty() || messageBody?.hasReferenceAttachments() == true) {
-            prepareChatContext(sessionId).getOrElse { failure ->
-                if (failure is CancellationException) throw failure
-                throw AttachmentTransferException("Не удалось открыть сессию агента для отправки вложений", failure)
-            }
-        } else null
-        val referenceAttachments = if (conversation == null) emptyList()
-        else messageBody?.referenceAttachments(files, conversation).orEmpty()
-        val snapshots = if (conversation == null) emptyList() else attachments.map { prepareAttachment(sessionId, it, conversation) }
+        val snapshots = attachments.map { prepareAttachment(sessionId, it) }
         val userFiles = attachments.mapIndexed { index, file ->
             val resource = snapshots.getOrNull(index) as? SentMessageAttachment.Resource ?: return@mapIndexed file
             val content = resource.content
@@ -96,7 +88,7 @@ internal class SendChatMessageUseCaseImpl(
                 expectedDraftRevision,
             )
         } ?: return@runCatching
-        deliver(sessionId, user, started, update, conversation, referenceAttachments)
+        deliver(sessionId, user, started, update)
     }.rethrowCancellation()
 
     @Throwable(CancellationException::class)
@@ -166,7 +158,7 @@ internal class SendChatMessageUseCaseImpl(
     private suspend fun prepareAttachment(
         sessionId: String,
         attachment: ChatAttachment,
-        conversation: ChatEngineConversationDataSource,
+        conversation: ChatEngineConversationDataSource? = null,
         editBinding: Boolean = false,
         description: String? = null,
     ): SentMessageAttachment {
@@ -180,7 +172,7 @@ internal class SendChatMessageUseCaseImpl(
                 meta.fileId, meta.name, AttachmentLocation.Original(snapshot.uri),
                 meta.description, meta.mimeType, meta.sizeBytes,
             )
-            conversation.resolveAttachmentUri(source, AttachmentTransferMode.Resource)
+            conversation?.resolveAttachmentUri(source, AttachmentTransferMode.Resource)
             return snapshot.copy(metadata = meta.copy(
                 fileId = attachment.id,
                 name = if (editBinding) attachment.name else meta.name,
@@ -195,7 +187,7 @@ internal class SendChatMessageUseCaseImpl(
                 meta.fileId, meta.name, AttachmentLocation.Original(snapshot.uri),
                 meta.description, meta.mimeType, meta.sizeBytes,
             )
-            val uri = conversation.resolveAttachmentUri(source, AttachmentTransferMode.ResourceLink)
+            val uri = conversation?.resolveAttachmentUri(source, AttachmentTransferMode.ResourceLink) ?: snapshot.uri
             try {
                 files.inspect(uri)
             } catch (cancelled: CancellationException) {
@@ -214,7 +206,7 @@ internal class SendChatMessageUseCaseImpl(
             AttachmentFile(attachment.id, attachment.name, AttachmentLocation.Original(it.uri), description, attachment.mimeType, attachment.size)
         } ?: throw AttachmentTransferException("Не удалось найти источник «${attachment.name}»")
         val transferMode = if (snapshot == null || editBinding) attachment.transferMode else AttachmentTransferMode.Resource
-        val uri = conversation.resolveAttachmentUri(file, transferMode)
+        val uri = conversation?.resolveAttachmentUri(file, transferMode) ?: files.reference(file.location)
         val metadata = SentAttachmentMetadata(
             file.id, attachment.name, if (editBinding) description else file.description, file.mimeType, file.sizeBytes,
         )
@@ -270,12 +262,23 @@ internal class SendChatMessageUseCaseImpl(
             currentCoroutineContext().ensureActive()
             update(turn)
             val conversation = preparedConversation ?: prepareChatContext(sessionId).getOrThrow()
+            if (preparedConversation == null) {
+                for (snapshot in user.sentAttachments) {
+                    val meta = snapshot.metadata
+                    val source = AttachmentFile(
+                        meta.fileId, meta.name, AttachmentLocation.Original(snapshot.uri),
+                        meta.description, meta.mimeType, meta.sizeBytes,
+                    )
+                    val mode = if (snapshot is SentMessageAttachment.ResourceLink) AttachmentTransferMode.ResourceLink
+                    else AttachmentTransferMode.Resource
+                    conversation.resolveAttachmentUri(source, mode)
+                }
+            }
             val context = user.messageBody
             val prompt = context?.withReferenceContext() ?: user.text
             val attachments = user.sentAttachments +
                 (preparedReferences ?: context?.referenceAttachments(files, conversation).orEmpty())
             if (started(conversation)) {
-                dispatchStarted = true
                 coroutineScope {
                     val checkpointLock = Mutex()
                     var scheduledCheckpoint: Job? = null
@@ -294,7 +297,14 @@ internal class SendChatMessageUseCaseImpl(
                     }
 
                     val result = runCatching {
-                        conversation.send(prompt, attachments) { progress ->
+                        conversation.send(prompt, attachments, beforeDispatch = {
+                            checkpointLock.withLock {
+                                val startedTurn = turn.copy(user = turn.user.copy(dispatchStarted = true))
+                                withContext(NonCancellable) { save(startedTurn) }
+                                turn = startedTurn
+                                dispatchStarted = true
+                            }
+                        }) { progress ->
                             checkpointLock.withLock {
                                 turn = turn.updated(replyId, progress)
                                 if (!turn.running) {
@@ -354,7 +364,7 @@ internal class SendChatMessageUseCaseImpl(
                 val error = when {
                     !notDispatched -> "Результат отправки неизвестен"
                     failure is StudioRepositoryException -> "Не удалось сохранить черновик"
-                    failure is McpExecutableUnavailableException -> failure.message.orEmpty()
+                    failure is McpExecutableUnavailableException || failure is AttachmentTransferException -> failure.message.orEmpty()
                     else -> turnFailure?.message ?: "Не удалось открыть сессию движка"
                 }
                 finishTurn(turn.interrupted(error, ChatHistoryEntry.ReplyStatus.Failed, retryAllowed = notDispatched), save, update)
@@ -470,7 +480,8 @@ private fun ChatTurn.updated(replyId: String, progress: ChatEngineTurn): ChatTur
             }
             return interrupted(error, retryAllowed = true)
         }
-        ChatEngineTurn.Status.SendFailed -> return interrupted("Результат отправки неизвестен")
+        ChatEngineTurn.Status.SendFailed -> return if (user.dispatchStarted) interrupted("Результат отправки неизвестен")
+        else interrupted("Не удалось начать отправку", retryAllowed = true)
     }
     val assistant = ChatHistoryEntry.Reply(
         replyId, user.time, progress.text, user.id, progress.interim, status,

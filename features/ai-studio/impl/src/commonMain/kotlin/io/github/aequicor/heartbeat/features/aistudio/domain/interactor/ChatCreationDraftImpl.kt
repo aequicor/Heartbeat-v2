@@ -173,24 +173,23 @@ internal class ChatCreationDraftImpl(
             }
             val title = ChatPrompt.title(prompt, firstAttachmentName)
             check(applyToChat == null && !created && candidate == null)
-            if (accepted == null) {
-                val selection = checkNotNull(current.value.confirmed)
-                open(selection.engine, selection.configuration(), restore = true)
-            }
-            val session = checkNotNull(accepted)
-            val securityMode = ChatSecurityMode.reconcile(current.value.securityMode, session.settings.securityMode)
+            val session = accepted
+            val securityMode = if (session == null) current.value.securityMode
+            else ChatSecurityMode.reconcile(current.value.securityMode, session.settings.securityMode)
             current.value = current.value.copy(securityMode = securityMode)
             check(securityMode?.requiresUserChoice != true && current.value.securityModeError == null) { "Выберите режим агента" }
             val config = checkNotNull(current.value.confirmed).configuration().copy(securityMode = securityMode)
-            check(session.isAvailable && session.settings.model.matches(config.model) &&
-                session.settings.reasoning.matches(config.reasoning))
+            if (session != null) {
+                check(session.isAvailable && session.settings.model.matches(config.model) &&
+                    session.settings.reasoning.matches(config.reasoning))
+            }
             withContext(NonCancellable) {
                 val saved = repository.createSessionInActiveProject(
-                    projectId, title, Clock.System.now(), ChatConfiguration.Conversation(config, session.sessionId),
+                    projectId, title, Clock.System.now(), ChatConfiguration.Conversation(config, session?.sessionId),
                 ) ?: return@withContext SessionBootstrapResult.ProjectUnavailable
                 created = true
                 accepted = null // Transfer ownership only after the local transaction commits.
-                session.trackContextUsage(saved.session.id.value.toString())
+                session?.trackContextUsage(saved.session.id.value.toString())
                 SessionBootstrapResult.Created(saved.session, saved.project)
             }
         }.rethrowCancellation()

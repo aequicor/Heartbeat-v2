@@ -63,6 +63,13 @@ internal class StudioWorkspacePersistence(
     private val restoreLock = Mutex()
     private var recoveredWork = false
 
+    @Throwable(StudioRepositoryException::class, CancellationException::class)
+    override suspend fun sessionsWithPendingPrompts(): List<String> = withContext(ioDispatcher) {
+        workspaceOperation("Read pending prompt sessions") {
+            ChatQueries(connection.driver).sessionsWithPendingPrompts().executeAsList()
+        }
+    }
+
     private val queries get() = StudioWorkspaceQueries(connection.driver)
 
     @Throwable(StudioRepositoryException::class, CancellationException::class)

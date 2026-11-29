@@ -1,6 +1,6 @@
 @file:Suppress("MagicNumber")
 
-package io.github.aequicor.heartbeat.features.aistudio.presentation.mock
+package io.github.aequicor.heartbeat.features.aistudio.presentation.chat
 
 import kotlin.test.Test
 import kotlin.test.assertEquals

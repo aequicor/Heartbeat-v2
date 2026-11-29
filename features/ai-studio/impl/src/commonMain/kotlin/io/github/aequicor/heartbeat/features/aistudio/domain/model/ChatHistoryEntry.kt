@@ -41,6 +41,8 @@ internal data class ChatHistoryEntry(
         val revisionId: Long? = null,
         val sentAttachments: List<SentMessageAttachment> = emptyList(),
         val messageBody: ChatMessageBody? = null,
+        val dispatchStarted: Boolean = false,
+        val resumeQueuedSend: Boolean = false,
     ) : Message
 
     data class Reply(
@@ -130,6 +132,6 @@ internal data class ChatHistoryEntry(
     }
 }
 
-internal const val InterruptedSendError = "Отправка прервана при закрытии приложения"
+internal const val InterruptedSendError = "Результат отправки неизвестен"
 internal const val InterruptedReasoningTitle = "Размышления прерваны"
 internal const val InterruptedToolSummary = "Остановлено"

@@ -29,13 +29,14 @@ import io.github.aequicor.heartbeat.features.aistudio.domain.model.SessionBootst
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.SessionStatus
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.SessionId
 import io.github.aequicor.heartbeat.features.aistudio.domain.datasource.ProjectDataSource
-import io.github.aequicor.heartbeat.features.aistudio.presentation.DefaultAiStudioStore
-import io.github.aequicor.heartbeat.features.aistudio.presentation.TestPreferences
-import io.github.aequicor.heartbeat.features.aistudio.presentation.contract.AiStudioAction
-import io.github.aequicor.heartbeat.features.aistudio.presentation.contract.AiStudioScreenState.DeletionError
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.DefaultAiStudioStore
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.TestPreferences
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioAction
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.DeletionError
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.StandardTestDispatcher
 import okio.Path.Companion.toPath
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.test.Test
@@ -51,6 +52,14 @@ import kotlin.uuid.Uuid
 
 class StudioRepositoryIntegrationTest {
 
+    private suspend fun createLocalSession(
+        graph: StudioInteractorTestGraph, project: ProjectId, title: String, time: Instant = Clock.System.now(),
+    ): SessionBootstrapResult.Created {
+        val saved = checkNotNull(graph.repository.createSessionInActiveProject(project, title, time))
+        return SessionBootstrapResult.Created(saved.session, saved.project)
+    }
+
+
     @Test
     fun bootstrapPersistsTheDirectoryAndRejectsADuplicateName() = runTest {
         driver().use { driver ->
@@ -59,7 +68,7 @@ class StudioRepositoryIntegrationTest {
             val path = "/work/first-directory".toPath()
             val directory = ProjectDirectory.Local(path)
             val created = assertIs<ProjectCreationResult.Registered>(
-                graph.sessionBootstrap.registerProject(directory, "Alpha"),
+                graph.sessionBootstrap.registerProject(directory, "Alpha").getOrThrow(),
             )
 
             val project = created.project
@@ -67,7 +76,7 @@ class StudioRepositoryIntegrationTest {
             assertEquals(path, project.workingDirectory)
             assertEquals(listOf(), graph.catalog.listRootSessions(project.id, SessionStatus.ACTIVE).items)
 
-            val duplicate = graph.sessionBootstrap.registerProject(ProjectDirectory.Local("/other/Alpha".toPath()))
+            val duplicate = graph.sessionBootstrap.registerProject(ProjectDirectory.Local("/other/Alpha".toPath())).getOrThrow()
             assertEquals(ProjectCreationResult.NameConflict("Alpha"), duplicate)
             assertEquals(
                 listOf(project, Project.WithoutDirectory(isExpanded = true)),
@@ -79,7 +88,7 @@ class StudioRepositoryIntegrationTest {
             )
 
             val next = assertIs<SessionBootstrapResult.Created>(
-                graph.sessionBootstrap.createSession(project.id, "Continue"),
+                createLocalSession(graph, project.id, "Continue"),
             )
             assertEquals(project, next.project)
             assertEquals(project.id, next.session.projectId)
@@ -133,13 +142,13 @@ class StudioRepositoryIntegrationTest {
             assertEquals(ProjectId.Ungrouped, project.id)
             assertEquals("Без проекта", project.title)
             val first = assertIs<SessionBootstrapResult.Created>(
-                graph.sessionBootstrap.createSession(project.id, "First"),
+                createLocalSession(graph, project.id, "First"),
             )
             assertFailsWith<IllegalArgumentException> { graph.catalog.deleteProject(project) }
             assertFailsWith<IllegalArgumentException> { graph.catalog.renameProject(project, "Renamed") }
             assertFailsWith<IllegalArgumentException> { graph.catalog.setProjectArchived(project, isArchived = true) }
             val second = assertIs<SessionBootstrapResult.Created>(
-                graph.sessionBootstrap.createSession(project.id, "Second"),
+                createLocalSession(graph, project.id, "Second"),
             )
             assertEquals(project.id, graph.catalog.findSession(first.session.id)?.projectId)
             assertEquals(project.id, graph.catalog.findSession(second.session.id)?.projectId)
@@ -159,7 +168,7 @@ class StudioRepositoryIntegrationTest {
         driver().use { driver ->
             val graph = createGraphFactory<StudioInteractorTestGraph.Factory>().create(connection(driver))
             val project = assertIs<ProjectCreationResult.Registered>(
-                graph.sessionBootstrap.registerProject(ProjectDirectory.Local("/work/Alpha".toPath())),
+                graph.sessionBootstrap.registerProject(ProjectDirectory.Local("/work/Alpha".toPath())).getOrThrow(),
             ).project
             driver.execute(
                 null,
@@ -170,7 +179,7 @@ class StudioRepositoryIntegrationTest {
                 0,
             )
             assertFailsWith<StudioRepositoryException> {
-                graph.sessionBootstrap.createSession(project.id, "Start")
+                createLocalSession(graph, project.id, "Start")
             }
             assertEquals(project, graph.projectDataSource.findById(project.id))
             assertEquals(
@@ -269,11 +278,11 @@ class StudioRepositoryIntegrationTest {
                 override fun now() = time
             }
             val connection = connection(driver)
-            val dao = SqlDelightProjectDao(connection, clock)
+            val dao = SqlDelightProjectDao(connection, StandardTestDispatcher(testScheduler), clock)
             val projects = DefaultProjectDataSource(dao)
             val catalog = ProjectsSessionsInteractorImpl(
                 projects,
-                DefaultSessionsDataSource(SqlDelightSessionDao(connection)),
+                DefaultSessionsDataSource(SqlDelightSessionDao(connection, StandardTestDispatcher(testScheduler))),
                 SqlDelightProjectsSessionsSearchDataSource(connection),
             )
             val alpha = catalog.registerProjectFixture("/alpha", "Alpha")
@@ -331,7 +340,7 @@ class StudioRepositoryIntegrationTest {
             val connection = connection(driver)
             val graph = createGraphFactory<StudioInteractorTestGraph.Factory>().create(connection)
             val catalog = graph.catalog
-            val dao = SqlDelightSessionDao(connection)
+            val dao = SqlDelightSessionDao(connection, StandardTestDispatcher(testScheduler))
             val alpha = catalog.registerProjectFixture("/alpha", "Alpha")
             val beta = catalog.registerProjectFixture("/beta", "Beta")
             val root = graph.repository.createSession(alpha.id, "Title provided by caller", Start)
@@ -397,7 +406,6 @@ class StudioRepositoryIntegrationTest {
                 graph.catalog.createProject("/alpha".toPath(), name = "Alpha"),
             ).project
             val catalog = graph.catalog
-            val bootstrap = graph.sessionBootstrap
             val transaction = object : SuspendingTransacterImpl(driver) {}
             driver.execute(null, "CREATE TABLE test_first_message (session_id TEXT NOT NULL)", 0)
             var rolledBack: SessionId? = null
@@ -405,7 +413,7 @@ class StudioRepositoryIntegrationTest {
             assertFailsWith<IllegalStateException> {
                 transaction.transaction {
                     val session = assertIs<SessionBootstrapResult.Created>(
-                        bootstrap.createSession(project.id, "First", Start),
+                        createLocalSession(graph, project.id, "First", Start),
                     ).session
                     rolledBack = session.id
                     writeFirstMessage(driver, session.id)
@@ -417,7 +425,7 @@ class StudioRepositoryIntegrationTest {
 
             val committed = transaction.transactionWithResult {
                 val session = assertIs<SessionBootstrapResult.Created>(
-                    bootstrap.createSession(project.id, "First", Start),
+                    createLocalSession(graph, project.id, "First", Start),
                 ).session
                 writeFirstMessage(driver, session.id)
                 session
@@ -430,7 +438,7 @@ class StudioRepositoryIntegrationTest {
     @Test
     fun wrapsStorageFailuresAndPropagatesCancellation() = runTest {
         val failure = IllegalStateException("Database unavailable")
-        val project = SqlDelightProjectDao(unavailable(failure))
+        val project = SqlDelightProjectDao(unavailable(failure), StandardTestDispatcher(testScheduler))
         assertSame(failure, assertFailsWith<DaoException> { project.selectById(Uuid.random().toString()) }.cause)
         val repository: ProjectDataSource = DefaultProjectDataSource(project)
         assertSame(
@@ -440,7 +448,7 @@ class StudioRepositoryIntegrationTest {
             }.cause,
         )
         val cancelled = CancellationException("Cancelled")
-        val sessions = SqlDelightSessionDao(unavailable(cancelled))
+        val sessions = SqlDelightSessionDao(unavailable(cancelled), StandardTestDispatcher(testScheduler))
         assertSame(
             cancelled,
             assertFailsWith<CancellationException> {

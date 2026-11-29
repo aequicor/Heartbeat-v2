@@ -25,6 +25,7 @@ internal interface ChatEngineConversationDataSource {
     suspend fun send(
         text: String,
         snapshots: List<SentMessageAttachment>,
+        beforeDispatch: suspend () -> Unit = {},
         update: suspend (ChatEngineTurn) -> Unit,
     )
 

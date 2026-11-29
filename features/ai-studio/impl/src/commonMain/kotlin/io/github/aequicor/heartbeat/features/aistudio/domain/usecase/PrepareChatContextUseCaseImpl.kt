@@ -32,8 +32,8 @@ internal class PrepareChatContextUseCaseImpl(
             ?: throw ChatTurnException("Чат не найден или перемещён в архив")
         if (chat.contextStale) throw ChatTurnException("Контекст чата требует восстановления")
         val configuration = chat.configuration ?: throw ChatTurnException("Для чата не выбран движок")
-        val engineSessionId = chat.engineSessionId ?: throw ChatTurnException("Сессия движка недоступна")
         val directory = chatDirectory(sessionId, sessions, projects)
+        val engineSessionId = chat.engineSessionId ?: openEngineSession(sessionId, configuration.engineId, directory)
         val conversation = engines.resume(sessionId, configuration.engineId, engineSessionId, directory)
         val settings = conversation.settings
         val previous = ChatConfiguration(configuration.engineId, settings.model?.current, settings.reasoning?.current)
@@ -45,6 +45,21 @@ internal class PrepareChatContextUseCaseImpl(
         }
         conversation
     }.rethrowCancellation()
+
+    private suspend fun openEngineSession(chatId: String, engineId: String, directory: String?): String {
+        val projectId = sessions.findById(SessionId.parse(chatId))?.projectId
+            ?: throw ChatTurnException("Чат недоступен")
+        val opened = engines.open(projectId, engineId, directory)
+        return withContext(NonCancellable) {
+            var bound = false
+            try {
+                bound = engines.bind(chatId, opened)
+                if (bound) opened.sessionId else throw ChatTurnException("Сессия движка изменилась")
+            } finally {
+                if (!bound) opened.close()
+            }
+        }
+    }
 }
 
 internal suspend fun ChatEngineConversationDataSource.rollbackConfiguration(

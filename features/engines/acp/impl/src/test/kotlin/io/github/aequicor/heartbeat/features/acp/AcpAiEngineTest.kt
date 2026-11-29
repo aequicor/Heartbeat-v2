@@ -20,6 +20,7 @@ import io.github.aequicor.heartbeat.features.aiengine.api.session.ToolCallStatus
 import io.github.aequicor.heartbeat.features.acp.data.AcpSession
 import io.github.aequicor.heartbeat.features.acp.data.datasource.AcpAgentDataSource
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.future.await
@@ -46,6 +47,30 @@ internal class AcpAiEngineTest {
     }
 
     private val directory = Path.of("").toAbsolutePath()
+
+    @Test
+    fun promptWaitsForDurableDispatchBoundary() = withAgent { engine ->
+        val session = engine.getOrCreateSession(SessionConfig(directory.toString()))
+        val boundaryEntered = CompletableDeferred<Unit>()
+        val releaseBoundary = CompletableDeferred<Unit>()
+        session.dispatch(SessionEvent.SendPrompt("hello", beforeDispatch = {
+            boundaryEntered.complete(Unit)
+            releaseBoundary.await()
+        }))
+        boundaryEntered.await()
+        assertTrue(session.state.value.status !is SessionStatus.AwaitingPermission)
+        releaseBoundary.complete(Unit)
+        session.state.first { it.status is SessionStatus.AwaitingPermission }
+    }
+
+    @Test
+    fun failedDispatchBoundaryDoesNotSendPrompt() = withAgent { engine ->
+        val session = engine.getOrCreateSession(SessionConfig(directory.toString()))
+        session.dispatch(SessionEvent.SendPrompt("hello", beforeDispatch = { error("storage failure") }))
+        val failed = session.state.first { it.status is SessionStatus.Failed }
+        assertIs<SessionStatus.Failed>(failed.status)
+        assertTrue(failed.messages.items.none { it is SessionTimelineItem.ToolCall })
+    }
 
     @Test
     fun streamsTurnAndWaitsForAnExplicitPermissionAnswer() = withAgent { engine ->

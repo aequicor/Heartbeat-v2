@@ -169,6 +169,7 @@ public data class AiStudioScreenState(
         val picker: ChatEnginePickerState = ChatEnginePickerState(),
         val id: String = "",
         val attachments: List<File> = emptyList(),
+        val text: String = "",
     ) {
         public data class PendingProject(val workingDirectoryPath: String, val name: String)
 
@@ -477,6 +478,7 @@ public data class AiStudioScreenState(
         val retryAllowed: Boolean = true,
         @Transient val revisionId: Long? = null,
         @Transient val references: AuroraDraftReferences? = null,
+        @Transient val resumeQueuedSend: Boolean = false,
     ) : Message {
 
         @Transient

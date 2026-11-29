@@ -1,11 +1,11 @@
-package io.github.aequicor.heartbeat.features.aistudio.presentation
+package io.github.aequicor.heartbeat.features.aistudio.presentation.chat
 
-import io.github.aequicor.heartbeat.features.aistudio.presentation.contract.AiStudioScreenState.DetailFormat
-import io.github.aequicor.heartbeat.features.aistudio.presentation.contract.AiStudioScreenState.Reply
-import io.github.aequicor.heartbeat.features.aistudio.presentation.contract.AiStudioScreenState.ReplyBlock
-import io.github.aequicor.heartbeat.features.aistudio.presentation.mock.AuroraMock
-import io.github.aequicor.heartbeat.features.aistudio.presentation.mock.LargeMessageDemo
-import io.github.aequicor.heartbeat.features.aistudio.presentation.rich.ReplyMarkdownParser
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.DetailFormat
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.Reply
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ReplyBlock
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AuroraMock
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.LargeMessageDemo
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.ReplyMarkdownParser
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals

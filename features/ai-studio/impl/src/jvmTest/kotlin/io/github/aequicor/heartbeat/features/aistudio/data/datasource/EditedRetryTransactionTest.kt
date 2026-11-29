@@ -40,6 +40,88 @@ import kotlin.uuid.Uuid
 class EditedRetryTransactionTest {
 
     @Test
+    fun commitsAttachmentBeforeAgentSetupAndKeepsItAfterRejectedSend() = runTest {
+        JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).use { driver ->
+            HeartbeatDatabase.Schema.create(driver)
+            val db = HeartbeatDatabase(driver)
+            db.studioSessionQueries.insertSession("session", "00000000-0000-0000-0000-000000000000", "Chat", 0, 0, null)
+            val dao = ChatConversationDaoImpl(
+                object : DatabaseConnection { override val driver = driver },
+                StandardTestDispatcher(testScheduler), Mutex(), UntrackedChatDraftOwnership,
+            )
+            val chatId = db.chatQueries.chatForSession("session").executeAsOne()
+            val uri = "file:///file.txt"
+            db.chatQueries.insertAttachment("draft-file", "file.txt", "text/plain", 4, uri, null, "{}")
+            db.chatDraftQueries.insertDraft("session", "input-1", "first prompt")
+            db.chatDraftQueries.insertDraftFile("session", 0, "file", "draft-file", "resource")
+            val source = AttachmentFile("file", "file.txt", AttachmentLocation.Original(uri), null, "text/plain", 4)
+            val file = ChatAttachment("file", "file.txt", "Text", "", null, null, 4, source = source, mimeType = "text/plain")
+            val files = testProxy<ChatAttachmentDataSource> { method, _ ->
+                when (method) {
+                    "reference" -> uri
+                    "read" -> uri to "data".encodeToByteArray()
+                    else -> error("Unexpected attachment call: $method")
+                }
+            }
+            val updates = mutableListOf<ChatHistoryEntry.Delivery>()
+            val useCase = SendChatMessageUseCaseImpl(
+                ChatConversationDataSourceImpl(dao),
+                PrepareChatContextUseCase {
+                    assertEquals(listOf(ChatHistoryEntry.Delivery.Sending), updates)
+                    val queued = db.chatQueries.selectMessage(chatId, "message").executeAsOne()
+                    assertEquals("draft", queued.status)
+                    assertEquals("", db.chatDraftQueries.selectDraft("session").executeAsOne().body)
+                    Result.failure(io.github.aequicor.heartbeat.features.aistudio.domain.exception.AttachmentTransferException("Unsupported"))
+                },
+                files,
+                testProxy<ChatHistoryDataSource> { method, _ -> error("Unexpected history call: $method") },
+            )
+            val result = useCase("session", "message", "first prompt", listOf(file), "input-1", null, started = { true }) {
+                updates += it.user.delivery
+            }
+            assertNotNull(result.exceptionOrNull())
+            assertEquals(listOf(ChatHistoryEntry.Delivery.Sending, ChatHistoryEntry.Delivery.Failed), updates)
+            val failed = db.chatQueries.selectMessage(chatId, "message").executeAsOne()
+            val retry = assertNotNull(dao.reserveRetry("session", "message", failed.revision_id))
+            assertNull(dao.reserveRetry("session", "message", failed.revision_id))
+            val restored = retry.toDomain().message as ChatHistoryEntry.User
+            val snapshot = restored.sentAttachments.single() as SentMessageAttachment.Resource
+            assertEquals(SentMessageAttachment.Resource.Content.Text("data"), snapshot.content)
+        }
+    }
+
+    @Test
+    fun interruptedPromptBeforeDispatchCanBeRetried() = runTest {
+        JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).use { driver ->
+            HeartbeatDatabase.Schema.create(driver)
+            val db = HeartbeatDatabase(driver)
+            db.studioSessionQueries.insertSession("session", "00000000-0000-0000-0000-000000000000", "Chat", 0, 0, null)
+            val ownerId = Uuid.random()
+            val ownership = object : ChatDraftOwnership {
+                override fun claim(): Uuid = ownerId
+                override fun ended(owner: Uuid): Boolean = owner == ownerId
+            }
+            val dao = ChatConversationDaoImpl(
+                object : DatabaseConnection { override val driver = driver },
+                StandardTestDispatcher(testScheduler), Mutex(), ownership,
+            )
+            val sending = ChatHistoryEntry.User(
+                "message", "12:00", "text", null, emptyList(), ChatHistoryEntry.Delivery.Sending, null, false,
+                ChatHistoryEntry.Scenario.Standard, ChatHistoryEntry.Access.ReadOnly,
+            )
+            dao.save("session", listOf(sending.toTurnRecord()))
+            val chatId = db.chatQueries.chatForSession("session").executeAsOne()
+            db.chatQueries.recoverInterruptedDrafts(chatId, ownership, ChatInterruptionLabels("unknown", "stopped", "stopped"))
+            val recovered = db.chatQueries.selectMessage(chatId, "message").executeAsOne()
+            val header = kotlinx.serialization.json.Json.parseToJsonElement(recovered.presentation).jsonObject
+            assertEquals("error", recovered.status)
+            assertEquals("true", header.getValue("retryAllowed").jsonPrimitive.content)
+            assertEquals("true", header.getValue("resumeQueuedSend").jsonPrimitive.content)
+            assertNotNull(dao.reserveRetry("session", "message", recovered.revision_id))
+        }
+    }
+
+    @Test
     fun failedAttachmentUpdateRollsBackEditAndPreservesBothDrafts() = runTest {
         JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).use { driver ->
             HeartbeatDatabase.Schema.create(driver)
@@ -348,6 +430,14 @@ class EditedRetryTransactionTest {
             db.chatDraftQueries.insertEditDraft("session", "message", base, "edit", "edited", null, 0, 0, 1, 1)
             val sending = failed.copy(text = "edited", delivery = ChatHistoryEntry.Delivery.Sending)
             val committed = assertNotNull(dao.commitEditedRetry("session", sending.toTurnRecord(), "edit"))
+            val beforeDispatch = kotlinx.serialization.json.Json.parseToJsonElement(committed.header).jsonObject
+            assertEquals("false", beforeDispatch.getValue("dispatchStarted").jsonPrimitive.content)
+            val committedUser = committed.toDomain().message as ChatHistoryEntry.User
+            dao.save("session", listOf(committedUser.copy(dispatchStarted = true).toTurnRecord()))
+            val afterDispatch = kotlinx.serialization.json.Json.parseToJsonElement(
+                db.chatQueries.selectMessage(chatId, "message").executeAsOne().presentation,
+            ).jsonObject
+            assertEquals("true", afterDispatch.getValue("dispatchStarted").jsonPrimitive.content)
             db.chatQueries.recoverInterruptedDrafts(chatId, ownership, ChatInterruptionLabels("unknown", "stopped", "stopped"))
             val recovered = db.chatQueries.selectMessage(chatId, "message").executeAsOne()
             val header = kotlinx.serialization.json.Json.parseToJsonElement(recovered.presentation).jsonObject
@@ -356,6 +446,8 @@ class EditedRetryTransactionTest {
             assertEquals("Failed", header.getValue("delivery").jsonPrimitive.content)
             assertEquals("false", header.getValue("retryAllowed").jsonPrimitive.content)
             assertEquals("unknown", header.getValue("error").jsonPrimitive.content)
+            assertEquals("false", header.getValue("resumeQueuedSend").jsonPrimitive.content)
+            assertNull(dao.reserveRetry("session", "message", recovered.revision_id))
             assertNull(db.chatDraftQueries.selectEditDraft("session").executeAsOneOrNull())
             assertEquals("keep normal", db.chatDraftQueries.selectDraft("session").executeAsOne().body)
             assertNull(dao.commitEditedRetry("session", sending.toTurnRecord(), "edit"))

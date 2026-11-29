@@ -8,5 +8,5 @@ internal data class ChatConfigRecord(
 ) {
 
     @Serializable
-    data class Conversation(val configuration: ChatConfigRecord, val engineSessionId: String)
+    data class Conversation(val configuration: ChatConfigRecord, val engineSessionId: String?)
 }

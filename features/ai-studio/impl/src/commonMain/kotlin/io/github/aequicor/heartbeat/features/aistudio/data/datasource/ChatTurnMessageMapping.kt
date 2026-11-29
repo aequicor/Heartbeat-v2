@@ -32,6 +32,7 @@ internal fun ChatHistoryEntry.Message.toTurnRecord(): ChatTurnMessageRecord {
                 put("scenario", scenario.name)
                 put("access", access.name)
                 put("retryAllowed", retryAllowed)
+                put("dispatchStarted", dispatchStarted)
             }
             is ChatHistoryEntry.Reply -> {
                 put("status", status.name)

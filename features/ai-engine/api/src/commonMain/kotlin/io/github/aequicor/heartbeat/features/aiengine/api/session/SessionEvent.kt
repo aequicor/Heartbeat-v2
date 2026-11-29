@@ -7,6 +7,7 @@ public sealed interface SessionEvent {
         val attachments: List<String> = listOf(),
         val promptFiles: List<PromptFile> = listOf(),
         val validatedSettings: SessionSettings? = null,
+        val beforeDispatch: suspend () -> Unit = {},
     ) : SessionEvent
 
     public sealed interface PromptFile {

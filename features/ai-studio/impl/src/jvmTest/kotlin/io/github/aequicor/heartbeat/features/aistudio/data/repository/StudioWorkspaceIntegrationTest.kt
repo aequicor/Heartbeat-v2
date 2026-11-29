@@ -1,13 +1,32 @@
 package io.github.aequicor.heartbeat.features.aistudio.data.repository
 
+import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionMcpConnectionState
+import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionMcpServer
+import io.github.aequicor.heartbeat.features.aistudio.domain.interactor.SessionBootstrapInteractor
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
 import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import dev.zacsweers.metro.createGraphFactory
 import io.github.aequicor.heartbeat.core.database.DatabaseConnection
-import io.github.aequicor.heartbeat.core.preferences.api.PreferencesStoreFactory
-import io.github.aequicor.heartbeat.features.aistudio.di.DefaultAiStudioStoreFactory
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.Session as StoredSession
-import io.github.aequicor.heartbeat.features.aistudio.presentation.DefaultAiStudioStore
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.DefaultAiStudioStore
+import io.github.aequicor.heartbeat.features.aistudio.data.workspace.AiStudioAttachmentMigration
+import io.github.aequicor.heartbeat.features.aistudio.data.dao.ChatHistoryDaoImpl
+import io.github.aequicor.heartbeat.features.aistudio.data.dao.ChatConversationDaoImpl
+import io.github.aequicor.heartbeat.features.aistudio.data.dao.ChatDraftOwnership
+import io.github.aequicor.heartbeat.features.aistudio.data.datasource.toTurnRecord
+import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatHistoryEntry
+import io.github.aequicor.heartbeat.features.aistudio.domain.interactor.ChatTurnInteractor
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.ProjectComposerDraft
+import io.github.aequicor.heartbeat.features.aistudio.data.dao.UntrackedChatDraftOwnership
+import io.github.aequicor.heartbeat.features.aistudio.data.datasource.ChatAttachmentDataSourceImpl
+import io.github.aequicor.heartbeat.features.aistudio.data.datasource.ChatHistoryDataSourceImpl
+import io.github.aequicor.heartbeat.features.aistudio.domain.interactor.ChatHistoryInteractorImpl
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.StudioWorkspaceStorage
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.WorkspaceHistory
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import io.github.aequicor.heartbeat.features.aistudio.data.workspace.StudioWorkspacePersistence
 import io.github.aequicor.heartbeat.features.aistudio.db.HeartbeatDatabase
@@ -20,19 +39,19 @@ import io.github.aequicor.heartbeat.features.aistudio.domain.model.ProjectsSessi
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.SessionId
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.SessionStatus
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.SessionWorkState
-import io.github.aequicor.heartbeat.features.aistudio.presentation.TestPreferences
-import io.github.aequicor.heartbeat.features.aistudio.presentation.contract.AiStudioAction
-import io.github.aequicor.heartbeat.features.aistudio.presentation.contract.AiStudioScreenState
-import io.github.aequicor.heartbeat.features.aistudio.presentation.contract.AiStudioScreenState.Chat
-import io.github.aequicor.heartbeat.features.aistudio.presentation.contract.AiStudioScreenState.NavigationStatus
-import io.github.aequicor.heartbeat.features.aistudio.presentation.contract.AiStudioScreenState.SessionBootstrapState
-import io.github.aequicor.heartbeat.features.aistudio.presentation.contract.AiStudioStore
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.TestPreferences
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioAction
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.Chat
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.NavigationStatus
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.SessionBootstrapState
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioStore
 import io.github.aequicor.heartbeat.features.aistudio.presentation.contract.ProjectsSessionsAction.Panel
 import io.github.aequicor.heartbeat.features.aistudio.presentation.contract.ProjectsSessionsAction.Project as ProjectAction
 import io.github.aequicor.heartbeat.features.aistudio.presentation.contract.ProjectsSessionsAction.Session
 import io.github.aequicor.heartbeat.features.aistudio.presentation.projectssessions.ProjectsSessionsStoreImpl
-import io.github.aequicor.heartbeat.features.aistudio.presentation.state.AuroraChat
-import io.github.aequicor.heartbeat.features.aistudio.presentation.state.AuroraWorkspace
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AuroraChat
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AuroraWorkspace
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.CoroutineStart
@@ -56,19 +75,102 @@ import kotlin.uuid.Uuid
 class StudioWorkspaceIntegrationTest {
 
     @Test
+    fun startupRetriesOnlyThePromptThatDidNotCrossTheAcpBoundary() = runTest {
+        driver().use { driver ->
+            val connection = connection(driver)
+            val graph = graph(connection)
+            val oldOwner = Uuid.random()
+            val newOwner = Uuid.random()
+            val previousProcess = object : ChatDraftOwnership {
+                override fun claim() = oldOwner
+                override fun ended(owner: Uuid) = false
+            }
+            val restartedProcess = object : ChatDraftOwnership {
+                override fun claim() = newOwner
+                override fun ended(owner: Uuid) = owner == oldOwner
+            }
+            val storage = workspaceStorage(connection, restartedProcess)
+            storage.importEmptyWorkspace()
+            val safe = graph.repository.createSession(ProjectId.Ungrouped, "Safe").id.value.toString()
+            val uncertain = graph.repository.createSession(ProjectId.Ungrouped, "Uncertain").id.value.toString()
+            val queries = HeartbeatDatabase(driver).chatQueries
+            val oldDao = ChatConversationDaoImpl(connection, StandardTestDispatcher(testScheduler), Mutex(), previousProcess)
+            val queued = ChatHistoryEntry.User(
+                "queued", "12:00", "work", null, emptyList(), ChatHistoryEntry.Delivery.Sending, null, false,
+                ChatHistoryEntry.Scenario.Standard, ChatHistoryEntry.Access.Workspace,
+            )
+            oldDao.save(safe, listOf(queued.toTurnRecord()))
+            oldDao.save(uncertain, listOf(queued.copy(dispatchStarted = true).toTurnRecord()))
+            fun revision(id: String) = queries.selectMessage(queries.chatForSession(id).executeAsOne(), queued.id).executeAsOne()
+            val safeBefore = revision(safe).revision_id
+            val uncertainBefore = revision(uncertain).revision_id
+
+            store(TestPreferences(), graph, storage, graph.chatTurns)
+            runCurrent()
+
+            // The fixture has no connected agent. Only the safe prompt should acquire a new attempt.
+            assertTrue(revision(safe).revision_id != safeBefore)
+            assertEquals(uncertainBefore, revision(uncertain).revision_id)
+            assertEquals("error", revision(uncertain).status)
+        }
+    }
+
+    @Test
+    fun projectComposerRestoresTextAndAttachmentsAfterSwitchAndRestart() = runTest {
+        driver().use { driver ->
+            val connection = connection(driver)
+            val graph = graph(connection)
+            val storage = workspaceStorage(connection)
+            storage.importEmptyWorkspace()
+            val project = assertIs<ProjectCreationResult.Registered>(
+                graph.sessionBootstrap.registerProject(ProjectDirectory.Local("/work/Draft".toPath())).getOrThrow(),
+            ).project
+            val projectId = project.id.value.toString()
+            val preferences = TestPreferences()
+            val attachment = AiStudioScreenState.File(
+                "file", "image.png", "Image", "", managedCopyPath = "drafts/image.png", sourceSizeBytes = 128,
+            )
+            preferences.putString(
+                "project-composer:" + projectId,
+                Json.encodeToString(ProjectComposerDraft(
+                    "draft in project", listOf(attachment),
+                )),
+            )
+            val first = store(preferences, graph, storage)
+            runCurrent()
+            first.dispatch(AiStudioAction.CreateSessionInProject(projectId))
+            runCurrent()
+            val draft = assertNotNull(first.screenState.value.sessionBootstrap)
+            assertEquals(listOf(attachment), draft.attachments)
+            first.dispatch(AiStudioAction.EditDraft(draft.id, "updated in project"))
+            first.dispatch(AiStudioAction.CreateSessionWithoutProject)
+            runCurrent()
+            assertEquals("", first.screenState.value.sessionBootstrap?.text)
+
+            val restarted = store(preferences, graph, storage)
+            runCurrent()
+            restarted.dispatch(AiStudioAction.CreateSessionInProject(projectId))
+            runCurrent()
+            val restored = assertNotNull(restarted.screenState.value.sessionBootstrap)
+            assertEquals("updated in project", restored.text)
+            assertEquals(listOf(attachment), restored.attachments)
+        }
+    }
+
+
+    @Test
     fun importsPreferencesOnceAndKeepsTheSelectedHistoryAndDraft() = runTest {
         driver().use { driver ->
             val connection = connection(driver)
             val graph = graph(connection)
-            val storage = StudioWorkspacePersistence(connection)
+            val storage = workspaceStorage(connection)
             val legacy = legacyWorkspace()
             val preferences = TestPreferences(Json.encodeToString(legacy))
             val store = store(preferences, graph, storage)
             runCurrent()
 
             val id = store.screenState.value.navigation.single { it.selected }.id
-            assertNull(store.screenState.value.chat)
-            openChat(store, id)
+            assertEquals(id, store.screenState.value.chat?.id)
             assertTrue(id != legacy.selectedId)
             assertEquals("saved draft", store.draft.value.text)
             assertEquals("saved message", (store.screenState.value.messages.first() as AiStudioScreenState.User).text)
@@ -96,8 +198,8 @@ class StudioWorkspaceIntegrationTest {
         driver().use { driver ->
             val connection = connection(driver)
             val graph = graph(connection)
-            graph.sessionBootstrap.registerProject(ProjectDirectory.Local("/work/Alpha".toPath()))
-            val storage = StudioWorkspacePersistence(connection)
+            graph.sessionBootstrap.registerProject(ProjectDirectory.Local("/work/Alpha".toPath())).getOrThrow()
+            val storage = workspaceStorage(connection)
             storage.importEmptyWorkspace()
             val store = store(TestPreferences(), graph, storage)
             runCurrent()
@@ -106,17 +208,12 @@ class StudioWorkspaceIntegrationTest {
             store.dispatch(AiStudioAction.NewChat)
             runCurrent()
 
-            val id = store.screenState.value.navigation.single { it.selected }.id
             assertNull(store.screenState.value.chat)
-            openChat(store, id)
+            submitBootstrap(store, "First prompt")
             val chat = assertNotNull(store.screenState.value.chat)
             val sessionId = SessionId.parse(chat.id)
             assertEquals(ProjectId.Ungrouped.value.toString(), chat.projectId)
             assertEquals(ProjectId.Ungrouped, graph.catalog.findSession(sessionId)?.projectId)
-
-            store.dispatch(AiStudioAction.EditDraft(chat.id, "First prompt"))
-            store.dispatch(AiStudioAction.Send)
-            runCurrent()
 
             assertEquals("First prompt", graph.catalog.findSession(sessionId)?.title)
         }
@@ -130,7 +227,7 @@ class StudioWorkspaceIntegrationTest {
             repeat(6) {
                 graph.repository.createSession(ProjectId.Ungrouped, "Session $it", Instant.DISTANT_PAST)
             }
-            val storage = StudioWorkspacePersistence(connection)
+            val storage = workspaceStorage(connection)
             storage.importEmptyWorkspace()
             val store = createStore(graph, storage)
             val projectsSessions = assertNotNull(store.projectsSessionsStore)
@@ -144,8 +241,9 @@ class StudioWorkspaceIntegrationTest {
             store.dispatch(AiStudioAction.NewChat)
             runCurrent()
 
+            assertNotNull(store.screenState.value.sessionBootstrap)
+            submitBootstrap(store, "Newest session")
             val state = store.screenState.value
-            assertNull(state.chat)
             val created = state.navigation.single { it.selected }
             val rows = state.navigation.filter { it.kind == AiStudioScreenState.NavigationKind.Chat }
             assertEquals(listOf(created.id) + before.map { it.id }, rows.map { it.id })
@@ -178,13 +276,14 @@ class StudioWorkspaceIntegrationTest {
         driver().use { driver ->
             val connection = connection(driver)
             val graph = graph(connection)
-            val storage = StudioWorkspacePersistence(connection)
+            val storage = workspaceStorage(connection)
             storage.importEmptyWorkspace()
             val store = store(TestPreferences(), graph, storage)
             runCurrent()
 
             store.dispatch(AiStudioAction.NewChat)
             runCurrent()
+            submitBootstrap(store, "Archive me")
             val selected = store.screenState.value.navigation.single { it.selected }
 
             store.dispatch(AiStudioAction.ArchiveChat(selected.id))
@@ -202,7 +301,7 @@ class StudioWorkspaceIntegrationTest {
             val graph = graph(connection)
             val legacy = legacyWorkspace(project = "Без проекта")
             val store = store(
-                TestPreferences(Json.encodeToString(legacy)), graph, StudioWorkspacePersistence(connection),
+                TestPreferences(Json.encodeToString(legacy)), graph, workspaceStorage(connection),
             )
             runCurrent()
             val imported = graph.catalog.listRootSessions(ProjectId.Ungrouped, SessionStatus.ACTIVE).items.single()
@@ -212,7 +311,7 @@ class StudioWorkspaceIntegrationTest {
             assertEquals(ungrouped, graph.catalog.listProjects(ProjectStatus.ACTIVE).items.single())
             assertEquals(ungrouped, graph.projectDataSource.findById(ProjectId.Ungrouped))
 
-            graph.sessionBootstrap.registerProject(ProjectDirectory.Local("/work/Без проекта".toPath()))
+            graph.sessionBootstrap.registerProject(ProjectDirectory.Local("/work/Без проекта".toPath())).getOrThrow()
             store.dispatch(AiStudioAction.CreateSessionWithoutProject)
             runCurrent()
             val target = assertNotNull(store.screenState.value.sessionBootstrap).project
@@ -234,7 +333,7 @@ class StudioWorkspaceIntegrationTest {
         driver().use { driver ->
             val connection = connection(driver)
             val graph = graph(connection)
-            val storage = StudioWorkspacePersistence(connection)
+            val storage = workspaceStorage(connection)
             storage.importEmptyWorkspace()
             val originalProject = assertIs<ProjectCreationResult.Registered>(
                 graph.catalog.createProject("/work/Original".toPath()),
@@ -290,7 +389,7 @@ class StudioWorkspaceIntegrationTest {
         driver().use { driver ->
             val connection = connection(driver)
             val graph = graph(connection)
-            val storage = StudioWorkspacePersistence(connection)
+            val storage = workspaceStorage(connection)
             val original = Json.encodeToString(legacyWorkspace())
             val preferences = TestPreferences(original)
             driver.execute(
@@ -328,7 +427,7 @@ class StudioWorkspaceIntegrationTest {
         driver().use { driver ->
             val connection = connection(driver)
             val graph = graph(connection)
-            val storage = StudioWorkspacePersistence(connection)
+            val storage = workspaceStorage(connection)
             storage.importEmptyWorkspace()
             val root = seedPagedProjects(graph)
             val id = root.projectId.value.toString()
@@ -397,7 +496,7 @@ class StudioWorkspaceIntegrationTest {
         driver().use { driver ->
             val connection = connection(driver)
             val graph = graph(connection)
-            val storage = StudioWorkspacePersistence(connection)
+            val storage = workspaceStorage(connection)
             storage.importEmptyWorkspace()
             val project = assertIs<ProjectCreationResult.Registered>(
                 graph.catalog.createProject("/research".toPath(), name = "Research"),
@@ -459,7 +558,7 @@ class StudioWorkspaceIntegrationTest {
         driver().use { driver ->
             val connection = connection(driver)
             val graph = graph(connection)
-            val storage = StudioWorkspacePersistence(connection)
+            val storage = workspaceStorage(connection)
             storage.importEmptyWorkspace()
             val waiting = graph.repository.createSession(ProjectId.Ungrouped, "Waiting result")
             val interrupted = graph.repository.createSession(ProjectId.Ungrouped, "Interrupted work")
@@ -484,7 +583,7 @@ class StudioWorkspaceIntegrationTest {
             assertEquals(SessionWorkState.Working, graph.catalog.findSession(interrupted.id)?.workState)
             graph.catalog.setSessionArchived(interrupted, isArchived = true, changedAt = Instant.DISTANT_PAST)
 
-            val store = createStore(graph, StudioWorkspacePersistence(connection))
+            val store = createStore(graph, workspaceStorage(connection))
             val projectsSessions = assertNotNull(store.projectsSessionsStore)
             runCurrent()
             assertEquals(
@@ -495,15 +594,9 @@ class StudioWorkspaceIntegrationTest {
             assertEquals(SessionStatus.ARCHIVED, graph.catalog.findSession(interrupted.id)?.status)
 
             val otherId = other.id.value.toString()
-            projectsSessions.dispatch(Session.Select(otherId)).getOrThrow()
-            runCurrent()
+            openChat(store, otherId)
+            assertEquals(otherId, store.screenState.value.chat?.id)
             assertEquals(otherId, store.screenState.value.navigation.single { it.selected }.id)
-
-            projectsSessions.dispatch(Session.Select(waitingId)).getOrThrow()
-            runCurrent()
-            assertEquals(waitingId, store.screenState.value.navigation.single { it.selected }.id)
-            assertNull(store.screenState.value.chat)
-            assertTrue(store.screenState.value.messages.isEmpty())
             assertEquals(SessionWorkState.Waiting, graph.catalog.findSession(waiting.id)?.workState)
 
             openChat(store, waitingId)
@@ -591,7 +684,7 @@ class StudioWorkspaceIntegrationTest {
             assertNotNull(before.nextCursor)
 
             val project = assertIs<ProjectCreationResult.Registered>(
-                graph.sessionBootstrap.registerProject(ProjectDirectory.Local("/work/Alpha".toPath())),
+                graph.sessionBootstrap.registerProject(ProjectDirectory.Local("/work/Alpha".toPath())).getOrThrow(),
             ).project
             runCurrent()
             assertTrue(store.state.value.projects.any { it.id == "project:${project.id.value}" })
@@ -606,9 +699,52 @@ class StudioWorkspaceIntegrationTest {
 
             store.dispatch(Panel.Search("Beta"))
             assertTrue(store.state.value.projects.isEmpty())
-            graph.sessionBootstrap.registerProject(ProjectDirectory.Local("/work/Beta".toPath()))
+            graph.sessionBootstrap.registerProject(ProjectDirectory.Local("/work/Beta".toPath())).getOrThrow()
             runCurrent()
             assertEquals(listOf("Beta"), store.state.value.projects.map { it.name })
+        }
+    }
+
+    @Test
+    fun bootstrappedChatKeepsConfiguredMcpUntilAcpPublishesItsOwnList() = runTest {
+        driver().use { driver ->
+            val connection = connection(driver)
+            val graph = graph(connection)
+            val storage = workspaceStorage(connection)
+            storage.importEmptyWorkspace()
+            val configured = MutableStateFlow(SessionMcpServer("catalog", "Catalog", SessionMcpConnectionState.Disconnected))
+            val runtime = MutableStateFlow<Map<String, List<SessionMcpServer>>>(emptyMap())
+            val bootstrap = object : SessionBootstrapInteractor by graph.sessionBootstrap {
+                override val mcpServers = runtime
+                override val configuredMcpChanges = configured.map { Unit }
+                override suspend fun configuredMcpServers(engineId: String) = Result.success(listOf(configured.value))
+            }
+            val store = store(TestPreferences(), graph, storage, sessionBootstrap = bootstrap)
+            runCurrent()
+            val draftId = assertNotNull(store.screenState.value.sessionBootstrap).id
+            assertEquals(AiStudioScreenState.McpServer.Status.Disconnected, store.screenState.value.bootstrapMcpServers.single().status)
+
+            configured.value = configured.value.copy(connection = SessionMcpConnectionState.Connected)
+            runCurrent()
+            val expected = listOf(AiStudioScreenState.McpServer("Catalog", AiStudioScreenState.McpServer.Status.Connected))
+            assertEquals(draftId, store.screenState.value.sessionBootstrap?.id)
+            assertEquals(expected, store.screenState.value.bootstrapMcpServers)
+
+            submitBootstrap(store, "MCP handoff")
+            val id = assertNotNull(store.screenState.value.chat).id
+            assertNull(store.screenState.value.sessionBootstrap)
+            assertEquals(expected, store.screenState.value.mcpServers)
+
+            runtime.value = mapOf(id to emptyList())
+            runCurrent()
+            assertTrue(store.screenState.value.mcpServers.isEmpty())
+
+            runtime.value = mapOf(id to listOf(configured.value))
+            runCurrent()
+            assertEquals(AiStudioScreenState.McpServer.Status.Connected, store.screenState.value.mcpServers.single().status)
+            runtime.value = emptyMap()
+            runCurrent()
+            assertTrue(store.screenState.value.mcpServers.isEmpty())
         }
     }
 
@@ -617,7 +753,7 @@ class StudioWorkspaceIntegrationTest {
         driver().use { driver ->
             val connection = connection(driver)
             val graph = graph(connection)
-            val storage = StudioWorkspacePersistence(connection)
+            val storage = workspaceStorage(connection)
             storage.importEmptyWorkspace()
             val panel = createStore(graph, storage)
             val bootstrap = store(TestPreferences(), graph, storage)
@@ -659,9 +795,9 @@ class StudioWorkspaceIntegrationTest {
         driver().use { driver ->
             val connection = connection(driver)
             val graph = graph(connection)
-            val storage = StudioWorkspacePersistence(connection)
+            val storage = workspaceStorage(connection)
             storage.importEmptyWorkspace()
-            graph.sessionBootstrap.registerProject(ProjectDirectory.Local("/original/Alpha".toPath()))
+            graph.sessionBootstrap.registerProject(ProjectDirectory.Local("/original/Alpha".toPath())).getOrThrow()
             val store = store(TestPreferences(), graph, storage)
             val directory = "/work/Alpha"
             store.dispatch(AiStudioAction.CreateSessionWithoutProject)
@@ -703,26 +839,44 @@ private suspend fun seedPagedProjects(graph: StudioInteractorTestGraph): StoredS
     return root
 }
 
+@OptIn(ExperimentalCoroutinesApi::class)
+private fun TestScope.submitBootstrap(store: AiStudioStore, text: String) {
+    val bootstrap = assertNotNull(store.screenState.value.sessionBootstrap)
+    store.dispatch(AiStudioAction.SubmitSessionBootstrap(bootstrap.project, text))
+    runCurrent()
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
 private fun TestScope.openChat(store: AiStudioStore, id: String) {
     store.dispatch(AiStudioAction.OpenChat(id))
     runCurrent()
 }
 
-private fun TestScope.createStore(graph: StudioInteractorTestGraph, storage: StudioWorkspacePersistence) =
-    DefaultAiStudioStoreFactory(
-        object : PreferencesStoreFactory {
-            override fun forNamespace(namespace: String) = TestPreferences()
-        },
-        graph.catalog,
-        graph.observeProjectsSessions,
-        graph.sessionBootstrap,
-        storage,
-    ).create(backgroundScope)
+private fun TestScope.workspaceStorage(
+    connection: DatabaseConnection,
+    ownership: ChatDraftOwnership = UntrackedChatDraftOwnership,
+): StudioWorkspaceStorage {
+    HeartbeatDatabase(connection.driver).chatQueries.rememberChatConfiguration("fixture-acp", null, null)
+    val dispatcher = StandardTestDispatcher(testScheduler)
+    val writeLock = Mutex()
+    val directory = System.getProperty("java.io.tmpdir")
+    val metadata = StudioWorkspacePersistence(
+        connection, dispatcher, writeLock, ownership, AiStudioAttachmentMigration(directory),
+    )
+    val dao = ChatHistoryDaoImpl(connection, dispatcher, writeLock, ownership)
+    val files = ChatAttachmentDataSourceImpl(directory, dispatcher)
+    return WorkspaceHistory(metadata, ChatHistoryInteractorImpl(ChatHistoryDataSourceImpl(dao, files)), dispatcher)
+}
+
+private fun TestScope.createStore(graph: StudioInteractorTestGraph, storage: StudioWorkspaceStorage) =
+    store(TestPreferences(), graph, storage)
 
 private fun TestScope.store(
     preferences: TestPreferences,
     graph: StudioInteractorTestGraph,
-    storage: StudioWorkspacePersistence,
+    storage: StudioWorkspaceStorage,
+    turns: ChatTurnInteractor? = null,
+    sessionBootstrap: SessionBootstrapInteractor = graph.sessionBootstrap,
 ): DefaultAiStudioStore =
     DefaultAiStudioStore(
         preferences,
@@ -730,7 +884,9 @@ private fun TestScope.store(
         graph.catalog,
         storage,
         graph.observeProjectsSessions(),
-        graph.sessionBootstrap,
+        sessionBootstrap,
+        StandardTestDispatcher(testScheduler),
+        turnInteractor = turns,
     )
 
 private fun driver() = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).also {
@@ -744,7 +900,7 @@ private fun connection(driver: SqlDriver) = object : DatabaseConnection {
 private fun graph(connection: DatabaseConnection) =
     createGraphFactory<StudioInteractorTestGraph.Factory>().create(connection)
 
-private suspend fun StudioWorkspacePersistence.importEmptyWorkspace() {
+private suspend fun StudioWorkspaceStorage.importEmptyWorkspace() {
     restore { AuroraWorkspace("", listOf()) }
 }
 

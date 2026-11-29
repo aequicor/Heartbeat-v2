@@ -10,6 +10,9 @@ import kotlin.coroutines.cancellation.CancellationException
 
 internal interface StudioWorkspaceMetadata {
 
+    @Throwable(StudioRepositoryException::class, CancellationException::class)
+    suspend fun sessionsWithPendingPrompts(): List<String> = emptyList()
+
     fun observeSecurityMode(sessionId: String): Flow<AiStudioScreenState.SecurityMode?>
 
     fun observeContextUsage(sessionId: String): Flow<ContextUsage?>

@@ -46,6 +46,8 @@ internal fun ChatEntryRecord.toDomain(keepAttachmentReference: Boolean = false):
             revisionId = revision,
             sentAttachments = roots.toDeliverySnapshots(),
             messageBody = decodeChatMessageBody(text(ChatMessageBodyPart)),
+            dispatchStarted = meta["dispatchStarted"]?.jsonPrimitive?.boolean ?: true,
+            resumeQueuedSend = meta["resumeQueuedSend"] == JsonPrimitive(true),
         )
         "assistant" -> {
             val status = meta.enumOrNull<ChatHistoryEntry.ReplyStatus>("status") ?: ChatHistoryEntry.ReplyStatus.Working

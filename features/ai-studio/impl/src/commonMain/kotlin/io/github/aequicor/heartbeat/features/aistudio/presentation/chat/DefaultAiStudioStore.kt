@@ -70,6 +70,7 @@ import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -84,10 +85,11 @@ import kotlin.Throws as Throwable
 import io.github.aequicor.heartbeat.features.aistudio.presentation.contract.ProjectsSessionsAction.Panel as PanelAction
 import io.github.aequicor.heartbeat.features.aistudio.presentation.contract.ProjectsSessionsAction.Project as ProjectAction
 import io.github.aequicor.heartbeat.features.aistudio.presentation.contract.ProjectsSessionsAction.Session as SessionAction
+import kotlinx.serialization.json.Json
 
 /** Workspace commands and mock events are serialized on the component's background scope. */
 internal class DefaultAiStudioStore(
-    preferences: PreferencesStore,
+    private val preferences: PreferencesStore,
     private val scope: CoroutineScope,
     private val catalog: ProjectsSessionsInteractor? = null,
     private val persistence: StudioWorkspaceStorage? = null,
@@ -234,6 +236,7 @@ internal class DefaultAiStudioStore(
                 )
             }
             restoreInitialSession()
+            restoreBackgroundQueue()
             launch {
                 projectsSessionsStore?.state?.collect { state ->
                     enqueue {
@@ -244,7 +247,12 @@ internal class DefaultAiStudioStore(
             }
             for (command in commands) {
                 try {
+                    val before = screen.value.sessionBootstrap
                     command()
+                    val after = screen.value.sessionBootstrap
+                    if (after != null && (after.text != before?.text || after.attachments != before.attachments)) {
+                        updateProjectDraftStorage { saveProjectDraft(after) }
+                    }
                 } catch (_: StudioRepositoryException) {
                     reportStorageError()
                 }
@@ -292,7 +300,7 @@ internal class DefaultAiStudioStore(
             is AiStudioAction.MessageReference.DeleteQuote -> action.chatId
             else -> null
         }
-        if (editedChat != null && editedChat in state.submittingDrafts) return
+        if (remoteTurns != null && editedChat != null && editedChat in state.submittingDrafts) return
         if ((state.subagentConversation != null || state.chat?.mockSubagent == true) && state.sessionBootstrap == null) {
             when (action) {
                 is AiStudioAction.EditDraft, is AiStudioAction.SelectDraftText, AiStudioAction.Send, is AiStudioAction.SendChatDraft,
@@ -303,6 +311,13 @@ internal class DefaultAiStudioStore(
         }
         when (action) {
             is AiStudioAction.EditDraft -> {
+                if (state.sessionBootstrap?.id == action.chatId) {
+                    enqueue {
+                        val bootstrap = screen.value.sessionBootstrap?.takeIf { it.id == action.chatId } ?: return@enqueue
+                        screen.update { it.copy(sessionBootstrap = bootstrap.copy(text = action.text)) }
+                    }
+                    return
+                }
                 // Keep text feedback immediate. Only a small editor snapshot is touched on this path.
                 editReferenceDraft(action.chatId) {
                     if (it.references == null) it.copy(text = action.text)
@@ -378,7 +393,7 @@ internal class DefaultAiStudioStore(
             AiStudioAction.DismissSessionBootstrap -> {
                 val state = screen.value
                 state.sessionBootstrap?.let { draft ->
-                    (draft.attachments + state.pendingAttachments[draft.id].orEmpty()).forEach(::discardAttachmentCopy)
+                    state.pendingAttachments[draft.id].orEmpty().forEach(::discardAttachmentCopy)
                 }
                 enginePicker?.close()
                 screen.update(::withoutSessionBootstrap)
@@ -389,18 +404,13 @@ internal class DefaultAiStudioStore(
                 updateBootstrapProject(screen, sessionBootstrap, defaultDispatcher, action)
                 val bootstrap = screen.value.sessionBootstrap
                 if (bootstrap != null && bootstrap.project != project) {
-                    screen.update { state ->
-                        state.copy(
-                            sessionBootstrap = state.sessionBootstrap?.copy(
-                                attachments = bootstrap.attachments.filter { it.catalogSnapshotId == null },
-                            ),
-                            promptReferences = null,
-                        )
-                    }
-                    enginePicker?.start(bootstrap) { picker ->
+                    val saved = loadProjectDraft(bootstrap.project)
+                    val target = bootstrap.copy(id = nextId(), text = saved.text, attachments = saved.attachments)
+                    publishBootstrap(target)
+                    enginePicker?.start(target) { picker ->
                         screen.update { state ->
                             val current = state.sessionBootstrap
-                            if (current?.id == bootstrap.id && current.project == bootstrap.project) {
+                            if (current?.id == target.id && current.project == target.project) {
                                 state.copy(sessionBootstrap = current.copy(picker = picker))
                             } else state
                         }
@@ -544,6 +554,19 @@ internal class DefaultAiStudioStore(
         }
     }
 
+    private suspend fun restoreBackgroundQueue() {
+        val storage = persistence ?: return
+        if (remoteTurns == null) return
+        val ids = screen.readStored { storage.sessionsWithPendingPrompts() } ?: return
+        for (id in ids) {
+            if (id == workspace.selectedId) continue
+            val entry = workspace.chats.firstOrNull { it.summary.id == id } ?: continue
+            val loaded = screen.readStored { storage.load(entry) } ?: continue
+            updateChat(id) { loaded }
+            resumeQueuedSend(loaded)
+        }
+    }
+
     private suspend fun openChat(id: String, acknowledgeResult: Boolean = true) {
         if (enginePicker?.isApplyingToChat == true) return
         val currentDraft = editor.value
@@ -572,6 +595,7 @@ internal class DefaultAiStudioStore(
             showChat(target)
         }
         observeSubagentHistory(id)
+        resumeQueuedSend(target)
     }
 
     private suspend fun loadOlderMessages() {
@@ -692,11 +716,44 @@ internal class DefaultAiStudioStore(
     private suspend fun showSessionBootstrap(project: SessionBootstrapState.Project, title: String? = null) {
         if (enginePicker?.isApplyingToChat == true) return
         projectsSessionsStore?.dispatch(PanelAction.CollapsePanel)?.getOrThrow()
-        val bootstrap = SessionBootstrapState(project, projectTitle = title, id = nextId())
-        val picker = enginePicker
-        if (picker == null) publishBootstrap(bootstrap)
-        else picker.start(bootstrap) { publishBootstrap(bootstrap.copy(picker = it)) }
+        val saved = loadProjectDraft(project)
+        val bootstrap = SessionBootstrapState(
+            project, projectTitle = title, id = nextId(), attachments = saved.attachments, text = saved.text,
+        )
+        publishBootstrap(bootstrap)
+        enginePicker?.start(bootstrap) { publishBootstrap(bootstrap.copy(picker = it)) }
     }
+
+    private suspend fun loadProjectDraft(project: SessionBootstrapState.Project): ProjectComposerDraft =
+        updateProjectDraftStorage {
+            val saved = preferences.observeString(projectDraftKey(project)).first()
+            val draft = if (saved.isEmpty()) ProjectComposerDraft() else Json.decodeFromString<ProjectComposerDraft>(saved)
+            draft.copy(attachments = draft.attachments.map {
+                it.copy(catalogSnapshotId = draft.catalogSnapshotIds[it.id])
+            })
+        } ?: ProjectComposerDraft()
+
+    private suspend fun <T> updateProjectDraftStorage(operation: suspend () -> T): T? = try {
+        operation()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        reportStorageError()
+        null
+    }
+
+    private suspend fun saveProjectDraft(bootstrap: SessionBootstrapState) {
+        preferences.putString(
+            projectDraftKey(bootstrap.project),
+            Json.encodeToString(ProjectComposerDraft(
+                bootstrap.text, bootstrap.attachments,
+                bootstrap.attachments.mapNotNull { file -> file.catalogSnapshotId?.let { file.id to it } }.toMap(),
+            )),
+        )
+    }
+
+    private fun projectDraftKey(project: SessionBootstrapState.Project): String =
+        "project-composer:" + ((project as? SessionBootstrapState.Project.Existing)?.id ?: ProjectId.Ungrouped.value)
 
     private fun publishBootstrap(bootstrap: SessionBootstrapState) {
         subagentHistoryJob?.cancel()
@@ -704,7 +761,7 @@ internal class DefaultAiStudioStore(
             val existing = current.sessionBootstrap
             val next = if (existing?.id == bootstrap.id) current else withoutSessionBootstrap(current)
             val updatedBootstrap = if (existing?.id == bootstrap.id) {
-                bootstrap.copy(attachments = existing.attachments)
+                existing.copy(picker = bootstrap.picker)
             } else bootstrap
             withProjectsSessions(next.copy(
                 loading = false, sessionBootstrap = updatedBootstrap, filesVisible = false, viewer = null, referenceJump = null,
@@ -791,10 +848,11 @@ internal class DefaultAiStudioStore(
             if (placedPending != null) updateUncommitted(id, placedPending)
             editor.update { if (it.chatId == id) it.copy(text = prompt) else it }
             screen.update { state -> if (state.chat?.id == id) state.copy(attachments = placed) else state }
-            if ((moved.isNotEmpty() || placed.any { it.catalogSnapshotId != null }) &&
-                snapshots.saveNow(workspace).isSuccess
-            ) {
-                moved.forEach { (before, _) -> discardAttachmentCopy(before) }
+            if (snapshots.saveNow(workspace).isSuccess) {
+                updateProjectDraftStorage {
+                    preferences.remove(projectDraftKey(action.project))
+                    moved.forEach { (before, _) -> discardAttachmentCopy(before) }
+                }
             }
             if (remote != null && placedPending != null) send(editor.value, placedPending.id)
         } catch (cancelled: CancellationException) {
@@ -976,7 +1034,7 @@ internal class DefaultAiStudioStore(
     private fun importAttachments(id: String, origin: AiStudioAction.ImportAttachments.Origin, source: AttachmentImportSource) {
         val useCase = importAttachment ?: return
         if (!hasAttachmentDraft(id) || hasPendingAttachmentWork(id)) return
-        val copyTarget = if (origin == AiStudioAction.ImportAttachments.Origin.File) null else clipboardTarget(
+        val copyTarget = draftCopyTarget(
             id, generatedImage = origin == AiStudioAction.ImportAttachments.Origin.ClipboardImage,
         )
         screen.update {
@@ -1009,7 +1067,7 @@ internal class DefaultAiStudioStore(
         }
     }
 
-    private fun clipboardTarget(draftId: String, generatedImage: Boolean): AttachmentCopyTarget {
+    private fun draftCopyTarget(draftId: String, generatedImage: Boolean): AttachmentCopyTarget {
         val bootstrap = screen.value.sessionBootstrap?.takeIf { it.id == draftId }
         val projectId = if (bootstrap != null) {
             (bootstrap.project as? SessionBootstrapState.Project.Existing)?.id
@@ -1088,7 +1146,7 @@ internal class DefaultAiStudioStore(
     ): File? {
         val useCase = importAttachment ?: return null
         if (file.image == null) return null
-        val target = clipboardTarget(scopeId, generatedImage = true)
+        val target = draftCopyTarget(scopeId, generatedImage = true)
         var copy: File? = null
         try {
             source.withReferences { references ->
@@ -1656,7 +1714,8 @@ internal class DefaultAiStudioStore(
         val pending = uncommitted(chatId).firstOrNull { it.id == messageId } ?: return
         editor.compareAndSet(draft, Draft(chatId))
         updateChat(chatId) { it.editDraft(text = "", files = emptyList(), body = null).copy(summary = summary) }
-        newTurn(pending).sendPrompt()
+        val submitted = pending.copy(files = chat.attachments, scenario = summary.scenario, access = summary.access)
+        newTurn(submitted).sendPrompt()
         dropUncommitted(chatId, messageId)
         finishDraftSubmission(chatId)
     }
@@ -1789,16 +1848,22 @@ internal class DefaultAiStudioStore(
                 if (workspace.chats.any { it.summary.id == id }) {
                     when (val failure = outcome?.exceptionOrNull()) {
                         is StudioRepositoryException -> reportChatSaveError(id)
-                        is AttachmentTransferException -> reportAttachmentError(id, failure.message)
+                        is AttachmentTransferException -> if (submission is RemoteChatTurns.Submission.Edited) {
+                            reportAttachmentError(id, failure.message)
+                        }
                     }
                     val status = chat(id).summary.navigationStatus
                     if (status == NavigationStatus.Working || status == NavigationStatus.Attention) finish(id)
+                    if (outcome?.isSuccess == true) resumeQueuedSend(chat(id))
                 }
             },
         )
         changeNavigationStatus(id, NavigationStatus.Working)
         screen.update {
-            withProjectsSessions(it.copy(chat = selected.summary, activity = remote.activity(id) ?: Activity.Sending))
+            withProjectsSessions(
+                if (it.chat?.id == id) it.copy(chat = chat(id).summary, activity = remote.activity(id) ?: Activity.Sending)
+                else it,
+            )
         }
     }
 
@@ -1968,6 +2033,17 @@ internal class DefaultAiStudioStore(
         val turn = AuroraTurn(prompt, this, scope, id, previous?.id ?: nextId())
         turns[id] = turn
         return turn
+    }
+
+    private fun resumeQueuedSend(chat: AuroraChat) {
+        val remote = remoteTurns ?: return
+        val id = chat.summary.id
+        if (remote.isRunning(id) || screen.value.isPromptBlockedBySecurityMode(chat.summary)) return
+        val messages = chat.messages.filterIsInstance<User>()
+        if (messages.any { it.delivery == Delivery.Failed && !it.retryAllowed }) return
+        val queued = messages.lastOrNull { it.resumeQueuedSend && it.retryAllowed && it.delivery == Delivery.Failed } ?: return
+        val revision = queued.revisionId ?: return
+        startEngineTurn(remote, id, RemoteChatTurns.Submission.Retry(queued.id, revision))
     }
 
     private fun retry(id: String, expectedFailedRevisionId: Long?) {

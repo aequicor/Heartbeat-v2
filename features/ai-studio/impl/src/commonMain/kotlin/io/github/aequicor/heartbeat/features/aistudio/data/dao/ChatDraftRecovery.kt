@@ -26,9 +26,13 @@ internal fun ChatQueries.recoverInterruptedDrafts(chatId: String, ownership: Cha
         for ((revision, header) in drafts) {
             val user = revision.role == "user"
             val terminal = if (user) {
+                // Missing markers belong to older versions and must remain uncertain.
+                val beforeDispatch = header["dispatchStarted"] == JsonPrimitive(false)
                 mapOf(
-                    "delivery" to JsonPrimitive("Failed"), "error" to JsonPrimitive(labels.sendError),
-                    "retryAllowed" to JsonPrimitive(false),
+                    "delivery" to JsonPrimitive("Failed"),
+                    "error" to JsonPrimitive(if (beforeDispatch) "Отправка прервана до передачи агенту" else labels.sendError),
+                    "retryAllowed" to JsonPrimitive(beforeDispatch),
+                    "resumeQueuedSend" to JsonPrimitive(beforeDispatch),
                 )
             } else {
                 mapOf("status" to JsonPrimitive("Stopped"))
