@@ -141,7 +141,8 @@ private suspend fun ChatAttachmentDataSource.inspectAgentAttachment(reference: S
     inspect(reference)
 } catch (cancelled: CancellationException) {
     throw cancelled
-} catch (_: Exception) {
+} catch (failure: Exception) {
+    println("heartbeat.aistudio: не удалось осмотреть вложение агента «$reference»: ${failure.message ?: failure}")
     null
 }
 
@@ -158,7 +159,8 @@ private suspend fun ChatAttachmentDataSource.thumbnailForReference(
         ChatAttachment.Image(format.mimeType, Base64.encode(thumbnail))
     } catch (cancelled: CancellationException) {
         throw cancelled
-    } catch (_: Exception) {
+    } catch (failure: Exception) {
+        println("heartbeat.aistudio: не удалось создать миниатюру вложения агента «$uri»: ${failure.message ?: failure}")
         null
     }
 }
@@ -173,9 +175,19 @@ private fun attachmentKind(name: String): String = when (val extension = name.su
 @Throwable(CancellationException::class)
 private suspend fun ChatAttachmentDataSource.agentFileReference(value: String, directory: String?): String {
     if (UriScheme.containsMatchIn(value)) return value
-    val path = runCatching { value.toPath() }.getOrNull() ?: return value
+    val path = runCatching { value.toPath() }
+        .onFailure { failure ->
+            println("heartbeat.aistudio: некорректный путь агента «$value»: ${failure.message ?: failure}")
+        }
+        .getOrNull() ?: return value
     val absolute = if (path.isAbsolute) path.normalized() else {
-        val base = directory?.let { runCatching { it.toPath() }.getOrNull() }?.takeIf { it.isAbsolute } ?: return value
+        val base = directory?.let { baseValue ->
+            runCatching { baseValue.toPath() }
+                .onFailure { failure ->
+                    println("heartbeat.aistudio: некорректный каталог агента «$baseValue»: ${failure.message ?: failure}")
+                }
+                .getOrNull()
+        }?.takeIf { it.isAbsolute } ?: return value
         base.resolve(path, normalize = true)
     }
     return try {

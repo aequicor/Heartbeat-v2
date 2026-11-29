@@ -30,7 +30,11 @@ internal class ImportChatAttachmentUseCaseImpl(
                     ChatPng.validate(it, thumbnail = true)
                     Base64.encode(it)
                 }
-            }.rethrowCancellation().getOrNull()
+            }.rethrowCancellation()
+                .onFailure { failure ->
+                    println("heartbeat.aistudio: не удалось создать миниатюру «${file.name}»: ${failure.message ?: failure}")
+                }
+                .getOrNull()
         } else null
 
         ChatAttachment(

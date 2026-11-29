@@ -52,7 +52,11 @@ internal class FindPromptReferencesUseCaseImpl(
             PromptReference.Category.SessionFile, file.name, current.location.originalUri ?: uri,
             current.sizeBytes, image = file.image,
         )
-    }.rethrowCancellation().getOrNull()
+    }.rethrowCancellation()
+        .onFailure { failure ->
+            println("heartbeat.aistudio: вложение сессии «${file.name}» недоступно: ${failure.message ?: failure}")
+        }
+        .getOrNull()
 
     private companion object {
 

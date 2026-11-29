@@ -140,12 +140,20 @@ internal class ProjectsSessionsStoreImpl(
         requested: ProjectsSessionsPages,
     ): ProjectsSessionsState = when (action) {
         is Project.SetExpanded -> {
-            val id = runCatching { ProjectId.parse(action.id) }.getOrNull()
+            val id = runCatching { ProjectId.parse(action.id) }
+                .onFailure { failure ->
+                    println("heartbeat.aistudio: некорректный идентификатор проекта «${action.id}»: ${failure.message ?: failure}")
+                }
+                .getOrNull()
             id?.let { projectForAction(it) }?.let { setProjectExpanded(it, action.isExpanded) }
             current
         }
         is Project.LoadMoreSessions -> {
-            val id = runCatching { ProjectId.parse(action.projectId) }.getOrNull()
+            val id = runCatching { ProjectId.parse(action.projectId) }
+                .onFailure { failure ->
+                    println("heartbeat.aistudio: некорректный идентификатор проекта «${action.projectId}»: ${failure.message ?: failure}")
+                }
+                .getOrNull()
             if (id != null) requested.roots[id]?.nextCursor?.let { loadMoreRoots(id, it) }
             current
         }
@@ -174,17 +182,29 @@ internal class ProjectsSessionsStoreImpl(
         requested: ProjectsSessionsPages,
     ): ProjectsSessionsState = when (action) {
         is Session.SetExpanded -> {
-            val id = runCatching { SessionId.parse(action.id) }.getOrNull()
+            val id = runCatching { SessionId.parse(action.id) }
+                .onFailure { failure ->
+                    println("heartbeat.aistudio: некорректный идентификатор сессии «${action.id}»: ${failure.message ?: failure}")
+                }
+                .getOrNull()
             if (id != null) setSessionExpanded(id, action.isExpanded)
             current
         }
         is Session.LoadMoreChildren -> {
-            val id = runCatching { SessionId.parse(action.parentId) }.getOrNull()
+            val id = runCatching { SessionId.parse(action.parentId) }
+                .onFailure { failure ->
+                    println("heartbeat.aistudio: некорректный идентификатор сессии «${action.parentId}»: ${failure.message ?: failure}")
+                }
+                .getOrNull()
             if (id != null) requested.children[id]?.nextCursor?.let { loadMoreChildren(id, it) }
             current
         }
         is Session.Select -> {
-            val id = runCatching { SessionId.parse(action.id) }.getOrNull()
+            val id = runCatching { SessionId.parse(action.id) }
+                .onFailure { failure ->
+                    println("heartbeat.aistudio: некорректный идентификатор сессии «${action.id}»: ${failure.message ?: failure}")
+                }
+                .getOrNull()
             if (id == null) current else selectSession(id, current)
         }
         is Session.Archive -> {

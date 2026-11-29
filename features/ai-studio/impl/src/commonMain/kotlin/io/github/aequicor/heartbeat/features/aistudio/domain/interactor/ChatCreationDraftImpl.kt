@@ -59,7 +59,11 @@ internal class ChatCreationDraftImpl(
 
     suspend fun initialize() {
         if (applyToChat != null) return
-        defaults = runCatching { sessions.lastConfiguration() }.rethrowCancellation().getOrNull()
+        defaults = runCatching { sessions.lastConfiguration() }.rethrowCancellation()
+            .onFailure { failure ->
+                println("heartbeat.aistudio: не удалось прочитать сохранённую конфигурацию: ${failure.message ?: failure}")
+            }
+            .getOrNull()
         updateCatalog(engines.engines.first())
     }
 

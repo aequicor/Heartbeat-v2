@@ -49,7 +49,7 @@ internal fun Field.readAnswer(answer: Answer): Value? = when (type) {
         val length = text.codePointCount()
         length >= (minLength ?: 0) &&
             length <= (maxLength ?: Int.MAX_VALUE) &&
-            (pattern == null || runCatching { Regex(pattern.orEmpty()).containsMatchIn(text) }.getOrDefault(false))
+            matchesPattern(text)
     }?.let(Value::Text)
     Type.Choice -> answer.options.singleOrNull()?.takeIf { value ->
         options.any { it.value == value }
@@ -70,4 +70,13 @@ internal fun Field.readAnswer(answer: Answer): Value? = when (type) {
 
 private fun String.codePointCount(): Int = indices.count { index ->
     index == 0 || !this[index].isLowSurrogate() || !this[index - 1].isHighSurrogate()
+}
+
+private fun Field.matchesPattern(text: String): Boolean {
+    val patternValue = pattern ?: return true
+    return runCatching { Regex(patternValue).containsMatchIn(text) }
+        .onFailure { failure ->
+            println("heartbeat.aistudio: некорректный pattern «$patternValue» в опросе: ${failure.message ?: failure}")
+        }
+        .getOrDefault(false)
 }

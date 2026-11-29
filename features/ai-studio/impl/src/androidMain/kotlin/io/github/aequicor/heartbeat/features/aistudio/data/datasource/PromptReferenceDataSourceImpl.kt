@@ -44,6 +44,8 @@ internal class PromptReferenceDataSourceImpl(
     private fun children(directory: String): List<PromptReferenceEntry> = runCatching {
         val uri = Uri.parse(directory)
         if (uri.scheme == "content") documents(uri) else localFiles(File(requireNotNull(uri.path)))
+    }.onFailure { failure ->
+        println("heartbeat.aistudio: не удалось прочитать каталог подсказок $directory: ${failure.message ?: failure}")
     }.getOrDefault(emptyList())
 
     private fun localFiles(directory: File): List<PromptReferenceEntry> =
@@ -84,5 +86,7 @@ internal class PromptReferenceDataSourceImpl(
             skillFrontmatter(it.buffer.readUtf8(minOf(it.buffer.size, SkillHeaderBytes)))
         }
         header?.let { Yaml(SafeConstructor(LoaderOptions())).load<Map<*, *>>(it) }
+    }.onFailure { failure ->
+        println("heartbeat.aistudio: не удалось прочитать навык $uri: ${failure.message ?: failure}")
     }.getOrNull()
 }

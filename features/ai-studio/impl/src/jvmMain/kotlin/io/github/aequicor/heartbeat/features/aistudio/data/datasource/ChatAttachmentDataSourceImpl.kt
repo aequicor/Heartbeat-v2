@@ -53,7 +53,11 @@ internal class ChatAttachmentDataSourceImpl(
     override suspend fun reference(location: AttachmentLocation): String = withContext(ioDispatcher) {
         when (location) {
             is AttachmentLocation.Original -> {
-                val path = runCatching { Path.of(location.reference) }.getOrNull()
+                val path = runCatching { Path.of(location.reference) }
+                    .onFailure { failure ->
+                        System.err.println("heartbeat.aistudio: некорректный путь вложения «${location.reference}»: ${failure.message}")
+                    }
+                    .getOrNull()
                 path?.takeIf { it.isAbsolute }?.normalize()?.toUri()?.toASCIIString() ?: location.reference
             }
             is AttachmentLocation.ManagedCopy -> managed.path(location).toNioPath().toUri().toASCIIString()

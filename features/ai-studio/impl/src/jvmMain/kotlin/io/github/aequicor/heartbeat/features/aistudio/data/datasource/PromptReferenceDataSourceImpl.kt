@@ -52,6 +52,8 @@ internal class PromptReferenceDataSourceImpl(
                 )
             }
         }
+    }.onFailure { failure ->
+        System.err.println("heartbeat.aistudio: не удалось прочитать каталог подсказок $uri: ${failure.message}")
     }.getOrDefault(emptyList())
 
     private fun readSkill(uri: String): Map<*, *>? = runCatching {
@@ -60,5 +62,7 @@ internal class PromptReferenceDataSourceImpl(
             skillFrontmatter(it.buffer.readUtf8(minOf(it.buffer.size, SkillHeaderBytes)))
         }
         header?.let { Yaml(SafeConstructor(LoaderOptions())).load<Map<*, *>>(it) }
+    }.onFailure { failure ->
+        System.err.println("heartbeat.aistudio: не удалось прочитать навык $uri: ${failure.message}")
     }.getOrNull()
 }

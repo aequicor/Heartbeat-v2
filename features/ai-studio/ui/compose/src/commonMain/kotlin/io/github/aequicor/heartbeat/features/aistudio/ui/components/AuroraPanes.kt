@@ -398,7 +398,11 @@ internal fun AuroraFileLabel(file: File, modifier: Modifier = Modifier, attachme
 @Composable
 internal fun AuroraAttachmentThumbnail(image: ImageAttachment?, modifier: Modifier, fallback: @Composable () -> Unit) {
     val preview = remember(image) {
-        runCatching { image?.thumbnailBytes()?.decodeToImageBitmap() }.getOrNull()
+        runCatching { image?.thumbnailBytes()?.decodeToImageBitmap() }
+            .onFailure { failure ->
+                println("heartbeat.aistudio: не удалось декодировать миниатюру: ${failure.message ?: failure}")
+            }
+            .getOrNull()
     }
     if (preview == null) fallback() else {
         Image(preview, contentDescription = null, contentScale = ContentScale.Fit,

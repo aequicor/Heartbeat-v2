@@ -17,5 +17,9 @@ internal class AttachmentReferenceResolverImpl(
     override suspend fun resolve(location: AttachmentLocation): String? = runCatching {
         val uri = attachments.reference(location)
         attachments.inspect(uri).location.originalUri ?: uri
-    }.rethrowCancellation().getOrNull()
+    }.rethrowCancellation()
+        .onFailure { failure ->
+            println("heartbeat.aistudio: не удалось разобрать ссылку вложения: ${failure.message ?: failure}")
+        }
+        .getOrNull()
 }
