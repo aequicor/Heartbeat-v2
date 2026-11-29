@@ -152,9 +152,13 @@ internal class DefaultAiStudioStore(
                     screen.update { it.copy(bootstrapMcpServers = emptyList()) }
                     val (draftId, engineId) = selection ?: return@collectLatest
                     if (engineId == null) return@collectLatest
-                    val servers = withContext(defaultDispatcher) {
-                        sessionBootstrap.configuredMcpServers(engineId).getOrDefault(emptyList())
+                    val serversResult = withContext(defaultDispatcher) {
+                        sessionBootstrap.configuredMcpServers(engineId)
                     }
+                    serversResult.exceptionOrNull()?.let { failure ->
+                        println("heartbeat.aistudio: не удалось загрузить MCP-серверы движка: ${failure.message ?: failure}")
+                    }
+                    val servers = serversResult.getOrDefault(emptyList())
                     screen.update { state ->
                         if (state.sessionBootstrap?.id == draftId && state.sessionBootstrap.picker.confirmed?.engine?.id == engineId) {
                             state.copy(bootstrapMcpServers = servers.map { it.toScreen() })
