@@ -175,7 +175,7 @@ object HbAuroraLayout {
     val HeaderClusterGap = 12.dp
     val HeaderButton = 32.dp
     val HeaderControlVerticalInset = 6.dp
-    val FloatingPanelBlur = 8.dp
+    val FloatingPanelBlur = 12.dp
     val FloatingHeaderRadius = 8.dp
     val FloatingHeaderShadowRadius = 9.dp
     val FloatingHeaderShadowOffset = 3.dp

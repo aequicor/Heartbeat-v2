@@ -48,11 +48,11 @@ internal fun Modifier.auroraHeaderSurface(radius: Dp, outline: Boolean = true): 
     return shadow(AuroraLayout.ControlGap, shape, clip = false)
         .auroraFloatingBlur(shape)
         .background(fill, shape)
-        .then(if (outline) Modifier.border(AuroraLayout.Stroke, AuroraColors.HeaderOutline, shape) else Modifier)
+        .then(if (outline && LocalAuroraFloatingBackdrop.current == null) Modifier.border(AuroraLayout.Stroke, AuroraColors.HeaderOutline, shape) else Modifier)
 }
 
 @Composable
-internal fun Modifier.auroraFloatingHeaderSurface(fill: Color, outline: Color? = null): Modifier {
+internal fun Modifier.auroraFloatingHeaderSurface(fill: Color): Modifier {
     val shape = RoundedCornerShape(AuroraLayout.FloatingHeaderRadius)
     return dropShadow(
         shape,
@@ -67,7 +67,6 @@ internal fun Modifier.auroraFloatingHeaderSurface(fill: Color, outline: Color? =
             offset = DpOffset(Dp.Hairline, AuroraLayout.Stroke),
         ),
     ).auroraFloatingBlur(shape).background(fill, shape)
-        .then(if (outline == null) Modifier else Modifier.border(AuroraLayout.Stroke, outline, shape))
 }
 
 @Composable

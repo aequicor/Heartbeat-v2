@@ -53,7 +53,7 @@ internal fun AuroraHeaderMetrics(
         }
         AuroraHeaderButton(
             details.joinToString(", "), open,
-            trigger.then(width).auroraFloatingHeaderSurface(AuroraColors.FloatingHeaderSurface, AuroraColors.FloatingHeaderRim),
+            trigger.then(width).auroraFloatingHeaderSurface(AuroraColors.FloatingHeaderSurface),
             height = AuroraLayout.HeaderButton, radius = AuroraLayout.FloatingHeaderRadius,
             contentPadding = PaddingValues(horizontal = AuroraLayout.ContentInset),
             verticalInset = AuroraLayout.SmallGap,

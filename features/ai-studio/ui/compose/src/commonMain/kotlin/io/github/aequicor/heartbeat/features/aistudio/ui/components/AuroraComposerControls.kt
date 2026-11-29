@@ -1,7 +1,6 @@
 package io.github.aequicor.heartbeat.features.aistudio.ui.components
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -52,7 +51,6 @@ internal fun Modifier.auroraComposerSurface(): Modifier {
     )
     val background = Modifier.auroraFloatingBlur(shape).background(AuroraColors.ComposerSurface, shape)
         .background(AuroraColors.ComposerSheen, shape)
-        .border(AuroraLayout.Stroke, AuroraColors.ComposerRim, shape)
     return shell.then(background).padding(AuroraLayout.FrameStroke + AuroraLayout.Stroke)
 }
 

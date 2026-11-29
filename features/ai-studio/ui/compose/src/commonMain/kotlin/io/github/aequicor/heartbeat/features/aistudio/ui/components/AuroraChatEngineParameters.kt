@@ -80,7 +80,7 @@ internal fun AuroraChatEngineParameters(
         propagateMinConstraints = true,
     ) {
         Row(
-            Modifier.auroraFloatingHeaderSurface(Colors.FloatingHeaderSurface, Colors.FloatingHeaderRim).then(controls),
+            Modifier.auroraFloatingHeaderSurface(Colors.FloatingHeaderSurface).then(controls),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             for (parameter in Step.entries) key(parameter) {
@@ -201,7 +201,7 @@ private fun EngineMenu(
         val fill = if (LocalAuroraFloatingBackdrop.current == null) Colors.Pearl else Colors.FloatingHeaderSurface
         Column(
             Modifier.width(width).heightIn(max = maxHeight)
-                .auroraFloatingHeaderSurface(fill, Colors.FloatingHeaderRim)
+                .auroraFloatingHeaderSurface(fill)
                 .clip(RoundedCornerShape(Layout.FloatingHeaderRadius))
                 .onPreviewKeyEvent {
                     if (it.type != KeyEventType.KeyDown) false

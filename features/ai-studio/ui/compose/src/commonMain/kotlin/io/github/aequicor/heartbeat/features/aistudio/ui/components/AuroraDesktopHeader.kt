@@ -152,7 +152,7 @@ private fun AuroraMcpBadge(servers: List<AiStudioScreenState.McpServer>) {
         AuroraHeaderMenu(actions, clientArea) { trigger, open ->
             AuroraHeaderButton(
                 "$label, ${status.description()}", open,
-                trigger.auroraFloatingHeaderSurface(AuroraColors.FloatingHeaderSurface, AuroraColors.FloatingHeaderRim),
+                trigger.auroraFloatingHeaderSurface(AuroraColors.FloatingHeaderSurface),
                 radius = AuroraLayout.FloatingHeaderRadius,
                 contentPadding = PaddingValues(horizontal = AuroraLayout.ChromeInset),
             ) {
@@ -213,7 +213,7 @@ private fun AuroraDesktopProject(
     if (bootstrap == null) {
         Box(
             modifier.height(AuroraLayout.DesktopTarget)
-                .auroraFloatingHeaderSurface(AuroraColors.FloatingHeaderSurface, AuroraColors.FloatingHeaderRim).padding(horizontal = AuroraLayout.Space),
+                .auroraFloatingHeaderSurface(AuroraColors.FloatingHeaderSurface).padding(horizontal = AuroraLayout.Space),
             contentAlignment = Alignment.CenterStart,
         ) { AuroraStaticProject(chat.displayProject()) }
     } else {
@@ -261,7 +261,7 @@ private fun AuroraTitleMenu(
     )
     var expanded by remember { mutableStateOf(false) }
     var truncated by remember(title) { mutableStateOf(false) }
-    Box(modifier.auroraFloatingHeaderSurface(AuroraColors.FloatingHeaderSurface, AuroraColors.FloatingHeaderRim)) {
+    Box(modifier.auroraFloatingHeaderSurface(AuroraColors.FloatingHeaderSurface)) {
         HbWindowClientArea { clientArea ->
             HbMenu(
                 expanded, onDismissRequest = { expanded = false }, actions = actions,
@@ -306,7 +306,7 @@ private fun AuroraSubagents(
             AuroraHeaderButton(
                 label, open,
                 trigger.onFocusChanged { onFocusChange(it.isFocused) }
-                    .auroraFloatingHeaderSurface(AuroraColors.FloatingHeaderSurface, AuroraColors.FloatingHeaderRim),
+                    .auroraFloatingHeaderSurface(AuroraColors.FloatingHeaderSurface),
                 radius = AuroraLayout.FloatingHeaderRadius,
                 contentPadding = PaddingValues(horizontal = AuroraLayout.Space),
             ) {
@@ -329,7 +329,7 @@ private fun AuroraExecutionParameters(
     onAction: (AiStudioAction) -> Unit,
 ) {
     FlowRow(
-        Modifier.auroraFloatingHeaderSurface(AuroraColors.FloatingHeaderSurface, AuroraColors.FloatingHeaderRim)
+        Modifier.auroraFloatingHeaderSurface(AuroraColors.FloatingHeaderSurface)
             .padding(horizontal = AuroraLayout.Space),
         horizontalArrangement = Arrangement.spacedBy(AuroraLayout.ExecutionParametersGap),
         verticalArrangement = Arrangement.spacedBy(AuroraLayout.ControlGap),
@@ -395,7 +395,7 @@ internal fun AuroraAccessMenu(access: Access, onAction: (AiStudioAction) -> Unit
         val surface = if (touch) {
             trigger.auroraHeaderSurface(radius)
         } else {
-            trigger.auroraFloatingHeaderSurface(AuroraColors.FloatingHeaderSurface, AuroraColors.FloatingHeaderRim)
+            trigger.auroraFloatingHeaderSurface(AuroraColors.FloatingHeaderSurface)
         }
         AuroraHeaderButton(
             "Режим доступа, ${access.label}", open, surface,

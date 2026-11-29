@@ -57,7 +57,7 @@ object HbAuroraColors {
     val HeaderMetricAccent = Color(0xFF965900)
     val TouchHeaderMetricAccent = Color(0xFFA26B13)
     val ContentMask = Color.Black
-    val ComposerSurface = floatingPanelTint.copy(alpha = 0.90f)
+    val ComposerSurface = floatingPanelTint.copy(alpha = 0.72f)
     val ComposerSheen = Brush.horizontalGradient(
         0f to Color(0x50F4FFF0), 0.38f to Color.Transparent, 1f to Color(0x60D5F0DD),
     )
@@ -111,7 +111,7 @@ object HbAuroraColors {
     val WorkspaceFooterInk = Color(0xFF555D68)
     val NavigationPanelOutline = Color(0xFFC9CDD6)
     val NavigationPanelShadow = Color(0x2120232A)
-    val FloatingHeaderSurface = floatingPanelTint.copy(alpha = 0.86f)
+    val FloatingHeaderSurface = floatingPanelTint.copy(alpha = 0.72f)
     val FloatingHeaderRim = Color(0x6EFFFFFF)
     val WorkspaceDivider = Color(0xFFD9DBE0)
     val WorkspaceActive = Color(0xFF20232A)
