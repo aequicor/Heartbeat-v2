@@ -1,6 +1,7 @@
 package io.github.aequicor.heartbeat.features.aistudio.presentation.chat
 
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatMessageBody
+import io.github.aequicor.heartbeat.features.aistudio.domain.model.MessageEditDraft
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.SessionWorkState
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.Anchor
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.Chat
@@ -56,15 +57,26 @@ internal data class AuroraChat(
     @Transient val draftRevision: String? = null,
     @Transient val loadedDraftRevision: String? = null,
     @Transient val messageBody: ChatMessageBody? = null,
+    @Transient val messageEditDraft: MessageEditDraft? = null,
+    @Transient val messageEditConflict: Boolean = false,
+    @Transient val draftSelectionStart: Int = 0,
+    @Transient val draftSelectionEnd: Int = 0,
 ) {
 
     fun editDraft(
         text: String = draft,
         files: List<File> = attachments,
         body: ChatMessageBody? = messageBody.takeIf { text == draft },
+        selectionStart: Int = draftSelectionStart.coerceAtMost(body?.selectionLength() ?: text.length),
+        selectionEnd: Int = draftSelectionEnd.coerceAtMost(body?.selectionLength() ?: text.length),
     ): AuroraChat =
-        if (text == draft && files == attachments && body == messageBody) this
-        else copy(draft = text, attachments = files, messageBody = body, draftRevision = Uuid.random().toString())
+        if (text == draft && files == attachments && body == messageBody &&
+            selectionStart == draftSelectionStart && selectionEnd == draftSelectionEnd
+        ) this else copy(
+            draft = text, attachments = files, messageBody = body,
+            draftSelectionStart = selectionStart, draftSelectionEnd = selectionEnd,
+            draftRevision = Uuid.random().toString(),
+        )
 
     fun recover(): AuroraChat {
         val history = messages.map { message ->

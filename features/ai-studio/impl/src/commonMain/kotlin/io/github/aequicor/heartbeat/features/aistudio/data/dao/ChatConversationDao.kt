@@ -39,4 +39,11 @@ internal interface ChatConversationDao {
 
     @Throwable(DaoException::class, CancellationException::class)
     suspend fun reserveRetry(sessionId: String, messageId: String, expectedFailedRevisionId: Long): ChatEntryRecord?
+
+    @Throwable(DaoException::class, CancellationException::class)
+    suspend fun commitEditedRetry(
+        sessionId: String,
+        message: ChatTurnMessageRecord,
+        expectedEditRevision: String,
+    ): ChatEntryRecord?
 }

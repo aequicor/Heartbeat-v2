@@ -6,6 +6,7 @@ public data class AuroraReferenceJump(
     val opensSubagentChat: Boolean,
     val subagentMessages: List<AiStudioScreenState.Message>? = null,
     val subagentHistoryLoading: Boolean = false,
+    val isEditingJump: Boolean = false,
 ) {
 
     public constructor(sequence: Long, target: AuroraReferenceSelection) : this(sequence, target, false)

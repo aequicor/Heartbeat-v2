@@ -10,10 +10,12 @@ import io.github.aequicor.heartbeat.features.aistudio.domain.usecase.ReadSubagen
 import io.github.aequicor.heartbeat.features.aistudio.domain.usecase.ReadSubagentHistoryUseCaseImpl
 import dev.zacsweers.metro.BindingContainer
 import dev.zacsweers.metro.ContributesTo
+import dev.zacsweers.metro.Multibinds
 import dev.zacsweers.metro.Named
 import dev.zacsweers.metro.Provides
 import io.github.aequicor.heartbeat.core.database.DatabaseConnection
 import io.github.aequicor.heartbeat.di.AppScope
+import io.github.aequicor.heartbeat.features.mcp.api.McpDelegatedServerSource
 import io.github.aequicor.heartbeat.features.aistudio.domain.datasource.ChatHistoryDataSource
 import io.github.aequicor.heartbeat.features.aistudio.data.datasource.ChatHistoryDataSourceImpl
 import io.github.aequicor.heartbeat.features.aistudio.data.datasource.AttachmentReferenceResolverImpl
@@ -69,6 +71,10 @@ import kotlinx.coroutines.sync.Mutex
 @BindingContainer
 @ContributesTo(AppScope::class)
 public interface DefaultAiStudioInteractorBindings {
+
+    @Multibinds(allowEmpty = true)
+    public fun delegatedServerSources(): Set<McpDelegatedServerSource>
+
     companion object {
         @Provides
         @SingleIn(AppScope::class)

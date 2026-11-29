@@ -150,6 +150,9 @@ internal class StudioWorkspacePersistence(
                         ).value
                         if (saved == 0L) continue
                         drafts.saveDraft(history, chat, previousChats[id])
+                        val previousEdit = previousChats[id]?.takeIf(AuroraChat::payloadLoaded)?.messageEditDraft
+                            ?: if (previousChats[id]?.payloadLoaded == false) chat.messageEditDraft else null
+                        drafts.saveMessageEditDraft(history, id, chat.messageEditDraft, previousEdit)
                         if (!chat.persistedThroughDomain) {
                             val chatId = history.chatForSession(id).executeAsOneOrNull()
                             if (chatId != null) history.saveHistory(chatId, chat, previousChats[id])
@@ -210,6 +213,9 @@ internal class StudioWorkspacePersistence(
             attachments = if (draft == null) emptyList() else drafts.readDraftFiles(sessionId),
             draftRevision = draft?.revision, loadedDraftRevision = draft?.revision,
             messageBody = decodeChatMessageBody(draft?.message_body),
+            messageEditDraft = drafts.readMessageEditDraft(sessionId),
+            draftSelectionStart = draft?.selection_start?.coerceAtMost(Int.MAX_VALUE.toLong())?.toInt() ?: 0,
+            draftSelectionEnd = draft?.selection_end?.coerceAtMost(Int.MAX_VALUE.toLong())?.toInt() ?: 0,
         )
     }
 
@@ -335,7 +341,10 @@ private fun ChatDraftQueries.saveDraft(history: ChatQueries, chat: AuroraChat, p
     val storedRevision = selectDraft(id).executeAsOneOrNull()?.revision
     if (revision == storedRevision) return
     check(storedRevision == previousRevision) { "Черновик изменился в другом окне" }
-    replaceDraft(history, id, revision, chat.draft, chat.attachments, chat.messageBody)
+    replaceDraft(
+        history, id, revision, chat.draft, chat.attachments, chat.messageBody,
+        chat.draftSelectionStart, chat.draftSelectionEnd,
+    )
 }
 
 private fun AuroraChat.withoutDraft() = copy(draft = "", attachments = emptyList(), messageBody = null)

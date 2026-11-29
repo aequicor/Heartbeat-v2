@@ -19,6 +19,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -66,11 +67,18 @@ internal fun AuroraReferenceEditor(
     promptReferences: PromptReferences?,
     modifier: Modifier = Modifier,
     fieldModifier: Modifier = Modifier,
+    editingMessageId: String? = null,
+    selectionStart: Int = 0,
+    selectionEnd: Int = 0,
 ) {
     val interaction = LocalAuroraReferenceInteraction.current
     val stored = remember(references) { AuroraQuoteEditorBuffer(references.nodes) }
-    var buffer by remember(chatId, stored) { mutableStateOf(stored) }
-    var field by remember(chatId) { mutableStateOf(TextFieldValue(stored.text, TextRange(stored.text.length))) }
+    var buffer by remember(chatId, editingMessageId, stored) { mutableStateOf(stored) }
+    var field by remember(chatId, editingMessageId) {
+        mutableStateOf(TextFieldValue(stored.text, TextRange(
+            selectionStart.coerceIn(0, stored.text.length), selectionEnd.coerceIn(0, stored.text.length),
+        )))
+    }
     var quoteTops by remember(chatId) { mutableStateOf(emptyList<Int>()) }
     var preferredQuoteOffset by remember(chatId) { mutableStateOf<Int?>(null) }
     var verticalColumn by remember(chatId) { mutableStateOf<Float?>(null) }
@@ -78,6 +86,12 @@ internal fun AuroraReferenceEditor(
     val requester = remember { FocusRequester() }
     val scroll = rememberScrollState()
     val focus = interaction?.requestedFocus(references.nodes.size)
+    LaunchedEffect(chatId, editingMessageId) {
+        if (editingMessageId != null) {
+            withFrameNanos { }
+            requester.requestFocus()
+        }
+    }
     if (field.text != buffer.text) {
         field = TextFieldValue(buffer.text, TextRange(field.selection.end.coerceIn(0, buffer.text.length)))
         preferredQuoteOffset = null
@@ -87,6 +101,7 @@ internal fun AuroraReferenceEditor(
         if (focus != null) {
             val offset = stored.offsetFor(focus)
             field = field.copy(selection = TextRange(offset), composition = null)
+            onAction(AiStudioAction.SelectDraftText(chatId, field.selection.start, field.selection.end))
             preferredQuoteOffset = if (focus.afterQuote) offset - 1 else null
             verticalColumn = null
             interaction.focusHandled()
@@ -117,6 +132,7 @@ internal fun AuroraReferenceEditor(
             verticalColumn = null
             preferredQuoteOffset = offset
             field = field.copy(selection = TextRange(offset + if (before) 0 else 1), composition = null)
+            onAction(AiStudioAction.SelectDraftText(chatId, field.selection.start, field.selection.end))
             interaction?.position = buffer.cursorAt(field.selection.end)
             requester.requestFocus()
         }
@@ -134,11 +150,17 @@ internal fun AuroraReferenceEditor(
                         AuroraReferenceInteraction.Cursor(0, next.selection.end), afterPartCountChange = true,
                     )
                 }
-                onAction(AiStudioAction.MessageReference.EditContent(chatId, buffer.parts))
+                if (next.composition == null) onAction(AiStudioAction.MessageReference.EditContent(chatId, buffer.parts))
             } else if (field.selection != next.selection) {
                 preferredQuoteOffset = null
             }
+            if (field.composition != null && next.composition == null && field.text == next.text) {
+                onAction(AiStudioAction.MessageReference.EditContent(chatId, buffer.parts))
+            }
             field = next
+            if (next.composition == null) {
+                onAction(AiStudioAction.SelectDraftText(chatId, next.selection.start, next.selection.end))
+            }
             if (focused) interaction?.position = buffer.cursorAt(next.selection.end)
         }
         val caretHeight = remember(measurer, style, density) {
@@ -203,6 +225,7 @@ internal fun AuroraReferenceEditor(
                     references = promptReferences,
                     onAction = onAction,
                     onLineBreak = { edit(field.withLineBreak()) },
+                    onCancelEdit = if (editingMessageId != null) ({ onAction(AiStudioAction.CancelMessageEdit) }) else null,
                     showPlaceholder = false,
                     modifier = fieldModifier.fillMaxWidth().focusRequester(requester)
                         .onFocusChanged {
@@ -269,6 +292,7 @@ internal fun AuroraReferenceEditor(
                             else -> return@move false
                         }
                         verticalColumn = null
+                        onAction(AiStudioAction.SelectDraftText(chatId, field.selection.start, field.selection.end))
                         true
                     },
                     onQuoteVerticalMove = move@{ layout, step, extendSelection ->
@@ -307,6 +331,7 @@ internal fun AuroraReferenceEditor(
                         if (quote != null || targetQuote != null) verticalColumn = null
                         preferredQuoteOffset = targetQuote?.offset
                         field = field.copy(selection = TextRange(if (extendSelection) field.selection.start else target, target))
+                        onAction(AiStudioAction.SelectDraftText(chatId, field.selection.start, field.selection.end))
                         interaction?.position = buffer.cursorAt(target)
                         true
                     },

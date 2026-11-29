@@ -31,4 +31,11 @@ internal interface ChatConversationDataSource {
         messageId: String,
         expectedFailedRevisionId: Long,
     ): ChatHistoryEntry.User?
+
+    @Throwable(StudioRepositoryException::class, CancellationException::class)
+    suspend fun commitEditedRetry(
+        sessionId: String,
+        message: ChatHistoryEntry.User,
+        expectedEditRevision: String,
+    ): ChatHistoryEntry.User?
 }

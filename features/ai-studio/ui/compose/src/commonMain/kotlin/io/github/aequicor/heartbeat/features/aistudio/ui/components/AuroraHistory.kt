@@ -148,8 +148,11 @@ internal fun AuroraHistory(
             history.indexOfFirst { it.id == jump.target.messageId }.takeIf { it >= 0 }?.plus(prepend)
         } ?: return@LaunchedEffect
         highlight.show(reducedMotion) {
-            tail.userScroll()
-            list.scrollToItem(index)
+            val visible = list.layoutInfo.visibleItemsInfo.any { it.index == index }
+            if (!jump.isEditingJump || !visible) {
+                tail.userScroll()
+                if (jump.isEditingJump && !reducedMotion) list.animateScrollToItem(index) else list.scrollToItem(index)
+            }
         }
     }
     CompositionLocalProvider(

@@ -596,6 +596,7 @@ DELETE FROM sent_attachment
 WHERE NOT EXISTS (SELECT 1 FROM message_part WHERE sent_attachment_id = sent_attachment.id)
   AND NOT EXISTS (SELECT 1 FROM project_attachment WHERE snapshot_id = sent_attachment.id)
   AND NOT EXISTS (SELECT 1 FROM draft_attachment WHERE snapshot_id = sent_attachment.id)
+  AND NOT EXISTS (SELECT 1 FROM edit_draft_attachment WHERE snapshot_id = sent_attachment.id)
   AND NOT EXISTS (
       SELECT 1 FROM session_attachment
       WHERE snapshot_id = sent_attachment.id
@@ -605,10 +606,12 @@ WHERE NOT EXISTS (SELECT 1 FROM message_part WHERE sent_attachment_id = sent_att
 deleteUnreferencedAttachments:
 DELETE FROM attachment
 WHERE NOT EXISTS (SELECT 1 FROM sent_attachment WHERE attachment_id = attachment.id)
-  AND NOT EXISTS (SELECT 1 FROM draft_attachment WHERE attachment_id = attachment.id);
+  AND NOT EXISTS (SELECT 1 FROM draft_attachment WHERE attachment_id = attachment.id)
+  AND NOT EXISTS (SELECT 1 FROM edit_draft_attachment WHERE attachment_id = attachment.id);
 
 deleteUnusedDraftFiles:
 DELETE FROM attachment
 WHERE id IN :ids
   AND NOT EXISTS (SELECT 1 FROM sent_attachment WHERE attachment_id = attachment.id)
-  AND NOT EXISTS (SELECT 1 FROM draft_attachment WHERE attachment_id = attachment.id);
+  AND NOT EXISTS (SELECT 1 FROM draft_attachment WHERE attachment_id = attachment.id)
+  AND NOT EXISTS (SELECT 1 FROM edit_draft_attachment WHERE attachment_id = attachment.id);

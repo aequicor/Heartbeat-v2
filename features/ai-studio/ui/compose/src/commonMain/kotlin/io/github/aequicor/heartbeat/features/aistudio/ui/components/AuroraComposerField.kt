@@ -63,6 +63,7 @@ internal fun AuroraComposerField(
     references: PromptReferences?,
     onAction: (AiStudioAction) -> Unit,
     onLineBreak: () -> Unit,
+    onCancelEdit: (() -> Unit)? = null,
     showPlaceholder: Boolean = true,
     modifier: Modifier = Modifier,
     readOnly: Boolean = false,
@@ -180,6 +181,10 @@ internal fun AuroraComposerField(
                             return@onPreviewKeyEvent true
                         }
                     }
+                }
+                if (plain && event.key == Key.Escape && field.composition == null && onCancelEdit != null) {
+                    onCancelEdit()
+                    return@onPreviewKeyEvent true
                 }
                 if (plain && quoteCaretPosition == null && field.selection.collapsed && field.composition == null &&
                     ((event.key == Key.DirectionDown && field.selection.end == field.text.length) ||

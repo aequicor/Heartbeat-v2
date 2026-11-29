@@ -13,6 +13,7 @@ import io.github.aequicor.heartbeat.di.AppScope
 import io.github.aequicor.heartbeat.features.aistudio.presentation.contract.AiStudioSettings
 import io.github.aequicor.heartbeat.features.editor.api.EditorStoreFactory
 import io.github.aequicor.heartbeat.features.editor.component.EditorComponentFactory
+import io.github.aequicor.heartbeat.features.mcp.api.McpDelegatedServerSource
 import io.github.aequicor.heartbeat.features.settings.api.SettingsRegistry
 import io.github.aequicor.heartbeat.features.settings.component.SettingsComponentFactory
 import io.github.aequicor.heartbeat.navigation.compose.ComposeFeatureRenderer
@@ -48,6 +49,7 @@ internal interface DesktopCompositionRootGraph {
     val aiStudioSettings: AiStudioSettings
     val featureEntries: Set<DecomposeFeatureEntry>
     val featureRenderers: Set<ComposeFeatureRenderer>
+    val delegatedServerSources: Set<McpDelegatedServerSource>
     val databaseInitializer: DatabaseInitializer
 
     @Provides
@@ -94,6 +96,7 @@ class CompositionRootGraphTest {
         assertTrue(graph.featureEntries.any { it.featureId == "settings" })
         assertTrue(graph.featureRenderers.any { it.featureId == "ai-studio" })
         assertTrue(graph.featureRenderers.any { it.featureId == "settings" })
+        assertTrue(graph.delegatedServerSources.isNotEmpty())
     }
 
     @Test

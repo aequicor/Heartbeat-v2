@@ -10,6 +10,7 @@ import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatAttachmen
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.AttachmentLocation
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.AttachmentTransferMode
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatHistoryEntry
+import io.github.aequicor.heartbeat.features.aistudio.domain.model.SentMessageAttachment
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.isMarkdownAttachment
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -56,7 +57,7 @@ private fun ChatHistoryEntry.Message.parts(): List<Part> = buildList {
             files.forEachIndexed { index, file ->
                 val snapshot = sentAttachments.getOrNull(index)
                 check(snapshot == null || snapshot.metadata.fileId == file.id)
-                add(file.toPart().copy(snapshot = snapshot?.toRecord()))
+                add(file.toPart(snapshot = snapshot).copy(snapshot = snapshot?.toRecord()))
             }
         }
         is ChatHistoryEntry.Reply -> {
@@ -119,16 +120,19 @@ private fun ChatHistoryEntry.Event.toPart(parent: Int): Part {
     )
 }
 
-private fun ChatAttachment.toPart(partHeader: String? = null, parent: Int? = null): Part {
+private fun ChatAttachment.toPart(
+    partHeader: String? = null,
+    parent: Int? = null,
+    snapshot: SentMessageAttachment? = null,
+): Part {
     val header = buildJsonObject {
         put("id", id)
         put("name", name)
         put("kind", kind)
         put("content", "")
-        source?.let {
-            it.description?.let { description -> put("description", description) }
-            it.sizeBytes?.let { size -> put("sourceSizeBytes", size) }
-        }
+        val description = if (snapshot != null) snapshot.metadata.description else source?.description
+        description?.let { put("description", it) }
+        source?.sizeBytes?.let { put("sourceSizeBytes", it) }
         mimeType?.let { put("mimeType", it) }
         if (base64Encoded) put("base64Encoded", true)
         date?.let { put("date", it.header()) }

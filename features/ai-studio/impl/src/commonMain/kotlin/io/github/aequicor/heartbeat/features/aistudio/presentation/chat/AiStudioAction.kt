@@ -5,9 +5,12 @@ import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudio
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.Anchor
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.Scenario
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.SessionBootstrapState
+import kotlinx.coroutines.CompletableDeferred
 
 public sealed interface AiStudioAction {
+    public data class FlushDraft(val completion: CompletableDeferred<Boolean>) : AiStudioAction
     public data class EditDraft(val chatId: String, val text: String) : AiStudioAction
+    public data class SelectDraftText(val chatId: String, val start: Int, val end: Int) : AiStudioAction
     public sealed interface MessageReference : AiStudioAction {
 
         public val chatId: String
@@ -126,6 +129,10 @@ public sealed interface AiStudioAction {
 
     public data class Detach(val fileId: String) : AiStudioAction
     public data class EditMessage(val id: String) : AiStudioAction
+    public data class JumpToEditedMessage(val chatId: String, val messageId: String) : AiStudioAction
+    public data object ConfirmEditSwitch : AiStudioAction
+    public data object DismissEditSwitch : AiStudioAction
+    public data object DiscardConflictedEdit : AiStudioAction
     public data object CancelMessageEdit : AiStudioAction
     public data class Retry(val id: String, val expectedFailedRevisionId: Long? = null) : AiStudioAction
     public data class InteractWithRequest(val requestId: String) : AiStudioAction

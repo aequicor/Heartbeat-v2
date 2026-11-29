@@ -1,0 +1,29 @@
+ALTER TABLE chat_draft ADD COLUMN selection_start INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE chat_draft ADD COLUMN selection_end INTEGER NOT NULL DEFAULT 0;
+
+CREATE TABLE message_edit_draft (
+    session_id TEXT NOT NULL PRIMARY KEY REFERENCES studio_session(id) ON DELETE CASCADE,
+    target_message_id TEXT NOT NULL CHECK (length(target_message_id) > 0),
+    base_revision_id INTEGER NOT NULL,
+    revision TEXT NOT NULL CHECK (length(revision) > 0),
+    body TEXT NOT NULL,
+    message_body TEXT,
+    selection_start INTEGER NOT NULL CHECK (selection_start >= 0),
+    selection_end INTEGER NOT NULL CHECK (selection_end >= 0),
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE edit_draft_attachment (
+    session_id TEXT NOT NULL REFERENCES message_edit_draft(session_id) ON DELETE CASCADE,
+    position INTEGER NOT NULL CHECK (typeof(position) = 'integer' AND position >= 0),
+    file_id TEXT NOT NULL CHECK (length(file_id) > 0),
+    attachment_id TEXT NOT NULL REFERENCES attachment(id),
+    transfer_mode TEXT NOT NULL CHECK (transfer_mode IN ('resource', 'resource_link')),
+    snapshot_id TEXT REFERENCES sent_attachment(id),
+    presentation TEXT NOT NULL,
+    PRIMARY KEY (session_id, position)
+);
+
+CREATE INDEX edit_draft_attachment_file ON edit_draft_attachment(attachment_id);
+CREATE INDEX edit_draft_attachment_snapshot ON edit_draft_attachment(snapshot_id);

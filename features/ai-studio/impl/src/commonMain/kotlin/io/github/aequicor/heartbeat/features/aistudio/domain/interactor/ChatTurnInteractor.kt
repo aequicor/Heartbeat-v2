@@ -6,6 +6,7 @@ import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatAttachmen
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatMessageBody
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatConfiguration
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatTurn
+import io.github.aequicor.heartbeat.features.aistudio.domain.model.MessageEditDraft
 import kotlin.Throws as Throwable
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -28,6 +29,13 @@ internal interface ChatTurnInteractor {
         sessionId: String,
         messageId: String,
         expectedFailedRevisionId: Long,
+        cancellationRequested: () -> Boolean,
+        update: suspend (ChatTurn) -> Unit,
+    ): Result<Unit>
+
+    @Throwable(CancellationException::class)
+    suspend fun retryEdited(
+        draft: MessageEditDraft,
         cancellationRequested: () -> Boolean,
         update: suspend (ChatTurn) -> Unit,
     ): Result<Unit>

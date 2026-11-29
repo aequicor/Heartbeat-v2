@@ -53,6 +53,15 @@ internal fun ChatMessageBody.displayReferences(): AuroraDraftReferences? =
 
 internal fun Draft.body() = references?.body ?: ChatMessageBody(content = listOf(Node.Text(text)))
 
+internal fun ChatMessageBody.selectionLength(): Int = content.sumOf { node ->
+    when (node) {
+        is Node.Text -> node.value.length
+        is Node.Quote -> 1
+    }
+}
+
+internal fun Draft.selectionLength(): Int = references?.body?.selectionLength() ?: text.length
+
 internal fun Draft.withBody(body: ChatMessageBody) = copy(text = body.text, references = body.displayReferences())
 
 internal fun Draft.withEditedContent(parts: List<AuroraDraftReferences.Part>): Draft =

@@ -25,6 +25,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatSecurityMode
 import kotlin.Throws as Throwable
 import kotlin.coroutines.cancellation.CancellationException
@@ -184,6 +185,66 @@ internal class ChatConversationDaoImpl(
             }
         }
     }
+
+    @Throwable(DaoException::class, CancellationException::class)
+    override suspend fun commitEditedRetry(
+        sessionId: String,
+        message: ChatTurnMessageRecord,
+        expectedEditRevision: String,
+    ): ChatEntryRecord? = withContext(ioDispatcher) {
+        writeLock.withLock {
+            accessStudioDatabase("Commit edited prompt retry") {
+                check(message.role == "user" && message.status == "draft" && message.expectedRevisionId == null)
+                val history = ChatQueries(connection.driver)
+                val drafts = ChatDraftQueries(connection.driver)
+                val owner = draftOwnership.claim()
+                history.transactionWithResult {
+                    val edit = drafts.selectEditDraft(sessionId).executeAsOneOrNull() ?: return@transactionWithResult null
+                    if (edit.revision != expectedEditRevision || edit.target_message_id != message.id) {
+                        return@transactionWithResult null
+                    }
+                    val chat = history.chatForSession(sessionId).executeAsOne()
+                    val failed = history.failedUserMessage(chat, message.id, edit.base_revision_id).executeAsOneOrNull()
+                        ?: return@transactionWithResult null
+                    val meta = Json.parseToJsonElement(failed.presentation).jsonObject
+                    if (meta["retryAllowed"] != JsonPrimitive(true)) return@transactionWithResult null
+                    val files = drafts.selectEditDraftFiles(sessionId).executeAsList()
+                    val body = message.parts.firstOrNull { it.kind == "text" && it.title == ChatMessageBodyPart }?.body
+                    val submittedFiles = message.parts.mapNotNull { it.attachment }
+                    val submittedParts = message.parts.filter { it.attachment != null }
+                    val fileIds = submittedFiles.map { Json.parseToJsonElement(it.header).jsonObject.getValue("id").jsonPrimitive.content }
+                    check(edit.body.trim() == message.parts.firstOrNull { it.kind == "text" && it.title == null }?.body.orEmpty())
+                    check(decodeChatMessageBody(edit.message_body) == decodeChatMessageBody(body))
+                    check(files.map { it.file_id } == fileIds && files.map { it.snapshot_id } == submittedFiles.map { it.existingId })
+                    files.zip(submittedParts).forEach { (binding, part) ->
+                        val metadata = Json.parseToJsonElement(binding.presentation).jsonObject
+                        val snapshot = checkNotNull(part.snapshot) { "Отсутствует подготовленное вложение" }
+                        check(snapshot.name == metadata.getValue("name").jsonPrimitive.content &&
+                            snapshot.description == metadata["description"]?.jsonPrimitive?.contentOrNull &&
+                            snapshot.mode == binding.transfer_mode
+                        ) { "Параметры вложения изменились до отправки" }
+                    }
+                    check(edit.body.isNotBlank() || decodeChatMessageBody(edit.message_body)?.hasQuotes == true || files.isNotEmpty())
+                    val sending = JsonObject(meta - "error" + mapOf(
+                        "delivery" to JsonPrimitive("Sending"), "retryAllowed" to JsonPrimitive(false),
+                    )).toString()
+                    val header = owner?.let(sending::withDraftOwner) ?: sending
+                    if (history.insertRetryDraft(
+                            Clock.System.now().toEpochMilliseconds(), header, chat, failed.position,
+                            failed.revision_id, failed.presentation,
+                        ).value != 1L
+                    ) return@transactionWithResult null
+                    val revision = history.lastInsertedId().executeAsOne()
+                    history.writePromptParts(revision, message.parts, editBindings = true)
+                    check(history.selectRetryRevision(revision, chat, failed.position, failed.revision_id).value == 1L)
+                    check(drafts.deleteEditDraft(sessionId, expectedEditRevision).value == 1L)
+                    history.deleteUnreferencedSentAttachments()
+                    if (files.isNotEmpty()) history.deleteUnusedDraftFiles(files.map { it.attachment_id })
+                    history.readDelivery(revision, failed.position, failed.message_id, header)
+                }
+            }
+        }
+    }
 }
 
 private fun ChatQueries.readDelivery(revision: Long, position: Long, messageId: Long, header: String): ChatEntryRecord {
@@ -258,10 +319,21 @@ private fun ChatQueries.writeTurnMessage(chatId: String, message: ChatTurnMessag
     // Delivery updates only change the header. The reserved prompt parts stay immutable.
     if (message.expectedRevisionId != null) return revision
 
+    writePromptParts(revision, message.parts)
+    return revision
+}
+
+private fun ChatQueries.writePromptParts(
+    revision: Long,
+    parts: List<ChatTurnMessageRecord.Part>,
+    editBindings: Boolean = false,
+) {
     val remaining = ArrayDeque(selectParts(revision).executeAsList())
-    val partIds = ArrayList<Long>(message.parts.size)
-    for ((index, part) in message.parts.withIndex()) {
-        val snapshotId = part.attachment?.let { writeAttachmentSnapshot(it, part.snapshot) }
+    val partIds = ArrayList<Long>(parts.size)
+    for ((index, part) in parts.withIndex()) {
+        val snapshotId = part.attachment?.let {
+            if (editBindings) writeEditedAttachmentSnapshot(it, part.snapshot) else writeAttachmentSnapshot(it, part.snapshot)
+        }
         partIds += syncPart(
             remaining, Message_part(
                 0, revision, part.parent?.let { partIds[it] }, index.toLong(), part.kind, part.title,
@@ -270,5 +342,22 @@ private fun ChatQueries.writeTurnMessage(chatId: String, message: ChatTurnMessag
         )
     }
     if (remaining.isNotEmpty()) deletePartsFrom(revision, remaining.first().position)
-    return revision
+}
+
+private fun ChatQueries.writeEditedAttachmentSnapshot(
+    file: ChatTurnMessageRecord.Attachment,
+    prepared: SentAttachmentRecord?,
+): String {
+    val id = file.existingId ?: return writeAttachmentSnapshot(file, prepared)
+    val original = fileHeader(id)
+    if (original.header?.let(Json::parseToJsonElement) == Json.parseToJsonElement(file.header)) {
+        return writeAttachmentSnapshot(file, prepared)
+    }
+    val originalSnapshot = selectSentAttachment(id).executeAsOne()
+    val attachmentId = Uuid.random().toString()
+    insertAttachment(
+        attachmentId, file.name, file.mimeType, file.size,
+        file.originalUri ?: original.originalUri, file.managedPath ?: original.managedPath, file.header,
+    )
+    return addAttachmentSnapshot(attachmentId, prepared ?: originalSnapshot.toRecord())
 }

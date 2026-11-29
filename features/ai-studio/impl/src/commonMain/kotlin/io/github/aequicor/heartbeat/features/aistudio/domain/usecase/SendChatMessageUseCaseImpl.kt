@@ -23,6 +23,7 @@ import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatEngineTur
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatHistoryEntry
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatPrompt
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatTurn
+import io.github.aequicor.heartbeat.features.aistudio.domain.model.MessageEditDraft
 import io.github.aequicor.heartbeat.features.aistudio.domain.util.rethrowCancellation
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -113,26 +114,82 @@ internal class SendChatMessageUseCaseImpl(
         deliver(sessionId, user, started, update)
     }.rethrowCancellation()
 
+    @Throwable(CancellationException::class)
+    override suspend fun retryEdited(
+        draft: MessageEditDraft,
+        started: suspend (ChatEngineConversationDataSource) -> Boolean,
+        update: suspend (ChatTurn) -> Unit,
+    ): Result<Unit> = runCatching {
+        val prompt = draft.text.trim()
+        require(draft.body?.canSend(draft.attachments.isNotEmpty(), hasActiveTurn = false)
+            ?: ChatPrompt.canSend(prompt, draft.attachments.isNotEmpty(), hasActiveTurn = false))
+        val conversation = if (draft.attachments.isNotEmpty() || draft.body?.hasReferenceAttachments() == true) {
+            prepareChatContext(draft.sessionId).getOrElse { failure ->
+                if (failure is CancellationException) throw failure
+                throw AttachmentTransferException("Не удалось открыть сессию агента для отправки вложений", failure)
+            }
+        } else null
+        val references = if (conversation == null) emptyList()
+        else draft.body?.referenceAttachments(files, conversation).orEmpty()
+        val snapshots = if (conversation == null) emptyList()
+        else draft.attachments.map {
+            prepareAttachment(draft.sessionId, it, conversation, editBinding = true, description = draft.attachmentDescriptions[it.id])
+        }
+        val userFiles = draft.attachments.mapIndexed { index, file ->
+            val resource = snapshots.getOrNull(index) as? SentMessageAttachment.Resource ?: return@mapIndexed file
+            val content = resource.content
+            file.copy(
+                content = when (content) {
+                    is SentMessageAttachment.Resource.Content.Text -> content.value
+                    is SentMessageAttachment.Resource.Content.Binary -> content.base64
+                },
+                size = resource.metadata.sizeBytes,
+                mimeType = resource.metadata.mimeType,
+                base64Encoded = content is SentMessageAttachment.Resource.Content.Binary,
+                image = file.image?.takeIf { it.mimeType == resource.metadata.mimeType },
+            )
+        }
+        currentCoroutineContext().ensureActive()
+        val user = withContext(NonCancellable) {
+            conversations.commitEditedRetry(
+                draft.sessionId,
+                newMessage(draft.targetMessageId, prompt, userFiles).copy(
+                    sentAttachments = snapshots, messageBody = draft.body,
+                ),
+                draft.revision,
+            )
+        } ?: throw ChatTurnException("Исходное сообщение или черновик изменились")
+        deliver(draft.sessionId, user, started, update, conversation, references)
+    }.rethrowCancellation()
+
     @Throwable(AttachmentTransferException::class, CancellationException::class)
     private suspend fun prepareAttachment(
         sessionId: String,
         attachment: ChatAttachment,
         conversation: ChatEngineConversationDataSource,
+        editBinding: Boolean = false,
+        description: String? = null,
     ): SentMessageAttachment {
         val snapshot = attachment.storageId?.let { id ->
             history.catalogAttachment(sessionId, id)
                 ?: throw AttachmentTransferException("Вложение «${attachment.name}» недоступно в каталоге")
         }
-        if (snapshot is SentMessageAttachment.Resource) {
+        if (snapshot is SentMessageAttachment.Resource && (!editBinding || attachment.transferMode == AttachmentTransferMode.Resource)) {
             val meta = snapshot.metadata
             val source = AttachmentFile(
                 meta.fileId, meta.name, AttachmentLocation.Original(snapshot.uri),
                 meta.description, meta.mimeType, meta.sizeBytes,
             )
             conversation.resolveAttachmentUri(source, AttachmentTransferMode.Resource)
-            return snapshot.copy(metadata = meta.copy(fileId = attachment.id))
+            return snapshot.copy(metadata = meta.copy(
+                fileId = attachment.id,
+                name = if (editBinding) attachment.name else meta.name,
+                description = if (editBinding) description else meta.description,
+            ))
         }
-        if (snapshot is SentMessageAttachment.ResourceLink && !snapshot.uri.startsWith("edited-image:")) {
+        if (snapshot is SentMessageAttachment.ResourceLink && !snapshot.uri.startsWith("edited-image:") &&
+            (!editBinding || attachment.transferMode == AttachmentTransferMode.ResourceLink)
+        ) {
             val meta = snapshot.metadata
             val source = AttachmentFile(
                 meta.fileId, meta.name, AttachmentLocation.Original(snapshot.uri),
@@ -146,13 +203,21 @@ internal class SendChatMessageUseCaseImpl(
             } catch (failure: Exception) {
                 throw AttachmentTransferException("Не удалось открыть «${attachment.name}»", failure)
             }
-            return snapshot.copy(metadata = meta.copy(fileId = attachment.id))
+            return snapshot.copy(metadata = meta.copy(
+                fileId = attachment.id,
+                name = if (editBinding) attachment.name else meta.name,
+                description = if (editBinding) description else meta.description,
+            ))
         }
 
-        val file = attachment.source ?: throw AttachmentTransferException("Не удалось найти источник «${attachment.name}»")
-        val transferMode = if (snapshot == null) attachment.transferMode else AttachmentTransferMode.Resource
+        val file = attachment.source ?: snapshot?.let {
+            AttachmentFile(attachment.id, attachment.name, AttachmentLocation.Original(it.uri), description, attachment.mimeType, attachment.size)
+        } ?: throw AttachmentTransferException("Не удалось найти источник «${attachment.name}»")
+        val transferMode = if (snapshot == null || editBinding) attachment.transferMode else AttachmentTransferMode.Resource
         val uri = conversation.resolveAttachmentUri(file, transferMode)
-        val metadata = SentAttachmentMetadata(file.id, file.name, file.description, file.mimeType, file.sizeBytes)
+        val metadata = SentAttachmentMetadata(
+            file.id, attachment.name, if (editBinding) description else file.description, file.mimeType, file.sizeBytes,
+        )
         return try {
             if (transferMode == AttachmentTransferMode.ResourceLink) {
                 val current = files.inspect(files.reference(file.location))

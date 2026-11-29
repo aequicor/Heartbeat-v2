@@ -14,6 +14,7 @@ import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatAttachmen
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatMessageBody
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatConfiguration
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatTurn
+import io.github.aequicor.heartbeat.features.aistudio.domain.model.MessageEditDraft
 import io.github.aequicor.heartbeat.features.aistudio.domain.usecase.ApplyChatConfigurationUseCase
 import io.github.aequicor.heartbeat.features.aistudio.domain.usecase.SendChatMessageUseCase
 import io.github.aequicor.heartbeat.features.aistudio.domain.util.rethrowCancellation
@@ -65,6 +66,15 @@ internal class ChatTurnInteractorImpl(
         update: suspend (ChatTurn) -> Unit,
     ): Result<Unit> = runTurn(sessionId, cancellationRequested, update) { started, publish ->
         sendMessage.retry(sessionId, messageId, expectedFailedRevisionId, started, publish)
+    }
+
+    @Throwable(CancellationException::class)
+    override suspend fun retryEdited(
+        draft: MessageEditDraft,
+        cancellationRequested: () -> Boolean,
+        update: suspend (ChatTurn) -> Unit,
+    ): Result<Unit> = runTurn(draft.sessionId, cancellationRequested, update) { started, publish ->
+        sendMessage.retryEdited(draft, started, publish)
     }
 
     private suspend fun runTurn(

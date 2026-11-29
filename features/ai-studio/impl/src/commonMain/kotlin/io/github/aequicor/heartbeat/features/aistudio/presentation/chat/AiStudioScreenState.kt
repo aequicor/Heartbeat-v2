@@ -71,6 +71,8 @@ public data class AiStudioScreenState(
     val submittingDrafts: Set<String> = emptySet(),
     val referenceJump: AuroraReferenceJump? = null,
     val referenceUnavailable: Boolean = false,
+    val pendingEditMessageId: String? = null,
+    val conflictedEditText: String? = null,
     val protocolSubagents: Map<String, SubagentConversation> = emptyMap(),
     val openProtocolSubagentId: String? = null,
 ) {
@@ -201,6 +203,8 @@ public data class AiStudioScreenState(
         val references: AuroraDraftReferences? = null,
         val editingMessageId: String? = null,
         val replacesFailedMessage: Boolean = false,
+        val selectionStart: Int = 0,
+        val selectionEnd: Int = 0,
     )
 
     public data class PromptReferences(

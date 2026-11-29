@@ -11,6 +11,7 @@ import io.github.aequicor.heartbeat.features.aistudio.domain.model.AttachmentLoc
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.AttachmentTransferMode
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatHistoryEntry
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatTurn
+import io.github.aequicor.heartbeat.features.aistudio.domain.model.MessageEditDraft
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.Access
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.File
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.Reply
@@ -108,9 +109,15 @@ internal class RemoteChatTurns(
                     try {
                         var draftConsumed = false
                         val onUpdate: suspend (ChatTurn) -> Unit = { update ->
-                            if (submission is Submission.New && !draftConsumed) {
+                            if (!draftConsumed && (submission is Submission.New || submission is Submission.Edited)) {
                                 draftConsumed = true
-                                enqueue { submission.onCommitted() }
+                                enqueue {
+                                    when (submission) {
+                                        is Submission.New -> submission.onCommitted()
+                                        is Submission.Edited -> submission.onCommitted()
+                                        is Submission.Retry -> Unit
+                                    }
+                                }
                             }
                             if (update.running) {
                                 enqueue {
@@ -131,6 +138,7 @@ internal class RemoteChatTurns(
                             is Submission.Retry -> turns.retry(
                                 chatId, submission.messageId, submission.expectedFailedRevisionId, shouldCancel, onUpdate,
                             )
+                            is Submission.Edited -> turns.retryEdited(submission.draft, shouldCancel, onUpdate)
                         }
                     } catch (cancelled: CancellationException) {
                         val storageFailure = generateSequence<kotlin.Throwable>(cancelled) { it.cause }
@@ -296,6 +304,7 @@ internal class RemoteChatTurns(
             val onCommitted: () -> Unit,
         ) : Submission
         data class Retry(val messageId: String, val expectedFailedRevisionId: Long) : Submission
+        data class Edited(val draft: MessageEditDraft, val onCommitted: () -> Unit) : Submission
     }
 }
 

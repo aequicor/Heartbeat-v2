@@ -95,7 +95,7 @@ internal fun AuroraAttachButton(
     val glyphSize = if (touch) AuroraLayout.LargeGlyph else AuroraLayout.Glyph
     AuroraControl(
         onClick, if (touch) control else control.size(AuroraLayout.DesktopTarget),
-        label = if (touch && demo) "Добавить демонстрационное вложение" else "Прикрепить файл",
+        label = if (touch && demo) "Добавить демонстрационное вложение" else "Добавить вложение",
         touch = touch, enabled = enabled && !importing,
         background = if (touch) Color.Transparent else AuroraColors.ComposerAttachment,
         round = touch, horizontalPadding = AuroraLayout.Space,
@@ -114,9 +114,9 @@ internal fun AuroraAttachButton(
 }
 
 @Composable
-internal fun AuroraSendControl(working: Boolean, enabled: Boolean, touch: Boolean, onClick: () -> Unit) {
+internal fun AuroraSendControl(working: Boolean, enabled: Boolean, touch: Boolean, editing: Boolean = false, onClick: () -> Unit) {
     val prominent = working || enabled
-    val label = if (working) "Остановить работу" else "Отправить сообщение"
+    val label = if (working) "Остановить работу" else if (editing) "Применить изменения" else "Отправить сообщение"
     val face = auroraSendFace(working, enabled, touch)
     val size = if (touch) AuroraLayout.SendCircle else AuroraLayout.DesktopTarget
     val glyphColor = when {
@@ -135,7 +135,7 @@ internal fun AuroraSendControl(working: Boolean, enabled: Boolean, touch: Boolea
             contentAlignment = Alignment.Center,
         ) {
             HbIcon(
-                if (working) HbIconGlyph.Stop else HbIconGlyph.ArrowUp,
+                if (working) HbIconGlyph.Stop else if (editing) HbIconGlyph.Check else HbIconGlyph.ArrowUp,
                 tint = glyphColor,
                 size = AuroraLayout.Glyph,
             )

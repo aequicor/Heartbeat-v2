@@ -31,13 +31,20 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import io.github.aequicor.heartbeat.designsystem.components.HbIcon
+import io.github.aequicor.heartbeat.designsystem.components.HbButton
+import io.github.aequicor.heartbeat.designsystem.components.HbDialog
+import io.github.aequicor.heartbeat.designsystem.components.HbButtonVariant
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as AuroraColors
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as AuroraLayout
@@ -81,28 +88,61 @@ internal fun AuroraLowerControls(
     val snapshot by draft.collectAsState()
     val references = snapshot.takeIf { it.chatId == chatId }?.references
     val text = snapshot.takeIf { it.chatId == chatId }?.text.orEmpty()
-    var field by remember(chatId, draft) { mutableStateOf(TextFieldValue(text, TextRange(text.length))) }
+    var field by remember(chatId, draft) {
+        mutableStateOf(TextFieldValue(text, TextRange(
+            snapshot.selectionStart.coerceIn(0, text.length), snapshot.selectionEnd.coerceIn(0, text.length),
+        )))
+    }
     var appliedDraft by remember(chatId, draft) { mutableStateOf(snapshot) }
     if (snapshot != appliedDraft) {
+        val editingChanged = snapshot.editingMessageId != appliedDraft.editingMessageId ||
+            snapshot.replacesFailedMessage != appliedDraft.replacesFailedMessage
         appliedDraft = snapshot
-        if (snapshot.chatId == chatId && snapshot.references?.hasQuotes != true && snapshot.text != field.text) {
-            field = TextFieldValue(snapshot.text, TextRange(snapshot.text.length))
+        if (snapshot.chatId == chatId && snapshot.references?.hasQuotes != true &&
+            (editingChanged || snapshot.text != field.text)
+        ) {
+            field = TextFieldValue(snapshot.text, TextRange(
+                snapshot.selectionStart.coerceIn(0, snapshot.text.length),
+                snapshot.selectionEnd.coerceIn(0, snapshot.text.length),
+            ))
         }
     }
     val submitting = chatId in state.submittingDrafts
     val editing by rememberUpdatedState(state.request == null)
     val measuredPanel = Modifier.onSizeChanged { onPanelHeight(it.height) }
     val layout = if (touch) modifier.widthIn(max = AuroraLayout.Composer) else modifier
+    if (state.pendingEditMessageId != null) {
+        HbDialog(
+            title = "Отменить текущие изменения?",
+            onDismissRequest = { onAction(AiStudioAction.DismissEditSwitch) },
+            actions = {
+                HbButton("Остаться", { onAction(AiStudioAction.DismissEditSwitch) }, variant = HbButtonVariant.Ghost)
+                HbButton("Отменить изменения", { onAction(AiStudioAction.ConfirmEditSwitch) })
+            },
+        ) {
+            AuroraText("Несохранённые изменения текущего сообщения будут удалены.")
+        }
+    }
     Column(
         layout.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(AuroraLayout.ControlGap),
     ) {
+        state.conflictedEditText?.let { text ->
+            val clipboard = LocalClipboardManager.current
+            Column {
+                AuroraHeaderStorageError("Исходное сообщение изменилось или недоступно. Черновик редактирования сохранён.")
+                Row {
+                    HbButton("Скопировать текст", { clipboard.setText(AnnotatedString(text)) }, variant = HbButtonVariant.Ghost)
+                    HbButton("Отменить редактирование", { onAction(AiStudioAction.DiscardConflictedEdit) }, variant = HbButtonVariant.Ghost)
+                }
+            }
+        }
         if (showTail) {
             AuroraTailControl(list, touch, onJump = onTail)
         }
         if (state.referenceUnavailable) {
-            AuroraHeaderStorageError("Исходная версия недоступна")
+            AuroraHeaderStorageError(if (snapshot.replacesFailedMessage) "Исходное сообщение недоступно" else "Исходная версия недоступна")
         }
         val request = state.request
         if (request != null) {
@@ -114,10 +154,17 @@ internal fun AuroraLowerControls(
                 currentField = { field },
                 messageReferences = references,
                 replacesFailedMessage = snapshot.replacesFailedMessage,
+                editingMessageId = snapshot.editingMessageId.takeIf { snapshot.replacesFailedMessage },
+                selectionStart = snapshot.selectionStart,
+                selectionEnd = snapshot.selectionEnd,
                 editingMessage = snapshot.editingMessageId?.let { id -> state.messages.firstOrNull { it.id == id } },
                 onOpenEditingMessage = {
-                    val index = state.messages.indexOfFirst { it.id == snapshot.editingMessageId }
-                    if (index >= 0) list.requestScrollToItem(index + if (state.live == null) 0 else 1)
+                    val id = snapshot.editingMessageId
+                    if (id != null && snapshot.replacesFailedMessage) onAction(AiStudioAction.JumpToEditedMessage(chatId, id))
+                    else {
+                        val index = state.messages.indexOfFirst { it.id == id }
+                        if (index >= 0) list.requestScrollToItem(index + if (state.live == null) 0 else 1)
+                    }
                 },
                 maxReferenceHeight = maxReferenceHeight,
                 submitting = submitting,
@@ -126,13 +173,19 @@ internal fun AuroraLowerControls(
                     if (current.chatId == chatId) {
                         // Echo edits before the next IME event, even if its draft snapshot has not been collected yet.
                         if (editing || it.text != current.text) field = it
-                        if (it.text != current.text) onAction(AiStudioAction.EditDraft(chatId, it.text))
+                        if (it.composition == null) {
+                            if (it.text != current.text) onAction(AiStudioAction.EditDraft(chatId, it.text))
+                            if (it.selection.start != current.selectionStart || it.selection.end != current.selectionEnd) {
+                                onAction(AiStudioAction.SelectDraftText(chatId, it.selection.start, it.selection.end))
+                            }
+                        }
                     }
                 },
                 onRestoreCaret = { offset ->
                     val current = draft.value
                     if (current.chatId == chatId) {
                         field = TextFieldValue(current.text, TextRange(offset.coerceIn(0, current.text.length)))
+                        onAction(AiStudioAction.SelectDraftText(chatId, field.selection.start, field.selection.end))
                     }
                 },
                 activity = state.activity,
@@ -275,6 +328,9 @@ private fun AuroraComposer(
     messageReferences: AuroraDraftReferences? = null,
     editingMessage: AiStudioScreenState.Message? = null,
     replacesFailedMessage: Boolean = false,
+    editingMessageId: String? = null,
+    selectionStart: Int = 0,
+    selectionEnd: Int = 0,
     onOpenEditingMessage: () -> Unit = {},
     maxReferenceHeight: Dp = maxTextHeight,
     onRestoreCaret: (Int) -> Unit = {},
@@ -290,6 +346,9 @@ private fun AuroraComposer(
     val onSend = { onAction(AiStudioAction.Send) }
     val interaction = LocalAuroraReferenceInteraction.current
     val requester = remember { FocusRequester() }
+    LaunchedEffect(replacesFailedMessage, editingMessageId, submitting) {
+        if (replacesFailedMessage && !submitting && messageReferences?.hasQuotes != true) requester.requestFocus()
+    }
     val quoteReferences = messageReferences?.takeIf { it.hasQuotes && !submitting }
     val partCount = quoteReferences?.nodes?.size ?: 1
     val request = interaction?.requestedFocus(partCount)
@@ -325,22 +384,37 @@ private fun AuroraComposer(
             .then(if (messageReferences != null) Modifier.heightIn(max = maxReferenceHeight) else Modifier),
         verticalArrangement = Arrangement.spacedBy(AuroraLayout.SmallGap),
     ) {
-        if (!submitting && editingMessage != null) {
+        if (!submitting && (editingMessage != null || replacesFailedMessage)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f).clickable(onClickLabel = "Перейти к редактируемому сообщению", onClick = onOpenEditingMessage)) {
+                if (replacesFailedMessage) {
+                    AuroraControl(
+                        onOpenEditingMessage, label = "Перейти к исходному сообщению", touch = touch,
+                        background = Color.Transparent, hoverBackground = AuroraColors.ComposerSend.copy(alpha = 0.11f),
+                        minimumTarget = 24.dp, horizontalPadding = 8.dp,
+                    ) {
+                        HbIcon(HbIconGlyph.Pencil, tint = AuroraColors.ComposerSend, size = 16.dp)
+                        AuroraText("Редактирование сообщения", Modifier.padding(start = 7.dp), small = true, color = AuroraColors.Primary)
+                    }
+                    Box(Modifier.weight(1f))
+                } else Column(Modifier.weight(1f).clickable(onClickLabel = "Перейти к редактируемому сообщению", onClick = onOpenEditingMessage)) {
                     AuroraText(
-                        if (replacesFailedMessage) "Редактирование сообщения" else "Новое сообщение на основе",
+                        "Новое сообщение на основе",
                         small = true, color = AuroraColors.Primary,
                     )
                     AuroraText((editingMessage as? AiStudioScreenState.User)?.text?.ifBlank { "Вложение" } ?: "Сообщение", small = true, color = AuroraColors.Muted, lines = 1)
                 }
-                AuroraControl({ onAction(AiStudioAction.CancelMessageEdit) }, label = "Закрыть указатель сообщения", touch = touch) {
-                    AuroraText("×", color = AuroraColors.Muted)
+                AuroraControl(
+                    { onAction(AiStudioAction.CancelMessageEdit) },
+                    label = if (replacesFailedMessage) "Отменить редактирование" else "Закрыть указатель сообщения",
+                    touch = touch, background = Color.Transparent,
+                    hoverBackground = AuroraColors.ComposerSend.copy(alpha = 0.11f), minimumTarget = 24.dp,
+                ) {
+                    HbIcon(HbIconGlyph.Close, tint = AuroraColors.Muted, size = 14.dp)
                 }
             }
         }
         if (!submitting && files.isNotEmpty()) {
-            AuroraDraftAttachments(files, touch, { editedAttachmentId = it.id }, onAction)
+            AuroraDraftAttachments(files, touch, { editedAttachmentId = it.id }, onAction, editableCatalog = replacesFailedMessage)
         }
         if (attachmentError) AuroraHeaderStorageError(
             attachmentErrorMessage ?: stringResource(Res.string.chat_attachment_error),
@@ -364,6 +438,7 @@ private fun AuroraComposer(
                     quoteReferences, referenceDraftId, referenceProjectId, touch, maxReferenceHeight,
                     sendEnabled && !working, onSend, onAction, references,
                     modifier = Modifier.weight(1f), fieldModifier = attachmentInput.pasteModifier,
+                    editingMessageId = editingMessageId, selectionStart = selectionStart, selectionEnd = selectionEnd,
                 )
             } else AuroraComposerField(
                 visibleField,
@@ -381,9 +456,10 @@ private fun AuroraComposer(
                 referenceProjectId = referenceProjectId,
                 references = references,
                 onAction = onAction,
+                onCancelEdit = if (replacesFailedMessage) ({ onAction(AiStudioAction.CancelMessageEdit) }) else null,
                 onLineBreak = { editText(currentField().withLineBreak()) },
             )
-            AuroraSendControl(working, if (working) !stopping else sendEnabled, touch) {
+            AuroraSendControl(working, if (working) !stopping else sendEnabled, touch, editing = replacesFailedMessage) {
                 if (working) onAction(AiStudioAction.CancelTurn) else onSend()
             }
         }

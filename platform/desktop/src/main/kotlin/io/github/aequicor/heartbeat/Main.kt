@@ -30,6 +30,7 @@ import io.github.aequicor.heartbeat.designsystem.resources.Res
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 import io.github.aequicor.heartbeat.di.DesktopGraph
 import io.github.aequicor.heartbeat.features.mcp.ui.McpToolConfirmationHost
+import io.github.aequicor.heartbeat.navigation.decompose.PendingFeatureChanges
 import io.github.aequicor.heartbeat.shell.ui.ShellScreen
 import java.awt.EventQueue
 import java.awt.Window
@@ -93,6 +94,14 @@ fun main() {
                 if (!closing) {
                     closing = true
                     shutdownScope.launch {
+                        val stack = shell.childStack.value
+                        val roots = (stack.backStack + stack.active).map { it.instance }
+                        for (root in roots.filterIsInstance<PendingFeatureChanges>()) {
+                            if (!root.prepareToLeave()) {
+                                closing = false
+                                return@launch
+                            }
+                        }
                         try {
                             lifecycle.destroy()
                             graph.aiEngineFacade.dispose()

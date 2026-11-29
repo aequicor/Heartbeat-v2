@@ -16,9 +16,11 @@ internal fun ChatDraftQueries.replaceDraft(
     text: String,
     files: List<File>,
     body: ChatMessageBody? = null,
+    selectionStart: Int = 0,
+    selectionEnd: Int = 0,
 ) {
     insertDraft(sessionId, revision, text)
-    updateDraft(revision, text, encodeChatMessageBody(body), sessionId)
+    updateDraft(revision, text, encodeChatMessageBody(body), selectionStart.toLong(), selectionEnd.toLong(), sessionId)
     val previous = selectDraftFiles(sessionId).executeAsList()
     if (previous.map(SelectDraftFiles::toFile) == files) return
 

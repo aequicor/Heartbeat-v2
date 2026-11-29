@@ -69,4 +69,15 @@ internal class ChatConversationDataSourceImpl(private val dao: ChatConversationD
             it.toDomain(keepAttachmentReference = true).message as ChatHistoryEntry.User
         }
     }
+
+    @Throwable(StudioRepositoryException::class, CancellationException::class)
+    override suspend fun commitEditedRetry(
+        sessionId: String,
+        message: ChatHistoryEntry.User,
+        expectedEditRevision: String,
+    ): ChatHistoryEntry.User? = accessStudioRepository {
+        dao.commitEditedRetry(sessionId, message.toTurnRecord(), expectedEditRevision)?.let {
+            it.toDomain(keepAttachmentReference = true).message as ChatHistoryEntry.User
+        }
+    }
 }

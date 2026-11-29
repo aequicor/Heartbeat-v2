@@ -46,23 +46,26 @@ import org.jetbrains.compose.resources.painterResource
 @Composable
 internal fun AuroraDraftAttachments(
     files: List<File>, touch: Boolean, onEdit: (File) -> Unit, onAction: (AiStudioAction) -> Unit,
+    editableCatalog: Boolean = false,
 ) {
     if (touch) {
         Column(verticalArrangement = Arrangement.spacedBy(Layout.SmallGap)) {
-            files.forEach { file -> key(file.id) { DraftAttachment(file, touch, { onEdit(file) }, onAction) } }
+            files.forEach { file -> key(file.id) { DraftAttachment(file, touch, { onEdit(file) }, onAction, editableCatalog) } }
         }
     } else {
         Row(
             Modifier.padding(horizontal = Layout.FrameStroke + Layout.Stroke).horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(Layout.Space),
         ) {
-            files.forEach { file -> key(file.id) { DraftAttachment(file, touch, { onEdit(file) }, onAction) } }
+            files.forEach { file -> key(file.id) { DraftAttachment(file, touch, { onEdit(file) }, onAction, editableCatalog) } }
         }
     }
 }
 
 @Composable
-private fun DraftAttachment(file: File, touch: Boolean, onEdit: () -> Unit, onAction: (AiStudioAction) -> Unit) {
+private fun DraftAttachment(
+    file: File, touch: Boolean, onEdit: () -> Unit, onAction: (AiStudioAction) -> Unit, editableCatalog: Boolean,
+) {
     val image = file.image
     val invalid = file.hasInvalidImageExtension()
     val shape = RoundedCornerShape(Layout.SmallRadius)
@@ -81,7 +84,7 @@ private fun DraftAttachment(file: File, touch: Boolean, onEdit: () -> Unit, onAc
         Row(
             Modifier.fillMaxWidth().heightIn(min = Layout.DraftAttachmentHeight).clip(shape)
                 .then(
-                    if (file.isCatalogSelection) Modifier else Modifier.pointerHoverIcon(PointerIcon.Hand)
+                    if (file.isCatalogSelection && !editableCatalog) Modifier else Modifier.pointerHoverIcon(PointerIcon.Hand)
                         .semantics { contentDescription = "Редактировать ${file.name}" }
                         .clickable(role = Role.Button, onClick = onEdit),
                 ).padding(

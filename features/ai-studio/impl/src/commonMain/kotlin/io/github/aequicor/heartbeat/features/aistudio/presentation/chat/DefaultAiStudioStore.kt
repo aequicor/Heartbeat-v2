@@ -7,6 +7,7 @@ import io.github.aequicor.heartbeat.features.aistudio.editedPngKind
 import io.github.aequicor.heartbeat.features.aistudio.domain.exception.AttachmentTransferException
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatHistoryEntry
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatMessageBody
+import io.github.aequicor.heartbeat.features.aistudio.domain.model.MessageEditDraft
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatSourceSnapshot
 import io.github.aequicor.heartbeat.features.aistudio.domain.exception.EditedImageCopySaveException
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.AttachmentFile
@@ -100,6 +101,7 @@ internal class DefaultAiStudioStore(
     private val imageLoader: DraftAttachmentImageLoader? = null,
     private val saveEditedImageCopy: SaveEditedImageCopyUseCase? = null,
     private val readSubagentHistory: ReadSubagentHistoryUseCase? = null,
+    private val previousClose: Job? = null,
 ) : AiStudioStore {
 
     override val projectsSessionsStore: ProjectsSessionsStore? = catalog?.let {
@@ -108,6 +110,7 @@ internal class DefaultAiStudioStore(
 
     private val commands = Channel<suspend () -> Unit>(Channel.UNLIMITED)
     private val saveRequests = Channel<Unit>(Channel.CONFLATED)
+    private val saveRetryRequests = Channel<Unit>(Channel.CONFLATED)
     private val snapshots = WorkspaceSnapshots(preferences, persistence, useMockWorkspace = catalog == null)
     private val screen = MutableStateFlow(AiStudioScreenState(
         fileChoices = if (importAttachment == null) AuroraMock.inputs else emptyList(),
@@ -210,6 +213,7 @@ internal class DefaultAiStudioStore(
             }
         }
         scope.launch {
+            previousClose?.join()
             workspace = restore()
             val restored = workspace
             launch {
@@ -220,6 +224,7 @@ internal class DefaultAiStudioStore(
                     },
                     onFailure = {
                         screen.update { if (it.storageError == null) it.copy(storageError = WorkspaceSaveError) else it }
+                        saveRetryRequests.trySend(Unit)
                     },
                 )
             }
@@ -246,6 +251,13 @@ internal class DefaultAiStudioStore(
                 enqueue(::save)
             }
         }
+        scope.launch {
+            while (saveRetryRequests.receiveCatching().isSuccess) {
+                delay(SaveRetryInterval)
+                // Read the latest state on the command loop; a failed transition may have rolled back.
+                enqueue(::save)
+            }
+        }
     }
 
     private suspend fun observeContextUsage(id: String, storage: StudioWorkspaceStorage) {
@@ -267,9 +279,18 @@ internal class DefaultAiStudioStore(
 
     override fun dispatch(action: AiStudioAction) {
         val state = screen.value
+        val editedChat = when (action) {
+            is AiStudioAction.EditDraft -> action.chatId
+            is AiStudioAction.SelectDraftText -> action.chatId
+            is AiStudioAction.MessageReference.EditText -> action.chatId
+            is AiStudioAction.MessageReference.EditContent -> action.chatId
+            is AiStudioAction.MessageReference.DeleteQuote -> action.chatId
+            else -> null
+        }
+        if (editedChat != null && editedChat in state.submittingDrafts) return
         if ((state.subagentConversation != null || state.chat?.mockSubagent == true) && state.sessionBootstrap == null) {
             when (action) {
-                is AiStudioAction.EditDraft, AiStudioAction.Send, is AiStudioAction.SendChatDraft,
+                is AiStudioAction.EditDraft, is AiStudioAction.SelectDraftText, AiStudioAction.Send, is AiStudioAction.SendChatDraft,
                 is AiStudioAction.MessageReference.EditText, is AiStudioAction.MessageReference.EditContent,
                 is AiStudioAction.MessageReference.DeleteQuote -> return
                 else -> Unit
@@ -284,6 +305,12 @@ internal class DefaultAiStudioStore(
                         it.withBody(it.body().copy(content = listOf(ChatMessageBody.Node.Text(action.text))))
                     } else it
                 }
+            }
+            is AiStudioAction.SelectDraftText -> editReferenceDraft(action.chatId) {
+                it.copy(
+                    selectionStart = action.start.coerceIn(0, it.selectionLength()),
+                    selectionEnd = action.end.coerceIn(0, it.selectionLength()),
+                )
             }
             is AiStudioAction.MessageReference.EditText -> editReferenceDraft(action.chatId) {
                 it.withBody(it.body().editText(action.index, action.value))
@@ -313,7 +340,13 @@ internal class DefaultAiStudioStore(
     @Suppress("CyclomaticComplexMethod")
     private suspend fun handle(action: AiStudioAction) {
         when (action) {
-            is AiStudioAction.EditDraft, AiStudioAction.Send, is AiStudioAction.SendChatDraft,
+            is AiStudioAction.FlushDraft -> {
+                rememberDraft(editor.value)
+                val saved = snapshots.saveNow(workspace).isSuccess
+                if (!saved) screen.value.chat?.id?.let(::reportChatSaveError)
+                action.completion.complete(saved)
+            }
+            is AiStudioAction.EditDraft, is AiStudioAction.SelectDraftText, AiStudioAction.Send, is AiStudioAction.SendChatDraft,
             is AiStudioAction.SearchPromptReferences,
             AiStudioAction.CancelTurn, is AiStudioAction.CancelChatTurn, is AiStudioAction.AnswerPermission,
             -> Unit
@@ -408,7 +441,11 @@ internal class DefaultAiStudioStore(
             is AiStudioAction.Detach -> detach(action.fileId)
             is AiStudioAction.Retry -> retry(action.id, action.expectedFailedRevisionId)
             is AiStudioAction.EditMessage -> editMessage(action.id)
-            AiStudioAction.CancelMessageEdit -> editor.update { it.copy(editingMessageId = null, replacesFailedMessage = false) }
+            is AiStudioAction.JumpToEditedMessage -> jumpToEditedMessage(action.chatId, action.messageId)
+            AiStudioAction.ConfirmEditSwitch -> screen.value.pendingEditMessageId?.let { editMessage(it, discardCurrent = true) }
+            AiStudioAction.DismissEditSwitch -> screen.update { it.copy(pendingEditMessageId = null) }
+            AiStudioAction.DiscardConflictedEdit -> discardConflictedEdit()
+            AiStudioAction.CancelMessageEdit -> cancelMessageEdit()
             is AiStudioAction.InteractWithRequest, is AiStudioAction.Choose,
             is AiStudioAction.EditAnswer, is AiStudioAction.MoveQuestion,
             is AiStudioAction.SkipQuestion, is AiStudioAction.SubmitAnswers, is AiStudioAction.DeclineQuestionnaire -> {
@@ -504,6 +541,14 @@ internal class DefaultAiStudioStore(
 
     private suspend fun openChat(id: String, acknowledgeResult: Boolean = true) {
         if (enginePicker?.isApplyingToChat == true) return
+        val currentDraft = editor.value
+        if (currentDraft.chatId != null && currentDraft.chatId != id) {
+            rememberDraft(currentDraft)
+            if (snapshots.saveNow(workspace).isFailure) {
+                reportChatSaveError(currentDraft.chatId)
+                return
+            }
+        }
         val entry = workspace.chats.firstOrNull { it.summary.id == id } ?: return
         val localTurn = id in turns || remoteTurns?.isRunning(id) == true
         val loaded = if (entry.payloadLoaded && localTurn) entry
@@ -541,7 +586,25 @@ internal class DefaultAiStudioStore(
 
     private suspend fun showChat(target: AuroraChat) {
         val id = target.summary.id
-        val before = editor.getAndUpdate { Draft(id, target.draft, target.messageBody?.displayReferences()) }
+        val savedEdit = target.messageEditDraft
+        val source = if (savedEdit != null && persistence != null) {
+            screen.readStored { persistence.referenceSource(id, savedEdit.targetMessageId) }
+        } else null
+        val conflict = savedEdit != null && persistence != null &&
+            (source?.revisionId != savedEdit.baseRevisionId || (source.message as? ChatHistoryEntry.User)?.delivery != ChatHistoryEntry.Delivery.Failed)
+        if (target.messageEditConflict != conflict) updateChat(id) { it.copy(messageEditConflict = conflict) }
+        val edit = savedEdit.takeUnless { conflict }
+        val before = editor.getAndUpdate {
+            if (edit == null) Draft(
+                id, target.draft, target.messageBody?.displayReferences(),
+                selectionStart = target.draftSelectionStart.coerceIn(0, target.messageBody?.selectionLength() ?: target.draft.length),
+                selectionEnd = target.draftSelectionEnd.coerceIn(0, target.messageBody?.selectionLength() ?: target.draft.length),
+            ) else Draft(
+                id, edit.text, edit.body?.displayReferences(), edit.targetMessageId, true,
+                edit.selectionStart.coerceIn(0, edit.body?.selectionLength() ?: edit.text.length),
+                edit.selectionEnd.coerceIn(0, edit.body?.selectionLength() ?: edit.text.length),
+            )
+        }
         rememberDraft(before)
         val messages = history(target)
         val visibleMessages = withUncommitted(id, messages)
@@ -567,6 +630,8 @@ internal class DefaultAiStudioStore(
                 live = live,
                 referenceJump = null,
                 referenceUnavailable = false,
+                pendingEditMessageId = null,
+                conflictedEditText = if (conflict) savedEdit.body?.originalReferenceText() ?: savedEdit.text else null,
                 request = remoteTurns?.request(id) ?: turn?.request,
                 activity = remoteTurns?.activity(id) ?: turn?.activity ?: Activity.Idle,
                 restoreAnchor = target.anchor,
@@ -575,7 +640,7 @@ internal class DefaultAiStudioStore(
                 fileGroups = workspaceFiles.groups(it.fileSearch),
                 attachmentLoadFailures = if (differentChat) emptySet() else it.attachmentLoadFailures,
                 removedAttachmentLinks = if (differentChat) emptySet() else it.removedAttachmentLinks,
-                attachments = target.attachments,
+                attachments = target.copy(messageEditConflict = conflict).activeAttachments(),
                 viewer = null,
                 subagents = workspace.subagents(id),
                 protocolSubagents = if (differentChat) emptyMap() else it.protocolSubagents,
@@ -884,9 +949,10 @@ internal class DefaultAiStudioStore(
         save()
     }
 
-    private fun attach(id: String) {
+    @Throwable(CancellationException::class)
+    private suspend fun attach(id: String) {
         val file = AuroraMock.inputs.firstOrNull { it.id == id } ?: return
-        if (selected.attachments.none { it.id == id }) attachments(selected.attachments + file)
+        if (screen.value.attachments.none { it.id == id }) attachments(screen.value.attachments + file)
     }
 
     private fun importAttachments(id: String, origin: AiStudioAction.ImportAttachments.Origin, source: AttachmentImportSource) {
@@ -975,9 +1041,9 @@ internal class DefaultAiStudioStore(
         val draftId = bootstrap?.id ?: state.chat?.id
         if (draftId != action.draftId || draftId in state.submittingDrafts || bootstrap?.operation != null) return
         if (!hasAttachmentDraft(action.draftId)) return
-        val files = bootstrap?.attachments ?: selected.attachments
+        val files = bootstrap?.attachments ?: state.attachments
         val file = files.firstOrNull { it.id == action.fileId } ?: return
-        if (file.catalogSnapshotId != null) return
+        if (file.catalogSnapshotId != null && selected.messageEditDraft == null) return
         val details = file.withAttachmentDetails(action.name, action.description, action.deferredReading) ?: return
         val updated = if (action.editedImage != null) {
             importEditedImage(action.draftId, details, action.editedImage, pngCopyName(details.name), action.editedThumbnail) ?: return
@@ -1163,10 +1229,10 @@ internal class DefaultAiStudioStore(
         if (draftFiles.any { it.catalogSnapshotId == action.id }) return
         // Different versions of the same original need distinct composer keys.
         addAttachment(action.draftId, file.copy(id = action.id, catalogSnapshotId = action.id))
-        save()
     }
 
-    private fun addAttachment(draftId: String, file: File) {
+    @Throwable(CancellationException::class)
+    private suspend fun addAttachment(draftId: String, file: File) {
         if (screen.value.sessionBootstrap?.id == draftId) {
             screen.update { state ->
                 val bootstrap = state.sessionBootstrap ?: return@update state
@@ -1175,10 +1241,10 @@ internal class DefaultAiStudioStore(
             return
         }
         if (!hasAttachmentDraft(draftId)) return
-        updateChat(draftId) { it.editDraft(files = it.attachments + file) }
-        val files = chat(draftId).attachments
+        updateChat(draftId) { chat -> chat.withActiveAttachments(chat.activeAttachments() + file) }
+        val files = chat(draftId).activeAttachments()
         screen.update { if (it.chat?.id == draftId) it.copy(attachments = files) else it }
-        save()
+        saveAttachmentsNow(draftId)
     }
 
     private fun hasAttachmentDraft(id: String): Boolean =
@@ -1192,11 +1258,12 @@ internal class DefaultAiStudioStore(
     private fun AiStudioScreenState.clearAttachmentError(id: String) =
         if (attachmentErrorFor == id) copy(attachmentErrorFor = null, attachmentErrorMessage = null) else this
 
-    private fun detach(fileId: String) {
+    @Throwable(CancellationException::class)
+    private suspend fun detach(fileId: String) {
         val bootstrap = screen.value.sessionBootstrap
         if (bootstrap == null) {
             val chat = screen.value.chat ?: return
-            attachments(this.chat(chat.id).attachments.filterNot { it.id == fileId })
+            attachments(screen.value.attachments.filterNot { it.id == fileId })
         } else {
             screen.update {
                 it.copy(sessionBootstrap = it.sessionBootstrap?.let { current ->
@@ -1206,10 +1273,31 @@ internal class DefaultAiStudioStore(
         }
     }
 
-    private fun attachments(value: List<File>) {
-        updateChat(workspace.selectedId) { it.editDraft(files = value) }
+    @Throwable(CancellationException::class)
+    private suspend fun attachments(value: List<File>) {
+        updateChat(workspace.selectedId) { it.withActiveAttachments(value) }
         screen.update { it.copy(attachments = value).clearAttachmentError(workspace.selectedId) }
-        save()
+        saveAttachmentsNow(workspace.selectedId)
+    }
+
+    @Throwable(CancellationException::class)
+    private suspend fun saveAttachmentsNow(chatId: String) {
+        rememberDraft(editor.value)
+        if (snapshots.saveNow(workspace).isFailure) reportChatSaveError(chatId)
+    }
+
+    private fun AuroraChat.activeAttachments(): List<File> =
+        messageEditDraft?.takeUnless { messageEditConflict }?.let { edit ->
+            edit.attachments.map { it.display().copy(catalogSnapshotId = it.storageId, description = edit.attachmentDescriptions[it.id]) }
+        } ?: attachments
+
+    private fun AuroraChat.withActiveAttachments(value: List<File>): AuroraChat {
+        val edit = messageEditDraft?.takeUnless { messageEditConflict } ?: return editDraft(files = value)
+        return copy(messageEditDraft = edit.copy(
+            attachments = value.map { it.forTurn().copy(storageId = it.catalogSnapshotId ?: it.storedAttachmentId) },
+            attachmentDescriptions = value.associate { it.id to it.description },
+            revision = nextId(), updatedAt = Clock.System.now().toEpochMilliseconds(),
+        ))
     }
 
     private fun editReferenceDraft(chatId: String, edit: (Draft) -> Draft) {
@@ -1298,6 +1386,41 @@ internal class DefaultAiStudioStore(
         revealWorkTarget(target)
     }
 
+    private suspend fun jumpToEditedMessage(chatId: String, messageId: String) {
+        if (screen.value.chat?.id != chatId || editor.value.editingMessageId != messageId) return
+        val edit = chat(chatId).messageEditDraft ?: return
+        val storage = persistence
+        if (storage != null) {
+            val source = screen.readStored { storage.referenceSource(chatId, messageId) }
+            if (source == null || source.revisionId != edit.baseRevisionId) {
+                screen.update { it.copy(referenceUnavailable = true) }
+                return
+            }
+            if (screen.value.messages.none { it.id == messageId }) {
+                val loaded = screen.readStored { storage.loadThrough(chat(chatId), messageId) } ?: return
+                if (screen.value.chat?.id != chatId || editor.value.editingMessageId != messageId) return
+                updateChat(chatId) { loaded }
+                screen.update {
+                    it.copy(messages = withUncommitted(chatId, history(loaded)), olderMessagesBefore = loaded.olderBefore)
+                }
+            }
+        }
+        if (screen.value.messages.none { it.id == messageId }) {
+            screen.update { it.copy(referenceUnavailable = true) }
+            return
+        }
+        screen.update {
+            it.copy(
+                referenceUnavailable = false,
+                referenceJump = AuroraReferenceJump(
+                    (it.referenceJump?.sequence ?: 0) + 1,
+                    AuroraReferenceSelection(messageId, AuroraReferenceSelection.Kind.Message),
+                    opensSubagentChat = false, isEditingJump = true,
+                ),
+            )
+        }
+    }
+
     private suspend fun openSubagentWork(target: AuroraReferenceSelection) {
         val state = screen.value
         if (state.sessionBootstrap != null || state.chat == null) return
@@ -1371,6 +1494,11 @@ internal class DefaultAiStudioStore(
         if (draft.chatId != chatId || chatId in state.submittingDrafts) return
         // Sending stays unavailable while the agent works; the message queue will lift this later.
         if (state.activity != Activity.Idle) return
+        if (draft.replacesFailedMessage) {
+            screen.update { it.copy(submittingDrafts = it.submittingDrafts + chatId) }
+            enqueue { submitEditedDraft(chatId) }
+            return
+        }
         val pending = unconfirmedMessage(chatId, draft) ?: return
         showUncommitted(chatId, pending)
         enqueue { send(draft, pending.id) }
@@ -1383,6 +1511,43 @@ internal class DefaultAiStudioStore(
         val pending = pendingMessage(chat, draft.text.trim(), state.attachments, draft.references)
         val failed = uncommitted(chatId).firstOrNull { it.id == draft.editingMessageId && it.delivery == Delivery.Failed }
         return if (failed == null) pending else pending.copy(id = failed.id)
+    }
+
+    private suspend fun submitEditedDraft(chatId: String) {
+        val draft = editor.value
+        val remote = remoteTurns
+        if (draft.chatId != chatId || !draft.replacesFailedMessage || remote == null || remote.isRunning(chatId)) {
+            finishDraftSubmission(chatId)
+            return
+        }
+        rememberDraft(draft)
+        val edit = chat(chatId).messageEditDraft
+        if (edit == null || edit.targetMessageId != draft.editingMessageId ||
+            !draft.body().canSend(edit.attachments.isNotEmpty(), hasActiveTurn = false) || hasPendingAttachmentWork(chatId) ||
+            screen.value.isPromptBlockedBySecurityMode(chat(chatId).summary) ||
+            screen.value.attachments.any { it.hasInvalidImageExtension() }
+        ) {
+            finishDraftSubmission(chatId)
+            return
+        }
+        if (snapshots.saveNow(workspace).isFailure) {
+            reportChatSaveError(chatId)
+            finishDraftSubmission(chatId)
+            return
+        }
+        val submission = RemoteChatTurns.Submission.Edited(edit) {
+            if (workspace.chats.any { it.summary.id == chatId }) {
+                updateChat(chatId) { current ->
+                    if (current.messageEditDraft?.revision == edit.revision) {
+                        current.copy(messageEditDraft = null, persistedThroughDomain = true)
+                    } else current
+                }
+                restoreNormalDraft(chatId)
+                finishDraftSubmission(chatId)
+                save()
+            }
+        }
+        startEngineTurn(remote, chatId, submission)
     }
 
     private fun pendingMessage(chat: Chat, text: String, files: List<File>, references: AuroraDraftReferences?): User {
@@ -1418,13 +1583,13 @@ internal class DefaultAiStudioStore(
         try {
             sendSubmission(draft, messageId, chatId)
         } catch (cancelled: CancellationException) {
-            rejectUncommitted(chatId, messageId, "Отправка отменена", draft)
+            rejectUncommitted(chatId, messageId, "Отправка отменена")
             throw cancelled
         } catch (failure: StudioRepositoryException) {
-            rejectUncommitted(chatId, messageId, SaveError, draft)
+            rejectUncommitted(chatId, messageId, SaveError)
             throw failure
         } catch (failure: Exception) {
-            rejectUncommitted(chatId, messageId, sendFailureReason(failure), draft)
+            rejectUncommitted(chatId, messageId, sendFailureReason(failure))
             println("heartbeat.aistudio: не удалось отправить сообщение: ${failure.message ?: failure}")
         }
     }
@@ -1432,30 +1597,30 @@ internal class DefaultAiStudioStore(
     private suspend fun sendSubmission(draft: Draft, messageId: String, chatId: String) {
         val chat = workspace.chats.firstOrNull { it.summary.id == chatId }
         if (chat == null || workspace.selectedId != chatId) {
-            rejectUncommitted(chatId, messageId, "Чат закрыт до отправки", draft)
+            rejectUncommitted(chatId, messageId, "Чат закрыт до отправки")
             return
         }
         if (enginePicker?.isApplyingToChat == true) {
-            rejectUncommitted(chatId, messageId, "Дождитесь применения настроек движка", draft)
+            rejectUncommitted(chatId, messageId, "Дождитесь применения настроек движка")
             return
         }
         val text = draft.text.trim()
         val activeTurn = chatId in turns || remoteTurns?.isRunning(chatId) == true || remoteTurns?.request(chatId) != null
         if (hasPendingAttachmentWork(chatId)) {
-            rejectUncommitted(chatId, messageId, "Дождитесь загрузки вложений", draft)
+            rejectUncommitted(chatId, messageId, "Дождитесь загрузки вложений")
             return
         }
         if (chat.attachments.any { it.hasInvalidImageExtension() }) {
-            rejectUncommitted(chatId, messageId, "Недопустимый формат изображения", draft)
+            rejectUncommitted(chatId, messageId, "Недопустимый формат изображения")
             return
         }
         if (screen.value.isPromptBlockedBySecurityMode(chat.summary)) {
-            rejectUncommitted(chatId, messageId, "Выберите режим доступа для чата", draft)
+            rejectUncommitted(chatId, messageId, "Выберите режим доступа для чата")
             return
         }
         if (!draft.body().canSend(chat.attachments.isNotEmpty(), activeTurn)) {
             val reason = if (activeTurn) "Дождитесь завершения ответа" else "Сообщение пустое"
-            rejectUncommitted(chatId, messageId, reason, draft)
+            rejectUncommitted(chatId, messageId, reason)
             return
         }
         val remote = remoteTurns
@@ -1467,7 +1632,7 @@ internal class DefaultAiStudioStore(
             .filterIsInstance<AuroraDraftReferences.Part.Quote>().firstOrNull()?.reference?.preview.orEmpty() }
         val summary = summaryForPrompt(chat, titleSource)
         if (summary == null) {
-            rejectUncommitted(chatId, messageId, SaveError, draft)
+            rejectUncommitted(chatId, messageId, SaveError)
             return
         }
         val pending = uncommitted(chatId).firstOrNull { it.id == messageId } ?: return
@@ -1487,7 +1652,7 @@ internal class DefaultAiStudioStore(
     ) {
         val id = chat.summary.id
         if (editor.value != draft) {
-            rejectUncommitted(id, messageId, "Черновик изменился до отправки", draft)
+            rejectUncommitted(id, messageId, "Черновик изменился до отправки")
             return
         }
         val pending = uncommitted(id).firstOrNull { it.id == messageId } ?: return
@@ -1497,7 +1662,7 @@ internal class DefaultAiStudioStore(
             withContext(defaultDispatcher) { find.importPromptImages(chat, text, importer, attachmentReferences) }
         }
         if (editor.value != draft) {
-            rejectUncommitted(id, messageId, "Черновик изменился до отправки", draft)
+            rejectUncommitted(id, messageId, "Черновик изменился до отправки")
             return
         }
         rememberDraft(draft)
@@ -1511,13 +1676,13 @@ internal class DefaultAiStudioStore(
         val submitted = this.chat(id)
         if (snapshots.saveNow(workspace).isFailure) {
             reportChatSaveError(id)
-            rejectUncommitted(id, messageId, SaveError, draft)
+            rejectUncommitted(id, messageId, SaveError)
             return
         }
         val submission = RemoteChatTurns.Submission.New(
             messageId, text, submitted.attachments, checkNotNull(submitted.draftRevision), draft.references?.body,
         ) { consumeSubmittedDraft(draft, submitted) }
-        startEngineTurn(remote, id, submission, draft)
+        startEngineTurn(remote, id, submission)
     }
 
     private fun withUncommitted(chatId: String, messages: List<Message>): List<Message> {
@@ -1546,23 +1711,17 @@ internal class DefaultAiStudioStore(
         }
     }
 
-    private fun rejectUncommitted(chatId: String, messageId: String, reason: String, draft: Draft? = null) {
-        val pending = uncommitted(chatId).firstOrNull { it.id == messageId } ?: return
-        if (pending.delivery != Delivery.Failed) {
-            updateUncommitted(chatId, pending.copy(delivery = Delivery.Failed, error = reason, retryAllowed = false))
-            clearRejectedDraft(chatId, draft)
+    private fun rejectUncommitted(chatId: String, messageId: String, reason: String) {
+        if (uncommitted(chatId).none { it.id == messageId }) return
+        dropUncommitted(chatId, messageId)
+        screen.update { state ->
+            if (state.chat?.id != chatId) state else state.copy(
+                messages = state.messages.filterNot { it.id == messageId },
+                attachmentErrorFor = chatId.takeUnless { reason == "Отправка отменена" },
+                attachmentErrorMessage = reason.takeUnless { it == "Отправка отменена" },
+            )
         }
         finishDraftSubmission(chatId)
-    }
-
-    private fun clearRejectedDraft(chatId: String, draft: Draft?) {
-        if (draft == null) return
-        val current = editor.value
-        if (current.chatId == chatId) {
-            if (current != draft) return
-            editor.compareAndSet(draft, Draft(chatId))
-        }
-        updateChat(chatId) { it.editDraft(text = "", files = emptyList(), body = null) }
         saveRequests.trySend(Unit)
     }
 
@@ -1576,7 +1735,6 @@ internal class DefaultAiStudioStore(
         remote: RemoteChatTurns,
         id: String,
         submission: RemoteChatTurns.Submission,
-        draft: Draft? = null,
     ) {
         observeBackground(id)
         if (screen.value.chat?.id == id) observeSubagentHistory(id)
@@ -1591,7 +1749,23 @@ internal class DefaultAiStudioStore(
                     if (uncommitted(id).any { it.id == submission.messageId }) {
                         val reason = outcome?.exceptionOrNull()?.let(::sendFailureReason)
                             ?: "Не удалось подтвердить отправку"
-                        rejectUncommitted(id, submission.messageId, reason, draft)
+                        rejectUncommitted(id, submission.messageId, reason)
+                    }
+                }
+                if (submission is RemoteChatTurns.Submission.Edited &&
+                    workspace.chats.firstOrNull { it.summary.id == id }?.messageEditDraft != null
+                ) {
+                    outcome?.exceptionOrNull()?.let { error ->
+                        if (screen.value.chat?.id == id) screen.update {
+                            it.copy(storageError = error.message ?: "Не удалось применить изменения")
+                        }
+                    }
+                    enqueue {
+                        try {
+                            reconcileFailedEdit(submission.draft)
+                        } finally {
+                            finishDraftSubmission(id)
+                        }
                     }
                 }
                 if (workspace.chats.any { it.summary.id == id }) {
@@ -1615,6 +1789,33 @@ internal class DefaultAiStudioStore(
         if (screen.value.chat?.id == id) screen.update { it.copy(chat = chat(id).summary) }
     }
 
+    private suspend fun reconcileFailedEdit(submitted: MessageEditDraft) {
+        val chatId = submitted.sessionId
+        val storage = persistence ?: return
+        val current = workspace.chats.firstOrNull { it.summary.id == chatId }?.messageEditDraft ?: return
+        if (current.targetMessageId != submitted.targetMessageId) return
+        val source = try {
+            storage.referenceSource(chatId, current.targetMessageId)
+        } catch (failure: StudioRepositoryException) {
+            reportChatSaveError(chatId)
+            return
+        }
+        if (source?.revisionId == current.baseRevisionId &&
+            (source.message as? ChatHistoryEntry.User)?.delivery == ChatHistoryEntry.Delivery.Failed
+        ) return
+        rememberDraft(editor.value)
+        if (snapshots.saveNow(workspace).isFailure) {
+            reportChatSaveError(chatId)
+            return
+        }
+        val edit = chat(chatId).messageEditDraft ?: return
+        updateChat(chatId) { it.copy(messageEditConflict = true) }
+        if (screen.value.chat?.id == chatId) {
+            restoreNormalDraft(chatId)
+            screen.update { it.copy(conflictedEditText = edit.body?.originalReferenceText() ?: edit.text) }
+        }
+    }
+
     private fun consumeSubmittedDraft(draft: Draft, submittedChat: AuroraChat) {
         val id = submittedChat.summary.id
         if (workspace.chats.none { it.summary.id == id }) return
@@ -1627,7 +1828,11 @@ internal class DefaultAiStudioStore(
             val files = chat.attachments - submittedFiles
             val remaining = if (chat.draftRevision == submittedChat.draftRevision) {
                 // SQLite has already consumed this revision.
-                chat.copy(draft = text, attachments = files, messageBody = body)
+                chat.copy(
+                    draft = text, attachments = files, messageBody = body,
+                    draftSelectionStart = if (sameBody) 0 else chat.draftSelectionStart.coerceAtMost(body?.selectionLength() ?: text.length),
+                    draftSelectionEnd = if (sameBody) 0 else chat.draftSelectionEnd.coerceAtMost(body?.selectionLength() ?: text.length),
+                )
             } else {
                 chat.editDraft(text, files, body)
             }
@@ -1643,8 +1848,9 @@ internal class DefaultAiStudioStore(
             if (id !in state.submittingDrafts) state
             else state.copy(
                 submittingDrafts = state.submittingDrafts - id,
-                attachments = workspace.chats.firstOrNull { it.summary.id == id && state.chat?.id == id }
-                    ?.attachments ?: state.attachments,
+                attachments = workspace.chats.firstOrNull { it.summary.id == id && state.chat?.id == id }?.let { chat ->
+                    chat.activeAttachments()
+                } ?: state.attachments,
             )
         }
     }
@@ -1716,7 +1922,7 @@ internal class DefaultAiStudioStore(
         screen.update {
             val next = it.copy(
                 chat = selected.summary, messages = messages, live = reply, request = remoteTurns?.request(id),
-                activity = remoteTurns?.activity(id) ?: Activity.Running, attachments = selected.attachments,
+                activity = remoteTurns?.activity(id) ?: Activity.Running, attachments = selected.activeAttachments(),
                 fileGroups = workspaceFiles.groups(it.fileSearch),
                 expandedSteps = it.stepsExpandedAfterInterim(reply),
             )
@@ -1782,14 +1988,173 @@ internal class DefaultAiStudioStore(
         newTurn(prompt, previous).restoreAnswer(previous, message)
     }
 
-    private suspend fun editMessage(id: String) {
+    private suspend fun editMessage(id: String, discardCurrent: Boolean = false) {
+        val chatId = selected.summary.id
+        if (chatId in screen.value.submittingDrafts) return
+        screen.update { it.copy(submittingDrafts = it.submittingDrafts + chatId) }
+        try {
+            performMessageEdit(id, discardCurrent)
+        } finally {
+            finishDraftSubmission(chatId)
+        }
+    }
+
+    private suspend fun performMessageEdit(id: String, discardCurrent: Boolean) {
         val message = (findMessage(id) as? User)?.takeUnless(User::answers) ?: return
+        if (message.delivery == Delivery.Failed && !message.retryAllowed) {
+            screen.update { it.copy(storageError = "Повторная отправка этого сообщения недоступна") }
+            return
+        }
+        if (message.delivery != Delivery.Failed && selected.messageEditDraft != null) {
+            screen.update { it.copy(storageError = "Завершите текущее редактирование") }
+            return
+        }
+        if (message.delivery == Delivery.Failed) {
+            val current = selected.messageEditDraft
+            if (current?.targetMessageId == id) return
+            val base = message.revisionId ?: run {
+                screen.update { it.copy(storageError = "Исходное сообщение недоступно") }
+                return
+            }
+            rememberDraft(editor.value)
+            if (snapshots.saveNow(workspace).isFailure) {
+                reportChatSaveError(selected.summary.id)
+                return
+            }
+            val chatId = selected.summary.id
+            val previous = chat(chatId).messageEditDraft
+            if (previous != null && !discardCurrent && !editMatchesOriginal(previous)) {
+                screen.update { it.copy(pendingEditMessageId = id) }
+                return
+            }
+            // Capture and persist any text entered while the original was being checked.
+            val checkedEditor = editor.value
+            rememberDraft(checkedEditor)
+            if (previous != null && chat(chatId).messageEditDraft != previous && !discardCurrent) {
+                screen.update { it.copy(pendingEditMessageId = id) }
+                return
+            }
+            if (snapshots.saveNow(workspace).isFailure) {
+                reportChatSaveError(chatId)
+                return
+            }
+            val source = persistence?.let { screen.readStored { it.referenceSource(chatId, id, base) } }
+            val original = source?.message as? ChatHistoryEntry.User
+            if (persistence != null && (source?.revisionId != base || original == null || original.delivery != ChatHistoryEntry.Delivery.Failed)) {
+                screen.update { it.copy(storageError = "Исходное сообщение недоступно") }
+                return
+            }
+            val text = original?.text ?: message.text
+            val body = original?.messageBody ?: message.references?.body
+            val files = original?.files ?: message.files.map {
+                it.forTurn().copy(storageId = it.catalogSnapshotId ?: it.storedAttachmentId)
+            }
+            val descriptions = if (original == null) message.files.associate { it.id to it.description }
+            else files.associate { file ->
+                val snapshot = original.sentAttachments.firstOrNull { it.metadata.fileId == file.id }
+                file.id to if (snapshot != null) snapshot.metadata.description else file.source?.description
+            }
+            val now = Clock.System.now().toEpochMilliseconds()
+            val edit = MessageEditDraft(
+                chatId, id, base, nextId(), text, body, files,
+                body?.selectionLength() ?: text.length, body?.selectionLength() ?: text.length,
+                now, now, descriptions,
+            )
+            updateChat(chatId) { it.copy(messageEditDraft = edit, messageEditConflict = false) }
+            if (snapshots.saveNow(workspace).isFailure) {
+                updateChat(chatId) { it.copy(messageEditDraft = previous, messageEditConflict = previous != null && screen.value.conflictedEditText != null) }
+                reportChatSaveError(chatId)
+                return
+            }
+            editor.value = Draft(chatId, edit.text, edit.body?.displayReferences(), id, true, edit.selectionStart, edit.selectionEnd)
+            screen.update { it.copy(attachments = chat(chatId).activeAttachments(), pendingEditMessageId = null, conflictedEditText = null) }
+            return
+        }
         val files = screen.readStored { message.files.map { it.withContent(persistence) } } ?: return
         editor.update { it.copy(
                 text = message.text, references = message.references, editingMessageId = message.id,
                 replacesFailedMessage = uncommitted(selected.summary.id).any { item -> item.id == id && item.delivery == Delivery.Failed },
             ) }
         attachments(files)
+    }
+
+    private suspend fun editMatchesOriginal(edit: MessageEditDraft): Boolean {
+        val entry = persistence?.let { screen.readStored { it.referenceSource(edit.sessionId, edit.targetMessageId, edit.baseRevisionId) } }
+        val originalDomain = entry?.message as? ChatHistoryEntry.User
+        if (originalDomain != null) {
+            if (edit.text != originalDomain.text || edit.body != originalDomain.messageBody ||
+                edit.attachments.size != originalDomain.files.size
+            ) return false
+            return edit.attachments.zip(originalDomain.files).all { (current, file) ->
+                val snapshot = originalDomain.sentAttachments.firstOrNull { it.metadata.fileId == file.id }
+                val description = if (snapshot != null) snapshot.metadata.description else file.source?.description
+                current.id == file.id && current.storageId == file.storageId && current.name == file.name &&
+                    edit.attachmentDescriptions[current.id] == description && current.transferMode == file.transferMode
+            }
+        }
+        val visible = findMessage(edit.targetMessageId) as? User
+        val original = visible?.takeIf { it.revisionId == edit.baseRevisionId } ?: return false
+        if (edit.text != original.text || edit.body != original.references?.body || edit.attachments.size != original.files.size) return false
+        return edit.attachments.zip(original.files).all { (current, file) ->
+            current.id == file.id && current.storageId == (file.catalogSnapshotId ?: file.storedAttachmentId) &&
+                current.name == file.name && edit.attachmentDescriptions[current.id] == file.description &&
+                (current.transferMode == io.github.aequicor.heartbeat.features.aistudio.domain.model.AttachmentTransferMode.ResourceLink) == file.deferredReading
+        }
+    }
+
+    private suspend fun cancelMessageEdit() {
+        val draft = editor.value
+        val chatId = draft.chatId ?: return
+        if (chatId in screen.value.submittingDrafts) return
+        if (!draft.replacesFailedMessage) {
+            editor.update { it.copy(editingMessageId = null) }
+            return
+        }
+        rememberDraft(draft)
+        if (snapshots.saveNow(workspace).isFailure) {
+            reportChatSaveError(chatId)
+            return
+        }
+        val edit = chat(chatId).messageEditDraft ?: return
+        updateChat(chatId) { it.copy(messageEditDraft = null) }
+        if (snapshots.saveNow(workspace).isFailure) {
+            updateChat(chatId) { it.copy(messageEditDraft = edit) }
+            reportChatSaveError(chatId)
+            return
+        }
+        restoreNormalDraft(chatId)
+    }
+
+    private suspend fun discardConflictedEdit() {
+        val chatId = screen.value.chat?.id ?: return
+        val current = chat(chatId)
+        val edit = current.messageEditDraft?.takeIf { current.messageEditConflict } ?: return
+        rememberDraft(editor.value)
+        if (snapshots.saveNow(workspace).isFailure) {
+            reportChatSaveError(chatId)
+            return
+        }
+        updateChat(chatId) { it.copy(messageEditDraft = null, messageEditConflict = false) }
+        if (snapshots.saveNow(workspace).isFailure) {
+            updateChat(chatId) { it.copy(messageEditDraft = edit, messageEditConflict = true) }
+            reportChatSaveError(chatId)
+            return
+        }
+        screen.update { it.copy(conflictedEditText = null) }
+    }
+
+    private fun restoreNormalDraft(chatId: String) {
+        val chat = chat(chatId)
+        if (screen.value.chat?.id == chatId) {
+            editor.value = Draft(
+                chatId, chat.draft, chat.messageBody?.displayReferences(),
+                selectionStart = chat.draftSelectionStart.coerceIn(0, chat.messageBody?.selectionLength() ?: chat.draft.length),
+                selectionEnd = chat.draftSelectionEnd.coerceIn(0, chat.messageBody?.selectionLength() ?: chat.draft.length),
+            )
+            screen.update {
+                it.copy(attachments = chat.attachments, referenceJump = null, referenceUnavailable = false)
+            }
+        }
     }
 
     private suspend fun openViewer(file: File?) {
@@ -1858,7 +2223,7 @@ internal class DefaultAiStudioStore(
                     messages = messages, live = turn.reply, request = turn.request, activity = turn.activity,
                     expandedSteps = it.stepsExpandedAfterInterim(turn.reply),
                     fileGroups = if (structural) workspaceFiles.groups(it.fileSearch) else it.fileGroups,
-                    attachments = selected.attachments,
+                    attachments = selected.activeAttachments(),
                 )
                 if (structural) withProjectsSessions(next) else next
             }
@@ -1958,9 +2323,30 @@ internal class DefaultAiStudioStore(
     private fun rememberDraft(draft: Draft) {
         val id = draft.chatId ?: return
         val previous = workspace.chats.firstOrNull { it.summary.id == id } ?: return
-        val body = draft.references?.body
-        if (previous.draft != draft.text || previous.messageBody != body) {
-            updateChat(id) { it.editDraft(text = draft.text, body = body) }
+        val edit = previous.messageEditDraft
+        val previousBody = if (draft.replacesFailedMessage) edit?.body else previous.messageBody
+        val body = draft.references?.body ?: previousBody?.let {
+            ChatMessageBody(content = listOf(ChatMessageBody.Node.Text(draft.text)))
+        }
+        if (draft.replacesFailedMessage) {
+            if (edit == null || edit.targetMessageId != draft.editingMessageId) return
+            if (edit.text != draft.text || edit.body != body || edit.selectionStart != draft.selectionStart ||
+                edit.selectionEnd != draft.selectionEnd
+            ) updateChat(id) {
+                it.copy(messageEditDraft = edit.copy(
+                    text = draft.text, body = body, revision = nextId(), updatedAt = Clock.System.now().toEpochMilliseconds(),
+                    selectionStart = draft.selectionStart.coerceIn(0, draft.selectionLength()),
+                    selectionEnd = draft.selectionEnd.coerceIn(0, draft.selectionLength()),
+                ))
+            }
+        } else if (previous.draft != draft.text || previous.messageBody != body ||
+            previous.draftSelectionStart != draft.selectionStart || previous.draftSelectionEnd != draft.selectionEnd
+        ) {
+            updateChat(id) { it.editDraft(
+                text = draft.text, body = body,
+                selectionStart = draft.selectionStart.coerceIn(0, draft.selectionLength()),
+                selectionEnd = draft.selectionEnd.coerceIn(0, draft.selectionLength()),
+            ) }
         }
     }
 
@@ -2009,6 +2395,7 @@ internal class DefaultAiStudioStore(
         const val SaveError = "Не удалось сохранить диалог"
         const val WorkspaceSaveError = "Не удалось сохранить изменения в диалоге"
         const val SaveInterval = 150L
+        const val SaveRetryInterval = 5_000L
         const val MockTime = "14:04"
     }
 }

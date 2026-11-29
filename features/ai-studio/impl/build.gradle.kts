@@ -49,6 +49,11 @@ kotlin {
     sourceSets.commonTest.dependencies {
         implementation(libs.kotlinx.coroutines.test)
     }
+    sourceSets {
+        val unixMain by creating { dependsOn(nativeMain.get()) }
+        appleMain.get().dependsOn(unixMain)
+        linuxMain.get().dependsOn(unixMain)
+    }
     sourceSets.jvmMain.dependencies {
         implementation(libs.skiko.awt)
         implementation(libs.snakeyaml)

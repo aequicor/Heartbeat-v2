@@ -23,6 +23,8 @@ import io.github.aequicor.heartbeat.features.aistudio.ui.components.LocalDraftAt
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.loadAuroraBackdrop
 import io.github.aequicor.heartbeat.navigation.compose.ComposeFeatureRenderer
 import io.github.aequicor.heartbeat.navigation.decompose.FeatureRoot
+import kotlin.Throws as Throwable
+import kotlin.coroutines.cancellation.CancellationException
 
 /** Renders the AI studio workspace root; the shell resolves it by `featureId`. */
 @ContributesIntoSet(AppScope::class)
@@ -34,6 +36,11 @@ class AiStudioComposeRenderer @Inject internal constructor(
 ) : ComposeFeatureRenderer {
 
     override val featureId: String = AiStudioRoutes.FEATURE_ID
+
+    @Throwable(CancellationException::class)
+    override suspend fun requestLeave(component: FeatureRoot, leave: () -> Unit) {
+        if ((component as AiStudioComponent).prepareToLeave()) leave()
+    }
 
     @Composable
     override fun Render(component: FeatureRoot) {

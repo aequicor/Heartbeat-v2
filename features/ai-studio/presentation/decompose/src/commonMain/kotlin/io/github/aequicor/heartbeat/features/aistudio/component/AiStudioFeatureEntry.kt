@@ -17,9 +17,13 @@ import io.github.aequicor.heartbeat.navigation.decompose.FeatureRoot
 import io.github.aequicor.heartbeat.navigation.decompose.WorkspaceRegistration
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
 
 /** Registers the AI studio workspace in the shell feature registry. */
 @ContributesIntoSet(AppScope::class)
@@ -28,6 +32,8 @@ class AiStudioFeatureEntry @Inject internal constructor(
     private val appScope: AppCoroutineScope,
     @Named("ai-studio-worker") private val worker: CoroutineDispatcher,
 ) : DecomposeFeatureEntry {
+
+    private var previousClose: Job? = null
 
     override val featureId: String = AiStudioRoutes.FEATURE_ID
 
@@ -45,7 +51,18 @@ class AiStudioFeatureEntry @Inject internal constructor(
         dispatcher: CoroutineDispatcher,
     ): FeatureRoot {
         val scope = CoroutineScope(SupervisorJob(appScope.coroutineContext.job) + worker)
-        context.lifecycle.doOnDestroy(scope::cancel)
-        return DefaultAiStudioComponent(context, host, storeFactory.create(scope), scope)
+        val component = DefaultAiStudioComponent(context, host, storeFactory.create(scope, previousClose), scope)
+        context.lifecycle.doOnDestroy {
+            val earlierClose = previousClose
+            previousClose = appScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                try {
+                    earlierClose?.join()
+                    while (!component.prepareToLeave()) delay(5_000)
+                } finally {
+                    scope.cancel()
+                }
+            }
+        }
+        return component
     }
 }

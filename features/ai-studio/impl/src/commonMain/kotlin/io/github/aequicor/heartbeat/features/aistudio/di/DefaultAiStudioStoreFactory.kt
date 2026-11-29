@@ -19,6 +19,7 @@ import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.Attachme
 import dev.zacsweers.metro.Named
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 
 internal class DefaultAiStudioStoreFactory @Inject constructor(
     private val preferences: PreferencesStoreFactory,
@@ -36,7 +37,7 @@ internal class DefaultAiStudioStoreFactory @Inject constructor(
     private val readSubagentHistory: ReadSubagentHistoryUseCase,
 ) : AiStudioStoreFactory {
 
-    override fun create(scope: CoroutineScope): AiStudioStore =
+    override fun create(scope: CoroutineScope, previousClose: Job?): AiStudioStore =
         DefaultAiStudioStore(
             preferences.forNamespace("aurora"),
             scope,
@@ -52,5 +53,6 @@ internal class DefaultAiStudioStoreFactory @Inject constructor(
             imageLoader,
             saveEditedImageCopy,
             readSubagentHistory,
+            previousClose,
         )
 }
