@@ -23,15 +23,17 @@ follow-up inspection invalidate lifecycle evidence even when Gradle succeeds.
    source and inputs already answer the question. A focused task that validates
    another change is incidental; build/check/warning/failure work is a
    Gradle-centered workflow.
-2. Resolve this skill directory. If `python3` or `scripts/gradle_run.py` is
-   unavailable (a failing standalone `create` shows this), stop and report that
-   prerequisite; never run Gradle directly as a fallback. Invoke the project's
+2. Resolve this skill directory and use an available Python 3 command, such as `python3`,
+   `python`, or `py -3`. In the examples below, `<python>` denotes that command.
+   If Python 3 or `scripts/gradle_run.py` is unavailable (a failing standalone
+   `create` shows this), stop and report that prerequisite; never run Gradle
+   directly as a fallback. Invoke the project's
    designated entrypoint (normally `./gradlew`) as provided; do not read its
    source to second-guess it or substitute another launcher script.
 3. Create one workflow before its first command and retain its opaque ID:
 
    ```sh
-   python3 <skill-dir>/scripts/gradle_run.py create
+   <python> <skill-dir>/scripts/gradle_run.py create
    ```
 
    If `create` fails, retry a fresh standalone `create` before any `run`.
@@ -46,7 +48,7 @@ follow-up inspection invalidate lifecycle evidence even when Gradle succeeds.
    workflow ID (and the same global `--root` if one was supplied):
 
    ```sh
-   python3 <skill-dir>/scripts/gradle_run.py status --workflow <id>
+   <python> <skill-dir>/scripts/gradle_run.py status --workflow <id>
    ```
 
    Status is read-only and returns immediately with at most 16 KiB of JSON.
@@ -58,7 +60,7 @@ follow-up inspection invalidate lifecycle evidence even when Gradle succeeds.
    completes, use the sequence from status and a literal specific to that run:
 
    ```sh
-   python3 <skill-dir>/scripts/gradle_run.py observe --workflow <id> \
+   <python> <skill-dir>/scripts/gradle_run.py observe --workflow <id> \
      --sequence <n> --contains "Heartbeat started"
    ```
 
@@ -84,7 +86,7 @@ follow-up inspection invalidate lifecycle evidence even when Gradle succeeds.
    sequence, and global `--root` if supplied originally:
 
    ```sh
-   python3 <skill-dir>/scripts/gradle_run.py recover --workflow <id> \
+   <python> <skill-dir>/scripts/gradle_run.py recover --workflow <id> \
      --sequence <n> --reason "<ownership evidence>" --no-live-descendants
    ```
 
@@ -102,7 +104,7 @@ follow-up inspection invalidate lifecycle evidence even when Gradle succeeds.
    task that answers a non-empty verification question:
 
    ```sh
-   python3 <skill-dir>/scripts/gradle_run.py run \
+   <python> <skill-dir>/scripts/gradle_run.py run \
      --workflow <id> --scope targeted \
      --question "Does :module:test pass after this change?" -- \
      ./gradlew :module:test
@@ -145,7 +147,7 @@ follow-up inspection invalidate lifecycle evidence even when Gradle succeeds.
    answer; command history is not a substitute for reported evidence. Then run:
 
    ```sh
-   python3 <skill-dir>/scripts/gradle_run.py finish --workflow <id>
+   <python> <skill-dir>/scripts/gradle_run.py finish --workflow <id>
    ```
 
    Report that finish removed only wrapper-owned logs. A finished known ID is

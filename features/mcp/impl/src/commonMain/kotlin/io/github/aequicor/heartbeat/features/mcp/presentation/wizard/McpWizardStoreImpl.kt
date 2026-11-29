@@ -33,6 +33,7 @@ internal class McpWizardStoreImpl(
     private val mutable = MutableStateFlow(McpWizardState())
     override val state = mutable.asStateFlow()
     private var verificationJob: Job? = null
+    private var baseline: Editor? = null
 
     @Throwable(CancellationException::class)
     override suspend fun dispatch(action: McpWizardAction): Unit = withContext(dispatcher) {
@@ -112,6 +113,7 @@ internal class McpWizardStoreImpl(
     private fun open(editor: Editor) {
         if (mutable.value.editor?.saving == true) return
         verificationJob?.cancel()
+        baseline = editor.takeIf { it.saved != null }
         mutable.value = mutable.value.copy(editor = editor)
     }
 
@@ -123,8 +125,23 @@ internal class McpWizardStoreImpl(
 
     private fun edit(transform: (Editor) -> Editor) {
         val editor = mutable.value.editor ?: return
-        if (!editor.saving) mutable.value = mutable.value.copy(editor = transform(editor))
+        if (!editor.saving) {
+            val updated = transform(editor)
+            mutable.value = mutable.value.copy(editor = updated.copy(dirty = baseline?.let { updated.changedFrom(it) } == true))
+        }
     }
+
+    private fun Editor.changedFrom(original: Editor): Boolean =
+        name != original.name || endpoint != original.endpoint || allowLocalAddresses != original.allowLocalAddresses ||
+            headers != original.headers || duration != original.duration || transport != original.transport ||
+            selectedProjects != original.selectedProjects ||
+            selectedProjects.any { id ->
+                tools[id].orEmpty().map { Triple(it.name, it.fingerprint, it.mode) } !=
+                    original.tools[id].orEmpty().map { Triple(it.name, it.fingerprint, it.mode) }
+            } || agent.selectedEngines != original.agent.selectedEngines || agent.prefix != original.agent.prefix ||
+            agent.executable != original.agent.executable || agent.manualPath != original.agent.manualPath ||
+            agent.target != original.agent.target || agent.arguments != original.agent.arguments ||
+            agent.environment != original.agent.environment
 
     private fun invalidate(transform: (Editor) -> Editor) {
         verificationJob?.cancel()
@@ -165,19 +182,19 @@ internal class McpWizardStoreImpl(
     private suspend fun advance() {
         val editor = mutable.value.editor ?: return
         if (editor.checking || editor.saving || editor.name.isBlank()) return
-        val checked = editor.verification as? McpConnectionCheck.Outcome.Verified ?: return
+        val checked = editor.verification as? McpConnectionCheck.Outcome.Verified
+        if (checked == null && editor.saved == null) return
         when (editor.step) {
             Step.Connection -> {
                 val options = withContext(defaultDispatcher) { projects.activeProjects() }
                 if (mutable.value.editor !== editor) return
                 val available = options.getOrDefault(emptyList()).map { McpWizardState.Project(it.id, it.title) }
                 mutable.value = mutable.value.copy(projects = available)
-                val ids = available.map { it.id }.toSet()
                 edit {
                     it.copy(
                         step = Step.Projects,
                         projectsUnavailable = options.isFailure,
-                        selectedProjects = if (options.isSuccess) it.selectedProjects.intersect(ids) else it.selectedProjects,
+                        selectedProjects = it.selectedProjects,
                         message = null,
                     )
                 }
@@ -186,13 +203,13 @@ internal class McpWizardStoreImpl(
                 if (editor.projectsUnavailable) return
                 val map = editor.selectedProjects.associateWith { id ->
                     val previous = editor.tools[id].orEmpty().associateBy { it.name }
-                    checked.tools.map { tool ->
+                    (checked?.tools ?: previous.values.map { McpConnectionCheck.Tool(it.name, "", it.fingerprint) }).map { tool ->
                         val mode = previous[tool.name]?.takeIf { it.fingerprint == tool.fingerprint }?.mode
                             ?: McpConnectionSettings.Mode.Denied
                         McpConnectionSettings.ToolPermission(tool.name, tool.fingerprint, mode)
                     }
                 }
-                edit { it.copy(step = Step.Tools, tools = map, toolProject = it.toolProject?.takeIf(map::containsKey) ?: map.keys.firstOrNull()) }
+                edit { it.copy(step = Step.Tools, tools = it.tools + map, toolProject = it.toolProject?.takeIf(map::containsKey) ?: map.keys.firstOrNull()) }
             }
             Step.Tools -> Unit
         }
@@ -209,20 +226,43 @@ internal class McpWizardStoreImpl(
 
     private suspend fun save() {
         val editor = mutable.value.editor ?: return
-        val verified = editor.verification as? McpConnectionCheck.Outcome.Verified ?: return
-        if (editor.saving || editor.step != Step.Tools) return
+        if (editor.saving) return
+        if (editor.transport == McpConnectionSettings.Transport.Agent) {
+            prepareAgent()
+            return
+        }
+        if (editor.saved == null && editor.step != Step.Tools) return
+        if (editor.verification !is McpConnectionCheck.Outcome.Verified) {
+            verify(authorize = false)
+        }
+        val current = mutable.value.editor ?: return
+        val verified = current.verification as? McpConnectionCheck.Outcome.Verified
+        if (verified == null) {
+            if (current.verification is McpConnectionCheck.Outcome.AuthorizationRequired) edit { it.copy(step = Step.Connection) }
+            return
+        }
         edit { it.copy(saving = true, message = null) }
         val result = withContext(defaultDispatcher) {
             settings.save(
-                verified.check, editor.name, McpConnectionSettings.Duration.Unlimited,
-                editor.selectedProjects.map { id -> McpConnectionSettings.ProjectAccess(id, editor.tools[id].orEmpty()) },
-                renewExpiredAccess = editor.saved?.expiresAtEpochMillis?.let { it <= Clock.System.now().toEpochMilliseconds() } == true,
+                verified.check, current.name, McpConnectionSettings.Duration.Unlimited,
+                current.selectedProjects.map { id ->
+                    val previous = current.tools[id].orEmpty().associateBy { it.name }
+                    val permissions = verified.tools.map { tool ->
+                        val mode = previous[tool.name]?.takeIf { it.fingerprint == tool.fingerprint }?.mode
+                            ?: McpConnectionSettings.Mode.Denied
+                        McpConnectionSettings.ToolPermission(tool.name, tool.fingerprint, mode)
+                    }
+                    McpConnectionSettings.ProjectAccess(id, permissions)
+                },
+                renewExpiredAccess = current.saved?.expiresAtEpochMillis?.let { it <= Clock.System.now().toEpochMilliseconds() } == true,
             )
         }
         val saved = result.getOrNull()
-        if (saved == null) mutable.value = mutable.value.copy(editor = editor.copy(saving = false, message = result.exceptionOrNull()?.message))
+        if (saved == null) mutable.value = mutable.value.copy(editor = current.copy(saving = false, message = result.exceptionOrNull()?.message))
         else {
-            mutable.value = mutable.value.copy(editor = saved.editor())
+            val savedEditor = saved.editor()
+            baseline = savedEditor
+            mutable.value = mutable.value.copy(editor = savedEditor)
             load()
         }
     }
@@ -266,7 +306,7 @@ internal class McpWizardStoreImpl(
         if (editor.transport != McpConnectionSettings.Transport.Agent || editor.saving) return
         val missing = buildList {
             if (editor.name.isBlank()) add("название")
-            if (editor.agent.selectedEngines.isEmpty()) add("доверенные движки")
+            if (editor.agent.selectedEngines.isEmpty() && editor.saved == null) add("доверенные движки")
             if (editor.agent.prefix != McpDelegatedLaunchDetails.Prefix.Executable && editor.agent.target.isBlank()) {
                 add("цель команды")
             }
@@ -310,6 +350,7 @@ internal class McpWizardStoreImpl(
                 saving = false, message = saved.exceptionOrNull()?.message, agent = editor.agent.copy(approval = null),
             ),
         )
+        if (saved.isSuccess && saved.getOrNull() != null) baseline = mutable.value.editor
         refreshEngines()
         load()
     }

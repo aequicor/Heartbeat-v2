@@ -3,6 +3,7 @@
 package io.github.aequicor.heartbeat.features.aistudio.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -112,6 +113,12 @@ internal fun AuroraLowerControls(
             AuroraComposer(
                 currentField = { field },
                 messageReferences = references,
+                replacesFailedMessage = snapshot.replacesFailedMessage,
+                editingMessage = snapshot.editingMessageId?.let { id -> state.messages.firstOrNull { it.id == id } },
+                onOpenEditingMessage = {
+                    val index = state.messages.indexOfFirst { it.id == snapshot.editingMessageId }
+                    if (index >= 0) list.requestScrollToItem(index + if (state.live == null) 0 else 1)
+                },
                 maxReferenceHeight = maxReferenceHeight,
                 submitting = submitting,
                 onEdit = {
@@ -266,6 +273,9 @@ private fun AuroraComposer(
     referenceProjectId: String?,
     references: PromptReferences?,
     messageReferences: AuroraDraftReferences? = null,
+    editingMessage: AiStudioScreenState.Message? = null,
+    replacesFailedMessage: Boolean = false,
+    onOpenEditingMessage: () -> Unit = {},
     maxReferenceHeight: Dp = maxTextHeight,
     onRestoreCaret: (Int) -> Unit = {},
     attach: @Composable () -> Unit,
@@ -315,6 +325,20 @@ private fun AuroraComposer(
             .then(if (messageReferences != null) Modifier.heightIn(max = maxReferenceHeight) else Modifier),
         verticalArrangement = Arrangement.spacedBy(AuroraLayout.SmallGap),
     ) {
+        if (!submitting && editingMessage != null) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).clickable(onClickLabel = "Перейти к редактируемому сообщению", onClick = onOpenEditingMessage)) {
+                    AuroraText(
+                        if (replacesFailedMessage) "Редактирование сообщения" else "Новое сообщение на основе",
+                        small = true, color = AuroraColors.Primary,
+                    )
+                    AuroraText((editingMessage as? AiStudioScreenState.User)?.text?.ifBlank { "Вложение" } ?: "Сообщение", small = true, color = AuroraColors.Muted, lines = 1)
+                }
+                AuroraControl({ onAction(AiStudioAction.CancelMessageEdit) }, label = "Закрыть указатель сообщения", touch = touch) {
+                    AuroraText("×", color = AuroraColors.Muted)
+                }
+            }
+        }
         if (!submitting && files.isNotEmpty()) {
             AuroraDraftAttachments(files, touch, { editedAttachmentId = it.id }, onAction)
         }

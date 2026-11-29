@@ -130,7 +130,7 @@ private fun McpConnectionList(state: McpWizardState, dispatch: (Action) -> Unit,
                         val status = when {
                             !item.accessEnabled -> "Не подключён"
                             item.transport == McpConnectionSettings.Transport.Agent ->
-                                "Разрешено · движков ${item.delegated?.engineIds?.size ?: 0}"
+                                "Движков: ${item.delegated?.engineIds?.size ?: 0}"
                             item.expiresAtEpochMillis?.let { it <= now } == true -> "Срок подключения истёк"
                             else -> "Подключён · проектов ${item.projects.size}"
                         }
@@ -199,16 +199,12 @@ private fun McpEditorFooter(editor: McpWizardState.Editor, dispatch: (Action) ->
     ) {
         if (status != null) McpText(status, Modifier.weight(1f))
         else Spacer(Modifier.weight(1f))
-        when {
-            editor.checking -> HbButton("Отменить", { dispatch(Action.CancelCheck) }, variant = HbButtonVariant.Secondary)
-            saved?.accessEnabled == true -> HbButton(
-                if (saved.transport == McpConnectionSettings.Transport.Agent) "Отозвать разрешение" else "Разорвать подключение",
-                { dispatch(Action.Revoke) },
-                enabled = !editor.saving, variant = HbButtonVariant.Secondary)
-        }
+        if (editor.checking) HbButton("Отменить", { dispatch(Action.CancelCheck) }, variant = HbButtonVariant.Secondary)
+        if (saved != null && editor.dirty) HbButton("Сохранить", { dispatch(Action.Save) }, busy = editor.saving)
         if (editor.step != Step.Connection) HbButton("Назад", { dispatch(Action.Back) }, enabled = !editor.saving, variant = HbButtonVariant.Secondary)
         when (editor.step) {
             Step.Connection -> when {
+                editor.transport == McpConnectionSettings.Transport.Agent && saved != null -> Unit
                 editor.transport == McpConnectionSettings.Transport.Agent ->
                     Box(
                         Modifier.width(HbMcpLayout.PrimaryActionWidth).height(HbMcpLayout.TransportChoiceHeight)
@@ -218,12 +214,13 @@ private fun McpEditorFooter(editor: McpWizardState.Editor, dispatch: (Action) ->
                     ) { McpText("Продолжить", color = HbAuroraColors.DesktopOnPrimaryAction) }
                 editor.checking -> McpText("Проверка подключения", color = colors.text.muted)
                 verification is McpConnectionCheck.Outcome.AuthorizationRequired -> HbButton("Авторизоваться", { dispatch(Action.Authorize) })
+                saved != null -> HbButton("Далее", { dispatch(Action.Next) }, enabled = editor.name.isNotBlank() && !editor.checking)
                 verification is McpConnectionCheck.Outcome.Verified -> HbButton("Далее", { dispatch(Action.Next) }, enabled = editor.name.isNotBlank())
                 else -> HbButton("Проверить подключение", { dispatch(Action.Verify) },
                     enabled = editor.transport == McpConnectionSettings.Transport.Http && !editor.saving)
             }
             Step.Projects -> HbButton("Далее", { dispatch(Action.Next) }, enabled = !editor.projectsUnavailable)
-            Step.Tools -> HbButton("Сохранить", { dispatch(Action.Save) }, busy = editor.saving)
+            Step.Tools -> if (saved == null) HbButton("Сохранить", { dispatch(Action.Save) }, busy = editor.saving)
         }
     }
 }
@@ -247,7 +244,7 @@ private fun accessStatus(editor: McpWizardState.Editor): String? {
         !saved.accessEnabled -> "Подключение отключено"
         expires != null && seconds == 0L -> "Срок подключения истёк"
         editor.transport == McpConnectionSettings.Transport.Http -> "Подключение установлено"
-        editor.transport == McpConnectionSettings.Transport.Agent -> "Разрешено для движков"
+        editor.transport == McpConnectionSettings.Transport.Agent -> null
         expires == null -> "Без ограничения времени"
         else -> "Осталось ${seconds / 3600}:${(seconds % 3600 / 60).toString().padStart(2, '0')}:${(seconds % 60).toString().padStart(2, '0')}"
     }

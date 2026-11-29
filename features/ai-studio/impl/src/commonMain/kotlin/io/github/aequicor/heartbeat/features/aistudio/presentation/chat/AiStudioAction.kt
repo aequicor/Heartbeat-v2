@@ -126,6 +126,7 @@ public sealed interface AiStudioAction {
 
     public data class Detach(val fileId: String) : AiStudioAction
     public data class EditMessage(val id: String) : AiStudioAction
+    public data object CancelMessageEdit : AiStudioAction
     public data class Retry(val id: String, val expectedFailedRevisionId: Long? = null) : AiStudioAction
     public data class InteractWithRequest(val requestId: String) : AiStudioAction
     public data class Choose(val requestId: String, val questionId: String, val option: String) : AiStudioAction

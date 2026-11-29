@@ -63,7 +63,7 @@ internal object McpDelegatedLaunchParameters {
 
     private fun validCommon(details: McpDelegatedLaunchDetails): Boolean {
         return details.arguments.none { '\u0000' in it } &&
-            details.engineIds.isNotEmpty() && details.engineIds.none { it.isBlank() || it.any(Char::isISOControl) } &&
+            details.engineIds.none { it.isBlank() || it.any(Char::isISOControl) } &&
             details.environmentNames.all(environmentName::matches) &&
             details.environmentNames.map(String::uppercase).distinct().size == details.environmentNames.size
     }

@@ -199,6 +199,8 @@ public data class AiStudioScreenState(
         val chatId: String? = null,
         val text: String = "",
         val references: AuroraDraftReferences? = null,
+        val editingMessageId: String? = null,
+        val replacesFailedMessage: Boolean = false,
     )
 
     public data class PromptReferences(

@@ -131,7 +131,9 @@ internal class DefaultAiStudioStore(
     )
     private val fixture = mutableMapOf<String, List<Message>>()
     private val turns = mutableMapOf<String, AuroraTurn>()
-    private val pendingSubmissions = mutableMapOf<String, User>()
+    // Optimistic rows shown before the domain confirms them. They live outside the workspace
+    // because a rejected attempt must stay visible without becoming chat history.
+    private val uncommittedMessages = MutableStateFlow<Map<String, List<User>>>(emptyMap())
     private val expandedReplies = mutableMapOf<Pair<String, String>, Pair<Reply, Reply>>()
     private lateinit var workspace: AuroraWorkspace
     private val selected get() = chat(workspace.selectedId)
@@ -406,6 +408,7 @@ internal class DefaultAiStudioStore(
             is AiStudioAction.Detach -> detach(action.fileId)
             is AiStudioAction.Retry -> retry(action.id, action.expectedFailedRevisionId)
             is AiStudioAction.EditMessage -> editMessage(action.id)
+            AiStudioAction.CancelMessageEdit -> editor.update { it.copy(editingMessageId = null, replacesFailedMessage = false) }
             is AiStudioAction.InteractWithRequest, is AiStudioAction.Choose,
             is AiStudioAction.EditAnswer, is AiStudioAction.MoveQuestion,
             is AiStudioAction.SkipQuestion, is AiStudioAction.SubmitAnswers, is AiStudioAction.DeclineQuestionnaire -> {
@@ -529,7 +532,7 @@ internal class DefaultAiStudioStore(
         workspaceFiles.refresh(messages)
         screen.update {
             it.copy(
-                messages = withPendingSubmission(chat.summary.id, messages), olderMessagesBefore = loaded.olderBefore,
+                messages = withUncommitted(chat.summary.id, messages), olderMessagesBefore = loaded.olderBefore,
                 fileGroups = workspaceFiles.groups(it.fileSearch),
             )
         }
@@ -541,7 +544,7 @@ internal class DefaultAiStudioStore(
         val before = editor.getAndUpdate { Draft(id, target.draft, target.messageBody?.displayReferences()) }
         rememberDraft(before)
         val messages = history(target)
-        val visibleMessages = withPendingSubmission(id, messages)
+        val visibleMessages = withUncommitted(id, messages)
         val turn = turns[id]
         requestRender(turn)
         val live = remoteTurns?.reply(id) ?: turn?.reply
@@ -669,13 +672,8 @@ internal class DefaultAiStudioStore(
     ) {
         val id = addStoredSession(result.session, result.project)
         val projectId = result.project.id.value.toString()
-        val placed = files.map { file -> placeAttachmentInSession(file, projectId, id) }
-        val moved = files.zip(placed).filter { (before, after) -> before.managedCopyPath != after.managedCopyPath }
-        val prompt = if (moved.isEmpty() || attachmentReferences == null) action.prompt else {
-            withContext(defaultDispatcher) { attachmentReferences.rebindLinks(action.prompt, moved) }
-        }
         updateChat(id) { chat ->
-            chat.editDraft(prompt, placed).copy(
+            chat.editDraft(action.prompt, files).copy(
                 payloadLoaded = true,
                 summary = chat.summary.copy(
                     configuration = configuration,
@@ -685,21 +683,47 @@ internal class DefaultAiStudioStore(
                 ),
             )
         }
-        if ((moved.isNotEmpty() || placed.any { it.catalogSnapshotId != null }) && snapshots.saveNow(workspace).isSuccess) {
-            moved.forEach { (before, _) -> discardAttachmentCopy(before) }
-        }
+        workspace = workspace.copy(selectedId = id)
         val remote = remoteTurns
-        if (remote == null) {
-            openChat(id, acknowledgeResult = false)
-        } else {
+        val pending = if (remote == null) null else {
+            pendingMessage(chat(id).summary, action.prompt.trim(), files, references = null)
+        }
+        if (pending != null) {
+            uncommittedMessages.update { it + (id to listOf(pending)) }
             screen.update { it.copy(submittingDrafts = it.submittingDrafts + id) }
-            try {
-                openChat(id, acknowledgeResult = false)
-                val draft = editor.value
-                if (draft.chatId == id) send(draft)
-            } finally {
-                if (!remote.isRunning(id)) finishDraftSubmission(id)
+        }
+        // Show the created chat and its prompt before attachment copies and the navigation round-trip.
+        showChat(chat(id))
+        observeBackground(id)
+        observeSubagentHistory(id)
+        try {
+            projectsSessionsStore?.dispatch(SessionAction.Select(id))?.getOrThrow()
+            projectsSessionsStore?.dispatch(PanelAction.CollapsePanel)?.getOrThrow()
+            val placed = files.map { file -> placeAttachmentInSession(file, projectId, id) }
+            val moved = files.zip(placed).filter { (before, after) -> before.managedCopyPath != after.managedCopyPath }
+            val prompt = if (moved.isEmpty() || attachmentReferences == null) action.prompt else {
+                withContext(defaultDispatcher) { attachmentReferences.rebindLinks(action.prompt, moved) }
             }
+            updateChat(id) { chat -> chat.editDraft(prompt, placed).copy(payloadLoaded = true) }
+            val placedPending = pending?.copy(text = prompt.trim(), files = placed)
+            if (placedPending != null) updateUncommitted(id, placedPending)
+            editor.update { if (it.chatId == id) it.copy(text = prompt) else it }
+            screen.update { state -> if (state.chat?.id == id) state.copy(attachments = placed) else state }
+            if ((moved.isNotEmpty() || placed.any { it.catalogSnapshotId != null }) &&
+                snapshots.saveNow(workspace).isSuccess
+            ) {
+                moved.forEach { (before, _) -> discardAttachmentCopy(before) }
+            }
+            if (remote != null && placedPending != null) send(editor.value, placedPending.id)
+        } catch (cancelled: CancellationException) {
+            pending?.let { rejectUncommitted(id, it.id, "Отправка отменена") }
+            throw cancelled
+        } catch (failure: StudioRepositoryException) {
+            pending?.let { rejectUncommitted(id, it.id, SaveError) }
+            throw failure
+        } catch (failure: Exception) {
+            pending?.let { rejectUncommitted(id, it.id, sendFailureReason(failure)) }
+            println("heartbeat.aistudio: не удалось открыть созданную сессию: ${failure.message ?: failure}")
         }
         save()
     }
@@ -1256,7 +1280,7 @@ internal class DefaultAiStudioStore(
         if (storage != null && screen.value.messages.none { it.id == source }) {
             val loaded = screen.readStored { storage.loadThrough(selected, source) } ?: return
             updateChat(chatId) { loaded }
-            screen.update { it.copy(messages = withPendingSubmission(chatId, history(loaded)), olderMessagesBefore = loaded.olderBefore) }
+            screen.update { it.copy(messages = withUncommitted(chatId, history(loaded)), olderMessagesBefore = loaded.olderBefore) }
         }
         val target = snapshot.target(source)
         if (storage != null) {
@@ -1343,111 +1367,217 @@ internal class DefaultAiStudioStore(
 
     private fun submitChatDraft(chatId: String) {
         val draft = editor.value
-        if (draft.chatId == chatId) enqueue { send(draft) }
+        val state = screen.value
+        if (draft.chatId != chatId || chatId in state.submittingDrafts) return
+        // Sending stays unavailable while the agent works; the message queue will lift this later.
+        if (state.activity != Activity.Idle) return
+        val pending = unconfirmedMessage(chatId, draft) ?: return
+        showUncommitted(chatId, pending)
+        enqueue { send(draft, pending.id) }
     }
 
-    private suspend fun send(draft: Draft) {
-        if (enginePicker?.isApplyingToChat == true) return
-        val chat = selected
-        val chatId = chat.summary.id
+    private fun unconfirmedMessage(chatId: String, draft: Draft): User? {
+        val state = screen.value
+        val chat = state.chat?.takeIf { it.id == chatId } ?: return null
+        if (!draft.body().canSend(state.attachments.isNotEmpty(), hasActiveTurn = false)) return null
+        val pending = pendingMessage(chat, draft.text.trim(), state.attachments, draft.references)
+        val failed = uncommitted(chatId).firstOrNull { it.id == draft.editingMessageId && it.delivery == Delivery.Failed }
+        return if (failed == null) pending else pending.copy(id = failed.id)
+    }
+
+    private fun pendingMessage(chat: Chat, text: String, files: List<File>, references: AuroraDraftReferences?): User {
+        val remote = remoteTurns != null && chat.scenario != AiStudioScreenState.Scenario.Subagents
+        return User(
+            id = kotlin.uuid.Uuid.random().toString(),
+            time = if (remote) Clock.System.now().toString().substringAfter('T').take(5) else MockTime,
+            text = text,
+            files = files,
+            delivery = Delivery.Sending,
+            scenario = chat.scenario,
+            access = chat.access,
+            retryAllowed = true,
+            references = references,
+        )
+    }
+
+    private fun showUncommitted(chatId: String, pending: User) {
+        uncommittedMessages.update { it + (chatId to (listOf(pending) + it[chatId].orEmpty().filterNot { message -> message.id == pending.id })) }
+        screen.update { state ->
+            if (state.chat?.id != chatId) return@update state
+            state.copy(
+                messages = withUncommitted(chatId, state.messages.filterNot { it.id == pending.id }),
+                submittingDrafts = state.submittingDrafts + chatId,
+                attachmentErrorFor = state.attachmentErrorFor.takeUnless { failedId -> failedId == chatId },
+                attachmentErrorMessage = state.attachmentErrorMessage.takeUnless { state.attachmentErrorFor == chatId },
+            )
+        }
+    }
+
+    private suspend fun send(draft: Draft, messageId: String) {
+        val chatId = draft.chatId ?: return
+        try {
+            sendSubmission(draft, messageId, chatId)
+        } catch (cancelled: CancellationException) {
+            rejectUncommitted(chatId, messageId, "Отправка отменена", draft)
+            throw cancelled
+        } catch (failure: StudioRepositoryException) {
+            rejectUncommitted(chatId, messageId, SaveError, draft)
+            throw failure
+        } catch (failure: Exception) {
+            rejectUncommitted(chatId, messageId, sendFailureReason(failure), draft)
+            println("heartbeat.aistudio: не удалось отправить сообщение: ${failure.message ?: failure}")
+        }
+    }
+
+    private suspend fun sendSubmission(draft: Draft, messageId: String, chatId: String) {
+        val chat = workspace.chats.firstOrNull { it.summary.id == chatId }
+        if (chat == null || workspace.selectedId != chatId) {
+            rejectUncommitted(chatId, messageId, "Чат закрыт до отправки", draft)
+            return
+        }
+        if (enginePicker?.isApplyingToChat == true) {
+            rejectUncommitted(chatId, messageId, "Дождитесь применения настроек движка", draft)
+            return
+        }
         val text = draft.text.trim()
         val activeTurn = chatId in turns || remoteTurns?.isRunning(chatId) == true || remoteTurns?.request(chatId) != null
-        if (hasPendingAttachmentWork(chatId)) return
-        if (chat.attachments.any { it.hasInvalidImageExtension() }) return
-        if (screen.value.isPromptBlockedBySecurityMode(chat.summary)) return
-        if (draft.chatId != chatId || !draft.body().canSend(chat.attachments.isNotEmpty(), activeTurn)) return
+        if (hasPendingAttachmentWork(chatId)) {
+            rejectUncommitted(chatId, messageId, "Дождитесь загрузки вложений", draft)
+            return
+        }
+        if (chat.attachments.any { it.hasInvalidImageExtension() }) {
+            rejectUncommitted(chatId, messageId, "Недопустимый формат изображения", draft)
+            return
+        }
+        if (screen.value.isPromptBlockedBySecurityMode(chat.summary)) {
+            rejectUncommitted(chatId, messageId, "Выберите режим доступа для чата", draft)
+            return
+        }
+        if (!draft.body().canSend(chat.attachments.isNotEmpty(), activeTurn)) {
+            val reason = if (activeTurn) "Дождитесь завершения ответа" else "Сообщение пустое"
+            rejectUncommitted(chatId, messageId, reason, draft)
+            return
+        }
         val remote = remoteTurns
         if (remote != null && chat.summary.scenario != AiStudioScreenState.Scenario.Subagents) {
-            sendToEngine(remote, draft, text, chat)
+            sendToEngine(remote, draft, messageId, text, chat)
             return
         }
         val titleSource = text.ifBlank { draft.references?.nodes.orEmpty()
             .filterIsInstance<AuroraDraftReferences.Part.Quote>().firstOrNull()?.reference?.preview.orEmpty() }
-        val summary = summaryForPrompt(chat, titleSource) ?: return
+        val summary = summaryForPrompt(chat, titleSource)
+        if (summary == null) {
+            rejectUncommitted(chatId, messageId, SaveError, draft)
+            return
+        }
+        val pending = uncommitted(chatId).firstOrNull { it.id == messageId } ?: return
         editor.compareAndSet(draft, Draft(chatId))
         updateChat(chatId) { it.editDraft(text = "", files = emptyList(), body = null).copy(summary = summary) }
-        val user = User(
-            nextId(), MockTime, text, chat.attachments, Delivery.Sending,
-            scenario = chat.summary.scenario, access = chat.summary.access, references = draft.references,
-        )
-        newTurn(user).sendPrompt()
+        newTurn(pending).sendPrompt()
+        dropUncommitted(chatId, messageId)
+        finishDraftSubmission(chatId)
     }
 
-    private suspend fun sendToEngine(remote: RemoteChatTurns, draft: Draft, text: String, chat: AuroraChat) {
+    private suspend fun sendToEngine(
+        remote: RemoteChatTurns,
+        draft: Draft,
+        messageId: String,
+        text: String,
+        chat: AuroraChat,
+    ) {
         val id = chat.summary.id
-        if (editor.value != draft) return
-        val pending = User(
-            id = nextId(),
-            time = Clock.System.now().toString().substringAfter('T').take(5),
-            text = text,
-            files = chat.attachments,
-            delivery = Delivery.Sending,
-            scenario = chat.summary.scenario,
-            access = chat.summary.access,
-            retryAllowed = false,
-            references = draft.references,
-        )
-        pendingSubmissions[id] = pending
-        screen.update {
-            it.copy(
-                messages = if (it.chat?.id == id) withPendingSubmission(id, it.messages) else it.messages,
-                submittingDrafts = it.submittingDrafts + id,
-                attachmentErrorFor = it.attachmentErrorFor.takeUnless { failedId -> failedId == id },
-                attachmentErrorMessage = it.attachmentErrorMessage.takeUnless { _ -> it.attachmentErrorFor == id },
-            )
+        if (editor.value != draft) {
+            rejectUncommitted(id, messageId, "Черновик изменился до отправки", draft)
+            return
         }
-        try {
-            val find = findPromptReferences
-            val importer = importAttachment
-            val referencedImages = if (find == null || importer == null) emptyList() else {
-                withContext(defaultDispatcher) { find.importPromptImages(chat, text, importer, attachmentReferences) }
-            }
-            if (editor.value != draft) return
-            rememberDraft(draft)
-            if (referencedImages.isNotEmpty()) {
-                updateChat(id) { it.editDraft(files = it.attachments + referencedImages) }
-                val withReferences = pending.copy(files = this.chat(id).attachments)
-                pendingSubmissions[id] = withReferences
-                screen.update { state ->
-                    if (state.chat?.id != id) state else state.copy(
-                        messages = state.messages.map { if (it.id == pending.id) withReferences else it },
-                    )
-                }
-            }
-            if (this.chat(id).draftRevision == null) {
-                updateChat(id) { it.copy(draftRevision = nextId()) }
-            }
-            val submitted = this.chat(id)
-            if (snapshots.saveNow(workspace).isFailure) {
-                reportChatSaveError(id)
-                return
-            }
-            val submission = RemoteChatTurns.Submission.New(
-                pending.id, text, submitted.attachments, checkNotNull(submitted.draftRevision), draft.references?.body,
-            ) { consumeSubmittedDraft(draft, submitted) }
-            startEngineTurn(remote, id, submission)
-        } finally {
-            if (!remote.isRunning(id)) {
-                removePendingSubmission(id, pending.id)
-                finishDraftSubmission(id)
-            }
+        val pending = uncommitted(id).firstOrNull { it.id == messageId } ?: return
+        val find = findPromptReferences
+        val importer = importAttachment
+        val referencedImages = if (find == null || importer == null) emptyList() else {
+            withContext(defaultDispatcher) { find.importPromptImages(chat, text, importer, attachmentReferences) }
         }
+        if (editor.value != draft) {
+            rejectUncommitted(id, messageId, "Черновик изменился до отправки", draft)
+            return
+        }
+        rememberDraft(draft)
+        if (referencedImages.isNotEmpty()) {
+            updateChat(id) { it.editDraft(files = it.attachments + referencedImages) }
+            updateUncommitted(id, pending.copy(files = this.chat(id).attachments))
+        }
+        if (this.chat(id).draftRevision == null) {
+            updateChat(id) { it.copy(draftRevision = nextId()) }
+        }
+        val submitted = this.chat(id)
+        if (snapshots.saveNow(workspace).isFailure) {
+            reportChatSaveError(id)
+            rejectUncommitted(id, messageId, SaveError, draft)
+            return
+        }
+        val submission = RemoteChatTurns.Submission.New(
+            messageId, text, submitted.attachments, checkNotNull(submitted.draftRevision), draft.references?.body,
+        ) { consumeSubmittedDraft(draft, submitted) }
+        startEngineTurn(remote, id, submission, draft)
     }
 
-    private fun withPendingSubmission(chatId: String, messages: List<Message>): List<Message> {
-        val pending = pendingSubmissions[chatId] ?: return messages
-        return if (messages.any { it.id == pending.id }) messages else listOf(pending) + messages
+    private fun withUncommitted(chatId: String, messages: List<Message>): List<Message> {
+        val pending = uncommitted(chatId).filter { candidate -> messages.none { it.id == candidate.id } }
+        return if (pending.isEmpty()) messages else pending + messages
     }
 
-    private fun removePendingSubmission(chatId: String, messageId: String) {
-        if (pendingSubmissions[chatId]?.id != messageId) return
-        pendingSubmissions.remove(chatId)
+    private fun uncommitted(chatId: String): List<User> = uncommittedMessages.value[chatId].orEmpty()
+
+    private fun updateUncommitted(chatId: String, message: User) {
+        if (uncommitted(chatId).none { it.id == message.id }) return
+        uncommittedMessages.update { map ->
+            map + (chatId to map[chatId].orEmpty().map { if (it.id == message.id) message else it })
+        }
         screen.update { state ->
-            if (state.chat?.id == chatId) state.copy(messages = state.messages.filterNot { it.id == messageId }) else state
+            if (state.chat?.id != chatId) return@update state
+            state.copy(messages = withUncommitted(chatId, state.messages.filterNot { it.id == message.id }))
         }
     }
 
-    private fun startEngineTurn(remote: RemoteChatTurns, id: String, submission: RemoteChatTurns.Submission) {
+    private fun dropUncommitted(chatId: String, messageId: String) {
+        uncommittedMessages.update { map ->
+            val current = map[chatId].orEmpty()
+            if (current.none { it.id == messageId }) map
+            else map + (chatId to current.filterNot { it.id == messageId })
+        }
+    }
+
+    private fun rejectUncommitted(chatId: String, messageId: String, reason: String, draft: Draft? = null) {
+        val pending = uncommitted(chatId).firstOrNull { it.id == messageId } ?: return
+        if (pending.delivery != Delivery.Failed) {
+            updateUncommitted(chatId, pending.copy(delivery = Delivery.Failed, error = reason, retryAllowed = false))
+            clearRejectedDraft(chatId, draft)
+        }
+        finishDraftSubmission(chatId)
+    }
+
+    private fun clearRejectedDraft(chatId: String, draft: Draft?) {
+        if (draft == null) return
+        val current = editor.value
+        if (current.chatId == chatId) {
+            if (current != draft) return
+            editor.compareAndSet(draft, Draft(chatId))
+        }
+        updateChat(chatId) { it.editDraft(text = "", files = emptyList(), body = null) }
+        saveRequests.trySend(Unit)
+    }
+
+    private fun sendFailureReason(failure: kotlin.Throwable): String = when (failure) {
+        is StudioRepositoryException -> SaveError
+        is CancellationException -> "Отправка отменена"
+        else -> failure.message?.takeIf { it.isNotBlank() } ?: "Не удалось отправить сообщение"
+    }
+
+    private fun startEngineTurn(
+        remote: RemoteChatTurns,
+        id: String,
+        submission: RemoteChatTurns.Submission,
+        draft: Draft? = null,
+    ) {
         observeBackground(id)
         if (screen.value.chat?.id == id) observeSubagentHistory(id)
         if (remote.isRunning(id)) return
@@ -1458,8 +1588,11 @@ internal class DefaultAiStudioStore(
             },
             complete = { outcome ->
                 if (submission is RemoteChatTurns.Submission.New) {
-                    removePendingSubmission(id, submission.messageId)
-                    finishDraftSubmission(id)
+                    if (uncommitted(id).any { it.id == submission.messageId }) {
+                        val reason = outcome?.exceptionOrNull()?.let(::sendFailureReason)
+                            ?: "Не удалось подтвердить отправку"
+                        rejectUncommitted(id, submission.messageId, reason, draft)
+                    }
                 }
                 if (workspace.chats.any { it.summary.id == id }) {
                     when (val failure = outcome?.exceptionOrNull()) {
@@ -1551,7 +1684,7 @@ internal class DefaultAiStudioStore(
         if (reply != null) workspaceFiles.refresh(listOfNotNull(screen.value.live) + messages)
         screen.update {
             it.copy(
-                messages = withPendingSubmission(id, messages),
+                messages = withUncommitted(id, messages),
                 request = remote.request(id) ?: turns[id]?.request,
                 activity = remote.activity(id) ?: turns[id]?.activity ?: Activity.Idle,
                 fileGroups = workspaceFiles.groups(it.fileSearch),
@@ -1562,7 +1695,7 @@ internal class DefaultAiStudioStore(
     private fun renderRemoteTurn(id: String, turn: ChatTurn) {
         if (!chat(id).persistedThroughDomain) updateChat(id) { it.copy(persistedThroughDomain = true) }
         val visible = workspace.selectedId == id && screen.value.chat?.id == id
-        if (pendingSubmissions[id]?.id == turn.user.id) pendingSubmissions.remove(id)
+        if (uncommitted(id).any { it.id == turn.user.id }) dropUncommitted(id, turn.user.id)
         putMessage(id, turn.user.display() as User)
         if (!turn.running) {
             finish(id, turn.reply?.display() as? Reply)
@@ -1578,7 +1711,7 @@ internal class DefaultAiStudioStore(
         }
         val reply = remoteTurns?.reply(id)
         if (reply != null) renderer.update(id, reply.id, reply.text)
-        val messages = history(selected)
+        val messages = withUncommitted(id, history(selected))
         workspaceFiles.refresh(listOfNotNull(reply) + messages)
         screen.update {
             val next = it.copy(
@@ -1652,7 +1785,10 @@ internal class DefaultAiStudioStore(
     private suspend fun editMessage(id: String) {
         val message = (findMessage(id) as? User)?.takeUnless(User::answers) ?: return
         val files = screen.readStored { message.files.map { it.withContent(persistence) } } ?: return
-        editor.update { it.copy(text = message.text) }
+        editor.update { it.copy(
+                text = message.text, references = message.references, editingMessageId = message.id,
+                replacesFailedMessage = uncommitted(selected.summary.id).any { item -> item.id == id && item.delivery == Delivery.Failed },
+            ) }
         attachments(files)
     }
 
@@ -1714,7 +1850,7 @@ internal class DefaultAiStudioStore(
         if (chatId != workspace.selectedId && structural) screen.update(::withProjectsSessions)
         if (chatId == workspace.selectedId) {
             requestRender(turn)
-            val messages = if (structural) history(selected) else screen.value.messages
+            val messages = if (structural) withUncommitted(chatId, history(selected)) else screen.value.messages
             if (structural) workspaceFiles.refresh(messages)
             screen.update {
                 val next = it.copy(
@@ -1770,7 +1906,7 @@ internal class DefaultAiStudioStore(
                 summary = chat.summary.copy(navigationStatus = workState.toNavigationStatus()),
             )
         }
-        val messages = if (chatId == workspace.selectedId) history(selected) else null
+        val messages = if (chatId == workspace.selectedId) withUncommitted(chatId, history(selected)) else null
         if (messages != null) {
             renderer.reset()
             renderOwner = null

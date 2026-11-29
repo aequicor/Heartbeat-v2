@@ -19,7 +19,7 @@ public data class McpWizardState(
 
     public class Project(val id: String, val title: String)
 
-    public class Header(val name: String, val value: String?)
+    public data class Header(val name: String, val value: String?)
 
     public data class Agent(
         val engines: List<McpDelegatedConnections.Engine> = emptyList(),
@@ -45,6 +45,7 @@ public data class McpWizardState(
         val step: Step = Step.Connection,
         val checking: Boolean = false,
         val saving: Boolean = false,
+        val dirty: Boolean = false,
         val message: String? = null,
         val verification: McpConnectionCheck.Outcome? = null,
         val selectedProjects: Set<String> = emptySet(),
