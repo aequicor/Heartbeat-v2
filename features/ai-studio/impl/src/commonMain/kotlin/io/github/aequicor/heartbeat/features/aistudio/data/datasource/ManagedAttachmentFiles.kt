@@ -27,7 +27,12 @@ internal class ManagedAttachmentFiles(private val root: Path, private val fileSy
         openSource: () -> Source,
     ): AttachmentFile {
         require(target.projectId.matches(StorageKey) && target.scopeId.matches(StorageKey))
-        val parent = storageDirectory(target)
+        val project = root / target.projectId
+        val parent = when {
+            target.projectId != ProjectId.Ungrouped.value.toString() -> project / "files"
+            target.isDraft -> project / "drafts" / target.scopeId
+            else -> project / "sessions" / target.scopeId
+        }
         fileSystem.createDirectories(parent)
         val id = Uuid.random().toString()
         val directory = if (target.generatedImage) reserveClipboardImage(parent) else (parent / id).also {
@@ -111,7 +116,6 @@ internal class ManagedAttachmentFiles(private val root: Path, private val fileSy
     fun copyToSession(location: AttachmentLocation.ManagedCopy, target: AttachmentCopyTarget): AttachmentLocation.ManagedCopy {
         require(!target.isDraft)
         val source = path(location)
-        if (storageDirectory(location) == storageDirectory(target)) return location
         return store(target, source.name, null, location.originalUri) { fileSystem.source(source) }
             .location as AttachmentLocation.ManagedCopy
     }
@@ -133,25 +137,6 @@ internal class ManagedAttachmentFiles(private val root: Path, private val fileSy
                 (segments.size == 5 && (segments[1] == "drafts" || segments[1] == "sessions")),
         )
         return root / relative
-    }
-
-    private fun storageDirectory(target: AttachmentCopyTarget): Path {
-        val project = root / target.projectId
-        return if (target.projectId == ProjectId.Ungrouped.value.toString()) {
-            val scope = if (target.isDraft) "drafts" else "sessions"
-            project / scope / target.scopeId
-        } else {
-            project / "files"
-        }
-    }
-
-    private fun storageDirectory(location: AttachmentLocation.ManagedCopy): Path {
-        val segments = resolve(location).relativeTo(root).segments
-        return if (segments[1] == "files") {
-            root / segments[0] / "files"
-        } else {
-            root / segments[0] / segments[1] / segments[2]
-        }
     }
 
     private fun reserveClipboardImage(parent: Path): Path {

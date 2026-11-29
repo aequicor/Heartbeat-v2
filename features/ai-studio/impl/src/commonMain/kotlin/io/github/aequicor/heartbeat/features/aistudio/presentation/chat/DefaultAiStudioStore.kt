@@ -706,17 +706,7 @@ internal class DefaultAiStudioStore(
         val location = file.attachmentLocation() as? AttachmentLocation.ManagedCopy ?: return file
         val target = AttachmentCopyTarget(projectId, sessionId, isDraft = false, generatedImage = location.originalUri == null)
         val placed = withContext(defaultDispatcher) { useCase.copyToSession(location, target) }.getOrNull() ?: return file
-        return file.withMovedLocation(placed)
-    }
-
-    private fun File.withMovedLocation(location: AttachmentLocation.ManagedCopy): File {
-        val generatedName = managedCopyPath?.substringAfterLast('/')
-        val displayName = if (originalUri == null && name == generatedName) {
-            location.relativePath.substringAfterLast('/')
-        } else {
-            name
-        }
-        return copy(name = displayName, managedCopyPath = location.relativePath)
+        return file.copy(managedCopyPath = placed.relativePath)
     }
 
     private fun readAt(action: AiStudioAction.ReadAt) {
