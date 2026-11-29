@@ -217,7 +217,12 @@ private fun JsonElement?.textField(name: String): String? =
 // Codex ACP v1 can report a saved image only in rawOutput when inline bytes are unavailable.
 private fun JsonElement?.savedImage(): SessionContent.Resource? {
     val path = stringField("savedPath") ?: return null
-    if (!runCatching { Path.of(path).isAbsolute }.getOrDefault(false)) return null
+    val absolute = runCatching { Path.of(path).isAbsolute }
+        .onFailure { failure ->
+            System.err.println("heartbeat.acp: некорректный путь сохранённого изображения «$path»: ${failure.message}")
+        }
+        .getOrDefault(false)
+    if (!absolute) return null
     return SessionContent.Resource(path, "image/png", null)
 }
 

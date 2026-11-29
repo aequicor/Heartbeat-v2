@@ -45,7 +45,10 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.nio.file.Path
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
+
+private val DiagnosticsSettleTimeout = 500.milliseconds
 
 @OptIn(UnstableApi::class)
 internal class AcpAiEngine(
@@ -63,6 +66,7 @@ internal class AcpAiEngine(
     private var connection: AcpConnection? = null
     private var disposed = false
     private val openSessions = mutableMapOf<SessionKey, AcpSession>()
+    private var diagnostics: AcpAgentDiagnostics? = null
     private val engineState = MutableStateFlow<AiEngineState>(AiEngineState.NotInitialized)
     private val sessionStatuses = MutableStateFlow<Map<SessionKey, SessionStatus>>(mapOf())
 
@@ -175,20 +179,11 @@ internal class AcpAiEngine(
     private suspend fun connect() {
         if (connection != null) return
         engineState.value = AiEngineState.Connecting
+        val collector = AcpAgentDiagnostics(scope, ioDispatcher)
+        diagnostics = collector
         try {
-            val active = withContext(ioDispatcher) {
-                val settings = launch()
-                val processEnvironment = mergeAcpEnvironment(
-                    System.getenv(), settings.environment,
-                    System.getProperty("os.name").startsWith("Windows", ignoreCase = true),
-                )
-                val process = startAcpProcess(settings.command, settings.environment, ProcessBuilder.Redirect.INHERIT)
-                try {
-                    AcpConnection(process, scope, ioDispatcher, processEnvironment).also { connection = it }
-                } finally {
-                    if (connection == null) process.terminateTree()
-                }
-            }
+            val active = startAgent(launch, scope, ioDispatcher, collector)
+            connection = active
             withinRequestTimeout { active.initialize() }
             scope.launch(start = CoroutineStart.UNDISPATCHED) {
                 try {
@@ -204,12 +199,15 @@ internal class AcpAiEngine(
         } catch (error: CancellationException) {
             disconnect(AiEngineState.Failed(error.failureReason()))
             currentCoroutineContext().ensureActive()
+            throw error
         } catch (error: Exception) {
-            disconnect(AiEngineState.Failed(error.failureReason()))
+            disconnect(AiEngineState.Failed(agentFailureReason(error, collector)))
         }
     }
 
     private fun disconnect(state: AiEngineState) {
+        diagnostics?.close()
+        diagnostics = null
         val status = if (state is AiEngineState.Failed) SessionStatus.Unavailable else SessionStatus.Closed
         openSessions.values.forEach { it.terminate(status) }
         openSessions.clear()
@@ -329,6 +327,35 @@ internal suspend fun <T : Any> withinRequestTimeout(block: suspend () -> T): T =
     withTimeoutOrNull(15.seconds) { block() } ?: error("ACP request timed out")
 
 internal fun Throwable.failureReason(): String = message ?: javaClass.simpleName
+
+/** Name the failure and, when the agent left diagnostics, why it stopped starting. */
+private suspend fun agentFailureReason(error: Throwable, collector: AcpAgentDiagnostics): String {
+    collector.awaitStopped(DiagnosticsSettleTimeout)
+    return listOfNotNull(error.failureReason(), collector.summary()).joinToString(" ")
+}
+
+/** Start the agent process and expose its ACP transport; the caller owns the returned connection. */
+@Suppress("TooGenericExceptionCaught") // The process must be terminated when the transport cannot be built.
+private suspend fun startAgent(
+    launch: suspend () -> AcpProviderFactory.Launch,
+    scope: CoroutineScope,
+    ioDispatcher: CoroutineDispatcher,
+    collector: AcpAgentDiagnostics,
+): AcpConnection = withContext(ioDispatcher) {
+    val settings = launch()
+    val processEnvironment = mergeAcpEnvironment(
+        System.getenv(), settings.environment,
+        System.getProperty("os.name").startsWith("Windows", ignoreCase = true),
+    )
+    val process = startAcpProcess(settings.command, settings.environment, ProcessBuilder.Redirect.PIPE)
+    collector.attach(process)
+    try {
+        AcpConnection(process, scope, ioDispatcher, processEnvironment)
+    } catch (error: Exception) {
+        process.terminateTree()
+        throw error
+    }
+}
 
 private fun Path.absolute(): String {
     require(isAbsolute) { "ACP requires an absolute working directory" }
