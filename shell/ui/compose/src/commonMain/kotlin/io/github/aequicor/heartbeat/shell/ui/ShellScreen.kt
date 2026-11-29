@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -46,7 +47,7 @@ fun ShellScreen(
     val reserveCaption = caption.height > 0.dp &&
         registry.find(stack.value.active.configuration.featureId)?.usesWindowTitleBar == true
     ComposeWindowOverlayHost(modifier) {
-        Column(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize()) {
             if (reserveCaption) {
                 Box(
                     Modifier.fillMaxWidth().height(caption.height).background(HbAuroraColors.WorkspaceRail),
@@ -56,8 +57,8 @@ fun ShellScreen(
                         color = { HbAuroraColors.Muted })
                 }
             }
-            Row(Modifier.weight(1f).fillMaxWidth()) {
-                WorkspaceRail(component.workspaces, stack.value.active.configuration.featureId, reserveCaption) { route ->
+            Row(Modifier.fillMaxSize()) {
+                WorkspaceRail(component.workspaces, stack.value.active.configuration.featureId, showPanelShadow = !reserveCaption) { route ->
                     val current = stack.value.active
                     if (current.configuration.featureId != route.featureId) {
                         val renderer = registry.find(current.configuration.featureId)
@@ -69,15 +70,18 @@ fun ShellScreen(
                         }
                     }
                 }
-                Children(
-                    stack = component.childStack,
-                    modifier = Modifier.weight(1f),
-                ) { child ->
-                    val renderer = registry.find(child.configuration.featureId)
-                    if (renderer == null) {
-                        MissingFeatureFallback(child.configuration.featureId)
-                    } else {
-                        renderer.Render(child.instance)
+                Column(Modifier.weight(1f)) {
+                    if (reserveCaption) Spacer(Modifier.height(caption.height))
+                    Children(
+                        stack = component.childStack,
+                        modifier = Modifier.weight(1f),
+                    ) { child ->
+                        val renderer = registry.find(child.configuration.featureId)
+                        if (renderer == null) {
+                            MissingFeatureFallback(child.configuration.featureId)
+                        } else {
+                            renderer.Render(child.instance)
+                        }
                     }
                 }
             }

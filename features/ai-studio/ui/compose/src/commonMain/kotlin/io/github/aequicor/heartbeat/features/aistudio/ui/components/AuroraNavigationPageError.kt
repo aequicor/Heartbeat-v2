@@ -69,7 +69,10 @@ internal fun AuroraNavigationPage(
         )
         return
     }
-    val load = { row.loadNextPage(projectsSessions) }
+    val load = {
+        if (row.kind == NavigationKind.Collapse) projectsSessions.collapseSessions(row.project)
+        else row.loadNextPage(projectsSessions)
+    }
     if (row.kind == NavigationKind.MoreProjects && row.page != null) {
         LaunchedEffect(list, row.id, row.page) {
             snapshotFlow { list.layoutInfo.visibleItemsInfo.any { it.key == row.id } }.first { it }
@@ -81,7 +84,7 @@ internal fun AuroraNavigationPage(
             AuroraText(row.displayTitle())
         }
     } else {
-        AuroraMoreChats(row.displayTitle(), load, modifier)
+        AuroraMoreChats(row.displayTitle(), load, modifier, collapse = row.kind == NavigationKind.Collapse)
     }
 }
 

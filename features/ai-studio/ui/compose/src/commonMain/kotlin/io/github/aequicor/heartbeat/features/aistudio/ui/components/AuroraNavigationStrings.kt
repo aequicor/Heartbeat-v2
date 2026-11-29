@@ -9,6 +9,7 @@ import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudio
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.RenameError
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.Res
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.more_sessions
+import io.github.aequicor.heartbeat.features.aistudio.ui.resources.collapse_sessions
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.more_projects
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.new_session
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.project_deletion_failed
@@ -46,10 +47,11 @@ internal fun Chat.displayProject(): String = if (isUngrouped) stringResource(Res
 internal fun NavigationRow.displayTitle(): String = when (kind) {
     NavigationKind.More, NavigationKind.MoreChildren -> stringResource(Res.string.more_sessions)
     NavigationKind.MoreProjects -> stringResource(Res.string.more_projects)
+    NavigationKind.Collapse -> stringResource(Res.string.collapse_sessions)
     NavigationKind.Section -> stringResource(Res.string.ungrouped_sessions)
     NavigationKind.Chat -> if (isUntitled) stringResource(Res.string.new_session) else title
     NavigationKind.Project -> title
 }
 
 internal val NavigationKind.isPagination: Boolean
-    get() = this == NavigationKind.More || this == NavigationKind.MoreProjects || this == NavigationKind.MoreChildren
+    get() = this == NavigationKind.More || this == NavigationKind.MoreProjects || this == NavigationKind.MoreChildren || this == NavigationKind.Collapse

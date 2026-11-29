@@ -1,6 +1,7 @@
 package io.github.aequicor.heartbeat.features.aistudio.presentation.contract
 
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.PageCursor
+import io.github.aequicor.heartbeat.features.aistudio.domain.interactor.ProjectsSessionsInteractor
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ProjectId
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.SessionId
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState
@@ -26,6 +27,7 @@ public data class ProjectsSessionsState internal constructor(
     internal val nextProjectCursor: PageCursor<ProjectId>? = null,
     internal val pages: ProjectsSessionsPages = ProjectsSessionsPages(),
     internal val retryingPage: String? = null,
+    internal val collapsedSessionPages: Set<String> = emptySet(),
 ) {
 
     internal sealed interface Project {
@@ -101,8 +103,17 @@ public data class ProjectsSessionsState internal constructor(
         )
         if (!project.expanded) return
 
-        for (session in project.sessions) addSession(session, projectKey)
-        addPageRow("more:$projectKey", NavigationKind.More, projectKey, project.nextSessionCursor != null)
+        val collapsed = projectKey in collapsedSessionPages
+        val sessions = if (collapsed) project.sessions.take(ProjectsSessionsInteractor.SessionPageSize) else project.sessions
+        for (session in sessions) addSession(session, projectKey)
+        if (!collapsed && (pages.loadedPageCounts["more:$projectKey"] ?: 0) > 1) {
+            add(NavigationRow("collapse:$projectKey", "", NavigationKind.Collapse, projectKey))
+        }
+        if (collapsed && sessions.size < project.sessions.size) {
+            add(NavigationRow("more:$projectKey", "", NavigationKind.More, projectKey))
+        } else {
+            addPageRow("more:$projectKey", NavigationKind.More, projectKey, project.nextSessionCursor != null)
+        }
     }
 
     private fun MutableList<NavigationRow>.addSession(

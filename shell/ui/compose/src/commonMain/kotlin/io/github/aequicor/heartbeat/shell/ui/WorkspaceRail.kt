@@ -6,12 +6,14 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -23,7 +25,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.dropShadow
+import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -45,48 +48,65 @@ import io.github.aequicor.heartbeat.navigation.decompose.WorkspaceRegistration
 internal fun WorkspaceRail(
     workspaces: List<WorkspaceRegistration>,
     activeFeature: String,
-    captionReserved: Boolean = false,
+    showPanelShadow: Boolean,
     open: (AppRoute) -> Unit,
 ) {
     val caption = HbWindowCaption.current
-    val top = if (!captionReserved && caption.leftInset > Dp.Hairline) Layout.NavigationRailCaptionOffset else Dp.Hairline
+    val top = if (caption.leftInset > Dp.Hairline) Layout.NavigationRailCaptionOffset else Dp.Hairline
     val railShape = RoundedCornerShape(
-        topStart = if (captionReserved) Dp.Hairline else Layout.ContentInset,
+        topStart = Layout.ContentInset,
         bottomStart = Layout.ContentInset,
     )
-    Column(
-        Modifier.width(Layout.WorkspaceRailWidth).fillMaxHeight().background(HbAuroraColors.WorkspaceRail, railShape)
-            .padding(horizontal = Layout.SmallGap)
-            .padding(top = top + Layout.ChromeInset, bottom = Layout.ChromeInset)
-            .selectableGroup(),
-    ) {
-        workspaces.filterNot { it.inFooter }.forEach { item ->
-            WorkspaceButton(item, item.route.featureId == activeFeature, open)
-            Spacer(Modifier.height(Layout.WorkspaceItemGap))
-        }
-        if (workspaces.none { it.route.featureId == "skill-builder" }) {
+    HbWindowClientArea { client ->
+        Box((if (caption.leftInset > Dp.Hairline) Modifier else client).width(Layout.WorkspaceRailWidth).fillMaxHeight()) {
             Column(
-                Modifier.fillMaxWidth().semantics { disabled() },
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(Layout.SmallGap),
+                Modifier.fillMaxWidth().fillMaxHeight().background(HbAuroraColors.WorkspaceRail, railShape)
+                    .padding(horizontal = Layout.SmallGap)
+                    .padding(top = top + Layout.ChromeInset, bottom = Layout.ChromeInset)
+                    .selectableGroup(),
             ) {
-                HbIcon(HbIconGlyph.SkillsWorkspace, tint = HbAuroraColors.WorkspaceDisabled, size = Layout.WorkspaceIcon)
-                BasicText(
-                    "Мастер скилов",
-                    style = HbTypography.WorkspaceLabel.copy(
-                        color = HbAuroraColors.WorkspaceDisabled, textAlign = TextAlign.Center,
+                workspaces.filterNot { it.inFooter }.forEach { item ->
+                    WorkspaceButton(item, item.route.featureId == activeFeature, open)
+                    Spacer(Modifier.height(Layout.WorkspaceItemGap))
+                }
+                if (workspaces.none { it.route.featureId == "skill-builder" }) {
+                    Column(
+                        Modifier.fillMaxWidth().semantics { disabled() },
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(Layout.SmallGap),
+                    ) {
+                        HbIcon(HbIconGlyph.SkillsWorkspace, tint = HbAuroraColors.WorkspaceDisabled, size = Layout.WorkspaceIcon)
+                        BasicText(
+                            "Мастер скилов",
+                            style = HbTypography.WorkspaceLabel.copy(
+                                color = HbAuroraColors.WorkspaceDisabled, textAlign = TextAlign.Center,
+                            ),
+                            maxLines = 2,
+                        )
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                if (workspaces.any { it.inFooter }) {
+                    Spacer(Modifier.fillMaxWidth().height(Layout.Stroke).background(HbAuroraColors.WorkspaceDivider))
+                    Spacer(Modifier.height(Layout.WorkspaceFooterGap))
+                    workspaces.filter { it.inFooter }.forEach { item ->
+                        WorkspaceButton(item, item.route.featureId == activeFeature, open)
+                    }
+                }
+            }
+            if (showPanelShadow) Box(
+                Modifier.padding(
+                    top = if (caption.leftInset > Layout.WorkspaceRailWidth) caption.height + Layout.NavigationPanelRadius
+                    else Dp.Hairline,
+                ).offset(x = Layout.WorkspaceRailWidth).width(Layout.NavigationPanelRadius * 2).fillMaxHeight()
+                    .dropShadow(
+                        RoundedCornerShape(bottomStart = Layout.NavigationPanelRadius),
+                        Shadow(
+                            radius = Layout.Space,
+                            color = HbAuroraColors.NavigationPanelShadow,
+                        ),
                     ),
-                    maxLines = 2,
-                )
-            }
-        }
-        Spacer(Modifier.weight(1f))
-        if (workspaces.any { it.inFooter }) {
-            Spacer(Modifier.fillMaxWidth().height(Layout.Stroke).background(HbAuroraColors.WorkspaceDivider))
-            Spacer(Modifier.height(Layout.WorkspaceFooterGap))
-            workspaces.filter { it.inFooter }.forEach { item ->
-                WorkspaceButton(item, item.route.featureId == activeFeature, open)
-            }
+            )
         }
     }
 }
@@ -97,6 +117,7 @@ private fun WorkspaceButton(item: WorkspaceRegistration, selected: Boolean, open
     val focused by interaction.collectIsFocusedAsState()
     val hovered by interaction.collectIsHoveredAsState()
     val ink = when {
+        hovered -> HbAuroraColors.Primary
         selected -> HbAuroraColors.WorkspaceActive
         item.inFooter -> HbAuroraColors.WorkspaceFooterInk
         else -> HbAuroraColors.WorkspaceInactive
@@ -108,7 +129,6 @@ private fun WorkspaceButton(item: WorkspaceRegistration, selected: Boolean, open
     HbWindowClientArea { client ->
         Column(
             client.fillMaxWidth().height(Layout.WorkspaceItemHeight).clip(shape)
-                .background(if (hovered) HbAuroraColors.NavigationHover else Color.Transparent)
                 .then(focus)
                 .selectable(selected, interactionSource = interaction, indication = null, role = Role.Tab) { open(item.route) },
             horizontalAlignment = Alignment.CenterHorizontally,

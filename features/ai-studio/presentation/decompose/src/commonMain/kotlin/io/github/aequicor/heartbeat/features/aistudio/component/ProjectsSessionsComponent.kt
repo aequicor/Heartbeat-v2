@@ -21,6 +21,7 @@ interface ProjectsSessionsComponent {
     fun setSessionExpanded(id: String, expanded: Boolean)
     fun loadMoreProjects()
     fun loadMoreSessions(projectId: String)
+    fun collapseSessions(projectId: String)
     fun loadMoreChildren(parentId: String)
     fun retryPage(rowId: String)
 }
@@ -54,6 +55,8 @@ internal class DefaultProjectsSessionsComponent(
     override fun loadMoreProjects() = dispatch(Panel.LoadMoreProjects)
 
     override fun loadMoreSessions(projectId: String) = dispatch(Project.LoadMoreSessions(projectId))
+
+    override fun collapseSessions(projectId: String) = dispatch(Project.CollapseSessions(projectId))
 
     override fun loadMoreChildren(parentId: String) = dispatch(Session.LoadMoreChildren(parentId))
 

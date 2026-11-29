@@ -156,6 +156,20 @@ class StudioWorkspaceIntegrationTest {
                 it.kind == AiStudioScreenState.NavigationKind.Chat
             }
             assertEquals(7, allRows.map { it.id }.distinct().size)
+
+            val collapse = store.screenState.value.navigation.single { it.kind == AiStudioScreenState.NavigationKind.Collapse }
+            projectsSessions.dispatch(ProjectAction.CollapseSessions(collapse.project)).getOrThrow()
+            runCurrent()
+            val collapsed = store.screenState.value.navigation
+            assertEquals(5, collapsed.count { it.kind == AiStudioScreenState.NavigationKind.Chat })
+            assertEquals(1, collapsed.count { it.kind == AiStudioScreenState.NavigationKind.More })
+            assertFalse(collapsed.any { it.kind == AiStudioScreenState.NavigationKind.Collapse })
+
+            projectsSessions.dispatch(ProjectAction.LoadMoreSessions(collapse.project)).getOrThrow()
+            runCurrent()
+            val reopened = store.screenState.value.navigation
+            assertEquals(7, reopened.count { it.kind == AiStudioScreenState.NavigationKind.Chat })
+            assertEquals(1, reopened.count { it.kind == AiStudioScreenState.NavigationKind.Collapse })
         }
     }
 

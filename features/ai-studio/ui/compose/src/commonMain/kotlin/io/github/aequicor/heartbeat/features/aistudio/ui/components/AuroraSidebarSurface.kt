@@ -48,7 +48,7 @@ internal fun Modifier.auroraSidebarSurface(captionCut: Dp, captionHeight: Dp): M
                 if (direction == LayoutDirection.Rtl) mirror(size.width)
             }
         } else {
-            RoundedCornerShape(topStart = radius, bottomStart = radius)
+            RoundedCornerShape(bottomStart = radius)
         }
     }
     return drawBehind {
@@ -58,13 +58,32 @@ internal fun Modifier.auroraSidebarSurface(captionCut: Dp, captionHeight: Dp): M
             topLeft = Offset(if (leftToRight) 0f else size.width - underlayWidth, 0f),
             size = Size(underlayWidth, size.height),
         )
-    }.dropShadow(
-        shape,
-        Shadow(
-            radius = Layout.Space,
-            color = Colors.NavigationPanelShadow,
-            offset = DpOffset(if (leftToRight) -Layout.ChromeInset else Layout.ChromeInset, Dp.Hairline),
-        ),
+        val corner = radius.toPx().coerceAtMost(size.width / 2).coerceAtMost(size.height / 2)
+        if (!hasCut && corner > 0f) {
+            val blur = Layout.Space.toPx()
+            val outer = corner + blur
+            val ink = Colors.NavigationPanelShadow.copy(alpha = Colors.NavigationPanelShadow.alpha / 2)
+            drawRect(
+                brush = Brush.radialGradient(
+                    0f to ink,
+                    (corner / outer) to ink,
+                    1f to ink.copy(alpha = 0f),
+                    center = Offset(if (leftToRight) corner else size.width - corner, size.height - corner),
+                    radius = outer,
+                ),
+                topLeft = Offset(if (leftToRight) 0f else size.width - corner, size.height - corner),
+                size = Size(corner, corner),
+            )
+        }
+    }.then(
+        if (hasCut) Modifier.dropShadow(
+            shape,
+            Shadow(
+                radius = Layout.Space,
+                color = Colors.NavigationPanelShadow,
+                offset = DpOffset(if (leftToRight) -Layout.ChromeInset else Layout.ChromeInset, Dp.Hairline),
+            ),
+        ) else Modifier,
     ).drawWithCache {
         val outer = shape.createOutline(size, layoutDirection, this)
         val inset = Layout.Stroke.toPx()
@@ -78,7 +97,7 @@ internal fun Modifier.auroraSidebarSurface(captionCut: Dp, captionHeight: Dp): M
             val solid = (inset * 2 / height).coerceAtMost(0.5f)
             val taperStart = (1f - Layout.NavigationOutlineTaper.toPx() / height).coerceAtLeast(solid)
             val ink = Colors.NavigationPanelOutline
-            // Ease the outline into the window edge where the first arc meets the top.
+            // Ease the outline into the window edge.
             val outline = Brush.verticalGradient(
                 0f to ink.copy(alpha = 0f),
                 solid to ink,
@@ -108,8 +127,7 @@ private fun Path.sidebarEdge(size: Size, radius: Float, captionCut: Float, capti
     val bend = minOf(outer, (cut - ledgeWidth).coerceAtLeast(0f) / 2)
     val shelf = captionHeight.coerceIn(outer + bend, size.height - outer - bend)
 
-    moveTo(cut + outer, 0f)
-    arcTo(Rect(cut, 0f, cut + outer * 2, outer * 2), -90f, -90f, forceMoveTo = false)
+    moveTo(cut, 0f)
     lineTo(cut, shelf - bend)
     if (bend > 0f) {
         arcTo(Rect(cut - bend * 2, shelf - bend * 2, cut, shelf), 0f, 90f, forceMoveTo = false)

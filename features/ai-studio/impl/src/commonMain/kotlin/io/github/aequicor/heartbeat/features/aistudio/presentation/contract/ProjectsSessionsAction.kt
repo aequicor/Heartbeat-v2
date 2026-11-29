@@ -18,6 +18,7 @@ public sealed interface ProjectsSessionsAction {
         public data class Delete(val id: String) : Project
         public data class SetExpanded(val id: String, val isExpanded: Boolean) : Project
         public data class LoadMoreSessions(val projectId: String) : Project
+        public data class CollapseSessions(val projectId: String) : Project
     }
 
     public sealed interface Session : ProjectsSessionsAction {

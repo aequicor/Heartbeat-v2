@@ -256,7 +256,7 @@ private fun SidebarTitle(
         if (row.isProjectGroup) {
             SidebarProjectTitle(row, projectActive)
         } else if (row.kind == NavigationKind.Chat) {
-            val ink = if (row.depth > 0) AuroraColors.NavigationMuted else AuroraColors.DesktopInk
+            val ink = if (row.depth > 0) AuroraColors.NavigationMuted else Color.Black
             val style = HbTypography.Label.copy(color = ink)
             AuroraFadingText(
                 row.displayTitle(),
@@ -336,7 +336,7 @@ internal fun SidebarAction(
 }
 
 @Composable
-internal fun SidebarChevron(expanded: Boolean) {
+internal fun SidebarChevron(expanded: Boolean, color: Color = AuroraColors.DesktopInk) {
     Canvas(Modifier.size(AuroraLayout.Glyph)) {
         val quarter = size.width / 4
         val middle = size.width / 2
@@ -352,7 +352,7 @@ internal fun SidebarChevron(expanded: Boolean) {
             }
         }
         drawPath(
-            path, AuroraColors.DesktopInk,
+            path, color,
             style = Stroke(AuroraLayout.NavigationChevronStroke.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
         )
     }

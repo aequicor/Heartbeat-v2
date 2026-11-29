@@ -23,6 +23,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
@@ -34,12 +35,12 @@ import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudio
 import kotlinx.coroutines.flow.first
 
 @Composable
-internal fun AuroraMoreChats(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+internal fun AuroraMoreChats(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, collapse: Boolean = false) {
     val shape = RoundedCornerShape(AuroraLayout.ControlGap)
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val hovered by interaction.collectIsHoveredAsState()
-    Box(modifier.padding(start = AuroraLayout.NavigationMoreIndent, end = AuroraLayout.ContentInset)) {
+    Box(modifier.padding(start = AuroraLayout.NavigationIndent - AuroraLayout.Space, end = AuroraLayout.ContentInset)) {
         Row(
             Modifier.heightIn(min = AuroraLayout.NavigationRow).clip(shape)
                 .then(if (hovered) Modifier.background(AuroraColors.NavigationHover) else Modifier)
@@ -57,11 +58,11 @@ internal fun AuroraMoreChats(label: String, onClick: () -> Unit, modifier: Modif
             BasicText(
                 label,
                 Modifier.weight(1f, fill = false),
-                style = HbTypography.Label.copy(color = AuroraColors.DesktopInk),
+                style = HbTypography.Label.copy(color = AuroraColors.NavigationMuted),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            SidebarChevron(true)
+            Box(Modifier.rotate(if (collapse) 180f else 0f)) { SidebarChevron(true, AuroraColors.NavigationMuted) }
         }
     }
 }

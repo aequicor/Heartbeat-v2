@@ -420,7 +420,7 @@ public data class AiStudioScreenState(
         public val isUntitled: Boolean get() = kind == NavigationKind.Chat && title == Chat.UntitledTitle
     }
 
-    public enum class NavigationKind { Project, Chat, More, Section, MoreProjects, MoreChildren }
+    public enum class NavigationKind { Project, Chat, More, Section, MoreProjects, MoreChildren, Collapse }
 
     public data class NavigationLoadError(val diagnostic: String, val firstPage: Boolean, val retrying: Boolean)
 

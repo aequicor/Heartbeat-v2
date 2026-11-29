@@ -154,9 +154,14 @@ internal class ProjectsSessionsStoreImpl(
                     println("heartbeat.aistudio: некорректный идентификатор проекта «${action.projectId}»: ${failure.message ?: failure}")
                 }
                 .getOrNull()
-            if (id != null) requested.roots[id]?.nextCursor?.let { loadMoreRoots(id, it) }
-            current
+            if (action.projectId in current.collapsedSessionPages) {
+                current.copy(collapsedSessionPages = current.collapsedSessionPages - action.projectId)
+            } else {
+                if (id != null) requested.roots[id]?.nextCursor?.let { loadMoreRoots(id, it) }
+                current
+            }
         }
+        is Project.CollapseSessions -> current.copy(collapsedSessionPages = current.collapsedSessionPages + action.projectId)
         is Project.Rename -> {
             val error = renameInStorage(action.title, RenameError.Project) {
                 projectForAction(ProjectId.parse(action.id))?.let { catalog.renameProject(it, action.title) }
