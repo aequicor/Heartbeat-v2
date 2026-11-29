@@ -5,12 +5,15 @@ import io.github.aequicor.heartbeat.features.aistudio.domain.model.ProjectDirect
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ProjectId
 import kotlin.Throws as Throwable
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionMcpServer
 
 internal interface SessionBootstrapInteractor {
 
     val mcpServers: StateFlow<Map<String, List<SessionMcpServer>>>
+
+    val configuredMcpChanges: Flow<Unit>
 
     @Throwable(CancellationException::class)
     suspend fun configuredMcpServers(engineId: String): Result<List<SessionMcpServer>>

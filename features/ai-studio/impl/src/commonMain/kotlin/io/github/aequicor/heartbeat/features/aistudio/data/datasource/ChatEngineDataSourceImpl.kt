@@ -33,10 +33,12 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.retryWhen
@@ -69,6 +71,9 @@ internal class ChatEngineDataSourceImpl(
     private val observers = mutableMapOf<String, UsageObserver>()
     private val mutableMcpServers = MutableStateFlow<Map<String, List<SessionMcpServer>>>(emptyMap())
     override val mcpServers = mutableMcpServers.asStateFlow()
+
+    override val configuredMcpChanges: Flow<Unit> =
+        if (delegatedServers.isEmpty()) flowOf(Unit) else delegatedServers.map { it.changes }.merge()
 
     private data class UsageObserver(val session: Session, val job: Job, val securityModeLock: Mutex = Mutex())
 

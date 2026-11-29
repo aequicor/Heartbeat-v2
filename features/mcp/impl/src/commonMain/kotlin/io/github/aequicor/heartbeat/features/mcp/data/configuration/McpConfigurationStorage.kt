@@ -5,10 +5,13 @@ import io.github.aequicor.heartbeat.features.mcp.data.entity.McpEngineConnection
 import io.github.aequicor.heartbeat.features.mcp.data.exception.McpConfigurationLockException
 import io.github.aequicor.heartbeat.features.mcp.data.exception.McpDatabaseException
 import io.github.aequicor.heartbeat.features.mcp.data.exception.McpSecretStoreException
+import kotlinx.coroutines.flow.Flow
 import kotlin.Throws as Throwable
 import kotlin.coroutines.cancellation.CancellationException
 
 internal interface McpConfigurationStorage {
+
+    val changes: Flow<Unit>
 
     fun newConnectionId(): String
 

@@ -123,6 +123,8 @@ internal class DefaultAiStudioStore(
     private val promptReferenceSearch = findPromptReferences?.let {
         PromptReferenceSearch(it, attachmentReferences, persistence, screen, scope, defaultDispatcher)
     }
+    private val bootstrapMcpSnapshot = MutableStateFlow<BootstrapMcpSnapshot?>(null)
+    private val pendingSessionMcp = MutableStateFlow<Map<String, List<AiStudioScreenState.McpServer>>>(emptyMap())
     private val editor = MutableStateFlow(Draft())
     private val stream = MutableStateFlow(LiveText())
     private var renderOwner: AuroraTurn? = null
@@ -154,31 +156,34 @@ internal class DefaultAiStudioStore(
         if (sessionBootstrap != null) scope.launch {
             screen.map { it.sessionBootstrap?.let { draft -> draft.id to draft.picker.confirmed?.engine?.id } }
                 .distinctUntilChanged().collectLatest { selection ->
+                    bootstrapMcpSnapshot.value = null
                     screen.update { it.copy(bootstrapMcpServers = emptyList()) }
                     val (draftId, engineId) = selection ?: return@collectLatest
                     if (engineId == null) return@collectLatest
-                    val serversResult = withContext(defaultDispatcher) {
-                        sessionBootstrap.configuredMcpServers(engineId)
-                    }
-                    serversResult.exceptionOrNull()?.let { failure ->
-                        println("heartbeat.aistudio: не удалось загрузить MCP-серверы движка: ${failure.message ?: failure}")
-                    }
-                    val servers = serversResult.getOrDefault(emptyList())
-                    screen.update { state ->
-                        if (state.sessionBootstrap?.id == draftId && state.sessionBootstrap.picker.confirmed?.engine?.id == engineId) {
-                            state.copy(bootstrapMcpServers = servers.map { it.toScreen() })
-                        } else state
+                    sessionBootstrap.configuredMcpChanges.collectLatest configuredMcp@{
+                        val servers = withContext(defaultDispatcher) {
+                            sessionBootstrap.configuredMcpServers(engineId)
+                        }.getOrElse { failure ->
+                            println("heartbeat.aistudio: не удалось загрузить MCP-серверы движка: ${failure.message ?: failure}")
+                            return@configuredMcp
+                        }.map { it.toScreen() }
+                        bootstrapMcpSnapshot.value = BootstrapMcpSnapshot(draftId, engineId, servers)
+                        screen.update { state ->
+                            if (state.sessionBootstrap?.id == draftId && state.sessionBootstrap.picker.confirmed?.engine?.id == engineId) {
+                                state.copy(bootstrapMcpServers = servers)
+                            } else state
+                        }
                     }
                 }
         }
         if (sessionBootstrap != null) scope.launch {
-            combine(screen.map { it.chat?.id }.distinctUntilChanged(), sessionBootstrap.mcpServers) { id, servers ->
-                id to servers[id].orEmpty()
-            }.collect { (id, servers) ->
-                screen.update {
-                    if (it.chat?.id == id) it.copy(mcpServers = servers.map { server -> server.toScreen() }) else it
+            combine(screen.map { it.chat?.id }.distinctUntilChanged(), sessionBootstrap.mcpServers, ::Pair)
+                .collect { (id, servers) ->
+                    pendingSessionMcp.update { it - servers.keys }
+                    screen.update {
+                        if (it.chat?.id == id) it.copy(mcpServers = sessionMcpServers(id)) else it
+                    }
                 }
-            }
         }
         if (persistence != null) scope.launch {
             screen.map { it.chat?.takeIf { chat -> chat.configuration != null }?.id }
@@ -625,6 +630,7 @@ internal class DefaultAiStudioStore(
             val next = withoutSessionBootstrap(it).copy(
                 loading = false,
                 chat = target.summary,
+                mcpServers = sessionMcpServers(id),
                 messages = visibleMessages,
                 olderMessagesBefore = target.olderBefore,
                 live = live,
@@ -729,6 +735,10 @@ internal class DefaultAiStudioStore(
         showSessionBootstrap(project, row?.title)
     }
 
+    private fun sessionMcpServers(id: String?): List<AiStudioScreenState.McpServer> =
+        sessionBootstrap?.mcpServers?.value?.get(id)?.map { it.toScreen() }
+            ?: pendingSessionMcp.value[id].orEmpty()
+
     private suspend fun openBootstrappedSession(
         action: AiStudioAction.SubmitSessionBootstrap,
         result: SessionBootstrapResult.Created,
@@ -736,6 +746,13 @@ internal class DefaultAiStudioStore(
         files: List<File>,
     ) {
         val id = addStoredSession(result.session, result.project)
+        val draftId = screen.value.sessionBootstrap?.id
+        val snapshot = bootstrapMcpSnapshot.value
+        if (snapshot != null && snapshot.draftId == draftId && snapshot.engineId == configuration.engine.id &&
+            sessionBootstrap?.mcpServers?.value?.containsKey(id) != true
+        ) {
+            pendingSessionMcp.update { it + (id to snapshot.servers) }
+        }
         val projectId = result.project.id.value.toString()
         updateChat(id) { chat ->
             chat.editDraft(action.prompt, files).copy(
@@ -879,6 +896,7 @@ internal class DefaultAiStudioStore(
             turns.remove(id)?.stop()
         }
         workspace = workspace.withoutChats(removed)
+        pendingSessionMcp.update { it - removed.toSet() }
         screen.update { it.copy(pendingAttachments = it.pendingAttachments - removed) }
         if (clearedChat) {
             requestRender(null)
@@ -2389,6 +2407,12 @@ internal class DefaultAiStudioStore(
     }
 
     private fun Set<String>.toggle(id: String) = if (id in this) this - id else this + id
+
+    private data class BootstrapMcpSnapshot(
+        val draftId: String,
+        val engineId: String,
+        val servers: List<AiStudioScreenState.McpServer>,
+    )
 
     private companion object {
         const val RestoreError = "Не удалось восстановить диалоги. Изменения в этом сеансе не сохраняются."

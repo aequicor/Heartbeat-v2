@@ -18,6 +18,8 @@ internal interface ChatEngineDataSource {
 
     val mcpServers: StateFlow<Map<String, List<SessionMcpServer>>>
 
+    val configuredMcpChanges: Flow<Unit>
+
     @Throwable(Exception::class, CancellationException::class)
     suspend fun configuredMcpServers(engineId: String): List<SessionMcpServer>
 

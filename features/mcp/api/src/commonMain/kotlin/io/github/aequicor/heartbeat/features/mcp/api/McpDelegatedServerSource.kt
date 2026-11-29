@@ -1,5 +1,7 @@
 package io.github.aequicor.heartbeat.features.mcp.api
 
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import kotlin.Throws as Throwable
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -7,6 +9,9 @@ public fun interface McpDelegatedServerSource {
 
     @Throwable(CancellationException::class)
     public suspend fun approvedFor(engineId: String): List<Server>
+
+    /** Emits on collection and after a committed configuration or engine-state change. */
+    public val changes: Flow<Unit> get() = flowOf(Unit)
 
     /** Remembers the result of the latest attempt to hand these connections to [engineId]. */
     @Throwable(CancellationException::class)

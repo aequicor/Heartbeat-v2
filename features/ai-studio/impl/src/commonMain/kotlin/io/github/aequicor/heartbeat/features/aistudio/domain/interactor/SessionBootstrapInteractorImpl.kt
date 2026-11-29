@@ -35,6 +35,8 @@ internal class SessionBootstrapInteractorImpl(
 
     override val mcpServers get() = runtime.mcpServers
 
+    override val configuredMcpChanges get() = runtime.configuredMcpChanges
+
     override suspend fun configuredMcpServers(engineId: String): Result<List<io.github.aequicor.heartbeat.features.aiengine.api.session.SessionMcpServer>> =
         runCatching { runtime.configuredMcpServers(engineId) }.rethrowCancellation()
 

@@ -60,8 +60,10 @@ internal class McpConfigurationDaoImpl(
 
     @Throwable(McpDatabaseException::class, CancellationException::class)
     override suspend fun saveEngineConnections(connections: List<McpEngineConnectionRecord>): Unit = access {
-        for (connection in connections) {
-            insertEngineConnection(connection.connectionId, connection.engineId, if (connection.connected) 1L else 0L)
+        transaction {
+            for (connection in connections) {
+                insertEngineConnection(connection.connectionId, connection.engineId, if (connection.connected) 1L else 0L)
+            }
         }
     }
 

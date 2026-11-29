@@ -9,6 +9,7 @@ import io.github.aequicor.heartbeat.features.mcp.data.exception.McpSecretStoreEx
 import io.github.aequicor.heartbeat.features.mcp.data.secret.McpSecretStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.Throws as Throwable
@@ -24,6 +25,8 @@ internal class McpConfigurationStorageImpl(
 
     private val committedChanges = MutableStateFlow(0L)
 
+    override val changes = committedChanges.map { Unit }
+
     override fun newConnectionId(): String = Uuid.random().toString()
 
     @Throwable(McpDatabaseException::class, CancellationException::class)
@@ -37,8 +40,10 @@ internal class McpConfigurationStorageImpl(
         dao.engineConnections(engineId)
 
     @Throwable(McpDatabaseException::class, CancellationException::class)
-    override suspend fun saveEngineConnections(connections: List<McpEngineConnectionRecord>) =
+    override suspend fun saveEngineConnections(connections: List<McpEngineConnectionRecord>) {
         dao.saveEngineConnections(connections)
+        committedChanges.update { it + 1 }
+    }
 
     @Throwable(McpDatabaseException::class, CancellationException::class)
     override suspend fun projectConnectionIds(projectId: String): List<String> = dao.projectConnectionIds(projectId)

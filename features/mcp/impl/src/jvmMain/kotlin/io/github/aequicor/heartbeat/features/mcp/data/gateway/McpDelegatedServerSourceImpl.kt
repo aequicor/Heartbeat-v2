@@ -12,6 +12,8 @@ internal class McpDelegatedServerSourceImpl(
     private val storage: McpConfigurationStorage,
 ) : McpDelegatedServerSource {
 
+    override val changes = storage.changes
+
     @Throwable(CancellationException::class)
     override suspend fun approvedFor(engineId: String): List<McpDelegatedServerSource.Server> {
         val ids = try {
