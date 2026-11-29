@@ -70,10 +70,27 @@ if (isWindows) {
         environment("HEARTBEAT_DATA_DIR", runDataDir.get().asFile.absolutePath)
     }
 
+    // A build that runs inside a low-integrity session inherits the workspace's low mandatory label,
+    // and Windows then launches Heartbeat.exe — and the ACP agents it spawns — at low integrity. Such
+    // agents cannot rewrite the profile files under the user's DSH home, so reset the label to medium
+    // after every local build.
+    val resetAppImageLabel = tasks.register("resetAppImageLabel") {
+        dependsOn("createDistributable")
+        doLast {
+            val exe = appImageDir.get().asFile.resolve("Heartbeat.exe")
+            val process = ProcessBuilder("icacls", exe.absolutePath, "/setintegritylevel", "M")
+                .redirectErrorStream(true)
+                .start()
+            val output = process.inputStream.bufferedReader().readText()
+            check(process.waitFor() == 0) { "resetAppImageLabel failed: $output" }
+            println("resetAppImageLabel: $output")
+        }
+    }
+
     val launchApp = tasks.register<Exec>("runDistributableWritableTemp") {
         group = "compose desktop"
         description = "Runs the packaged desktop app with writable temp and data directories"
-        dependsOn("createDistributable")
+        dependsOn("createDistributable", resetAppImageLabel)
         workingDir = appImageDir.get().asFile
         commandLine(appImageDir.get().asFile.resolve("Heartbeat.exe").absolutePath)
         environment("TMP", runTmpDir.get().asFile.absolutePath)
