@@ -8,6 +8,7 @@ import io.github.aequicor.heartbeat.features.aistudio.data.model.ChatConversatio
 import io.github.aequicor.heartbeat.features.aistudio.data.model.ChatEntryRecord
 import io.github.aequicor.heartbeat.features.aistudio.data.model.ChatTurnMessageRecord
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatSecurityMode
+import kotlinx.coroutines.flow.Flow
 import kotlin.Throws as Throwable
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -15,6 +16,8 @@ internal interface ChatConversationDao {
 
     @Throwable(DaoException::class, CancellationException::class)
     suspend fun find(sessionId: String): ChatConversationRecord?
+
+    fun observe(sessionId: String): Flow<ChatConversationRecord?>
 
     @Throwable(DaoException::class, CancellationException::class)
     suspend fun bindEngineSession(chatId: String, engineId: String, sessionId: String): Boolean

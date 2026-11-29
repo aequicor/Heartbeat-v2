@@ -135,6 +135,9 @@ internal class AcpSession(
     }
 
     override suspend fun selectSetting(id: String, value: String): SessionSettings =
+        selectSetting(id, SessionSettings.Value.ChoiceId(value))
+
+    override suspend fun selectSetting(id: String, value: SessionSettings.Value): SessionSettings =
         configuration.select(id, value) {
             check(!terminated && isBetweenPrompts && permissions.isEmpty() && questionnaires.isEmpty())
         }
@@ -170,6 +173,7 @@ internal class AcpSession(
                     if (status != SessionStatus.Running) timeline.userChunk(update)
                 }
                 is SessionUpdate.ConfigOptionUpdate -> return@synchronized configuration.update(update.configOptions)
+                is SessionUpdate.CurrentModeUpdate -> return@synchronized configuration.updateMode(update.currentModeId)
                 is SessionUpdate.AgentMessageChunk -> recordBackgroundItem(
                     timeline.agentChunk(update.content, update.messageId?.value),
                 )

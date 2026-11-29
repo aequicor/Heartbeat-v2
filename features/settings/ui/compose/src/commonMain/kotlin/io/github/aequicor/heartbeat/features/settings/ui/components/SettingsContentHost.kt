@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -33,7 +34,13 @@ internal fun SettingsContentHost(
                 text = "Раздел недоступен: ${pageId.value}", style = HbTypography.Detail,
                 modifier = Modifier.padding(HbSpacing.L),
             )
-            else -> key(pageId) { provider.Content(pageId.value, component) }
+            else -> key(pageId) {
+                LaunchedEffect(component, provider, pageId) {
+                    val parameters = component.consumePageParameters(pageId)
+                    if (parameters.isNotEmpty()) provider.open(pageId.value, parameters, component)
+                }
+                provider.Content(pageId.value, component)
+            }
         }
     }
 }

@@ -1,5 +1,7 @@
 package io.github.aequicor.heartbeat.features.aistudio.ui
 
+import androidx.compose.runtime.LaunchedEffect
+
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
@@ -56,6 +58,7 @@ class AiStudioComposeRenderer @Inject internal constructor(
             LocalAttachmentSourceInspector provides attachmentSourceInspector,
             LocalDraftAttachmentImageLoader provides attachmentImages,
         ) {
+            LaunchedEffect(component) { component.dispatch(AiStudioAction.RefreshAgentSettings) }
             AiStudioScreen(
                 state = state,
                 draft = component.draft,

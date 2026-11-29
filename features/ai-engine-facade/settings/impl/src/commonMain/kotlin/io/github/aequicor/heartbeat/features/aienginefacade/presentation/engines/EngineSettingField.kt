@@ -10,13 +10,14 @@ public enum class EngineSettingField(public val label: String, private vararg va
     Environment("Переменные среды", "среда", "окружение", "env"),
     EngineName("Имя движка"),
     ResponseFormat("Формат ответа"),
-    Rules("Правила движка", "инструкции");
+    Rules("Правила движка", "инструкции"),
+    AcpSessionSettings("Настройки сессии ACP");
 
     public val group: String
         get() = if (connectionField) "Подключение ACP" else "Настройки движка"
 
     internal val connectionField: Boolean
-        get() = this != EngineName && this != ResponseFormat && this != Rules
+        get() = this != EngineName && this != ResponseFormat && this != Rules && this != AcpSessionSettings
 
     public companion object {
 

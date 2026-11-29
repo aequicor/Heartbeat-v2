@@ -76,6 +76,7 @@ private fun AuroraTouchHeader(
         verticalArrangement = Arrangement.spacedBy(AuroraLayout.HeaderRowGap),
     ) {
         val inset = Modifier.padding(horizontal = AuroraLayout.ContentInset)
+        val settings = state.agentSettingsFor(chat.id)
         AuroraTouchChatTitle(chat, state.sessionBootstrap, showNavigation, state.visibleSubagents, onAction, inset)
         Row(
             Modifier.fillMaxWidth(),
@@ -84,12 +85,17 @@ private fun AuroraTouchHeader(
         ) {
             if (state.sessionBootstrap != null || chat.configuration != null) {
                 Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
-                    AuroraChatEngineParameters(state.sessionBootstrap?.picker ?: state.chatEnginePicker, chat.configuration, true, onAction)
+                    AuroraChatEngineParameters(
+                        state.sessionBootstrap?.picker ?: state.chatEnginePicker, chat.configuration, true, onAction,
+                        agentSettings = settings, settingsBusy = state.agentControlsBusy(chat.id),
+                    )
                     AuroraSecurityMode(state, chat, onAction, touch = true)
+                    AuroraAgentSettingsMenu(settings, state.agentControlsBusy(chat.id), touch = true, onAction)
                 }
             } else AuroraTouchParameters(chat, onAction, Modifier.weight(1f))
             AuroraTouchMetrics(chat, Modifier.padding(end = AuroraLayout.ContentInset))
         }
+        AuroraAgentSettingsWarnings(settings, onAction, inset)
         AuroraHeaderStorageError(state.navigationErrorText(), inset)
     }
 }

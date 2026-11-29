@@ -1,5 +1,8 @@
 package io.github.aequicor.heartbeat.features.aistudio.presentation.chat
 
+import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionSettings
+import io.github.aequicor.heartbeat.features.aienginefacade.api.AcpSettingKey
+
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ChatEnginePickerState
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.Access
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.Anchor
@@ -80,7 +83,20 @@ public sealed interface AiStudioAction {
     public data class DeleteProject(val id: String) : AiStudioAction
     public data class NewProjectChat(val project: String) : AiStudioAction
     public data class SetScenario(val scenario: Scenario) : AiStudioAction
-    public data class SelectSecurityMode(val chatId: String, val value: String?) : AiStudioAction
+    public data class SelectSecurityMode(
+        val chatId: String,
+        val value: String?,
+        val target: AgentSettings.Target? = null,
+        val key: AcpSettingKey? = null,
+    ) : AiStudioAction
+
+    public data class SetAgentSetting(
+        val target: AgentSettings.Target, val key: AcpSettingKey, val value: SessionSettings.Value,
+    ) : AiStudioAction
+
+    public data class OpenEngineAcpSettings(val engineId: String) : AiStudioAction
+
+    public data object RefreshAgentSettings : AiStudioAction
 
     public data class SetAccess(val access: Access) : AiStudioAction
     public data class SetEffort(val effort: String) : AiStudioAction

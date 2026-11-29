@@ -15,6 +15,7 @@ import dev.zacsweers.metro.Named
 import dev.zacsweers.metro.Provides
 import io.github.aequicor.heartbeat.core.database.DatabaseConnection
 import io.github.aequicor.heartbeat.di.AppScope
+import io.github.aequicor.heartbeat.features.aienginefacade.api.AcpSessionPreferencesReader
 import io.github.aequicor.heartbeat.features.mcp.api.McpDelegatedServerSource
 import io.github.aequicor.heartbeat.features.aistudio.domain.datasource.ChatHistoryDataSource
 import io.github.aequicor.heartbeat.features.aistudio.data.datasource.ChatHistoryDataSourceImpl
@@ -38,6 +39,8 @@ import io.github.aequicor.heartbeat.features.aistudio.data.dao.SqlDelightSession
 import io.github.aequicor.heartbeat.features.aistudio.data.dao.chatDraftOwnership
 import io.github.aequicor.heartbeat.features.aistudio.data.datasource.ChatConversationDataSourceImpl
 import io.github.aequicor.heartbeat.features.aistudio.data.datasource.ChatEngineDataSourceImpl
+import io.github.aequicor.heartbeat.features.aistudio.data.datasource.ChatSessionPreparationImpl
+import io.github.aequicor.heartbeat.features.aistudio.domain.datasource.ChatSessionPreparation
 import io.github.aequicor.heartbeat.features.aistudio.domain.datasource.ChatConversationDataSource
 import io.github.aequicor.heartbeat.features.aistudio.domain.interactor.ChatTurnInteractor
 import io.github.aequicor.heartbeat.features.aistudio.domain.interactor.ChatTurnInteractorImpl
@@ -75,6 +78,9 @@ public interface DefaultAiStudioInteractorBindings {
     @Multibinds(allowEmpty = true)
     public fun delegatedServerSources(): Set<McpDelegatedServerSource>
 
+    @Multibinds(allowEmpty = true)
+    public fun acpSessionPreferencesReaders(): Set<AcpSessionPreferencesReader>
+
     companion object {
         @Provides
         @SingleIn(AppScope::class)
@@ -88,6 +94,9 @@ public interface DefaultAiStudioInteractorBindings {
 
         @Provides
         internal fun provideHistoryDataSource(impl: ChatHistoryDataSourceImpl): ChatHistoryDataSource = impl
+
+        @Provides
+        internal fun provideSessionPreparation(impl: ChatSessionPreparationImpl): ChatSessionPreparation = impl
 
         @Provides
         internal fun provideHistoryInteractor(impl: ChatHistoryInteractorImpl): ChatHistoryInteractor = impl

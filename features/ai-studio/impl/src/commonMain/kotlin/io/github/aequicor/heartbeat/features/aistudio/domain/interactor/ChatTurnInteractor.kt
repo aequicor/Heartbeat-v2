@@ -1,6 +1,9 @@
 package io.github.aequicor.heartbeat.features.aistudio.domain.interactor
 
 import io.github.aequicor.heartbeat.features.aiengine.api.session.QuestionnaireAnswer
+import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionSettings
+import io.github.aequicor.heartbeat.features.aienginefacade.api.AcpSettingKey
+import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatAgentSettings
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.BackgroundChatTurn
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatAttachment
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatMessageBody
@@ -42,6 +45,20 @@ internal interface ChatTurnInteractor {
 
     @Throwable(CancellationException::class)
     suspend fun selectSecurityMode(sessionId: String, value: String?): Result<Unit>
+
+    @Throwable(CancellationException::class)
+    suspend fun selectSecurityMode(
+        chatId: String, value: String?, expectedSessionId: String?, expectedKey: AcpSettingKey?,
+    ): Result<Unit> = selectSecurityMode(chatId, value)
+
+    @Throwable(CancellationException::class)
+    suspend fun setAgentSetting(
+        chatId: String, sessionId: String, key: AcpSettingKey, value: SessionSettings.Value,
+    ): Result<Unit> = Result.failure(UnsupportedOperationException())
+
+    @Throwable(CancellationException::class)
+    suspend fun observeAgentSettings(chatId: String, onUpdate: suspend (ChatAgentSettings?) -> Unit): Result<Unit> =
+        Result.success(Unit)
 
     @Throwable(CancellationException::class)
     suspend fun observeBackground(sessionId: String, update: suspend (BackgroundChatTurn) -> Unit): Result<Unit>

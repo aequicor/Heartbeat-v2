@@ -46,6 +46,7 @@ private const val ConnectionDetailsWeight = 2.5f
 internal fun ColumnScope.LocalEngineEditor(editor: State.Editor.Engine, state: State.Loaded,
     onAction: (Action) -> Unit) {
     var editing by remember(editor.engineId) { mutableStateOf(editor.changed) }
+    LaunchedEffect(editor.engineId) { onAction(Action.LoadAcpProjects) }
     LaunchedEffect(state.notice, editor.changed) {
         if (!editor.changed && state.notice == "Сохранено") editing = false
     }
@@ -89,6 +90,10 @@ internal fun ColumnScope.LocalEngineEditor(editor: State.Editor.Engine, state: S
                 EngineSettingField.Rules.label, singleLine = false)
             else SettingsText(editor.rules.ifBlank { "Не заданы" })
         }
+        Spacer(Modifier.height(HbSpacing.Xl))
+        SettingGroup(EngineSettingField.AcpSessionSettings, state) {
+            AcpSessionPreferences(editor.acp, editing && !state.saving, onAction)
+        }
         Spacer(Modifier.height(HbSpacing.M))
     }
     val notice = state.notice
@@ -100,6 +105,7 @@ internal fun ColumnScope.LocalEngineEditor(editor: State.Editor.Engine, state: S
         SettingsButton(if (editing) "Сохранить" else "Изменить", {
             if (editing) onAction(Action.Save) else editing = true
         }, Modifier.width(Layout.saveWidth), variant = HbButtonVariant.Primary,
-            enabled = !state.saving && (!editing || editor.changed), height = Layout.actionHeight)
+            enabled = !state.saving && (!editing || (editor.changed && editor.acp.awaitingValue.isEmpty())),
+            height = Layout.actionHeight)
     }
 }

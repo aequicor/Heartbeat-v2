@@ -3,6 +3,7 @@ package io.github.aequicor.heartbeat.features.aistudio.data.dao
 import io.github.aequicor.heartbeat.features.aistudio.data.dto.ChatMessageBodyPart
 import io.github.aequicor.heartbeat.features.aistudio.data.dto.decodeChatMessageBody
 import dev.zacsweers.metro.Inject
+import app.cash.sqldelight.coroutines.asFlow
 import dev.zacsweers.metro.Named
 import io.github.aequicor.heartbeat.core.database.DatabaseConnection
 import io.github.aequicor.heartbeat.features.aiengine.api.session.ContextWindowUsage
@@ -17,6 +18,10 @@ import io.github.aequicor.heartbeat.features.aistudio.db.ChatDraftQueries
 import io.github.aequicor.heartbeat.features.aistudio.db.ChatQueries
 import io.github.aequicor.heartbeat.features.aistudio.db.Message_part
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -53,6 +58,13 @@ internal class ChatConversationDaoImpl(
         accessStudioDatabase("Read chat conversation") {
             ChatQueries(connection.driver).chatConversation(sessionId, ::ChatConversationRecord).executeAsOneOrNull()
         }
+    }
+
+    override fun observe(sessionId: String): Flow<ChatConversationRecord?> = flow {
+        val query = withContext(ioDispatcher) {
+            ChatQueries(connection.driver).chatConversation(sessionId, ::ChatConversationRecord)
+        }
+        emitAll(query.asFlow().map { find(sessionId) })
     }
 
     @Throwable(DaoException::class, CancellationException::class)

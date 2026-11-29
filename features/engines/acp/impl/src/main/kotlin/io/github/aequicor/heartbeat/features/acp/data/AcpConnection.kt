@@ -5,6 +5,7 @@ import com.agentclientprotocol.model.AcpMethod.AgentMethods.V1
 import com.agentclientprotocol.model.AcpMethod.ClientMethods.V1 as ClientMethods
 import com.agentclientprotocol.model.CloseSessionRequest
 import com.agentclientprotocol.model.CreateElicitationResponse
+import com.agentclientprotocol.model.DeleteSessionRequest
 import com.agentclientprotocol.model.ElicitationAction
 import com.agentclientprotocol.model.ElicitationMode
 import com.agentclientprotocol.model.ElicitationScope
@@ -21,10 +22,12 @@ import com.agentclientprotocol.model.ResumeSessionRequest
 import com.agentclientprotocol.model.SessionId
 import com.agentclientprotocol.model.SessionUpdate
 import com.agentclientprotocol.protocol.Protocol
+import com.agentclientprotocol.protocol.JsonRpcException
 import com.agentclientprotocol.protocol.invoke
 import com.agentclientprotocol.protocol.jsonRpcInvalidParams
 import com.agentclientprotocol.protocol.setRequestHandler
 import com.agentclientprotocol.rpc.ACPJson
+import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionSettings
 import com.agentclientprotocol.transport.StdioTransport
 import com.agentclientprotocol.transport.Transport
 import io.github.aequicor.heartbeat.features.mcp.api.McpProjectEndpoint
@@ -41,6 +44,9 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 
+/** JSON-RPC code the agent returns when a session ID is unknown, for example an already deleted probe. */
+private const val SessionNotFoundCode = -32002
+
 @OptIn(UnstableApi::class)
 internal class AcpConnection(
     private val process: Process,
@@ -56,7 +62,7 @@ internal class AcpConnection(
             process.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
                 while (true) {
                     val line = reader.readLine() ?: break
-                    emit(withModeOptionNames(withSdkAuthCapabilities(line)))
+                    emit(withSupportedConfigOptions(withSdkAuthCapabilities(line)))
                 }
             }
         },
@@ -103,13 +109,16 @@ internal class AcpConnection(
         }
     }
 
-    suspend fun initialize() {
+    suspend fun initialize(supportsBooleanConfigOptions: Boolean = false) {
         protocol.start()
         val params = buildJsonObject {
             put("protocolVersion", ACPJson.encodeToJsonElement(PROTOCOL_VERSION_V1))
             putJsonObject("clientCapabilities") {
                 putJsonObject("elicitation") { putJsonObject("form") {} }
                 putJsonObject("subagents") {}
+                if (supportsBooleanConfigOptions) {
+                    putJsonObject("session") { putJsonObject("configOptions") { putJsonObject("boolean") {} } }
+                }
             }
         }
         agent = ACPJson.decodeFromJsonElement(
@@ -122,6 +131,24 @@ internal class AcpConnection(
 
     suspend fun awaitClosed() {
         transport.state.first { it == Transport.State.CLOSED }
+    }
+
+    suspend fun probeSession(directory: String, onCreated: (SessionId) -> Unit): SessionSettings {
+        val response = V1.SessionNew(protocol, NewSessionRequest(directory, emptyList()))
+        onCreated(response.sessionId)
+        val settings = AcpSessionSettings(response.sessionId, protocol, Any()) {}
+        settings.initialize(response)
+        return settings.current
+    }
+
+    suspend fun deleteProbeSession(id: SessionId): Boolean {
+        if (agent.agentCapabilities.sessionCapabilities.delete == null) return false
+        try {
+            V1.SessionDelete(protocol, DeleteSessionRequest(id))
+        } catch (failure: JsonRpcException) {
+            if (failure.code != SessionNotFoundCode) throw failure
+        }
+        return true
     }
 
     suspend fun create(

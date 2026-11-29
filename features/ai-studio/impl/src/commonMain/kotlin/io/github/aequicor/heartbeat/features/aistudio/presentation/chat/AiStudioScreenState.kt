@@ -59,6 +59,9 @@ public data class AiStudioScreenState(
     val chatEnginePicker: ChatEnginePickerState? = null,
     val applyingSecurityModeFor: Set<String> = emptySet(),
     val securityModeErrors: Map<String, String> = emptyMap(),
+    val agentSettings: AgentSettings? = null,
+    val agentSettingOperations: Map<AgentSettings.Target, AgentSettings.Pending> = emptyMap(),
+    val agentSettingError: AgentSettings.EditError? = null,
     val olderMessagesBefore: Long? = null,
     val allowsFileImport: Boolean = false,
     val importingAttachmentsFor: Set<String> = emptySet(),
@@ -121,8 +124,32 @@ public data class AiStudioScreenState(
                 }.toList()
         }
 
-    public fun isPromptBlockedBySecurityMode(chat: Chat): Boolean =
-        chat.securityMode?.requiresUserChoice == true || chat.id in applyingSecurityModeFor || chat.id in securityModeErrors
+    public fun agentSettingsFor(chatId: String): AgentSettings? {
+        val settings = sessionBootstrap?.takeIf { it.id == chatId }?.picker?.agentSettings
+            ?: agentSettings?.takeIf { it.target.chatId == chatId }
+        return settings?.copy(
+            pending = agentSettingOperations[settings.target],
+            editError = agentSettingError?.takeIf { it.target == settings.target },
+        )
+    }
+
+    public fun isChangingAgentSetting(chatId: String): Boolean =
+        agentSettingOperations.keys.any { it.chatId == chatId }
+
+    public fun agentControlsBusy(chatId: String): Boolean =
+        (sessionBootstrap?.id == chatId && (sessionBootstrap.picker.securityModeBusy || sessionBootstrap.picker.step != null)) ||
+            chatId in applyingSecurityModeFor || isChangingAgentSetting(chatId) ||
+            (chat?.id == chatId && (chatEnginePicker?.loading == true || activity != Activity.Idle))
+
+    public fun isPromptBlockedBySecurityMode(chat: Chat): Boolean {
+        val settings = agentSettingsFor(chat.id)
+        val mode = settings?.settings?.firstOrNull { it.placement == AgentSettings.Placement.Mode }
+        val required = if (mode != null && mode.owner != AgentSettings.Owner.InChat) {
+            !mode.currentConfirmed || !mode.accepts(mode.current)
+        } else chat.securityMode?.requiresUserChoice == true || chat.id in securityModeErrors
+        return required || chat.id in applyingSecurityModeFor || isChangingAgentSetting(chat.id) ||
+            (this.chat?.id == chat.id && chatEnginePicker?.loading == true)
+    }
 
     public data class OpenedHistory(val newestMessageId: String?)
 
@@ -146,6 +173,8 @@ public data class AiStudioScreenState(
         val securityMode: SecurityMode? = null,
         val securityModeBusy: Boolean = false,
         val securityModeError: String? = null,
+        val agentSettings: AgentSettings? = null,
+        val reasoningManaged: Boolean = false,
     ) {
 
         @Serializable

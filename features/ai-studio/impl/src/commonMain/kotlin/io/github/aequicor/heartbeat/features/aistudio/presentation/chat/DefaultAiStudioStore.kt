@@ -145,6 +145,7 @@ internal class DefaultAiStudioStore(
     private lateinit var workspace: AuroraWorkspace
     private val selected get() = chat(workspace.selectedId)
     private val workspaceFiles = WorkspaceFiles()
+    private val agentSettingsRefresh = MutableStateFlow(0L)
 
     override val screenState = screen.asStateFlow()
     override val draft = editor.asStateFlow()
@@ -155,6 +156,24 @@ internal class DefaultAiStudioStore(
     }
 
     init {
+        if (turnInteractor != null) scope.launch {
+            val selectedChat = screen.map { state ->
+                state.chat?.takeIf { it.configuration != null && state.sessionBootstrap == null }?.id
+            }.distinctUntilChanged()
+            combine(selectedChat, agentSettingsRefresh, ::Pair).collectLatest { (chatId, _) ->
+                screen.update { state -> state.copy(agentSettings = null, agentSettingError = null) }
+                if (chatId == null) return@collectLatest
+                withContext(defaultDispatcher) {
+                    turnInteractor.observeAgentSettings(chatId) { settings ->
+                        screen.update { state ->
+                            if (state.chat?.id == chatId && state.sessionBootstrap == null) {
+                                state.copy(agentSettings = settings?.toScreen(chatId, draft = false))
+                            } else state
+                        }
+                    }
+                }
+            }
+        }
         if (sessionBootstrap != null) scope.launch {
             screen.map { it.sessionBootstrap?.let { draft -> draft.id to draft.picker.confirmed?.engine?.id } }
                 .distinctUntilChanged().collectLatest { selection ->
@@ -419,7 +438,7 @@ internal class DefaultAiStudioStore(
             }
             is AiStudioAction.SubmitSessionBootstrap -> {
                 val draftId = screen.value.sessionBootstrap?.id ?: return
-                if (!hasPendingAttachmentWork(draftId)) {
+                if (!hasPendingAttachmentWork(draftId) && !screen.value.isChangingAgentSetting(draftId)) {
                     submitSessionBootstrap(screen, enginePicker, action, ::openBootstrappedSession)
                 }
             }
@@ -428,6 +447,9 @@ internal class DefaultAiStudioStore(
             is AiStudioAction.NewProjectChat -> newChat(action.project)
             is AiStudioAction.SetScenario -> updateSummary { it.copy(scenario = action.scenario) }
             is AiStudioAction.SelectSecurityMode -> selectSecurityMode(action)
+            is AiStudioAction.SetAgentSetting -> setAgentSetting(action)
+            AiStudioAction.RefreshAgentSettings -> agentSettingsRefresh.update { it + 1 }
+            is AiStudioAction.OpenEngineAcpSettings -> Unit
             is AiStudioAction.SetAccess -> updateSummary { it.copy(access = action.access) }
             is AiStudioAction.SetEffort -> updateSummary { it.copy(effort = action.effort) }
             is AiStudioAction.Attach -> if (importAttachment == null) attach(action.fileId) else Unit
@@ -973,8 +995,14 @@ internal class DefaultAiStudioStore(
 
     private fun selectSecurityMode(action: AiStudioAction.SelectSecurityMode) {
         val id = action.chatId
+        val current = screen.value
+        val settings = current.agentSettingsFor(id)
+        if (current.isChangingAgentSetting(id)) return
+        if (action.target != null && settings?.target != action.target) return
+        val mode = settings?.settings?.firstOrNull { it.placement == AgentSettings.Placement.Mode }
+        if (action.key != null && (mode?.key != action.key || mode.owner != AgentSettings.Owner.InChat)) return
         if (screen.value.sessionBootstrap?.id == id) {
-            enginePicker?.chooseSecurityMode(action.value)
+            enginePicker?.chooseSecurityMode(action)
             return
         }
         val interactor = turnInteractor ?: return
@@ -983,8 +1011,11 @@ internal class DefaultAiStudioStore(
         screen.update { it.copy(applyingSecurityModeFor = it.applyingSecurityModeFor + id, securityModeErrors = it.securityModeErrors - id) }
         scope.launch {
             val result = withContext(defaultDispatcher) {
-                val selected = interactor.selectSecurityMode(id, value)
-                if (action.value == null && value != null && selected.isSuccess) interactor.selectSecurityMode(id, null) else selected
+                val sessionId = action.target?.engineSessionId
+                val selected = interactor.selectSecurityMode(id, value, sessionId, action.key)
+                if (action.value == null && value != null && selected.isSuccess) {
+                    interactor.selectSecurityMode(id, null, sessionId, action.key)
+                } else selected
             }
             enqueue {
                 val failure = result.exceptionOrNull()
@@ -993,6 +1024,46 @@ internal class DefaultAiStudioStore(
                     val errors = if (failure == null) it.securityModeErrors - id else it.securityModeErrors +
                         (id to (failure.message ?: "Не удалось применить режим"))
                     it.copy(applyingSecurityModeFor = it.applyingSecurityModeFor - id, securityModeErrors = errors)
+                }
+            }
+        }
+    }
+
+    private fun setAgentSetting(action: AiStudioAction.SetAgentSetting) {
+        val current = screen.value
+        val id = action.target.chatId
+        val snapshot = current.agentSettingsFor(id)?.takeIf { it.target == action.target } ?: return
+        if (current.isChangingAgentSetting(id) || id in current.applyingSecurityModeFor ||
+            current.sessionBootstrap?.picker?.let { it.securityModeBusy || it.step != null } == true ||
+            current.chatEnginePicker?.loading == true ||
+            remoteTurns?.isRunning(id) == true
+        ) return
+        val setting = snapshot.settings.firstOrNull {
+            it.key == action.key && it.placement == AgentSettings.Placement.Menu && it.owner == AgentSettings.Owner.InChat
+        } ?: return
+        if (!setting.accepts(action.value)) return
+        val request = AgentSettings.Pending(action.target, action.key, action.value)
+        screen.update { it.copy(agentSettingOperations = it.agentSettingOperations + (request.target to request), agentSettingError = null) }
+        scope.launch {
+            var failure: kotlin.Throwable? = null
+            try {
+                val result = if (action.target.draft) enginePicker?.setAgentSetting(action)
+                else withContext(defaultDispatcher) {
+                    turnInteractor?.setAgentSetting(id, action.target.engineSessionId, action.key, action.value)
+                }
+                failure = result?.exceptionOrNull()
+            } finally {
+                enqueue {
+                    screen.update { state ->
+                        if (state.agentSettingOperations[request.target] !== request) return@update state
+                        val error = failure?.takeIf { state.agentSettingsFor(id)?.target == action.target }?.let {
+                            AgentSettings.EditError(action.target, action.key, setting.name, it.message ?: "Не удалось изменить настройку")
+                        }
+                        state.copy(
+                            agentSettingOperations = state.agentSettingOperations - request.target,
+                            agentSettingError = error ?: state.agentSettingError,
+                        )
+                    }
                 }
             }
         }
@@ -1007,6 +1078,7 @@ internal class DefaultAiStudioStore(
     private fun handleEnginePicker(action: AiStudioAction.EnginePicker) {
         val picker = enginePicker ?: return
         val current = screen.value
+        if ((current.sessionBootstrap?.id ?: current.chat?.id)?.let(current::isChangingAgentSetting) == true) return
         if (current.sessionBootstrap != null || current.chatEnginePicker != null) {
             picker.handle(action)
         } else if (action is AiStudioAction.EnginePicker.Open) {

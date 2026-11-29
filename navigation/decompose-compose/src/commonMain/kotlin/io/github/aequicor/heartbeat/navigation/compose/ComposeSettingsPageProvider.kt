@@ -27,6 +27,9 @@ interface ComposeSettingsPageProvider {
 
     class SearchResult(val label: String, val group: String, val open: suspend (ComponentContext) -> Unit)
 
+    @Throwable(CancellationException::class)
+    suspend fun open(pageId: String, parameters: Map<String, String>, context: ComponentContext) = Unit
+
     /** Run [leave] when this page can be left, after resolving any unsaved edits. */
     @Throwable(CancellationException::class)
     suspend fun requestLeave(pageId: String, context: ComponentContext, leave: () -> Unit) {

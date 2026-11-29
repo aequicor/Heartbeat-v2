@@ -10,6 +10,7 @@ import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionSetting
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionStatus
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionTimelineItem
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionTurn
+import io.github.aequicor.heartbeat.features.aienginefacade.api.AcpSettingKey
 import io.github.aequicor.heartbeat.features.aiengine.api.session.ToolCallKind
 import io.github.aequicor.heartbeat.features.aiengine.api.session.ToolCallStatus
 import io.github.aequicor.heartbeat.features.aiengine.api.session.ToolOutput
@@ -27,11 +28,15 @@ import io.github.aequicor.heartbeat.features.aistudio.domain.model.BackgroundCha
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatAttachment
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatEngineOptions
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatEngineTurn
+import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatAgentSettings
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatHistoryEntry
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatTurn
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.SentMessageAttachment
+import io.github.aequicor.heartbeat.features.aistudio.domain.model.SessionSettingsPreparation
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -43,6 +48,7 @@ internal class ChatEngineConversationDataSourceImpl(
     private val session: Session,
     private val attachments: ChatAttachmentDataSource,
     private val validateSecurityMode: suspend () -> SessionSettings,
+    private val inspectSettings: (() -> SessionSettingsPreparation)? = null,
     private val closeSession: suspend () -> Unit,
 ) : ChatEngineConversationDataSource {
 
@@ -51,6 +57,19 @@ internal class ChatEngineConversationDataSourceImpl(
     private var runningId: String? = null
 
     override val settings get() = session.state.value.settings.toDomain()
+    override val settingsPreparation get() = inspectSettings?.invoke()
+
+    override val agentSettingsUpdates = session.state.mapNotNull {
+        settingsPreparation?.let { prepared -> ChatAgentSettings(session.key.engine.id, session.key.id, prepared) }
+    }.distinctUntilChanged()
+
+    @Throwable(Exception::class, CancellationException::class)
+    override suspend fun setAgentSetting(key: AcpSettingKey, value: SessionSettings.Value) {
+        val before = checkNotNull(settingsPreparation)
+        val id = before.additionalSettingId(key, value)
+        val after = session.selectSetting(id, value)
+        after.confirmAdditionalSetting(id, value)
+    }
 
     @Throwable(AttachmentTransferException::class, CancellationException::class)
     override suspend fun resolveAttachmentUri(file: AttachmentFile, transferMode: AttachmentTransferMode): String {
@@ -78,7 +97,12 @@ internal class ChatEngineConversationDataSourceImpl(
     }
 
     @Throwable(Exception::class, CancellationException::class)
-    override suspend fun select(id: String, value: String): ChatEngineOptions = session.selectSetting(id, value).toDomain()
+    override suspend fun select(id: String, value: String): ChatEngineOptions {
+        if (settingsPreparation?.manages(id) == true) {
+            throw ChatTurnException("Настройка задана в движке")
+        }
+        return session.selectSetting(id, value).toDomain()
+    }
 
     @Throwable(Exception::class, CancellationException::class)
     override suspend fun send(

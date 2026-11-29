@@ -45,6 +45,7 @@ public sealed interface EngineSettingsScreenState {
             val command: String,
             val responseFormat: String,
             val rules: String,
+            val acp: AcpDiscoveryEditor = AcpDiscoveryEditor(),
         ) : Editor
     }
 

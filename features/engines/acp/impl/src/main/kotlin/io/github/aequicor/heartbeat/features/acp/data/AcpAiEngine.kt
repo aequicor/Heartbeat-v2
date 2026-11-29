@@ -184,7 +184,7 @@ internal class AcpAiEngine(
         try {
             val active = startAgent(launch, scope, ioDispatcher, collector)
             connection = active
-            withinRequestTimeout { active.initialize() }
+            withinRequestTimeout { active.initialize(supportsBooleanConfigOptions = true) }
             scope.launch(start = CoroutineStart.UNDISPATCHED) {
                 try {
                     active.awaitClosed()

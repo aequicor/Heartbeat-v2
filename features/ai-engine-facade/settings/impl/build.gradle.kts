@@ -18,6 +18,8 @@ configure<SqlDelightExtension> {
 kotlin {
     sourceSets.commonMain.dependencies {
         api(libs.kotlinx.coroutines.core)
+        api(project(":features:ai-engine-facade:api"))
+        implementation(project(":features:ai-studio:api"))
         implementation(libs.kotlinx.serialization.json)
         implementation(libs.sqldelight.coroutines.extensions)
         implementation(project(":core:database"))
@@ -25,5 +27,8 @@ kotlin {
     }
     sourceSets.jvmMain.dependencies {
         implementation(project(":features:engines:acp:api"))
+    }
+    sourceSets.jvmTest.dependencies {
+        implementation(libs.sqldelight.sqlite.driver)
     }
 }

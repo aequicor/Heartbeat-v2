@@ -14,6 +14,7 @@ interface SettingsComponentFactory {
         componentContext: ComponentContext,
         requestedPageId: String?,
         onBack: () -> Unit,
+        pageParameters: Map<String, String> = emptyMap(),
     ): SettingsComponent
 }
 
@@ -26,6 +27,7 @@ class DefaultSettingsComponentFactory(
         componentContext: ComponentContext,
         requestedPageId: String?,
         onBack: () -> Unit,
+        pageParameters: Map<String, String>,
     ): SettingsComponent =
-        DefaultSettingsComponent(componentContext, requestedPageId, registry, onBack = onBack)
+        DefaultSettingsComponent(componentContext, requestedPageId, registry, onBack, pageParameters)
 }

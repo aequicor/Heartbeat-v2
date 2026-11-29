@@ -72,6 +72,7 @@ internal fun AuroraDesktopHeader(
     val titleFocus = remember { FocusRequester() }
     var subagentsFocused by remember { mutableStateOf(false) }
     val subagents = state.visibleSubagents
+    val settings = state.agentSettingsFor(chat.id)
     val hasSubagents = subagents.isNotEmpty()
     val restoreTitleFocus = !hasSubagents && subagentsFocused
     SideEffect(hasSubagents) {
@@ -127,15 +128,20 @@ internal fun AuroraDesktopHeader(
                 verticalArrangement = Arrangement.spacedBy(AuroraLayout.Space),
             ) {
                 if (state.sessionBootstrap != null || chat.configuration != null) {
-                    AuroraChatEngineParameters(state.sessionBootstrap?.picker ?: state.chatEnginePicker, chat.configuration, false, onAction)
+                    AuroraChatEngineParameters(
+                        state.sessionBootstrap?.picker ?: state.chatEnginePicker, chat.configuration, false, onAction,
+                        agentSettings = settings, settingsBusy = state.agentControlsBusy(chat.id),
+                    )
                 } else AuroraExecutionParameters(chat, onAction)
                 if (compact) HeaderAccessControl(state, chat, onAction)
+                AuroraAgentSettingsMenu(settings, state.agentControlsBusy(chat.id), touch = false, onAction)
                 if (hasMetrics || mcpServers.isNotEmpty()) {
                     Spacer(Modifier.weight(1f))
                     if (mcpServers.isNotEmpty()) AuroraMcpBadge(mcpServers)
                     if (hasMetrics) AuroraHeaderMetrics(chat, compact)
                 }
             }
+            AuroraAgentSettingsWarnings(settings, onAction, inset)
             AuroraHeaderStorageError(state.navigationErrorText(), inset)
         }
     }

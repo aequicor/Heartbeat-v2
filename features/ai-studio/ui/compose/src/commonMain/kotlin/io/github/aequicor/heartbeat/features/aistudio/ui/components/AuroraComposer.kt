@@ -288,6 +288,7 @@ internal fun AuroraBootstrapComposer(
                 }
             },
             sendBlocked = bootstrap.id in state.pendingAttachments ||
+                state.isChangingAgentSetting(bootstrap.id) ||
                 bootstrap.operation != null || bootstrap.picker.confirmed == null || bootstrap.picker.step != null ||
                 bootstrap.picker.securityModeBusy || bootstrap.picker.securityModeError != null || bootstrap.picker.securityMode?.requiresUserChoice == true,
             attachmentDraftId = bootstrap.id.takeIf { state.allowsFileImport && bootstrap.operation == null },

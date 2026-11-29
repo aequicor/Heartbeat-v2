@@ -1,5 +1,7 @@
 package io.github.aequicor.heartbeat.features.aienginefacade.ui.settings
 
+import io.github.aequicor.heartbeat.features.aienginefacade.api.EngineSettingsRoutes
+
 import dev.zacsweers.metro.ContributesIntoSet
 import io.github.aequicor.heartbeat.di.AppScope
 import io.github.aequicor.heartbeat.features.settings.api.SettingsContributor
@@ -16,4 +18,4 @@ public class EngineSettingsContributor : SettingsContributor {
 
 // Shared by the contributor and page provider.
 @Suppress("NoNonPrivateGlobalVariables")
-internal const val EngineSettingsPageId = "engines"
+internal const val EngineSettingsPageId = EngineSettingsRoutes.PAGE_ID

@@ -1,3 +1,5 @@
+@file:OptIn(org.jetbrains.compose.ExperimentalComposeLibrary::class)
+
 plugins {
     id("heartbeat-desktop-wheel")
     id("heartbeat-kmp-compose")
@@ -18,11 +20,16 @@ kotlin {
         implementation(project(":designsystem:compose:components"))
         implementation(project(":features:ai-studio:api"))
         implementation(project(":features:ai-studio:impl"))
+        implementation(project(":features:ai-engine-facade:api"))
         implementation(project(":features:ai-studio:presentation:decompose"))
         implementation(project(":features:settings:api"))
         implementation(project(":navigation:decompose-compose"))
         implementation(project(":di:api"))
         implementation(libs.kotlinx.coroutines.core)
+    }
+    sourceSets.jvmTest.dependencies {
+        implementation(compose.uiTest)
+        implementation(compose.desktop.currentOs)
     }
 }
 

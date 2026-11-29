@@ -33,10 +33,14 @@ internal class EngineSettingsDataSourceImpl(private val dao: EngineSettingsDao) 
     }
 
     @Throwable(EngineSettingsDataSource.Failure::class, CancellationException::class)
-    override suspend fun update(engine: ChatEngine) = storage {
+    override suspend fun update(engine: ChatEngine, updateAcpPreferences: Boolean) = storage {
         val record = engine.toEntity()
-        dao.updateLocalSettings(record.id, record.local_settings_json, record.chat_rules)
+        dao.updateLocalSettings(record.id, record.local_settings_json, record.chat_rules, updateAcpPreferences)
     }
+
+    @Throwable(EngineSettingsDataSource.Failure::class, CancellationException::class)
+    override suspend fun connectionFor(engineId: String): AcpConnectionSettings =
+        storage { dao.connectionFor(engineId).toDomain() }
 
     @Throwable(EngineSettingsDataSource.Failure::class, CancellationException::class)
     override suspend fun copy(id: String, newId: String, chooseName: (String, List<String>) -> String): ChatEngine =

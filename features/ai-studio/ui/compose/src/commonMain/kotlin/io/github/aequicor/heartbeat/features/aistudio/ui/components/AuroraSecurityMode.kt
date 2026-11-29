@@ -12,6 +12,8 @@ import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as Colors
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioAction
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AgentSettings
+import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionSettings.Value
 
 @Composable
 internal fun AuroraSecurityMode(
@@ -21,17 +23,33 @@ internal fun AuroraSecurityMode(
     touch: Boolean,
 ) {
     val bootstrap = state.sessionBootstrap?.takeIf { it.id == chat.id }?.picker
-    val securityMode = (bootstrap?.securityMode ?: chat.securityMode) ?: return
+    val snapshot = state.agentSettingsFor(chat.id)
+    val actual = snapshot?.settings?.firstOrNull { it.placement == AgentSettings.Placement.Mode }
+    if (actual?.owner == AgentSettings.Owner.Fixed) return
+    val readonly = actual?.owner == AgentSettings.Owner.Unknown
+    val previous = bootstrap?.securityMode ?: chat.securityMode
+    val securityMode = if (actual == null) {
+        if (snapshot != null && previous?.requiresUserChoice != true) return
+        previous ?: return
+    } else {
+        AiStudioScreenState.SecurityMode(
+            actual.choices.map {
+                AiStudioScreenState.SecurityMode.Option(it.id, it.name, it.description, it.groupName ?: it.group)
+            },
+            (actual.current as? Value.ChoiceId)?.id,
+            !readonly && (previous?.requiresUserChoice == true || !actual.currentConfirmed || !actual.accepts(actual.current)),
+        )
+    }
     val busy = bootstrap?.securityModeBusy == true || chat.id in state.applyingSecurityModeFor
     val error = bootstrap?.securityModeError ?: state.securityModeErrors[chat.id]
     val idle = bootstrap != null || state.activity == AiStudioScreenState.Activity.Idle
     var submittedFromDialog by remember(chat.id) { mutableStateOf(false) }
-    val required = securityMode.requiresUserChoice || error != null || submittedFromDialog && busy
+    val required = !readonly && (securityMode.requiresUserChoice || error != null || submittedFromDialog && busy)
     LaunchedEffect(required) { if (!required) submittedFromDialog = false }
     var history by remember(chat.id, required) { mutableStateOf(false) }
     val choose: (String?) -> Unit = {
         submittedFromDialog = required
-        onAction(AiStudioAction.SelectSecurityMode(chat.id, it))
+        onAction(AiStudioAction.SelectSecurityMode(chat.id, it, snapshot?.target, actual?.key))
     }
     val label = securityMode.options.firstOrNull { it.value == securityMode.selected }?.label ?: "Выбрать режим"
     val target = if (touch) Layout.TouchTarget else Layout.HeaderButton
@@ -43,27 +61,28 @@ internal fun AuroraSecurityMode(
                 group = option.group
                 option.group?.let { add(HbMenuAction(it, {}, enabled = false)) }
             }
-            add(HbMenuAction(option.label, { choose(option.value) }, enabled = idle && !busy, selected = option.value == securityMode.selected))
+            add(HbMenuAction(option.label, { choose(option.value) },
+                enabled = idle && !state.agentControlsBusy(chat.id) && !readonly, selected = option.value == securityMode.selected))
         }
     }
     AuroraHeaderMenu(actions, touch = touch) { trigger, open ->
         val surface = if (touch) trigger.auroraHeaderSurface(radius)
         else trigger.auroraFloatingHeaderSurface(Colors.FloatingHeaderSurface)
         AuroraHeaderButton(
-            "Режим доступа, $label", { if (required) history = false else open() }, surface,
-            height = target, radius = radius, enabled = idle && !busy,
+            "Режим агента", { if (required) history = false else open() }, surface,
+            height = target, radius = radius, enabled = idle && !state.agentControlsBusy(chat.id) && !readonly,
             contentPadding = PaddingValues(horizontal = Layout.ContentInset),
         ) {
             if (busy) HbProgress(Modifier.size(Layout.Glyph), label = "Применение режима")
             else HbIcon(HbIconGlyph.Shield, tint = Colors.Ink, size = Layout.Glyph)
             Spacer(Modifier.width(Layout.Space))
-            AuroraHeaderText(label, Modifier.widthIn(max = Layout.ParameterMaxWidth))
+            AuroraHeaderText("Режим агента · $label", Modifier.widthIn(max = Layout.ParameterMaxWidth * 2))
             HbIcon(HbIconGlyph.ChevronDown, tint = Colors.Muted, size = Layout.SmallGlyph)
         }
     }
-    if (required && idle && !history) {
+    if (required && idle && !history && bootstrap?.step == null && !state.isChangingAgentSetting(chat.id)) {
         HbDialog(
-            title = "Выберите режим доступа",
+            title = "Выберите режим агента",
             onDismissRequest = {},
             dismissOnClickOutside = false,
             dismissOnBackPress = false,
@@ -79,7 +98,8 @@ internal fun AuroraSecurityMode(
                     group = option.group
                     option.group?.let { AuroraHeaderText(it) }
                 }
-                AuroraHeaderButton(option.label, { choose(option.value) }, Modifier.fillMaxWidth(), enabled = !busy) {
+                AuroraHeaderButton(option.label, { choose(option.value) }, Modifier.fillMaxWidth(),
+                    enabled = !state.agentControlsBusy(chat.id)) {
                     Column {
                         AuroraHeaderText(option.label)
                         option.description?.let { AuroraHeaderText(it, color = Colors.Muted) }
@@ -87,7 +107,9 @@ internal fun AuroraSecurityMode(
                 }
             }
             if (error != null || securityMode.options.isEmpty()) {
-                AuroraHeaderButton("Повторить", { choose(null) }, enabled = !busy) { AuroraHeaderText("Повторить") }
+                AuroraHeaderButton("Повторить", { choose(null) }, enabled = !state.agentControlsBusy(chat.id)) {
+                    AuroraHeaderText("Повторить")
+                }
             }
             if (busy) HbProgress(label = "Применение режима")
         }

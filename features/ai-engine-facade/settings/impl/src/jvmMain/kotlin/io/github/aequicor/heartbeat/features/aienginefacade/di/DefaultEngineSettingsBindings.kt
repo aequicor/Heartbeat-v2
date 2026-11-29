@@ -6,9 +6,11 @@ import dev.zacsweers.metro.IntoSet
 import dev.zacsweers.metro.Provides
 import io.github.aequicor.heartbeat.di.AppScope
 import io.github.aequicor.heartbeat.features.aiengine.api.AiEngineProvider
+import io.github.aequicor.heartbeat.features.aienginefacade.api.AcpSessionPreferencesReader
 import io.github.aequicor.heartbeat.features.aienginefacade.data.dao.EngineSettingsDao
 import io.github.aequicor.heartbeat.features.aienginefacade.data.dao.EngineSettingsDaoImpl
 import io.github.aequicor.heartbeat.features.aienginefacade.data.datasource.AcpConnectionCheckDataSourceImpl
+import io.github.aequicor.heartbeat.features.aienginefacade.data.datasource.AcpSessionPreferencesReaderImpl
 import io.github.aequicor.heartbeat.features.aienginefacade.data.datasource.EngineSettingsDataSourceImpl
 import io.github.aequicor.heartbeat.features.aienginefacade.data.datasource.SavedAcpEngineProviderDataSource
 import io.github.aequicor.heartbeat.features.aienginefacade.domain.datasource.AcpConnectionCheckDataSource
@@ -33,6 +35,10 @@ public interface DefaultEngineSettingsBindings {
 
         @Provides
         internal fun probe(impl: AcpConnectionCheckDataSourceImpl): AcpConnectionCheckDataSource = impl
+
+        @Provides
+        @IntoSet
+        internal fun preferences(impl: AcpSessionPreferencesReaderImpl): AcpSessionPreferencesReader = impl
 
         @Provides
         internal fun interactor(impl: EngineSettingsInteractorImpl): EngineSettingsInteractor = impl

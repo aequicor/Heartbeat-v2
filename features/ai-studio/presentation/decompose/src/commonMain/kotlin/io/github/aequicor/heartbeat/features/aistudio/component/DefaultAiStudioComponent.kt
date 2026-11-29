@@ -5,6 +5,7 @@ import com.arkivanov.decompose.childContext
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioStore
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioAction
 import io.github.aequicor.heartbeat.features.settings.api.SettingsRoutes
+import io.github.aequicor.heartbeat.features.aienginefacade.api.EngineSettingsRoutes
 import io.github.aequicor.heartbeat.navigation.decompose.FeatureHost
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CompletableDeferred
@@ -40,5 +41,11 @@ internal class DefaultAiStudioComponent(
 
     override fun openSettings() {
         scope.launch { if (prepareToLeave()) host.open(SettingsRoutes.main()) }
+    }
+
+    override fun dispatch(action: AiStudioAction) {
+        if (action is AiStudioAction.OpenEngineAcpSettings) {
+            scope.launch { if (prepareToLeave()) host.open(EngineSettingsRoutes.acpSessionSettings(action.engineId)) }
+        } else store.dispatch(action)
     }
 }

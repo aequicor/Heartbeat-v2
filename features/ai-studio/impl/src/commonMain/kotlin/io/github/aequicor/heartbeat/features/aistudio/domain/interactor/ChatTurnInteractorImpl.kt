@@ -1,6 +1,9 @@
 package io.github.aequicor.heartbeat.features.aistudio.domain.interactor
 
 import io.github.aequicor.heartbeat.features.aiengine.api.session.QuestionnaireAnswer
+import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionSettings
+import io.github.aequicor.heartbeat.features.aienginefacade.api.AcpSettingKey
+import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatAgentSettings
 import io.github.aequicor.heartbeat.features.aistudio.domain.datasource.ProjectDataSource
 import io.github.aequicor.heartbeat.features.aistudio.domain.datasource.SessionsDataSource
 import io.github.aequicor.heartbeat.features.aistudio.domain.usecase.chatDirectory
@@ -114,10 +117,16 @@ internal class ChatTurnInteractorImpl(
         withIdleChat(sessionId) { applyConfiguration.invoke(sessionId, configuration) }
 
     @Throwable(CancellationException::class)
-    override suspend fun selectSecurityMode(sessionId: String, value: String?): Result<Unit> = withIdleChat(sessionId) {
+    override suspend fun selectSecurityMode(sessionId: String, value: String?): Result<Unit> =
+        selectSecurityMode(sessionId, value, null, null)
+
+    @Throwable(CancellationException::class)
+    override suspend fun selectSecurityMode(
+        chatId: String, value: String?, expectedSessionId: String?, expectedKey: AcpSettingKey?,
+    ): Result<Unit> = withIdleChat(chatId) {
         runCatching {
-            val directory = if (value == null) chatDirectory(sessionId, sessions, projects) else null
-            engines.selectSecurityMode(sessionId, value, directory)
+            val directory = if (value == null) chatDirectory(chatId, sessions, projects) else null
+            engines.selectSecurityMode(chatId, value, directory, expectedSessionId, expectedKey)
         }.rethrowCancellation()
     }
 
@@ -178,6 +187,22 @@ internal class ChatTurnInteractorImpl(
         engine?.cancel()
         Unit
     }.rethrowCancellation()
+
+    @Throwable(CancellationException::class)
+    override suspend fun observeAgentSettings(
+        chatId: String, onUpdate: suspend (ChatAgentSettings?) -> Unit,
+    ): Result<Unit> = runCatching {
+        engines.observeAgentSettings(chatId, chatDirectory(chatId, sessions, projects)).collect { onUpdate(it) }
+    }.rethrowCancellation()
+
+    @Throwable(CancellationException::class)
+    override suspend fun setAgentSetting(
+        chatId: String, sessionId: String, key: AcpSettingKey, value: SessionSettings.Value,
+    ): Result<Unit> = withIdleChat(chatId) {
+        runCatching {
+            engines.setAgentSetting(chatId, sessionId, key, value, chatDirectory(chatId, sessions, projects))
+        }.rethrowCancellation()
+    }
 
     @Throwable(CancellationException::class)
     override suspend fun answerPermission(sessionId: String, requestId: String, optionId: String): Result<Unit> = runCatching {

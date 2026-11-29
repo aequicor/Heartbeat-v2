@@ -6,13 +6,26 @@ import io.github.aequicor.heartbeat.features.aistudio.domain.model.ProjectId
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionMcpServer
+import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionSettings
+import io.github.aequicor.heartbeat.features.aienginefacade.api.AcpSettingKey
+import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatAgentSettings
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.Throws as Throwable
 
 internal interface ChatEngineDataSource {
 
     @Throwable(Exception::class, CancellationException::class)
-    suspend fun selectSecurityMode(chatId: String, value: String?, directory: String?)
+    suspend fun selectSecurityMode(
+        chatId: String, value: String?, directory: String?,
+        expectedSessionId: String? = null, expectedKey: AcpSettingKey? = null,
+    )
+
+    @Throwable(Exception::class, CancellationException::class)
+    suspend fun setAgentSetting(
+        chatId: String, sessionId: String, key: AcpSettingKey, value: SessionSettings.Value, directory: String?,
+    )
+
+    fun observeAgentSettings(chatId: String, directory: String?): Flow<ChatAgentSettings?>
 
     val engines: Flow<List<ChatEngineOptions.Choice>>
 

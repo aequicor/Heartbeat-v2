@@ -33,8 +33,10 @@ internal class PrepareChatContextUseCaseImpl(
         if (chat.contextStale) throw ChatTurnException("Контекст чата требует восстановления")
         val configuration = chat.configuration ?: throw ChatTurnException("Для чата не выбран движок")
         val directory = chatDirectory(sessionId, sessions, projects)
-        val engineSessionId = chat.engineSessionId ?: openEngineSession(sessionId, configuration.engineId, directory)
+        val engineSessionId = chat.engineSessionId
+            ?: return@runCatching openEngineSession(sessionId, configuration, directory)
         val conversation = engines.resume(sessionId, configuration.engineId, engineSessionId, directory)
+        if (conversation.settingsPreparation?.readFailure != null) return@runCatching conversation
         val settings = conversation.settings
         val previous = ChatConfiguration(configuration.engineId, settings.model?.current, settings.reasoning?.current)
         try {
@@ -46,19 +48,34 @@ internal class PrepareChatContextUseCaseImpl(
         conversation
     }.rethrowCancellation()
 
-    private suspend fun openEngineSession(chatId: String, engineId: String, directory: String?): String {
+    private suspend fun openEngineSession(
+        chatId: String,
+        configuration: ChatConfiguration,
+        directory: String?,
+    ): ChatEngineConversationDataSource {
         val projectId = sessions.findById(SessionId.parse(chatId))?.projectId
             ?: throw ChatTurnException("Чат недоступен")
-        val opened = engines.open(projectId, engineId, directory)
-        return withContext(NonCancellable) {
-            var bound = false
-            try {
+        val opened = engines.open(projectId, configuration.engineId, directory)
+        var bound = false
+        try {
+            applyChatConfiguration(
+                configuration, { opened.settings }, { opened.settingsPreparation.manages(it) }, opened::select,
+            )
+            withContext(NonCancellable) {
                 bound = engines.bind(chatId, opened)
-                if (bound) opened.sessionId else throw ChatTurnException("Сессия движка изменилась")
-            } finally {
-                if (!bound) opened.close()
+                if (!bound) throw ChatTurnException("Сессия движка изменилась")
             }
+        } catch (failure: Exception) {
+            if (!bound) withContext(NonCancellable) {
+                try {
+                    opened.close()
+                } catch (closeFailure: Exception) {
+                    if (closeFailure !== failure) failure.addSuppressed(closeFailure)
+                }
+            }
+            throw failure
         }
+        return engines.resume(chatId, configuration.engineId, opened.sessionId, directory)
     }
 }
 
@@ -91,23 +108,38 @@ internal suspend fun chatDirectory(
 internal suspend fun ChatEngineConversationDataSource.applyConfiguration(
     configuration: ChatConfiguration,
 ) {
-    restoreOption(settings.model, configuration.model)
-    restoreOption(settings.reasoning, configuration.reasoning)
-    val actual = settings
-    val reasoningMatches = configuration.reasoning == null || actual.reasoning?.current == configuration.reasoning
-    if (actual.model?.current != configuration.model || !reasoningMatches) {
+    applyChatConfiguration(configuration, { settings }, { settingsPreparation?.manages(it) == true }, ::select)
+}
+
+private suspend fun applyChatConfiguration(
+    configuration: ChatConfiguration,
+    settings: () -> ChatEngineOptions,
+    manages: (String) -> Boolean,
+    select: suspend (String, String) -> ChatEngineOptions,
+) {
+    restoreOption(settings().model, configuration.model, manages, select)
+    restoreOption(settings().reasoning, configuration.reasoning, manages, select)
+    val actual = settings()
+    val modelMatches = actual.model?.let { manages(it.id) } == true || actual.model?.current == configuration.model
+    val reasoningMatches = actual.reasoning?.let { manages(it.id) } == true ||
+        configuration.reasoning == null || actual.reasoning?.current == configuration.reasoning
+    if (!modelMatches || !reasoningMatches) {
         throw ChatTurnException("Движок отклонил настройки чата")
     }
 }
 
-private suspend fun ChatEngineConversationDataSource.restoreOption(
+private suspend fun restoreOption(
     selector: ChatEngineOptions.Selector?,
     value: String?,
+    manages: (String) -> Boolean,
+    select: suspend (String, String) -> ChatEngineOptions,
 ) {
     if (value == null) return
+    if (selector != null && manages(selector.id)) return
     if (selector == null || selector.choices.none { it.id == value }) {
         throw ChatTurnException("Сохранённый параметр чата больше недоступен")
     }
+    if (selector.current == value && selector.currentConfirmed) return
     val applied = select(selector.id, value)
     if (listOfNotNull(applied.model, applied.reasoning).none { it.id == selector.id && it.current == value }) {
         throw ChatTurnException("Движок отклонил сохранённый параметр чата")

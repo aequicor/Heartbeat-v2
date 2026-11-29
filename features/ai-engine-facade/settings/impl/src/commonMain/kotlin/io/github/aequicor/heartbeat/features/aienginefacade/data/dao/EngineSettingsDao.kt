@@ -20,13 +20,16 @@ internal interface EngineSettingsDao {
     suspend fun connectionFor(engineId: String): Acp_connection
 
     @Throwable(EngineSettingsStorageException::class, CancellationException::class)
+    suspend fun localSettingsFor(engineId: String): String?
+
+    @Throwable(EngineSettingsStorageException::class, CancellationException::class)
     suspend fun create(connection: Acp_connection, engine: Chat_engine)
 
     @Throwable(EngineSettingsStorageException::class, CancellationException::class)
     suspend fun updateConnection(connection: Acp_connection)
 
     @Throwable(EngineSettingsStorageException::class, CancellationException::class)
-    suspend fun updateLocalSettings(engineId: String, settingsJson: String, rules: String)
+    suspend fun updateLocalSettings(engineId: String, settingsJson: String, rules: String, updateAcpPreferences: Boolean)
 
     @Throwable(EngineSettingsStorageException::class, CancellationException::class)
     suspend fun copy(sourceId: String, newId: String, chooseName: (String, List<String>) -> String): Chat_engine

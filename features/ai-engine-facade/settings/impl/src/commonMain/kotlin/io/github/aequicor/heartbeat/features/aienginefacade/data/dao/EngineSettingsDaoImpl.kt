@@ -4,6 +4,9 @@ import app.cash.sqldelight.coroutines.asFlow
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.Named
 import io.github.aequicor.heartbeat.core.database.DatabaseConnection
+import io.github.aequicor.heartbeat.features.aienginefacade.data.entity.AcpSessionPreferencesKey
+import io.github.aequicor.heartbeat.features.aienginefacade.data.entity.ResponseFormatKey
+import io.github.aequicor.heartbeat.features.aienginefacade.data.entity.decodeAcpPreferences
 import io.github.aequicor.heartbeat.features.aienginefacade.db.Acp_connection
 import io.github.aequicor.heartbeat.features.aienginefacade.db.Chat_engine
 import io.github.aequicor.heartbeat.features.aienginefacade.db.EngineSettingsQueries
@@ -17,6 +20,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
 import kotlin.Throws as Throwable
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -47,6 +51,10 @@ internal class EngineSettingsDaoImpl(
         query { selectConnectionForEngine(engineId).executeAsOne() }
 
     @Throwable(EngineSettingsStorageException::class, CancellationException::class)
+    override suspend fun localSettingsFor(engineId: String): String? =
+        query { selectEngineById(engineId).executeAsOneOrNull()?.local_settings_json }
+
+    @Throwable(EngineSettingsStorageException::class, CancellationException::class)
     override suspend fun create(connection: Acp_connection, engine: Chat_engine): Unit = query {
         require(engine.connection_id == connection.id)
         transaction {
@@ -68,8 +76,24 @@ internal class EngineSettingsDaoImpl(
     }
 
     @Throwable(EngineSettingsStorageException::class, CancellationException::class)
-    override suspend fun updateLocalSettings(engineId: String, settingsJson: String, rules: String): Unit = query {
-        check(updateEngineSettings(settingsJson, rules, engineId).value == 1L)
+    override suspend fun updateLocalSettings(
+        engineId: String,
+        settingsJson: String,
+        rules: String,
+        updateAcpPreferences: Boolean,
+    ): Unit = query {
+        transaction {
+            val saved = selectEngineById(engineId).executeAsOne()
+            val persisted = Json.decodeFromString<Map<String, String>>(saved.local_settings_json)
+            val edited = Json.decodeFromString<Map<String, String>>(settingsJson)
+            val keys = if (updateAcpPreferences) {
+                // Keep an unreadable or newer payload intact even when editing this setting.
+                persisted[AcpSessionPreferencesKey]?.let(::decodeAcpPreferences)
+                setOf(ResponseFormatKey, AcpSessionPreferencesKey)
+            } else setOf(ResponseFormatKey)
+            val merged = (persisted - keys) + edited.filterKeys { it in keys }
+            check(updateEngineSettings(Json.encodeToString(merged), rules, engineId).value == 1L)
+        }
     }
 
     @Throwable(EngineSettingsStorageException::class, CancellationException::class)

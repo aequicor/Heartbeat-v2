@@ -28,10 +28,12 @@ internal fun AcpConnectionForm.comparableEnvironment(): List<AcpConnectionForm.V
 internal fun ChatEngine.editor(connection: AcpConnectionSettings): Editor.Engine = Editor.Engine(
     engineId = id, changed = false, name = name, connectionName = connection.name, command = connection.command,
     responseFormat = localSettings["responseFormat"].orEmpty(), rules = rules,
+    acp = AcpDiscoveryEditor(preferences = acpSessionPreferences),
 )
 
 internal fun ChatEngine.withEdits(editor: Editor.Engine): ChatEngine = copy(
     localSettings = if (editor.responseFormat.isEmpty()) localSettings - "responseFormat"
     else localSettings + ("responseFormat" to editor.responseFormat),
     rules = editor.rules,
+    acpSessionPreferences = editor.acp.preferences,
 )

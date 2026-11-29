@@ -1,9 +1,12 @@
 package io.github.aequicor.heartbeat.features.aienginefacade.presentation.engines
 
 import io.github.aequicor.heartbeat.features.aienginefacade.domain.exception.AcpConnectionCheckException
+import io.github.aequicor.heartbeat.features.aienginefacade.domain.exception.AcpDiscoveryException
 import io.github.aequicor.heartbeat.features.aienginefacade.domain.interactor.EngineSettingsInteractor
 import io.github.aequicor.heartbeat.features.aienginefacade.domain.model.AcpConnectionSettings
+import io.github.aequicor.heartbeat.features.aienginefacade.api.AcpSettingPreference
 import io.github.aequicor.heartbeat.features.aienginefacade.domain.model.ChatEngine
+import io.github.aequicor.heartbeat.features.aienginefacade.domain.model.ProbeCleanup
 import io.github.aequicor.heartbeat.features.aienginefacade.presentation.engines.EngineSettingsScreenAction as Action
 import io.github.aequicor.heartbeat.features.aienginefacade.presentation.engines.EngineSettingsScreenState as State
 import io.github.aequicor.heartbeat.features.aienginefacade.presentation.engines.EngineSettingsScreenState.Editor
@@ -11,6 +14,7 @@ import io.github.aequicor.heartbeat.features.aienginefacade.presentation.engines
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -40,13 +44,18 @@ internal class EngineSettingsStoreImpl(
     private val engines = mutableMapOf<String, ChatEngine>()
     private val connections = mutableMapOf<String, AcpConnectionSettings>()
     private var checkJob: Job? = null
+    private var discoveryJob: Job? = null
     private var pendingAction: Action? = null
 
     @Throwable(CancellationException::class)
     override suspend fun dispatch(action: Action) {
         currentCoroutineContext().ensureActive()
         val operation = scope.async {
-            if (action == Action.Check) checkConnection() else actions.withLock { handle(action) }
+            when (action) {
+                Action.Check -> checkConnection()
+                Action.DiscoverAcpSettings -> discoverAcpSettings()
+                else -> actions.withLock { handle(action) }
+            }
         }
         try {
             operation.await()
@@ -91,6 +100,10 @@ internal class EngineSettingsStoreImpl(
             is Action.EditConnection -> editConnection(current, action.change)
             is Action.SetResponseFormat -> editEngine(current) { copy(responseFormat = action.format) }
             is Action.SetRules -> editEngine(current) { copy(rules = action.rules) }
+            Action.LoadAcpProjects -> loadAcpProjects(current)
+            is Action.SelectAcpProject -> selectAcpProject(current, action.id)
+            is Action.SetAcpControl -> setAcpControl(current, action)
+            is Action.SetAcpValue -> setAcpValue(current, action)
             Action.Save -> save(current)
             is Action.StartRename -> if (action.id in engines) publish(current.copy(renameId = action.id))
             Action.CancelRename -> publish(current.copy(renameId = null))
@@ -101,9 +114,10 @@ internal class EngineSettingsStoreImpl(
             }
             is Action.FindSetting -> find(current, action.field)
             Action.CancelFieldSearch -> publish(current.copy(requestedField = null))
-            is Action.Select, Action.AddConnection, Action.OpenEngineSettings, Action.OpenConnection,
+            is Action.Select, Action.AddConnection, Action.OpenEngineSettings, is Action.OpenEngineAcpSettings, Action.OpenConnection,
             Action.BackToList, is Action.LeavePage, is Action.Copy -> navigate(current, action)
-            Action.Load, Action.Check, Action.Discard, Action.DismissDialog, is Action.ConfirmDelete -> Unit
+            Action.Load, Action.Check, Action.DiscoverAcpSettings, Action.Discard, Action.DismissDialog,
+            is Action.ConfirmDelete -> Unit
         }
     }
 
@@ -197,7 +211,60 @@ internal class EngineSettingsStoreImpl(
     private fun editEngine(current: Loaded, edit: Editor.Engine.() -> Editor.Engine) {
         val next = (current.editor as? Editor.Engine)?.edit() ?: return
         val engine = engines.getValue(next.engineId)
-        publish(current.copy(editor = next.copy(changed = engine != engine.withEdits(next)), notice = null))
+        val changed = next.acp.awaitingValue.isNotEmpty() || engine != engine.withEdits(next)
+        publish(current.copy(editor = next.copy(changed = changed), notice = null))
+    }
+
+    @Throwable(CancellationException::class)
+    private suspend fun loadAcpProjects(current: Loaded) {
+        val editor = current.editor as? Editor.Engine ?: return
+        if (editor.acp.projects != null) return
+        val acp = withContext(defaultDispatcher) { interactor.listLocalProjects() }.fold(
+            onSuccess = { projects ->
+                editor.acp.copy(projects = projects.map { AcpDiscoveryEditor.Project(it.id, it.title) }, projectError = null)
+            },
+            onFailure = { editor.acp.copy(projectError = "Не удалось загрузить проекты") },
+        )
+        publish(current.copy(editor = editor.copy(acp = acp)))
+    }
+
+    private fun selectAcpProject(current: Loaded, projectId: String) {
+        val editor = current.editor as? Editor.Engine ?: return
+        if (editor.acp.projectId == projectId || editor.acp.projects.orEmpty().none { it.id == projectId }) return
+        cancelDiscovery()
+        val acp = editor.acp.copy(projectId = projectId, discovering = false, options = null, message = null)
+        publish(current.copy(editor = editor.copy(acp = acp)))
+    }
+
+    private fun setAcpControl(current: Loaded, action: Action.SetAcpControl) {
+        val editor = current.editor as? Editor.Engine ?: return
+        val acp = editor.acp
+        val option = acp.options.orEmpty().firstOrNull { it.key == action.key }
+        if (option == null && action.key !in acp.preferences && action.key !in acp.awaitingValue) return
+        if (action.inEngine && (option == null || acp.preferences[action.key] is AcpSettingPreference.Fixed)) return
+        editEngine(current) {
+            copy(acp = if (action.inEngine) {
+                acp.copy(awaitingValue = acp.awaitingValue + action.key)
+            } else {
+                acp.copy(
+                    preferences = acp.preferences + (action.key to AcpSettingPreference.InChat),
+                    awaitingValue = acp.awaitingValue - action.key,
+                )
+            })
+        }
+    }
+
+    private fun setAcpValue(current: Loaded, action: Action.SetAcpValue) {
+        val editor = current.editor as? Editor.Engine ?: return
+        val acp = editor.acp
+        if (action.key !in acp.awaitingValue && acp.preferences[action.key] !is AcpSettingPreference.Fixed) return
+        if (acp.options.orEmpty().none { it.key == action.key && it.accepts(action.value) }) return
+        editEngine(current) {
+            copy(acp = acp.copy(
+                preferences = acp.preferences + (action.key to AcpSettingPreference.Fixed(action.value)),
+                awaitingValue = acp.awaitingValue - action.key,
+            ))
+        }
     }
 
     @Throwable(CancellationException::class)
@@ -224,6 +291,11 @@ internal class EngineSettingsStoreImpl(
                 ))
             }
             Action.OpenEngineSettings -> openEditor(current, connectionPage = false)
+            is Action.OpenEngineAcpSettings -> {
+                val engine = engines[action.engineId]
+                if (engine != null) select(current, engine, connectionPage = false, field = EngineSettingField.AcpSessionSettings)
+                else publish(current.copy(notice = "Движок больше недоступен"))
+            }
             Action.OpenConnection -> openEditor(current, connectionPage = true)
             is Action.FindSetting -> openEditor(current, action.field.connectionField, action.field)
             is Action.Copy -> copyEngine(current, action.id)
@@ -300,10 +372,16 @@ internal class EngineSettingsStoreImpl(
 
     @Throwable(CancellationException::class)
     private suspend fun saveEngine(current: Loaded, editor: Editor.Engine): Editor.Engine? {
-        val engine = engines.getValue(editor.engineId).withEdits(editor)
-        if (!write(current) { interactor.save(engine) }) return null
+        if (editor.acp.awaitingValue.isNotEmpty()) {
+            publish(current.copy(notice = "Выберите значение для каждой настройки, заданной в движке"))
+            return null
+        }
+        val previous = engines.getValue(editor.engineId)
+        val engine = previous.withEdits(editor)
+        val preferencesChanged = previous.acpSessionPreferences != engine.acpSessionPreferences
+        if (!write(current) { interactor.save(engine, updateAcpPreferences = preferencesChanged) }) return null
         engines[engine.id] = engine
-        return engine.editor(connections.getValue(engine.connectionId))
+        return editor.copy(changed = false)
     }
 
     @Throwable(CancellationException::class)
@@ -445,6 +523,68 @@ internal class EngineSettingsStoreImpl(
     private fun cancelCheck() {
         checkJob?.cancel()
         checkJob = null
+        cancelDiscovery()
+    }
+
+    private fun cancelDiscovery() {
+        discoveryJob?.cancel()
+        discoveryJob = null
+    }
+
+    @Throwable(CancellationException::class)
+    private suspend fun discoverAcpSettings() {
+        val job = currentCoroutineContext().job
+        val (engineId, projectId) = actions.withLock {
+            val current = state.value as? Loaded ?: return
+            if (current.dialog != null || discoveryJob != null) return
+            val editor = current.editor as? Editor.Engine ?: return
+            val project = editor.acp.projectId ?: return
+            discoveryJob = job
+            publish(current.copy(editor = editor.copy(acp = editor.acp.copy(discovering = true, message = null))))
+            editor.engineId to project
+        }
+        try {
+            val result = withContext(defaultDispatcher) { interactor.discoverAcpSettings(engineId, projectId) }
+            actions.withLock {
+                if (discoveryJob !== job) return
+                val current = state.value as? Loaded ?: return
+                val editor = current.editor as? Editor.Engine ?: return
+                val acp = result.fold(
+                    onSuccess = {
+                        val options = it.settings.discoveryOptions()
+                        editor.acp.copy(options = options, message = when (it.cleanup) {
+                            ProbeCleanup.Deleted -> null
+                            ProbeCleanup.Unsupported -> "Агент не поддерживает удаление пробной сессии"
+                            ProbeCleanup.Failed -> "Пробная сессия могла остаться в истории агента"
+                        })
+                    },
+                    onFailure = { editor.acp.copy(message = discoveryError(it)) },
+                )
+                publish(current.copy(editor = editor.copy(acp = acp.copy(discovering = false))))
+            }
+        } finally {
+            withContext(NonCancellable) {
+                actions.withLock {
+                    if (discoveryJob === job) {
+                        discoveryJob = null
+                        val current = state.value as? Loaded ?: return@withLock
+                        val editor = current.editor as? Editor.Engine ?: return@withLock
+                        if (editor.acp.discovering) {
+                            publish(current.copy(editor = editor.copy(acp = editor.acp.copy(discovering = false))))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun discoveryError(failure: kotlin.Throwable): String = when ((failure as? AcpDiscoveryException)?.stage) {
+        AcpDiscoveryException.Stage.Directory -> "Каталог проекта недоступен"
+        AcpDiscoveryException.Stage.LaunchSettings -> "Проверьте параметры запуска ACP"
+        AcpDiscoveryException.Stage.Launch -> "Не удалось запустить агент ACP"
+        AcpDiscoveryException.Stage.Initialize -> "Агент не завершил инициализацию ACP"
+        AcpDiscoveryException.Stage.NewSession -> "Агент не открыл пробную сессию"
+        null -> "Не удалось обнаружить настройки ACP"
     }
 
     private fun checkFailure(start: String, failure: kotlin.Throwable): AcpCheckState.Failed {

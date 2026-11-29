@@ -37,6 +37,8 @@ import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as Colors
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioAction
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AgentSettings
+import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionSettings.Value
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioAction.EnginePicker
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ChatEnginePickerState
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ChatEnginePickerState.Choice
@@ -53,6 +55,8 @@ internal fun AuroraChatEngineParameters(
     touch: Boolean,
     onAction: (AiStudioAction) -> Unit,
     modifier: Modifier = Modifier,
+    agentSettings: AgentSettings? = null,
+    settingsBusy: Boolean = false,
 ) {
     val current = picker?.confirmed ?: configuration
     val step = picker?.step
@@ -83,45 +87,58 @@ internal fun AuroraChatEngineParameters(
             Modifier.auroraFloatingHeaderSurface(Colors.FloatingHeaderSurface).then(controls),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            for (parameter in Step.entries) key(parameter) {
-                val value = when (parameter) {
-                    Step.Engine -> current?.engine?.name
-                    Step.Model -> current?.model?.name
-                    Step.Reasoning -> current?.level?.name
+            for (parameter in Step.entries) {
+                val placement = when (parameter) {
+                    Step.Engine -> null
+                    Step.Model -> AgentSettings.Placement.Model
+                    Step.Reasoning -> AgentSettings.Placement.Reasoning
                 }
-                val label = value ?: parameter.label
-                if (parameter != Step.Engine && !touch) {
-                    Box(Modifier.size(Layout.Stroke, Layout.HeaderRuleHeight).background(Colors.HeaderMetricTrack))
-                }
-                if (picker == null && configuration == null) {
-                    if (value != null) AuroraHeaderText(value, Modifier.padding(Layout.Space))
-                } else {
-                    val focus = remember { FocusRequester() }
-                    val anchor = remember { BringIntoViewRequester() }
-                    val active = step == parameter
-                    Box(
-                        Modifier.bringIntoViewRequester(anchor).onGloballyPositioned {
-                            stepBounds[parameter] = it.boundsInWindow(clipBounds = false).roundToIntRect()
-                        },
-                    ) {
-                        AuroraHeaderButton(
-                            "${parameter.label}, $label", {
-                                opener = focus
-                                onAction(EnginePicker.Open(parameter))
-                            }, Modifier.focusRequester(focus),
-                            height = if (touch) Layout.TouchTarget else Layout.DesktopTarget,
-                            radius = if (touch) Layout.SmallRadius else Dp.Hairline,
-                            contentPadding = PaddingValues(
-                                start = Layout.Space + if (parameter == Step.Engine) edgeInset else Dp.Hairline,
-                                end = Layout.Space + if (parameter == Step.Reasoning) edgeInset else Dp.Hairline,
-                            ),
+                val live = agentSettings?.settings?.firstOrNull { it.placement == placement }
+                if (live?.owner == AgentSettings.Owner.Fixed) continue
+                if (agentSettings != null && placement != null && live == null) continue
+                key(parameter) {
+                    val value = when (parameter) {
+                        Step.Engine -> current?.engine?.name
+                        Step.Model -> current?.model?.name
+                        Step.Reasoning -> current?.level?.name
+                    }
+                    val label = live?.current?.let { actual ->
+                        (actual as? Value.ChoiceId)?.id?.let { id -> live.choices.firstOrNull { it.id == id }?.name ?: id }
+                    } ?: value ?: parameter.label
+                    if (parameter != Step.Engine && !touch) {
+                        Box(Modifier.size(Layout.Stroke, Layout.HeaderRuleHeight).background(Colors.HeaderMetricTrack))
+                    }
+                    if (picker == null && configuration == null) {
+                        if (value != null) AuroraHeaderText(value, Modifier.padding(Layout.Space))
+                    } else {
+                        val focus = remember { FocusRequester() }
+                        val anchor = remember { BringIntoViewRequester() }
+                        val active = step == parameter
+                        Box(
+                            Modifier.bringIntoViewRequester(anchor).onGloballyPositioned {
+                                stepBounds[parameter] = it.boundsInWindow(clipBounds = false).roundToIntRect()
+                            },
                         ) {
-                            AuroraHeaderText(label, Modifier.widthIn(max = Layout.ParameterMaxWidth),
-                                color = if (active) Colors.Primary else Colors.Ink)
-                            Spacer(Modifier.width(Layout.ControlGap))
-                            HbIcon(HbIconGlyph.ChevronDown, tint = Colors.Muted, size = Layout.SmallGlyph)
+                            AuroraHeaderButton(
+                                "${parameter.label}, $label", {
+                                    opener = focus
+                                    onAction(EnginePicker.Open(parameter))
+                                }, Modifier.focusRequester(focus),
+                                height = if (touch) Layout.TouchTarget else Layout.DesktopTarget,
+                                enabled = !settingsBusy && live?.owner != AgentSettings.Owner.Unknown,
+                                radius = if (touch) Layout.SmallRadius else Dp.Hairline,
+                                contentPadding = PaddingValues(
+                                    start = Layout.Space + if (parameter == Step.Engine) edgeInset else Dp.Hairline,
+                                    end = Layout.Space + if (parameter == Step.Reasoning) edgeInset else Dp.Hairline,
+                                ),
+                            ) {
+                                AuroraHeaderText(label, Modifier.widthIn(max = Layout.ParameterMaxWidth),
+                                    color = if (active) Colors.Primary else Colors.Ink)
+                                Spacer(Modifier.width(Layout.ControlGap))
+                                HbIcon(HbIconGlyph.ChevronDown, tint = Colors.Muted, size = Layout.SmallGlyph)
+                            }
+                            if (active) LaunchedEffect(Unit) { anchor.bringIntoView() }
                         }
-                        if (active) LaunchedEffect(Unit) { anchor.bringIntoView() }
                     }
                 }
             }
@@ -267,7 +284,8 @@ private fun EngineMenu(
                     else -> {
                         val levels = state.levels
                         if (levels.isNullOrEmpty()) {
-                            val hint = if (levels == null) "Модель не поддерживает выбор уровня рассуждения"
+                            val hint = if (state.reasoningManaged) "Уровень рассуждения задан в движке"
+                            else if (levels == null) "Модель не поддерживает выбор уровня рассуждения"
                             else "Нет доступных уровней рассуждения"
                             MenuHint(hint)
                             EngineMenuDivider(Layout.Space + Layout.SmallGap)

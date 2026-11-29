@@ -36,6 +36,7 @@ class SettingsFeatureEntry(
     ): FeatureRoot = factory.create(
         componentContext = context,
         requestedPageId = route.destination.takeUnless { it == "root" },
+        pageParameters = route.parameters,
         onBack = host::back,
     )
 }

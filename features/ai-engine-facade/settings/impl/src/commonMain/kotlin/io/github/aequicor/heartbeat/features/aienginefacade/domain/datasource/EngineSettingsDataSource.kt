@@ -21,7 +21,10 @@ internal interface EngineSettingsDataSource {
     suspend fun update(connection: AcpConnectionSettings): Unit
 
     @Throwable(Failure::class, CancellationException::class)
-    suspend fun update(engine: ChatEngine): Unit
+    suspend fun update(engine: ChatEngine, updateAcpPreferences: Boolean): Unit
+
+    @Throwable(Failure::class, CancellationException::class)
+    suspend fun connectionFor(engineId: String): AcpConnectionSettings
 
     @Throwable(Failure::class, CancellationException::class)
     suspend fun copy(id: String, newId: String, chooseName: (String, List<String>) -> String): ChatEngine

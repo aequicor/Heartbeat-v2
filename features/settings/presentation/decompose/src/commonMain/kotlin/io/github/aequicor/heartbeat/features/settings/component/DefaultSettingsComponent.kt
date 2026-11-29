@@ -14,9 +14,10 @@ import kotlinx.coroutines.flow.asStateFlow
  */
 internal class DefaultSettingsComponent(
     componentContext: ComponentContext,
-    requestedPageId: String?,
+    private val requestedPageId: String?,
     registry: SettingsRegistry,
     private val onBack: () -> Unit,
+    pageParameters: Map<String, String>,
 ) : SettingsComponent, ComponentContext by componentContext {
 
     override val pages: List<SettingsPageDescriptor> = registry.pages
@@ -25,10 +26,16 @@ internal class DefaultSettingsComponent(
     override val selectedPageId: StateFlow<SettingsPageId?> = selectedPage.asStateFlow()
 
     private val searchQuery = MutableStateFlow("")
+    private var initialParameters = pageParameters
     override val query: StateFlow<String> = searchQuery.asStateFlow()
 
     override fun select(pageId: SettingsPageId) {
         selectedPage.value = pageId
+    }
+
+    override fun consumePageParameters(pageId: SettingsPageId): Map<String, String> {
+        if (pageId.value != requestedPageId) return emptyMap()
+        return initialParameters.also { initialParameters = emptyMap() }
     }
 
     override fun search(query: String) {

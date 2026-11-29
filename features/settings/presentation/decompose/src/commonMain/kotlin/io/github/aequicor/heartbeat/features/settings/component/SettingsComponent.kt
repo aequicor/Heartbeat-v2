@@ -22,6 +22,8 @@ interface SettingsComponent : FeatureRoot, ComponentContext {
 
     fun select(pageId: SettingsPageId)
 
+    fun consumePageParameters(pageId: SettingsPageId): Map<String, String>
+
     fun search(query: String)
 
     /** Leaves the settings shell and returns to the previous screen. */

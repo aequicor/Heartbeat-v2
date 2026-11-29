@@ -1,5 +1,6 @@
 package io.github.aequicor.heartbeat.features.aistudio.presentation.chat
 
+import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatAgentSettings
 import io.github.aequicor.heartbeat.features.aistudio.domain.interactor.ChatCreationDraft
 import io.github.aequicor.heartbeat.features.aistudio.domain.interactor.SessionBootstrapInteractor
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatDraftState
@@ -125,9 +126,16 @@ internal class BootstrapEnginePicker(
         screen.update { it.copy(chatEnginePicker = null) }
     }
 
-    fun chooseSecurityMode(value: String?) {
+    fun chooseSecurityMode(action: AiStudioAction.SelectSecurityMode) {
         if (existingChat == null && screen.value.sessionBootstrap?.picker?.securityModeBusy == false) {
-            request { this.chooseSecurityMode(value) }
+            request { this.chooseSecurityMode(action.value, action.target?.engineSessionId, action.key) }
+        }
+    }
+
+    suspend fun setAgentSetting(action: AiStudioAction.SetAgentSetting): Result<Unit> {
+        val target = draft ?: return Result.failure(IllegalStateException("Сессия движка недоступна"))
+        return withContext(defaultDispatcher) {
+            target.setAgentSetting(action.target.engineSessionId, action.key, action.value)
         }
     }
 
@@ -189,7 +197,8 @@ internal class BootstrapEnginePicker(
             EnginePicker.Back -> when ((screen.value.sessionBootstrap?.picker ?: screen.value.chatEnginePicker)?.step) {
                 Step.Reasoning -> {
                     val options = state.options
-                    step = if (options != null && options.model == null) Step.Engine else Step.Model
+                    val managed = options?.model?.let { state.settingsPreparation?.manages(it.id) } == true
+                    step = if (managed || options != null && options.model == null) Step.Engine else Step.Model
                     if (step == Step.Engine) {
                         cancelRequests()
                         optionLoad = null
@@ -291,11 +300,20 @@ internal class BootstrapEnginePicker(
             snapshot.copy(editing = load.selection, options = null, busy = true, failed = false)
         } else snapshot
         val editing = state.editing
+        val bootstrap = screen.value.sessionBootstrap
+        val settingsEngine = editing?.engine ?: state.confirmed?.engine
+        val settingsId = state.settingsSessionId
+        val preparation = state.settingsPreparation
+        val agentSettings = if (bootstrap != null && settingsEngine != null && settingsId != null && preparation != null) {
+            ChatAgentSettings(settingsEngine.id, settingsId, preparation).toScreen(bootstrap.id, draft = true)
+        } else null
+        val fixedModel = state.options?.model?.let { preparation?.manages(it.id) } == true
+        val fixedReasoning = state.options?.reasoning?.let { preparation?.manages(it.id) } == true
         val displayedStep = when {
             dismissed -> null
             step == Step.Engine || editing == null -> step
             state.busy || state.failed || state.options == null -> step ?: Step.Model
-            state.options.model == null -> Step.Reasoning
+            state.options.model == null || fixedModel -> Step.Reasoning
             editing.model == null -> Step.Model
             else -> step ?: Step.Reasoning
         }
@@ -312,12 +330,15 @@ internal class BootstrapEnginePicker(
             engines = state.engines.map { it.display() },
             confirmed = existingConfiguration ?: state.confirmed?.display()?.let(configurationLabels), step = displayedStep,
             engine = editing?.engine?.display(), models = state.options?.model?.choices?.map { it.display() },
-            model = editing?.model?.display(), levels = state.options?.reasoning?.choices?.map { it.display() },
+            model = editing?.model?.display(),
+            levels = state.options?.reasoning?.choices?.takeUnless { fixedReasoning }?.map { it.display() },
             level = editing?.level?.display(),
             loading = applying || (state.busy && !showingModelsDuringReasoningLoad) ||
                 (displayedStep != null && displayedStep != Step.Engine && editing == null && !state.failed),
             failure = failure, failureMessage = state.failureMessage, canApply = !applying && state.canConfirm,
             securityMode = state.securityMode?.display(), securityModeBusy = state.busy, securityModeError = state.securityModeError,
+            agentSettings = agentSettings,
+            reasoningManaged = fixedReasoning,
         )
     }
 

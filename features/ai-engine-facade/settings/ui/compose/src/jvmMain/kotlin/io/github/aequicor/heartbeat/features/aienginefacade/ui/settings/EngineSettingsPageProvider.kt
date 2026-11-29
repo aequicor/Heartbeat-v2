@@ -10,6 +10,7 @@ import com.arkivanov.decompose.ComponentContext
 import dev.zacsweers.metro.ContributesIntoSet
 import io.github.aequicor.heartbeat.di.AppScope
 import io.github.aequicor.heartbeat.features.aienginefacade.component.engines.EngineSettingsComponentFactory
+import io.github.aequicor.heartbeat.features.aienginefacade.api.EngineSettingsRoutes
 import io.github.aequicor.heartbeat.features.aienginefacade.presentation.engines.EngineSettingField
 import io.github.aequicor.heartbeat.features.aienginefacade.presentation.engines.EngineSettingsScreenAction
 import io.github.aequicor.heartbeat.features.aienginefacade.presentation.engines.EngineSettingsScreenState
@@ -30,6 +31,14 @@ public class EngineSettingsPageProvider(
 
     override val navigationIcon: @Composable (String, Color) -> Unit = { _, tint ->
         SettingsIcon(Res.drawable.ic_settings_cpu, tint)
+    }
+
+    @Throwable(CancellationException::class)
+    override suspend fun open(pageId: String, parameters: Map<String, String>, context: ComponentContext) {
+        val id = parameters[EngineSettingsRoutes.ENGINE_ID]?.takeIf { it.isNotBlank() } ?: return
+        val component = factory.getOrCreate(context)
+        component.state.first { it != EngineSettingsScreenState.Loading }
+        component.dispatch(EngineSettingsScreenAction.OpenEngineAcpSettings(id))
     }
 
     override fun search(pageId: String, query: String): List<ComposeSettingsPageProvider.SearchResult> =
