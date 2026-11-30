@@ -24,7 +24,9 @@ import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.window.Popup
@@ -147,8 +149,12 @@ internal fun AuroraChatEngineParameters(
         if (picker != null && step != null && activeBounds != null && visiblePanel.width > 0) {
             val density = LocalDensity.current
             val gap = with(density) { Layout.SmallGap.roundToPx() }
-            val windowHeight = LocalWindowInfo.current.containerSize.height
-            val menuWidth = with(density) { visiblePanel.width.toDp().coerceAtMost(Layout.EngineMenuWidth) }
+            val windowSize = LocalWindowInfo.current.containerSize
+            val windowHeight = windowSize.height
+            val minWidth = with(density) { visiblePanel.width.toDp().coerceAtMost(Layout.EngineMenuWidth) }
+            val maxWidth = with(density) { (windowSize.width - gap * 2).coerceAtLeast(0).toDp() }
+                .coerceAtMost(Layout.EngineMenuMaxWidth).coerceAtLeast(minWidth)
+            val menuWidth = engineMenuWidth(picker, step, minWidth, maxWidth, density, rememberTextMeasurer())
             val maxHeight = if (windowHeight > 0) {
                 val room = windowHeight - visiblePanel.bottom - gap
                 with(density) { room.coerceAtLeast(0).toDp().coerceAtMost(Layout.EngineMenuMaxHeight) }
@@ -171,6 +177,35 @@ private val Step.label: String get() = when (this) {
     Step.Engine -> "Движок"
     Step.Model -> "Модель"
     Step.Reasoning -> "Уровень рассуждения"
+}
+
+private fun ChatEnginePickerState.menuSubtitle(step: Step): String? = when (step) {
+    Step.Engine -> confirmed?.engine?.name?.let { "Сейчас · $it" }
+    Step.Model -> engine?.name
+    Step.Reasoning -> listOfNotNull(engine?.name, model?.name).joinToString(" · ")
+}
+
+private fun engineMenuWidth(
+    state: ChatEnginePickerState,
+    step: Step,
+    minWidth: Dp,
+    maxWidth: Dp,
+    density: Density,
+    measurer: TextMeasurer,
+): Dp {
+    val names = when {
+        state.failure != null ->
+            if (state.failure == Failure.ApplyConfiguration) state.levels.orEmpty().map(Choice::name) else emptyList()
+        step == Step.Engine -> state.engines.map(Choice::name)
+        step == Step.Model -> state.models.orEmpty().map(Choice::name)
+        else -> state.levels.orEmpty().map(Choice::name)
+    }
+    val rowWidth = names.maxOfOrNull { measurer.measure(it, style = HbTypography.Label, maxLines = 1).size.width }
+        ?.let { with(density) { it.toDp() } + (Layout.ContentInset + Layout.SmallGap) * 2 + Layout.SmallGlyph }
+    val headerWidth = state.menuSubtitle(step)
+        ?.let { measurer.measure(it, style = HbTypography.Caption, maxLines = 1).size.width }
+        ?.let { with(density) { it.toDp() } + Layout.TouchTarget * 2 }
+    return listOfNotNull(rowWidth, headerWidth).maxOrNull()?.coerceIn(minWidth, maxWidth) ?: minWidth
 }
 
 private class EngineMenuPosition(
@@ -238,12 +273,10 @@ private fun EngineMenu(
                 }
                 Column(Modifier.align(Alignment.Center).padding(horizontal = Layout.TouchTarget), horizontalAlignment = Alignment.CenterHorizontally) {
                     AuroraHeaderText(step.label)
-                    val subtitle = when (step) {
-                        Step.Engine -> state.confirmed?.engine?.name?.let { "Сейчас · $it" }
-                        Step.Model -> state.engine?.name
-                        Step.Reasoning -> listOfNotNull(state.engine?.name, state.model?.name).joinToString(" · ")
+                    val subtitle = state.menuSubtitle(step)
+                    if (!subtitle.isNullOrEmpty()) {
+                        AuroraHeaderText(subtitle, style = HbTypography.Caption, maxLines = Int.MAX_VALUE)
                     }
-                    if (!subtitle.isNullOrEmpty()) AuroraHeaderText(subtitle, style = HbTypography.Caption)
                 }
                 AuroraHeaderText(
                     "${step.ordinal + 1} из 3",
@@ -309,7 +342,7 @@ private fun MenuChoices(choices: List<Choice>, selected: Choice?, height: Dp, on
             fill = if (checked) Colors.Current else Color.Transparent,
             hoverFill = if (checked) Colors.Current else Colors.NavigationHover,
             contentPadding = PaddingValues(horizontal = Layout.ContentInset + Layout.SmallGap)) {
-            AuroraHeaderText(choice.name, Modifier.weight(1f))
+            AuroraHeaderText(choice.name, Modifier.weight(1f), maxLines = Int.MAX_VALUE)
             if (checked) HbIcon(HbIconGlyph.Check, tint = Colors.Green, size = Layout.SmallGlyph)
         }
     }

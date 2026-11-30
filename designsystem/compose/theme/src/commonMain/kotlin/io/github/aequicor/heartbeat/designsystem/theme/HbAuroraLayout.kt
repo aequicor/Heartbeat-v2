@@ -104,6 +104,7 @@ object HbAuroraLayout {
     val NavigationTrack = 12.dp
     val NavigationCaptionGap = 10.dp
     val EngineMenuWidth = 320.dp
+    val EngineMenuMaxWidth = 480.dp
     val EngineMenuMaxHeight = 420.dp
     val EngineMenuHeader = 56.dp
     val EngineMenuStepInset = 19.dp

@@ -128,10 +128,11 @@ internal fun AuroraHeaderText(
     modifier: Modifier = Modifier,
     color: Color = AuroraColors.Ink,
     style: TextStyle = HbTypography.Label,
+    maxLines: Int = 1,
 ) {
     BasicText(
         text, modifier,
         style.copy(color = color),
-        maxLines = 1, overflow = TextOverflow.Ellipsis,
+        maxLines = maxLines, overflow = TextOverflow.Ellipsis,
     )
 }
