@@ -91,7 +91,7 @@ internal fun AuroraWorkTimeline(
     Column(
         modifier.then(region).fillMaxWidth()
             .padding(horizontal = if (touch) AuroraLayout.ContentInset else AuroraLayout.DesktopMessageHorizontalInset)
-            .padding(top = inset),
+            .padding(top = inset, bottom = inset),
     ) {
         if (preparation != null) {
             val lineHeight = HbTypography.Body.lineHeight
