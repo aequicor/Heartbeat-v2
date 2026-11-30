@@ -25,7 +25,7 @@ private fun Field.toQuestion(): Question {
     return Question(
         id, title, choices.map(Option::value),
         multiple = type == Type.MultiChoice,
-        freeText = type == Type.Text || type == Type.Integer || type == Type.Number,
+        freeText = freeText || type == Type.Text || type == Type.Integer || type == Type.Number,
         required = required,
         optionLabels = choices.associate { it.value to it.label },
         description = description,
@@ -51,14 +51,25 @@ internal fun Field.readAnswer(answer: Answer): Value? = when (type) {
             length <= (maxLength ?: Int.MAX_VALUE) &&
             matchesPattern(text)
     }?.let(Value::Text)
-    Type.Choice -> answer.options.singleOrNull()?.takeIf { value ->
-        options.any { it.value == value }
-    }?.let(Value::Text)
-    Type.MultiChoice -> answer.options.takeIf { selected ->
-        val count = selected.size.toLong()
-        count >= (minItems ?: 0L) && count <= (maxItems ?: Long.MAX_VALUE) &&
-            selected.all { value -> options.any { it.value == value } }
-    }?.toList()?.let(Value::Choices)
+    Type.Choice -> when {
+        freeText && answer.text.isNotBlank() -> Value.Text(answer.text)
+        else -> answer.options.singleOrNull()?.takeIf { value ->
+            options.any { it.value == value }
+        }?.let(Value::Text)
+    }
+    Type.MultiChoice -> {
+        val selected = answer.options.takeIf { chosen ->
+            val count = chosen.size.toLong()
+            count >= (minItems ?: 0L) && count <= (maxItems ?: Long.MAX_VALUE) &&
+                chosen.all { value -> options.any { it.value == value } }
+        }?.toList()
+        val custom = answer.text.takeIf { freeText && it.isNotBlank() }
+        when {
+            selected == null -> null
+            freeText -> (selected + listOfNotNull(custom)).takeIf(List<String>::isNotEmpty)?.let(Value::Choices)
+            else -> Value.Choices(selected)
+        }
+    }
     Type.Boolean -> answer.options.singleOrNull()?.toBooleanStrictOrNull()?.let(Value::Flag)
     Type.Integer -> answer.text.trim().toLongOrNull()?.takeIf {
         it >= (minInteger ?: Long.MIN_VALUE) && it <= (maxInteger ?: Long.MAX_VALUE)

@@ -17,7 +17,7 @@ import com.agentclientprotocol.model.McpServer
 import com.agentclientprotocol.model.NewSessionRequest
 import com.agentclientprotocol.model.PROTOCOL_VERSION_V1
 import com.agentclientprotocol.model.RequestPermissionOutcome
-import com.agentclientprotocol.model.RequestPermissionResponse
+import com.agentclientprotocol.model.RequestPermissionRequest
 import com.agentclientprotocol.model.ResumeSessionRequest
 import com.agentclientprotocol.model.SessionId
 import com.agentclientprotocol.model.SessionUpdate
@@ -39,6 +39,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -92,9 +93,20 @@ internal class AcpConnection(
                 if (!route(id, update) && creating) earlyUpdates.add(id to update)
             }
         }
-        protocol.setRequestHandler(ClientMethods.SessionRequestPermission) { request ->
+        protocol.setRequestHandlerRaw(ClientMethods.SessionRequestPermission) { rpc ->
+            val params = rpc.params as? JsonObject ?: throw jsonRpcInvalidParams("Expected a JSON object")
+            val request = runCatching {
+                ACPJson.decodeFromJsonElement(RequestPermissionRequest.serializer(), params)
+            }.getOrElse { throw jsonRpcInvalidParams("Malformed permission request") }
             val (session, childId) = requestOwner(request.sessionId)
-            session?.requestPermission(request, childId) ?: RequestPermissionResponse(RequestPermissionOutcome.Cancelled)
+            val reply = session?.requestPermission(request, childId)
+                ?: PermissionReply(RequestPermissionOutcome.Cancelled)
+            buildJsonObject {
+                put("outcome", ACPJson.encodeToJsonElement(RequestPermissionOutcome.serializer(), reply.outcome))
+                if (reply.answers.isNotEmpty()) {
+                    put("answers", JsonObject(reply.answers.mapValues { (_, answer) -> JsonPrimitive(answer) }))
+                }
+            }
         }
         protocol.setRequestHandler(ClientMethods.ElicitationCreate) { request ->
             val form = request.mode as? ElicitationMode.Form

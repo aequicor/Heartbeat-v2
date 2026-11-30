@@ -23,6 +23,7 @@ public data class SessionQuestionnaire(
         val minNumber: Double? = null,
         val maxNumber: Double? = null,
         val default: QuestionnaireAnswer.Value? = null,
+        val freeText: Boolean = false,
     )
 
     public enum class Type { Text, Choice, MultiChoice, Boolean, Integer, Number }

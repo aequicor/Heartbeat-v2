@@ -8,10 +8,10 @@ import com.agentclientprotocol.model.CreateElicitationResponse
 import com.agentclientprotocol.model.ElicitationAction
 import com.agentclientprotocol.model.ElicitationSchema
 import com.agentclientprotocol.model.PermissionOptionId
+import com.agentclientprotocol.model.PermissionOptionKind
 import com.agentclientprotocol.model.PromptRequest
 import com.agentclientprotocol.model.RequestPermissionOutcome
 import com.agentclientprotocol.model.RequestPermissionRequest
-import com.agentclientprotocol.model.RequestPermissionResponse
 import com.agentclientprotocol.model.SessionId
 import com.agentclientprotocol.model.SessionUpdate
 import com.agentclientprotocol.model.StopReason
@@ -74,7 +74,7 @@ internal class AcpSession(
     private data class Permission(
         val request: PendingPermission,
         val childId: SessionId?,
-        val answer: CompletableDeferred<RequestPermissionOutcome> = CompletableDeferred(),
+        val answer: CompletableDeferred<PermissionReply> = CompletableDeferred(),
     )
 
     private data class Questionnaire(
@@ -198,10 +198,47 @@ internal class AcpSession(
         }
     }
 
-    suspend fun requestPermission(request: RequestPermissionRequest, childId: SessionId? = null): RequestPermissionResponse {
+    suspend fun requestPermission(request: RequestPermissionRequest, childId: SessionId? = null): PermissionReply {
+        val fields = request.toolCall.questionFields()
+        val submit = request.options.firstOrNull { it.kind == PermissionOptionKind.ALLOW_ONCE }
+        val reject = request.options.firstOrNull { it.kind == PermissionOptionKind.REJECT_ONCE }
+        if (fields.isEmpty() || submit == null || reject == null) return requestToolPermission(request, childId)
+        val questionnaire = synchronized(lock) {
+            if (!acceptsRequests) return PermissionReply(RequestPermissionOutcome.Cancelled)
+            if (childId == null) {
+                if (status == SessionStatus.Running) promptAccepted = true else backgroundTurn()
+            }
+            val title = if (childId == null) {
+                request.toolCall.title
+            } else {
+                "${children.title(childId.value)}: ${request.toolCall.title}"
+            }
+            val requestId = UUID.randomUUID().toString()
+            Questionnaire(SessionQuestionnaire(requestId, title.orEmpty(), fields), childId).also {
+                questionnaires[requestId] = it
+                publish()
+            }
+        }
+        return try {
+            when (val action = questionnaire.answer.await()) {
+                is ElicitationAction.Accept -> PermissionReply(
+                    RequestPermissionOutcome.Selected(submit.optionId),
+                    action.answerStrings(),
+                )
+                ElicitationAction.Decline -> PermissionReply(RequestPermissionOutcome.Selected(reject.optionId))
+                ElicitationAction.Cancel -> PermissionReply(RequestPermissionOutcome.Cancelled)
+            }
+        } finally {
+            synchronized(lock) {
+                if (questionnaires.remove(questionnaire.request.id) != null) publish()
+            }
+        }
+    }
+
+    private suspend fun requestToolPermission(request: RequestPermissionRequest, childId: SessionId?): PermissionReply {
         val permission = synchronized(lock) {
             if (!acceptsRequests || request.options.isEmpty()) {
-                return RequestPermissionResponse(RequestPermissionOutcome.Cancelled)
+                return PermissionReply(RequestPermissionOutcome.Cancelled)
             }
             val tool = if (childId == null) {
                 if (status == SessionStatus.Running) promptAccepted = true
@@ -234,7 +271,7 @@ internal class AcpSession(
             }
         }
         return try {
-            RequestPermissionResponse(permission.answer.await())
+            permission.answer.await()
         } finally {
             synchronized(lock) {
                 permissions.remove(permission.request.requestId)
@@ -448,7 +485,8 @@ internal class AcpSession(
         if (permission.request.options.none { it.id == event.optionId }) return
         permissions.remove(event.requestId)
         publish()
-        permission.answer.complete(RequestPermissionOutcome.Selected(PermissionOptionId(event.optionId)))
+        val outcome = RequestPermissionOutcome.Selected(PermissionOptionId(event.optionId))
+        permission.answer.complete(PermissionReply(outcome))
     }
 
     private fun answerQuestionnaire(event: SessionEvent.AnswerQuestionnaire) {
@@ -482,7 +520,7 @@ internal class AcpSession(
     private fun clearRequests(includeChildren: Boolean = false) {
         permissions.values.filter { includeChildren || it.childId == null }.forEach {
             permissions.remove(it.request.requestId)
-            it.answer.complete(RequestPermissionOutcome.Cancelled)
+            it.answer.complete(PermissionReply(RequestPermissionOutcome.Cancelled))
         }
         questionnaires.values.filter { includeChildren || it.childId == null }.forEach {
             questionnaires.remove(it.request.id)

@@ -249,7 +249,11 @@ private fun AuroraAnswerText(
         if (panel.answer.skipped) draft = ""
     }
     var focused by remember { mutableStateOf(false) }
-    val hint = if (panel.answer.options.isEmpty()) "Свой ответ…" else "Комментарий…"
+    val hint = when {
+        panel.question.options.isEmpty() -> "Свой ответ…"
+        panel.question.freeText -> "Другое…"
+        else -> "Комментарий…"
+    }
     val shape = RoundedCornerShape(AuroraLayout.SmallRadius)
     val focusVisible = focused && HbFocusIndication.keyboardNavigation
     val style = auroraMessageStyle()
