@@ -53,7 +53,7 @@ internal class ChatAttachmentDataSourceImpl(
     override suspend fun reference(location: AttachmentLocation): String = withContext(ioDispatcher) {
         when (location) {
             is AttachmentLocation.Original -> {
-                val path = runCatching { Path.of(location.reference) }
+                val path = runCatching { pathOf(location.reference) }
                     .onFailure { failure ->
                         System.err.println("heartbeat.aistudio: некорректный путь вложения «${location.reference}»: ${failure.message}")
                     }
@@ -91,10 +91,13 @@ internal class ChatAttachmentDataSourceImpl(
     }
 
     private fun attachmentPath(reference: String): Path {
-        val path = if (reference.startsWith("file:", ignoreCase = true)) Path.of(URI(reference)) else Path.of(reference)
+        val path = pathOf(reference)
         require(path.isAbsolute && Files.isRegularFile(path))
         return path.normalize()
     }
+
+    private fun pathOf(reference: String): Path =
+        if (reference.startsWith("file:", ignoreCase = true)) Path.of(URI(reference)) else Path.of(reference)
 
     @Throwable(Exception::class, CancellationException::class)
     override suspend fun imageThumbnail(bytes: ByteArray, format: ChatImage, longestSide: Int): ByteArray =

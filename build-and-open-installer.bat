@@ -28,10 +28,23 @@ powershell.exe -NoLogo -NoProfile -Command ^
     "if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE };" ^
     "$packageDir = 'platform\desktop\build\compose\binaries\main\innosetup';" ^
     "$installers = @(Get-ChildItem -LiteralPath $packageDir -Filter 'Heartbeat-Lab-*-setup.exe' -File | Where-Object { $_.LastWriteTimeUtc -ge $startedAt });" ^
+    "function Write-InstallerLink([string]$Label, [string]$Uri) { $esc = [char]27; Write-Host ($Label + $esc + ']8;;' + $Uri + $esc + '\' + $Uri + $esc + ']8;;' + $esc + '\') };" ^
     "if ($installers.Count -ne 1) { throw ('Expected one installer from this build in ' + $packageDir) };" ^
-    "Write-Host ('Opening installer: ' + $installers[0].FullName);" ^
-    "Start-Process -FilePath $installers[0].FullName"
+    "$installer = (Get-Item -LiteralPath $installers[0].FullName).FullName;" ^
+    "$folderUri = ([Uri]((Split-Path -Parent $installer) + [IO.Path]::DirectorySeparatorChar)).AbsoluteUri;" ^
+    "$installerUri = ([Uri]$installer).AbsoluteUri;" ^
+    "Write-Host '';" ^
+    "Write-InstallerLink '1) Installer folder: ' $folderUri;" ^
+    "Write-InstallerLink '2) Installer: ' $installerUri;" ^
+    "Write-Host 'Ctrl+Click a link to open the folder or run the installer.'"
 
 set "result=%ERRORLEVEL%"
 popd
+if not "%result%"=="0" (
+    echo.
+    echo Installer build failed with exit code %result%.
+)
+echo.
+echo Press any key to close this window . . .
+pause >nul
 exit /b %result%
