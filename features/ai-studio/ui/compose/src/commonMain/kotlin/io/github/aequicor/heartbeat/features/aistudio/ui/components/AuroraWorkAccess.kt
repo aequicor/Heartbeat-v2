@@ -1,5 +1,9 @@
 package io.github.aequicor.heartbeat.features.aistudio.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
@@ -12,6 +16,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -60,15 +65,20 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.offset
 import io.github.aequicor.heartbeat.designsystem.components.HbAuroraOutline
+import io.github.aequicor.heartbeat.designsystem.foundation.HbMotionPreference
+import io.github.aequicor.heartbeat.designsystem.foundation.HbMotions
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as AuroraColors
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as AuroraLayout
+import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioAction
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.Reply
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ReplyStatus
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.WorkEventKind
 import kotlinx.coroutines.CoroutineScope
 
 internal class AuroraWorkAccess(startedLive: Boolean) {
@@ -134,7 +144,6 @@ internal fun AuroraReplyWork(
     reflow: AuroraHistoryReflow?,
     finalResize: Boolean,
     onResizeEnd: () -> Unit,
-    expandedThinking: Boolean,
     work: @Composable () -> Unit,
 ) {
     val finished = reply.status != ReplyStatus.Working
@@ -142,19 +151,41 @@ internal fun AuroraReplyWork(
     val settled = !finalResize && focus.displayedHistoryHeight == 0
     if (finished && !hasWork && settled) return
     val scope = rememberCoroutineScope()
-    val streaming = expandedThinking && reflow?.ownsWorkResize(reply.id) != true
-    val resize = auroraWorkHeightMotion(focus, finalResize, onResizeEnd, streaming) { height, target ->
-        reflow?.workResized(reply.id, height, target, scope)
-    }
-    Column(Modifier.trackReplyArrivalBlock().then(resize)) {
-        if (finished && hasWork && touch) {
-            AuroraWorkHeader(reply.steps.size, expanded, onToggle, Modifier.focusRequester(focus.requester))
+    val resize = auroraWorkHeightMotion(focus, finalResize, onResizeEnd) { height, target ->
+        if (reflow?.ownsWorkResize(reply.id) == true) {
+            reflow.workResized(reply.id, height, target, scope)
+        } else {
+            // Compensate scroll in the animator frame (pre-measure) so growth does not show a
+            // one-frame jump while reading the start/middle of the reply.
+            reflow?.preCompensateWorkGrowth(reply.id, height - focus.historyHeight.displayed, scope)
         }
-        if (!finished || hasWork && expanded) {
-            work()
-            if (finished) {
-                Box(Modifier.fillMaxWidth().height(AuroraLayout.Stroke).background(AuroraColors.MessageDivider))
-            }
+    }
+    // AnimatedVisibility does not propagate the panel's intrinsic width, so the reply would
+    // collapse while thinking streams. Pin a readable min width on the work column itself.
+    val hasThinking = reply.steps.any { step -> step.events.any { it.kind == WorkEventKind.Thinking } }
+    val minWidth = if (hasThinking) ExpandedThinkingMinWidth * HbTheme.textScale else 0.dp
+    Column(Modifier.trackReplyArrivalBlock().then(resize).widthIn(min = minWidth)) {
+        if (finished && hasWork && touch) {
+            AuroraWorkHeader(
+                reply.steps.size, expanded, onToggle,
+                Modifier.focusRequester(focus.requester).auroraFadeInOnEntry(true),
+            )
+        }
+        val showWork = !finished || hasWork && expanded
+        val workContent: @Composable () -> Unit = { work() }
+        if (HbTheme.motion != HbMotionPreference.Reduced) {
+            // Fade the timeline out on collapse/completion instead of an instant unmount.
+            AnimatedVisibility(
+                visible = showWork,
+                enter = EnterTransition.None,
+                exit = fadeOut(tween(HbMotions.Default.ordinaryTransitionMs)),
+            ) { workContent() }
+        } else if (showWork) {
+            workContent()
+        }
+        // Divider between the work line and the final answer, present even when work collapses.
+        if (finished && hasWork) {
+            Box(Modifier.fillMaxWidth().height(AuroraLayout.Stroke).background(AuroraColors.MessageDivider))
         }
     }
 }

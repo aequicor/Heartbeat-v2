@@ -128,6 +128,7 @@ internal class AcpSession(
                 is SessionEvent.SendPrompt -> sendPrompt(event)
                 SessionEvent.Cancel -> cancel()
                 is SessionEvent.AnswerPermission -> answerPermission(event)
+                is SessionEvent.CancelPermission -> cancelPermission(event)
                 is SessionEvent.AnswerQuestionnaire -> answerQuestionnaire(event)
                 SessionEvent.LoadPreviousPartition, SessionEvent.LoadNextPartition -> Unit
             }
@@ -208,13 +209,10 @@ internal class AcpSession(
             if (childId == null) {
                 if (status == SessionStatus.Running) promptAccepted = true else backgroundTurn()
             }
-            val title = if (childId == null) {
-                request.toolCall.title
-            } else {
-                "${children.title(childId.value)}: ${request.toolCall.title}"
-            }
+            // Тултитл ask_user_question («Ask user 2 questions») — служебная строка движка; вопросы говорят сами за себя.
+            val title = childId?.let { children.title(it.value) }.orEmpty()
             val requestId = UUID.randomUUID().toString()
-            Questionnaire(SessionQuestionnaire(requestId, title.orEmpty(), fields), childId).also {
+            Questionnaire(SessionQuestionnaire(requestId, title, fields), childId).also {
                 questionnaires[requestId] = it
                 publish()
             }
@@ -487,6 +485,12 @@ internal class AcpSession(
         publish()
         val outcome = RequestPermissionOutcome.Selected(PermissionOptionId(event.optionId))
         permission.answer.complete(PermissionReply(outcome))
+    }
+
+    private fun cancelPermission(event: SessionEvent.CancelPermission) {
+        val permission = permissions.remove(event.requestId) ?: return
+        publish()
+        permission.answer.complete(PermissionReply(RequestPermissionOutcome.Cancelled))
     }
 
     private fun answerQuestionnaire(event: SessionEvent.AnswerQuestionnaire) {

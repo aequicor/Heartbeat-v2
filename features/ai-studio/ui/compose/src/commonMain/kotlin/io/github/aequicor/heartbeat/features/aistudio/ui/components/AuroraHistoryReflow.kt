@@ -53,9 +53,15 @@ internal class AuroraHistoryReflow(
     val viewportHeight: Dp get() = currentViewportHeight()
     private var reservedTail by mutableFloatStateOf(0f)
     private var anchored: AnchoredResize? = null
+    private val preCompensated = mutableSetOf<String>()
     private var openingAnchor = restoredAnchor?.takeIf { it.offset > 0 && it.messageId != null }
     private var incomingAnswerPlaced by mutableStateOf(false)
     private val shortHistoryClearances = mutableStateMapOf<String, State<Int>>()
+
+    init {
+        // A jump back to the tail must not leave dead reserved space below the newest reply.
+        tail.onReturnToTail = { reservedTail = 0f }
+    }
 
     // A top-aligned list that fits its viewport has no scroll offset to absorb the new clearance.
     val shortHistoryTopShift: Int get() = shortHistoryClearances.values.sumOf { it.value }
@@ -79,8 +85,10 @@ internal class AuroraHistoryReflow(
         }
         val toTail = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == 0 }
             ?.let { (-it.offset).coerceAtLeast(0) } ?: historyHeight
+        val anchorKey = list.layoutInfo.visibleItemsInfo
+            .firstOrNull { it.index == list.firstVisibleItemIndex }?.key
         val anchor = AnchoredResize(
-            id, historyHeight, answerHeight, reservedTail, list.firstVisibleItemIndex,
+            id, historyHeight, answerHeight, reservedTail, list.firstVisibleItemIndex, anchorKey,
             list.firstVisibleItemScrollOffset, toTail, tail.inputGeneration,
         )
         anchored = anchor
@@ -117,8 +125,10 @@ internal class AuroraHistoryReflow(
         }
         reservedTail = anchor.tail + tailChange
         val offset = anchor.offset + growth + tailChange.roundToInt()
+        // live→history completion shifts older indices (prepend 1→0); re-resolve by key.
+        val index = list.layoutInfo.visibleItemsInfo.firstOrNull { it.key == anchor.key }?.index ?: anchor.index
         if (offset != anchor.appliedOffset && !list.isScrollInProgress) {
-            list.requestScrollToItem(anchor.index, offset)
+            list.requestScrollToItem(index, offset)
             anchor.appliedOffset = offset
         }
     }
@@ -143,7 +153,20 @@ internal class AuroraHistoryReflow(
         id: String, delta: Int, before: AuroraTailFollow.BeforeResize, scope: CoroutineScope, selected: Boolean,
     ) {
         if (delta == 0 || ownsWorkResize(id)) return
+        // Already compensated pre-measure by the work height animator this frame.
+        if (preCompensated.remove(id)) return
         tail.resized(id, delta, before, scope, selected)
+    }
+
+    /**
+     * Compensates streaming work growth from the animator frame, before the list measures, so the
+     * reading position does not jump for a frame. The matching post-measure [streamingReplyResized]
+     * delta is suppressed via [preCompensated].
+     */
+    fun preCompensateWorkGrowth(id: String, delta: Int, scope: CoroutineScope) {
+        if (delta == 0 || ownsWorkResize(id)) return
+        preCompensated += id
+        tail.resized(id, delta, tail.beforeResize(), scope, selected = false)
     }
 
     override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
@@ -165,6 +188,7 @@ internal class AuroraHistoryReflow(
         var answer: Int,
         val tail: Float,
         val index: Int,
+        val key: Any?,
         val offset: Int,
         val toTail: Int,
         val input: Int,
@@ -250,19 +274,22 @@ internal fun auroraMeasuredHeightMotion(
     val resize by rememberUpdatedState(onFrame)
     val finish by rememberUpdatedState(onResizeEnd)
     val immediate by rememberUpdatedState(streaming)
+    // Latch the spec per resize episode: a mid-flight duration change (finalResize flipping
+    // off one frame after completion) must not restart the tween and reset its velocity.
+    val episodeDuration by rememberUpdatedState(duration)
     val measure = remember(height) {
         AnimatedHeightElement(height, { immediate }) { shown -> resize(shown, shown) }
     }
     val end = measure.target
     if (end >= 0) {
-        LaunchedEffect(end, animated, duration, streaming) {
+        LaunchedEffect(end, animated, streaming) {
             if (streaming) {
                 measure.setFrame(-1)
                 return@LaunchedEffect
             }
             val start = height.displayed
             if (animated && start != end) {
-                Animatable(start, Int.VectorConverter).animateTo(end, tween(duration)) {
+                Animatable(start, Int.VectorConverter).animateTo(end, tween(episodeDuration)) {
                     measure.setFrame(value)
                     resize(value, end)
                 }

@@ -16,7 +16,10 @@ internal class AuroraTailFollow(private val list: LazyListState) {
         private set
     var inputGeneration = 0
         private set
+    /** Lets the reflow drop its reserved bottom inset in the same pre-measure window as the re-pin. */
+    var onReturnToTail: () -> Unit = {}
     private var correcting = false
+    private var latestResize: BeforeResize? = null
     private var newestId: String? = null
     private var incomingReplyId by mutableStateOf<String?>(null)
     private var incomingReplyHeight = 0
@@ -34,6 +37,7 @@ internal class AuroraTailFollow(private val list: LazyListState) {
 
     fun resized(id: String, delta: Int, before: BeforeResize, scope: CoroutineScope, selected: Boolean) {
         if (before.input != inputGeneration || id == replyStart) return
+        latestResize = before
         if (before.following && !selected) correcting = true
         val reading = (!before.following || selected) && before.key == id
         val offset = before.offset + delta
@@ -41,7 +45,11 @@ internal class AuroraTailFollow(private val list: LazyListState) {
         // Child onSizeChanged runs inside the parent's measure. Reapply an unconsumed absolute
         // request after it commits; finalization may not otherwise schedule another measure.
         scope.launch {
-            if (before.input == inputGeneration && id != replyStart) completeResize(id, delta, before, selected)
+            // Only the newest resize may reapply. A stale launch would teleport the viewport
+            // back to its frame's offset and the next one would bounce it forward again.
+            if (before.input == inputGeneration && id != replyStart && latestResize === before) {
+                completeResize(id, delta, before, selected)
+            }
         }
     }
 
@@ -153,6 +161,7 @@ internal class AuroraTailFollow(private val list: LazyListState) {
         replyStart = null
         following = true
         correcting = list.canScrollBackward
+        onReturnToTail()
         list.requestScrollToItem(0)
     }
 

@@ -69,8 +69,10 @@ internal class AnimatedHeightElement(
             val work = measurable.measure(constraints)
             val previous = measured
             measured = work.height
-            if (previous >= 0 && measured != previous) owner.target = measured
             val immediate = owner.immediate()
+            // Immediate (streaming) resizes must not publish a target: that would recompose the
+            // motion scope and restart its coroutine on every token for nothing.
+            if (previous >= 0 && measured != previous && !immediate) owner.target = measured
             val displayed = constraints.constrainHeight(when {
                 immediate || owner.target < 0 -> measured
                 owner.frame >= 0 -> owner.frame

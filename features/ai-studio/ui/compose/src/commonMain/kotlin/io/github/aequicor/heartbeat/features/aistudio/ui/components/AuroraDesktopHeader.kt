@@ -109,16 +109,16 @@ internal fun AuroraDesktopHeader(
                         chat, state.filesVisible, onAction, titleFocus,
                         onReady = { onTitleReady(titleFocus) }, modifier = Modifier.weight(1f, fill = false),
                     )
-                }
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(AuroraLayout.Space),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
                     if (hasSubagents) {
                         AuroraSubagents(
                             subagents, onAction, onFocusChange = { subagentsFocused = it }, compact = compact,
                         )
                     }
+                }
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(AuroraLayout.Space),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     if (!compact) HeaderAccessControl(state, chat, onAction)
                 }
             }
@@ -305,8 +305,11 @@ private fun AuroraSubagents(
     onFocusChange: (Boolean) -> Unit,
     compact: Boolean,
 ) {
-    val label = "Субагенты · ${agents.size}"
-    val actions = agents.map { HbMenuAction(it.title, { onAction(it.open) }) }
+    val running = agents.count { it.running }
+    val label = if (running > 0) "Субагенты · $running в работе" else "Субагенты · ${agents.size}"
+    val actions = agents.map { agent ->
+        HbMenuAction(if (agent.running) "${agent.title} · в работе" else agent.title, { onAction(agent.open) })
+    }
     HbWindowClientArea { clientArea ->
         AuroraHeaderMenu(actions, clientArea, alignEnd = true) { trigger, open ->
             AuroraHeaderButton(

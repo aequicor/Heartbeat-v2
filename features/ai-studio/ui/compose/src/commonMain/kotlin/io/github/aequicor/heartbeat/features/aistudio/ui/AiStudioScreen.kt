@@ -127,7 +127,6 @@ internal fun AiStudioScreen(
                         .auroraSidebarSurface(captionCut, caption.height)
                         .padding(horizontal = AuroraLayout.Space)
                         .padding(top = AuroraLayout.NavigationBrandTop),
-                    brandStartInset = captionCut,
                 )
                 AuroraPaneSplitter(
                     label = stringResource(Res.string.resize_projects_sessions_pane),

@@ -108,9 +108,10 @@ public data class AiStudioScreenState(
     public val visibleSubagents: List<Subagent>
         get() {
             if (sessionBootstrap != null) return emptyList()
-            val protocol = protocolSubagents.map { (id, child) -> Subagent(id, child.title, protocol = true) }
-            if (chat?.configuration != null) return subagents + protocol
-            return subagents + protocol + (sequenceOf(live) + messages.asSequence().filterIsInstance<Reply>())
+            val protocol = protocolSubagents.map { (id, child) ->
+                Subagent(id, child.title, protocol = true, running = child.status == StepStatus.Current)
+            }
+            val launches = (sequenceOf(live) + messages.asSequence().filterIsInstance<Reply>())
                 .filterNotNull().distinctBy(Reply::id)
                 .flatMap { reply ->
                     reply.steps.asSequence().flatMap { step ->
@@ -118,10 +119,14 @@ public data class AiStudioScreenState(
                             val target = AuroraReferenceSelection(
                                 reply.id, AuroraReferenceSelection.Kind.ToolCall, step.id, event.id,
                             )
-                            Subagent("${reply.id}/${event.id}", event.subagentTitle(), target)
+                            Subagent("${reply.id}/${event.id}", event.subagentTitle(), target,
+                                running = event.status == StepStatus.Current)
                         }
                     }
                 }.toList()
+            // Engines that announce child sessions cover every launch they report, so the
+            // protocol view replaces the tool-call scan instead of duplicating it.
+            return subagents + if (protocol.isNotEmpty()) protocol else launches
         }
 
     public fun agentSettingsFor(chatId: String): AgentSettings? {
@@ -139,7 +144,11 @@ public data class AiStudioScreenState(
     public fun agentControlsBusy(chatId: String): Boolean =
         (sessionBootstrap?.id == chatId && (sessionBootstrap.picker.securityModeBusy || sessionBootstrap.picker.step != null)) ||
             chatId in applyingSecurityModeFor || isChangingAgentSetting(chatId) ||
-            (chat?.id == chatId && (chatEnginePicker?.loading == true || activity != Activity.Idle))
+            // The bootstrap workspace substitutes state.chat with the draft chat, but activity and
+            // chatEnginePicker still belong to the previously opened session; a running previous
+            // chat must not disable the new session's engine/model pickers.
+            (chat?.id == chatId && sessionBootstrap?.id != chatId &&
+                (chatEnginePicker?.loading == true || activity != Activity.Idle))
 
     public fun isPromptBlockedBySecurityMode(chat: Chat): Boolean {
         val settings = agentSettingsFor(chat.id)
@@ -427,6 +436,7 @@ public data class AiStudioScreenState(
         val title: String,
         val work: AuroraReferenceSelection? = null,
         val protocol: Boolean = false,
+        val running: Boolean = false,
     ) {
 
         public constructor(chatId: String, title: String) : this(chatId, title, null)
@@ -799,7 +809,6 @@ public data class AiStudioScreenState(
             val timed: Boolean = false,
             val frozen: Boolean = false,
             val message: String? = null,
-            val canDecline: Boolean = false,
         ) : Request {
             public val question: Question get() = questions[index]
             public val answer: Answer get() = answers[question.id] ?: Answer()

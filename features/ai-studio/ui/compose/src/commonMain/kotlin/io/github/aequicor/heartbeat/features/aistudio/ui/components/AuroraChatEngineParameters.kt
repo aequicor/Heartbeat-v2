@@ -185,6 +185,7 @@ private fun ChatEnginePickerState.menuSubtitle(step: Step): String? = when (step
     Step.Reasoning -> listOfNotNull(engine?.name, model?.name).joinToString(" · ")
 }
 
+@Composable
 private fun engineMenuWidth(
     state: ChatEnginePickerState,
     step: Step,

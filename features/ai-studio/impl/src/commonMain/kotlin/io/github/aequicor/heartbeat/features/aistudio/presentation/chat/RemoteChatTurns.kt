@@ -186,10 +186,12 @@ internal class RemoteChatTurns(
         if (isStopping(chatId)) return
         val pending = permission(chatId)?.takeIf { it.id == requestId } ?: return
         val answer = pending.options.firstOrNull { it.kind == if (allow) "allow_once" else "reject_once" }
+            ?: pending.options.firstOrNull { !allow && it.kind.startsWith("reject") }
         withContext(defaultDispatcher) {
             when {
                 answer != null -> turns.answerPermission(chatId, requestId, answer.id)
-                !allow -> turns.cancel(chatId)
+                // Blocking one call must not abort the turn: reject just this permission.
+                !allow -> turns.cancelPermission(chatId, requestId)
                 else -> Unit
             }
         }
@@ -238,9 +240,6 @@ internal class RemoteChatTurns(
                     values[field.id] = value
                 }
                 deliverQuestionnaire(chatId, panel, QuestionnaireAnswer.Accept(values))
-            }
-            is AiStudioAction.DeclineQuestionnaire -> if (panel.id == action.requestId) {
-                deliverQuestionnaire(chatId, panel, QuestionnaireAnswer.Decline)
             }
             else -> Unit
         }

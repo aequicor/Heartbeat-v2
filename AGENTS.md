@@ -739,6 +739,7 @@ internal fun AccountScreen(component: AccountComponent) {
 | Определяешь, где экран Compose хранит состояние, собирает Flow или запускает эффект | [compose-state-and-effects](.agents/skills/compose-state-and-effects/SKILL.md) |
 | Меняешь переход фокуса или обработку клавиш в desktop-интерфейсе | [compose-focus-navigation](.agents/skills/compose-focus-navigation/SKILL.md) |
 | Пишешь UI-тест Compose или проверяешь скриншотный эталон | [compose-ui-testing-patterns](.agents/skills/compose-ui-testing-patterns/SKILL.md) |
+| Проверяешь внешний вид или плавность анимации: golden-кадры, покадровые замеры, регрессии UI | [visual-verification](.agents/skills/visual-verification/SKILL.md) для выбора доказательства и запуска проверок. |
 | Разбираешь лишние рекомпозиции или нестабильные параметры Compose | [compose-performance](.agents/skills/compose-performance/SKILL.md) |
 | Вызываешь нативный API из Kotlin или экспортируешь Kotlin API для Swift, Objective-C или C | [kotlin-native-interop](.agents/skills/kotlin-native-interop/SKILL.md) |
 | Диагностируешь медленную компиляцию Kotlin/Native или линковку фреймворка для iOS | [kotlin-tooling-native-build-performance](.agents/skills/kotlin-tooling-native-build-performance/SKILL.md) |

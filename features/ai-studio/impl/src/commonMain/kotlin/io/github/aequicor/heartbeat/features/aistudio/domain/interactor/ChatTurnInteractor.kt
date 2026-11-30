@@ -72,6 +72,10 @@ internal interface ChatTurnInteractor {
     @Throwable(CancellationException::class)
     suspend fun answerPermission(sessionId: String, requestId: String, optionId: String): Result<Unit>
 
+    /** Rejects a single pending permission without cancelling the turn (agent keeps working). */
+    @Throwable(CancellationException::class)
+    suspend fun cancelPermission(sessionId: String, requestId: String): Result<Unit>
+
     @Throwable(CancellationException::class)
     suspend fun answerQuestionnaire(sessionId: String, requestId: String, answer: QuestionnaireAnswer): Result<Unit>
 }

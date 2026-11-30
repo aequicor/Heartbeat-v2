@@ -77,7 +77,6 @@ import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudio
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.Reply
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ReplyStatus
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.User
-import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.WorkEventKind
 import kotlinx.coroutines.flow.StateFlow
 
 @Composable
@@ -223,14 +222,13 @@ private fun AuroraReplyArrival(
         }
         drawContent()
     }.then(modifier)
-    val revealing = if (progress != null) {
-        remember(progress) { derivedStateOf { progress.value < 1f } }.value
-    } else false
-    val origin = if (revealing) remember(message.id) { mutableFloatStateOf(0f) } else null
-    val rowBottom = if (revealing) remember(message.id) { mutableFloatStateOf(0f) } else null
+    // Create the arrival trackers unconditionally; the progress gate lives in the draw-phase
+    // `front` lambda so the 960 ms sweep does not recompose the message subtree every frame.
+    val origin = if (progress != null) remember(message.id) { mutableFloatStateOf(0f) } else null
+    val rowBottom = if (progress != null) remember(message.id) { mutableFloatStateOf(0f) } else null
     val front = if (origin != null && rowBottom != null && progress != null) remember(message.id, tail, readingBottom) {
         {
-            if (!tail.revealsReply(message.id)) Float.POSITIVE_INFINITY
+            if (progress.value >= 1f || !tail.revealsReply(message.id)) Float.POSITIVE_INFINITY
             else {
                 val visibleHeight = (minOf(readingBottom.value, rowBottom.floatValue) - origin.floatValue)
                     .coerceAtLeast(0f)
@@ -632,7 +630,10 @@ private fun AuroraAgentMessageBody(
 ) {
     val finished = reply.status != ReplyStatus.Working
     val finalResize = finished && focus.continuedFromStream
-    val tracksHeight = liveText != null || finalResize || reply.historyContent?.plain == false
+    // While the turn runs, a tail message with work above is an interim result inside the work
+    // line, not the final answer; do not stream it into the answer bubble until stopReason.
+    val answerLive = liveText.takeUnless { !finished && (reply.steps.isNotEmpty() || reply.interim != null) }
+    val tracksHeight = answerLive != null || finalResize || reply.historyContent?.plain == false
     val reveal = rememberArchiveReveal(reply, reflow, archive = false)
     val surface = Modifier.auroraReplySurfaceArrival(touch)
         .then(modifier)
@@ -640,16 +641,13 @@ private fun AuroraAgentMessageBody(
     val scope = rememberCoroutineScope()
     val onResizeEnd = { if (finalResize) focus.finishStreamResize() }
     val applyingDisclosure = reflow != null && focus.isApplyingEventDisclosure(expandedEvents, reflow.tail.inputGeneration)
-    val expandedThinking = !finished && !applyingDisclosure && reply.steps.any { step ->
-        step.events.any { it.kind == WorkEventKind.Thinking && "${reply.id}/${step.id}/${it.id}" in expandedEvents }
-    }
     AuroraReplyLayout(
         history = {
-            AuroraReplyWork(reply, expanded, touch, onToggle, focus, reflow, finalResize, onResizeEnd, expandedThinking, work)
+            AuroraReplyWork(reply, expanded, touch, onToggle, focus, reflow, finalResize, onResizeEnd, work)
         },
         answer = {
             AuroraReplyAnswer(
-                reply, touch, onAction, liveText, selection, finalResize, onResizeEnd,
+                reply, touch, onAction, answerLive, selection, finalResize, onResizeEnd,
                 viewportHeight = reflow?.viewportHeight ?: Dp.Hairline,
                 archiveReveal = reveal,
                 keepStartDuringResize = reflow?.tail?.keepsReplyStart(reply.id) == true,

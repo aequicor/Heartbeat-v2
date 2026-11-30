@@ -1,5 +1,7 @@
 package io.github.aequicor.heartbeat.features.aistudio.ui.components
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
@@ -27,9 +29,11 @@ import io.github.aequicor.heartbeat.designsystem.components.HbIcon
 import io.github.aequicor.heartbeat.designsystem.components.HbMenuAction
 import io.github.aequicor.heartbeat.designsystem.components.HbProgress
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
+import io.github.aequicor.heartbeat.designsystem.foundation.HbMotionPreference
 import io.github.aequicor.heartbeat.designsystem.foundation.HbMotions
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as AuroraColors
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as AuroraLayout
+import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioAction
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.File
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.Res
@@ -117,7 +121,9 @@ internal fun AuroraAttachButton(
 internal fun AuroraSendControl(working: Boolean, enabled: Boolean, touch: Boolean, editing: Boolean = false, onClick: () -> Unit) {
     val prominent = working || enabled
     val label = if (working) "Остановить работу" else if (editing) "Применить изменения" else "Отправить сообщение"
-    val face = auroraSendFace(working, enabled, touch)
+    val targetFace = auroraSendFace(working, enabled, touch)
+    val animatedFace by animateColorAsState(targetFace, tween(HbMotions.Default.smallStateChangeMs), label = "Send face")
+    val face = if (HbTheme.motion == HbMotionPreference.Reduced) targetFace else animatedFace
     val size = if (touch) AuroraLayout.SendCircle else AuroraLayout.DesktopTarget
     val glyphColor = when {
         !touch -> AuroraColors.DesktopOnPrimaryAction

@@ -157,7 +157,6 @@ public sealed interface AiStudioAction {
     public data class MoveQuestion(val requestId: String, val offset: Int) : AiStudioAction
     public data class SkipQuestion(val requestId: String) : AiStudioAction
     public data class SubmitAnswers(val requestId: String) : AiStudioAction
-    public data class DeclineQuestionnaire(val requestId: String) : AiStudioAction
     public data class AnswerPermission(val requestId: String, val allow: Boolean, val chatId: String? = null) : AiStudioAction
     public data class AttachCatalogFile(val draftId: String, val id: String) : AiStudioAction
 

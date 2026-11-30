@@ -212,6 +212,13 @@ internal class ChatTurnInteractorImpl(
     }.rethrowCancellation()
 
     @Throwable(CancellationException::class)
+    override suspend fun cancelPermission(sessionId: String, requestId: String): Result<Unit> = runCatching {
+        val engines = lock.withLock { listOfNotNull(active[sessionId]?.engine, background[sessionId]).distinct() }
+        engines.forEach { it.cancelPermission(requestId) }
+        Unit
+    }.rethrowCancellation()
+
+    @Throwable(CancellationException::class)
     override suspend fun answerQuestionnaire(
         sessionId: String,
         requestId: String,

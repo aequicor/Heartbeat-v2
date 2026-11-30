@@ -1,8 +1,11 @@
 package io.github.aequicor.heartbeat.features.aistudio.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -12,11 +15,11 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -109,15 +112,18 @@ internal fun AuroraWorkEvent(
     val thinking = event.kind == WorkEventKind.Thinking
     val transition = rememberThinkingHeaderTransition(thinking, expanded)
     val motion = transition?.takeIf { it.isActive(expanded) }
-    val target = if (touch || thinking) {
+    // Thinking is a tool call row: same desktop target and insets as every other event.
+    val target = if (touch) {
         AuroraLayout.WorkEventTarget
     } else {
         AuroraLayout.DesktopTarget
     }
     var headerHeight by remember { mutableIntStateOf(with(density) { target.roundToPx() }) }
-    val inset = if (!touch && thinking) AuroraLayout.SmallGap else AuroraLayout.ControlGap
+    // Desktop rows hug their content; the 8dp rhythm comes from the inter-row gap, not padding.
+    val inset = if (touch) AuroraLayout.ControlGap else Dp.Hairline
     val titleLine = HbTypography.Label.lineHeight
-    val titleInset = if (thinking) with(density) { maxOf(inset, (target - titleLine.toDp()) / 2) } else inset
+    // Thinking hugs its content like any tool row: no extra centering inset / bottom space.
+    val titleInset = inset
     val titleCenter = with(density) { titleInset.roundToPx() + (titleLine.toPx() / 2f) }
     val marker = Modifier.timelineMarker(
         event.status, axis, Dp.Hairline, before = connectedAbove, after = connectedBelow, touch, event = true,
@@ -149,28 +155,30 @@ internal fun AuroraWorkEvent(
             AuroraReferenceRegion(reference?.takeUnless { thinking }, event.summary, objectSelectable = true) {
                 AuroraWorkEventHeader(
                     event, expanded, current, touch, motion, titleInset, titleCenter, ready, onClick,
-                    admission.then(arrival).zIndex(1f).heightIn(min = target).onSizeChanged {
-                        headerHeight = it.height
-                        transition?.recordHeight(expanded, it.height)
-                    },
+                    admission.then(arrival).zIndex(1f)
+                        .then(if (touch) Modifier.heightIn(min = target) else Modifier)
+                        .onSizeChanged {
+                            headerHeight = it.height
+                            transition?.recordHeight(expanded, it.height)
+                        },
                 )
             }
         }
         if (reveal) AuroraWorkReveal(animateInitial = entrance != null, ready = ready, content = header)
         else header()
-        if (expanded) {
-            // The work timeline already animates height and keeps the active row anchored during reflow.
-            val fade = if (motion == null) Modifier.auroraFadeInOnEntry(!wasExpanded) else Modifier.graphicsLayer {
-                alpha = motion.detailsOpacity()
-                translationY = motion.heightOffset(expanded = true)
-            }
-            // Thinking prose wraps within the card, so let the open panel contribute a readable intrinsic width.
-            val panelWidth = if (thinking) Modifier.widthIn(min = ExpandedThinkingMinWidth * HbTheme.textScale) else Modifier
-            val panel = if (touch) fade.then(panelWidth) else fade.padding(end = AuroraLayout.Space)
-                .then(panelWidth).clip(shape).background(AuroraColors.WorkAccess)
-            val body: @Composable () -> Unit = {
-                AuroraWorkDetailsBody(event, touch, panel, reference, fileContent)
-            }
+        val fade = if (motion == null) Modifier.auroraFadeInOnEntry(!wasExpanded) else Modifier.graphicsLayer {
+            alpha = motion.detailsOpacity()
+            translationY = motion.heightOffset(expanded = true)
+        }
+        // The open panel fills the message area but never collapses below a readable width
+        // (a narrow column would wrap thinking prose one word per line).
+        val panelSize = Modifier.fillMaxWidth().widthIn(min = ExpandedThinkingMinWidth * HbTheme.textScale)
+        val panel = if (touch) fade.then(panelSize) else fade.then(panelSize).padding(end = AuroraLayout.Space)
+            .clip(shape).background(AuroraColors.WorkAccess)
+        val body: @Composable () -> Unit = {
+            AuroraWorkDetailsBody(event, touch, panel, reference, fileContent)
+        }
+        val revealedBody: @Composable () -> Unit = {
             if (reveal) {
                 AuroraWorkReveal(
                     animateInitial = !wasExpanded,
@@ -178,6 +186,16 @@ internal fun AuroraWorkEvent(
                     content = body,
                 )
             } else body()
+        }
+        if (motion == null && HbTheme.motion != HbMotionPreference.Reduced) {
+            // Keep the panel composed through a fade-out so collapse is not an instant unmount.
+            AnimatedVisibility(
+                visible = expanded,
+                enter = EnterTransition.None,
+                exit = fadeOut(tween(HbMotions.Default.ordinaryTransitionMs)),
+            ) { revealedBody() }
+        } else if (expanded) {
+            revealedBody()
         }
     }
 }
@@ -279,12 +297,13 @@ private fun AuroraWorkEventHeader(
             val labels = if (thinking) text.alignBy { titleCenter.toInt() } else text
             AuroraWorkStackedLabels(event, touch, showPreview, transition, labels)
         }
-        AuroraWorkChevron(
-            expanded, if (touch) icon else icon.padding(end = AuroraLayout.Space)
-                .graphicsLayer { alpha = if (showControls) 1f else 0f },
-            tint = if (touch) AuroraColors.Muted else AuroraColors.DesktopInk,
-            expansion = transition?.progress,
-        )
+        if (touch || showControls) {
+            AuroraWorkChevron(
+                expanded, if (touch) icon else icon.padding(end = AuroraLayout.Space),
+                tint = if (touch) AuroraColors.Muted else AuroraColors.DesktopInk,
+                expansion = transition?.progress,
+            )
+        }
     }
 }
 
@@ -354,21 +373,19 @@ private fun AuroraToolLabels(event: WorkEvent, expanded: Boolean, showStatus: Bo
             )
         }
         if (event.detailsFormat == DetailFormat.Diff && status == StepStatus.Done) {
+            AuroraWorkText(event.summary, AuroraWorkRole.Metadata, color = AuroraColors.DesktopWorkMuted, maxLines = 1)
+        }
+        if (showStatus) {
             AuroraWorkText(
-                event.summary, AuroraWorkRole.Metadata, Modifier.padding(end = AuroraLayout.Space),
-                color = AuroraColors.DesktopWorkMuted, maxLines = 1,
+                status.label, AuroraWorkRole.Metadata, Modifier.padding(start = AuroraLayout.Space),
+                color = when (status) {
+                    StepStatus.Done -> AuroraColors.Green
+                    StepStatus.Failed -> AuroraColors.Error
+                    else -> AuroraColors.DesktopWorkMuted
+                },
+                maxLines = 1,
             )
         }
-        AuroraWorkText(
-            status.label, AuroraWorkRole.Metadata,
-            Modifier.graphicsLayer { alpha = if (showStatus) 1f else 0f },
-            color = when (status) {
-                StepStatus.Done -> AuroraColors.Green
-                StepStatus.Failed -> AuroraColors.Error
-                else -> AuroraColors.DesktopWorkMuted
-            },
-            maxLines = 1,
-        )
     }
 }
 
@@ -570,6 +587,8 @@ private fun AuroraWorkCopy(output: String, modifier: Modifier = Modifier) {
     }
 }
 
+internal val ExpandedThinkingMinWidth = 320.dp
+
 private val WorkEvent.shellName: String?
     get() = title?.takeIf { it.lowercase() in ShellToolTitles }
 
@@ -608,5 +627,3 @@ private fun WorkEvent.glyph() = if (isCommand) HbIconGlyph.Terminal else when (k
     WorkEventKind.Search, WorkEventKind.Check -> HbIconGlyph.Search
     WorkEventKind.Thinking -> HbIconGlyph.Thinking
 }
-
-private val ExpandedThinkingMinWidth = 320.dp

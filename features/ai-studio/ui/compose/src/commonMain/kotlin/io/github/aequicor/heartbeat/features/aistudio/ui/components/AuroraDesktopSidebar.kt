@@ -91,13 +91,12 @@ internal fun AuroraDesktopSidebar(
     onAction: (AiStudioAction) -> Unit,
     projectsSessions: ProjectsSessionsComponent,
     modifier: Modifier = Modifier,
-    brandStartInset: Dp = Dp.Hairline,
 ) {
     val list = rememberLazyListState()
     val activeProject = state.navigation.firstOrNull { it.selected }?.project
     val selectedSessionFocus = rememberSelectedSessionFocus(list, state.navigation)
     Column(modifier.fillMaxHeight()) {
-        SidebarHeader(state.chatSearchVisible, state.chatSearch, onAction, brandStartInset)
+        SidebarHeader(state.chatSearchVisible, state.chatSearch, onAction)
         Box(Modifier.weight(1f).fillMaxWidth().padding(top = AuroraLayout.NavigationListGap)) {
             LazyColumn(
                 Modifier.fillMaxHeight().fillMaxWidth(),
@@ -135,10 +134,11 @@ private fun SidebarHeader(
     searchVisible: Boolean,
     query: String,
     onAction: (AiStudioAction) -> Unit,
-    brandStartInset: Dp,
 ) {
     Column(Modifier.fillMaxWidth()) {
-        HbBrandLogo(Modifier.padding(start = brandStartInset))
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            HbBrandLogo()
+        }
         AuroraActionSearchRow(
             actionLabel = stringResource(Res.string.new_session),
             searchLabel = stringResource(Res.string.search_sessions),

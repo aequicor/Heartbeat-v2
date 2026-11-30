@@ -65,18 +65,18 @@ internal fun AuroraRequestNavigation(panel: Request.Questions, touch: Boolean, o
         AuroraRequestNavButton("Пропустить", touch, onClick = skip)
         return
     }
-    Row(Modifier.width(AuroraLayout.RequestPagerWidth), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-            AuroraRequestNavButton("Назад", touch, enabled = panel.index > 0) {
-                onAction(AiStudioAction.MoveQuestion(panel.id, -1))
-            }
+    val canSkip = !panel.question.required
+    val pager = if (canSkip) Modifier.width(AuroraLayout.RequestPagerWidth) else Modifier
+    Row(
+        pager,
+        horizontalArrangement = Arrangement.spacedBy(AuroraLayout.ControlGap, Alignment.End),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        AuroraRequestNavButton("Назад", touch, enabled = panel.index > 0) {
+            onAction(AiStudioAction.MoveQuestion(panel.id, -1))
         }
-        Box(Modifier.width(AuroraLayout.TouchTarget), contentAlignment = Alignment.Center) {
-            AuroraRequestLabel("${panel.index + 1} из ${panel.questions.size}")
-        }
-        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-            if (!panel.question.required) AuroraRequestNavButton("Пропустить", touch, onClick = skip)
-        }
+        AuroraRequestLabel("${panel.index + 1} из ${panel.questions.size}")
+        if (canSkip) AuroraRequestNavButton("Пропустить", touch, onClick = skip)
     }
 }
 
@@ -189,6 +189,10 @@ private fun AuroraChoiceMark(selected: Boolean, radio: Boolean) {
 internal fun AuroraQuestionActions(panel: Request.Questions, touch: Boolean, onAction: (AiStudioAction) -> Unit) {
     val next = if (panel.last) AiStudioAction.SubmitAnswers(panel.id) else AiStudioAction.MoveQuestion(panel.id, 1)
     val label = if (panel.last) "Отправить" else "Далее"
+    // «Отправить» stays active on the last page: skipping there leaves the answer empty and would block the exit.
+    // A question with neither options nor free text cannot be answered, so it must not lock navigation either.
+    val canAnswer = panel.question.options.isNotEmpty() || panel.question.freeText
+    val enabled = panel.last || !canAnswer || panel.answer.answered
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val stacked = maxWidth < AuroraLayout.RequestHorizontalActions || HbTheme.textScale > 1.35f
         FlowRow(
@@ -199,14 +203,8 @@ internal fun AuroraQuestionActions(panel: Request.Questions, touch: Boolean, onA
             if (panel.question.freeText) {
                 AuroraAnswerText(panel, touch, onAction, if (stacked) Modifier.fillMaxWidth() else Modifier.weight(1f))
             }
-            if (panel.canDecline) {
-                AuroraRequestButton(
-                    "Отклонить", { onAction(AiStudioAction.DeclineQuestionnaire(panel.id)) }, touch,
-                    modifier = if (stacked) Modifier.fillMaxWidth() else Modifier,
-                )
-            }
             AuroraRequestButton(
-                label, { onAction(next) }, touch, primary = true, centered = true, compact = !touch,
+                label, { onAction(next) }, touch, primary = true, centered = true, compact = !touch, enabled = enabled,
                 modifier = if (stacked) Modifier.fillMaxWidth() else Modifier.width(AuroraLayout.RequestNextWidth),
             )
         }
@@ -298,10 +296,12 @@ private fun AuroraRequestButton(
     primary: Boolean = false,
     centered: Boolean = false,
     compact: Boolean = false,
+    enabled: Boolean = true,
 ) {
     AuroraControl(
         onClick, modifier.heightIn(min = auroraRequestTarget(touch, compact)), touch = touch, round = false,
-        background = if (primary) AuroraColors.Amber else AuroraColors.RequestField,
+        enabled = enabled,
+        background = if (primary && enabled) AuroraColors.Amber else AuroraColors.RequestField,
         focus = if (primary) AuroraColors.RequestOnAccent else AuroraColors.Amber,
         horizontalPadding = AuroraLayout.ContentInset,
     ) {
@@ -310,7 +310,11 @@ private fun AuroraRequestButton(
             Modifier.weight(1f, fill = centered).padding(vertical = verticalPadding),
             contentAlignment = Alignment.Center,
         ) {
-            val color = if (primary) AuroraColors.RequestOnAccent else AuroraColors.RequestText
+            val color = when {
+                !enabled -> AuroraColors.RequestSecondary.copy(alpha = 0.72f)
+                primary -> AuroraColors.RequestOnAccent
+                else -> AuroraColors.RequestText
+            }
             AuroraRequestLabel(label, color = color)
         }
     }

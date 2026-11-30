@@ -280,7 +280,12 @@ private class ReplyReveal {
             !context.active -> RevealRevision(text, listOf(), final = finalized)
             draft != null -> draft
             previous?.text == text && !completing -> previous
-            reformatted -> RevealRevision(text, listOf(), final = finalized)
+            reformatted -> RevealRevision(
+                text,
+                // A one-time format swap (plain→rich at completion) fades in instead of popping.
+                if (finalized) listOf(RevealRange(0, text.length, currentTime)) else listOf(),
+                final = finalized,
+            )
             previous == null && !context.animateInitial && !composed -> RevealRevision(text, listOf(), final = finalized)
             !context.work && previous != null && !text.startsWith(previous.text) ->
                 RevealRevision(text, listOf(), final = finalized)
@@ -289,7 +294,7 @@ private class ReplyReveal {
                 val ranges = previous?.ranges.orEmpty().filter {
                     !completing && it.end <= start && currentTime - it.time < HbMotions.Default.smallStateChangeMs
                 }
-                val appended = if (start < text.length && (!key.cascade || context.work && text.length - start > MaximumAnimatedCharacters)) {
+                val appended = if (start < text.length && (!key.cascade || text.length - start > MaximumAnimatedCharacters)) {
                     listOf(RevealRange(start, text.length, currentTime))
                 } else revealWords(text, start, currentTime)
                 RevealRevision(text, ranges + appended, appended, final = finalized)

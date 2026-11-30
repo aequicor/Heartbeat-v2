@@ -2,6 +2,12 @@
 
 package io.github.aequicor.heartbeat.features.aistudio.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.text.BasicTextField
@@ -46,6 +52,9 @@ import io.github.aequicor.heartbeat.designsystem.components.HbButton
 import io.github.aequicor.heartbeat.designsystem.components.HbDialog
 import io.github.aequicor.heartbeat.designsystem.components.HbButtonVariant
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
+import io.github.aequicor.heartbeat.designsystem.foundation.HbMotionPreference
+import io.github.aequicor.heartbeat.designsystem.foundation.HbMotions
+import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as AuroraColors
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as AuroraLayout
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioAction
@@ -138,7 +147,11 @@ internal fun AuroraLowerControls(
                 }
             }
         }
-        if (showTail) {
+        AnimatedVisibility(
+            visible = showTail,
+            enter = if (HbTheme.motion == HbMotionPreference.Reduced) EnterTransition.None else fadeIn(tween(HbMotions.Default.smallStateChangeMs)),
+            exit = if (HbTheme.motion == HbMotionPreference.Reduced) ExitTransition.None else fadeOut(tween(HbMotions.Default.smallStateChangeMs)),
+        ) {
             AuroraTailControl(list, touch, onJump = onTail)
         }
         if (state.referenceUnavailable) {

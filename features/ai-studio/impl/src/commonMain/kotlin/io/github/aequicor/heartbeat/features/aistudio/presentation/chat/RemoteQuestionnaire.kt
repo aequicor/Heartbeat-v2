@@ -13,8 +13,7 @@ internal fun ChatQuestionnaire.toPanel(): Request.Questions = Request.Questions(
     id,
     questions = fields.map(Field::toQuestion).ifEmpty { listOf(Question("", message, required = true)) },
     answers = fields.mapNotNull { field -> field.defaultAnswer()?.let { field.id to it } }.toMap(),
-    message = message.takeIf { fields.isNotEmpty() },
-    canDecline = true,
+    message = message.takeIf { it.isNotBlank() && fields.isNotEmpty() },
 )
 
 internal fun Request.Questions.withAnswer(answer: Answer): Request.Questions =

@@ -53,5 +53,8 @@ internal interface ChatEngineConversationDataSource {
 
     fun answerPermission(requestId: String, optionId: String)
 
+    /** Rejects one pending permission (Cancelled outcome) without cancelling the whole turn. */
+    fun cancelPermission(requestId: String)
+
     fun answerQuestionnaire(requestId: String, answer: QuestionnaireAnswer)
 }

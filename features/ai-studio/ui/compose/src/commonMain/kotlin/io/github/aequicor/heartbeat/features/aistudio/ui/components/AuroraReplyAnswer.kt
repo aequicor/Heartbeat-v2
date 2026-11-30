@@ -107,13 +107,16 @@ internal fun AuroraReplyAnswer(
     val showAnswer = reply.status != ReplyStatus.Working || liveText != null || hasAnswer
     // Use the placed archive body as the starting size for subsequent resize animations.
     val opening = archiveReveal?.takeUnless { it.isPlaced }
-    val immediate = opening != null || liveText != null || finalResize || keepStartDuringResize
+    // finalResize animates (in sync with the work collapse) instead of snapping the answer height.
+    val immediate = opening != null || liveText != null || keepStartDuringResize
     val size = when {
         anchoredHeight != null -> auroraMeasuredHeightMotion(
-            anchoredHeight, StreamResizeMillis, onResizeEnd, immediate && !anchoringWork, onAnchoredHeight,
+            anchoredHeight,
+            if (finalResize) HbMotions.Default.deliberateTransitionMs else StreamResizeMillis,
+            onResizeEnd, immediate && !anchoringWork, onAnchoredHeight,
         )
         immediate -> Modifier
-        else -> Modifier.auroraHeightMotion(StreamResizeMillis, false, onResizeEnd)
+        else -> Modifier.auroraHeightMotion(StreamResizeMillis, finalResize, onResizeEnd)
     }
     val finishResize by rememberUpdatedState(onResizeEnd)
     LaunchedEffect(finalResize) {
@@ -161,9 +164,13 @@ private fun AuroraReplyContent(
         else -> AuroraLayout.DesktopMessageVerticalInset
     }
     val compact = !touch && !attachmentLayout && textPresent && reply.status == ReplyStatus.Completed
+    // Uniform 8dp top space; the work timeline no longer adds a trailing spacer after its last
+    // result, so this is the single gap above the final answer (and the only top padding when
+    // the work line is collapsed/hidden).
+    val topInset = if (attachmentLayout) verticalInset else AuroraLayout.Space
     val padding = Modifier.padding(
         start = horizontalInset, end = horizontalInset,
-        top = if (compact) AuroraLayout.DesktopCompactMessageTopInset else verticalInset,
+        top = topInset,
     )
     AuroraMessageTimestamp(
         if (working) "" else reply.time,
@@ -307,7 +314,7 @@ private fun AuroraReplyBlocks(
     val attachmentTail = reply.status == ReplyStatus.Completed && !streaming && reply.text.isEmpty()
     if (result != null) {
         val open = { onAction(AiStudioAction.OpenResult(reply.id)) }
-        val attachment = Modifier.trackReplyArrivalBlock()
+        val attachment = Modifier.trackReplyArrivalBlock().auroraFadeInOnEntry(true)
         val measureTimestampTail = attachmentTail && reply.artifacts.isEmpty()
         if (!touch) {
             AuroraMessageAttachment(result, onAction, open, attachment, measureTimestampTail)
@@ -330,7 +337,7 @@ private fun AuroraReplyBlocks(
             key(file.openId) {
                 AuroraMessageAttachment(
                     file, onAction, { onAction(AiStudioAction.OpenArtifact(reply.id, file.id)) },
-                    Modifier.trackReplyArrivalBlock(),
+                    Modifier.trackReplyArrivalBlock().auroraFadeInOnEntry(true),
                     measureTimestampTail = attachmentTail && index == reply.artifacts.lastIndex,
                 )
             }

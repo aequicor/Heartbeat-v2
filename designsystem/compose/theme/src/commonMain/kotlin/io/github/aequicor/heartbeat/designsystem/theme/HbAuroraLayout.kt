@@ -130,7 +130,7 @@ object HbAuroraLayout {
     val DesktopWorkSeparatorGap = 3.dp
     val DesktopWorkStageChevronOffset = 2.dp
     val DesktopWorkCountEndInset = 12.dp
-    val DesktopWorkDisclosureTarget = 28.dp
+    val DesktopWorkDisclosureTarget = 24.dp
     val DesktopWorkHeaderHeight = 32.dp
     val DesktopWorkCopyTarget = 24.dp
     val WorkEventTarget = 48.dp

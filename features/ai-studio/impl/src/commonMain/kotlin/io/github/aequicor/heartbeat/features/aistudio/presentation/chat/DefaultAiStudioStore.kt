@@ -485,7 +485,7 @@ internal class DefaultAiStudioStore(
             AiStudioAction.CancelMessageEdit -> cancelMessageEdit()
             is AiStudioAction.InteractWithRequest, is AiStudioAction.Choose,
             is AiStudioAction.EditAnswer, is AiStudioAction.MoveQuestion,
-            is AiStudioAction.SkipQuestion, is AiStudioAction.SubmitAnswers, is AiStudioAction.DeclineQuestionnaire -> {
+            is AiStudioAction.SkipQuestion, is AiStudioAction.SubmitAnswers -> {
                 val id = workspace.selectedId
                 val remote = remoteTurns
                 if (remote != null && (remote.isRunning(id) || remote.request(id) != null)) {
@@ -1609,6 +1609,7 @@ internal class DefaultAiStudioStore(
                         if (it.chat?.id == chatId && it.sessionBootstrap == null) it.copy(protocolSubagents = children)
                         else it
                     }
+                    syncSubagentWorkState(chatId, children)
                 }
             }
         }
@@ -2430,8 +2431,11 @@ internal class DefaultAiStudioStore(
         turns.remove(chatId)
         updateChat(chatId) { chat ->
             val atTail = chatId == workspace.selectedId && chat.anchor == Anchor()
-            val workState = if (reply?.status == ReplyStatus.Completed && !atTail) SessionWorkState.Waiting
-            else SessionWorkState.Idle
+            val workState = when {
+                hasRunningSubagents(chatId, reply) -> SessionWorkState.Working
+                reply?.status == ReplyStatus.Completed && !atTail -> SessionWorkState.Waiting
+                else -> SessionWorkState.Idle
+            }
             chat.copy(
                 interrupted = null,
                 summary = chat.summary.copy(navigationStatus = workState.toNavigationStatus()),
@@ -2462,6 +2466,30 @@ internal class DefaultAiStudioStore(
     }
 
     internal fun event(command: () -> Unit) = enqueue { command() }
+
+    /** A finished turn still keeps the session Working while its subagents are running. */
+    private fun hasRunningSubagents(chatId: String, reply: Reply?): Boolean {
+        val launching = reply?.steps?.any { step ->
+            step.events.any { it.isSubagentLaunch() && it.status == StepStatus.Current }
+        } == true
+        if (launching) return true
+        val state = screen.value
+        return chatId == state.chat?.id && state.protocolSubagents.values.any { it.status == StepStatus.Current }
+    }
+
+    private fun syncSubagentWorkState(chatId: String, children: Map<String, AiStudioScreenState.SubagentConversation>) {
+        if (workspace.chats.none { it.summary.id == chatId }) return
+        if (chatId in turns || remoteTurns?.isRunning(chatId) == true) return
+        val status = when {
+            children.values.any { it.status == StepStatus.Current } -> NavigationStatus.Working
+            chat(chatId).summary.navigationStatus == NavigationStatus.Working -> null
+            else -> return
+        }
+        if (changeNavigationStatus(chatId, status)) {
+            screen.update(::withProjectsSessions)
+            save()
+        }
+    }
 
     private fun chat(id: String): AuroraChat = workspace.chats.first { it.summary.id == id }
 
@@ -2546,12 +2574,13 @@ internal class DefaultAiStudioStore(
         if (completed.isEmpty()) return expandedSteps
 
         val previous = live?.takeIf { it.id == reply.id }?.steps.orEmpty().associateBy { it.id }
-        // Keep the stage's events visible when its result arrives. Later snapshots respect a manual collapse.
+        // Completed stages auto-collapse; a later manual re-expand is respected because the step
+        // is no longer "newly completed" once its prior snapshot already carries the result.
         val newlyCompleted = completed.filter { step ->
             val prior = previous[step.id]
             prior?.result == null || prior.status == StepStatus.Current
         }
-        return if (newlyCompleted.isEmpty()) expandedSteps else expandedSteps + newlyCompleted.map { "${reply.id}/${it.id}" }
+        return if (newlyCompleted.isEmpty()) expandedSteps else expandedSteps - newlyCompleted.map { "${reply.id}/${it.id}" }.toSet()
     }
 
     private fun Set<String>.toggle(id: String) = if (id in this) this - id else this + id

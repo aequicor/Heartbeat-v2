@@ -8,8 +8,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import io.github.aequicor.heartbeat.designsystem.foundation.HbMotionPreference
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 
 internal class AuroraWorkEventEntrance(private val progress: () -> Float) {
 
@@ -25,12 +23,14 @@ internal class AuroraWorkEventEntrance(private val progress: () -> Float) {
 }
 
 @Composable
-internal fun rememberWorkEventEntrance(animateOnEntry: Boolean, queue: Mutex): AuroraWorkEventEntrance? {
+internal fun rememberWorkEventEntrance(animateOnEntry: Boolean): AuroraWorkEventEntrance? {
     val animate = remember { animateOnEntry }
     if (!animate || HbTheme.motion == HbMotionPreference.Reduced) return null
     val line = remember { Animatable(0f) }
-    LaunchedEffect(line, queue) {
-        queue.withLock { line.animateTo(1f, tween(WorkLineMillis, easing = LinearEasing)) }
+    // Animate immediately: serializing entrances on a shared queue left burst rows invisible
+    // (blank height) while they waited. Concurrency keeps every row appearing smoothly.
+    LaunchedEffect(line) {
+        line.animateTo(1f, tween(WorkLineMillis, easing = LinearEasing))
     }
     return remember(line) { AuroraWorkEventEntrance { line.value } }
 }

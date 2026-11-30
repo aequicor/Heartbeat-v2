@@ -2,6 +2,7 @@ package io.github.aequicor.heartbeat.features.aistudio.ui.components
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.hoverable
@@ -38,6 +39,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -61,7 +63,6 @@ import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudio
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.Step
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.StepStatus
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.WorkEventKind
-import kotlinx.coroutines.sync.Mutex
 
 @Composable
 internal fun AuroraWorkTimeline(
@@ -79,7 +80,6 @@ internal fun AuroraWorkTimeline(
     val axis = if (touch) AuroraLayout.WorkAxis else AuroraLayout.DesktopWorkAxis - inset
     val interruptedSingleEvent = !touch && (reply.status == ReplyStatus.Failed || reply.status == ReplyStatus.Stopped) &&
         reply.steps.singleOrNull()?.events?.size == 1
-    val verticalInset = if (touch || active) inset else AuroraLayout.ContentInset
     val interim = reply.interim?.takeUnless { text -> reply.steps.any { it.result == text } }
     val preparation = interim?.takeUnless { touch }
     val entrance = remember(reply.id) { ShownWork(reply) }.takeIf { it.live }
@@ -88,7 +88,11 @@ internal fun AuroraWorkTimeline(
     val region = if (!active && workMenu != null) {
         workMenu.region(AiStudioAction.ToggleWork(reply.id), "Свернуть ход работы")
     } else Modifier
-    Column(modifier.then(region).fillMaxWidth().padding(horizontal = inset, vertical = verticalInset)) {
+    Column(
+        modifier.then(region).fillMaxWidth()
+            .padding(horizontal = if (touch) AuroraLayout.ContentInset else AuroraLayout.DesktopMessageHorizontalInset)
+            .padding(top = inset),
+    ) {
         if (preparation != null) {
             val lineHeight = HbTypography.Body.lineHeight
             val firstLineCenter = with(LocalDensity.current) { lineHeight.toDp() / 2 }
@@ -96,7 +100,7 @@ internal fun AuroraWorkTimeline(
                 preparation, reply.interimContent, touch,
                 Modifier.fillMaxWidth().timelineMarker(
                     StepStatus.Done, axis, firstLineCenter, before = false, after = reply.steps.isNotEmpty(), touch = false,
-                ).padding(start = workContentInset(touch), bottom = AuroraLayout.ContentInset),
+                ).padding(start = workContentInset(touch), bottom = AuroraLayout.Space),
                 reveal = entrance != null, animateOnEntry = entrance?.interim == false,
             )
         }
@@ -124,7 +128,6 @@ internal fun AuroraWorkTimeline(
 private class ShownWork(initial: Reply) {
     val live = initial.status == ReplyStatus.Working
     val stepCount = initial.steps.size
-    val entranceQueue = Mutex()
     val events = mutableSetOf<Pair<String, String>>()
     val results = mutableSetOf<String>()
     var interim = false
@@ -227,9 +230,8 @@ private fun AuroraWorkStage(
     entrance: ShownWork?,
 ) {
     val current = step.status == StepStatus.Current
-    val singleEvent = step.events.singleOrNull()
-    val standalone = !touch && !current && singleEvent != null &&
-        (singleEvent.kind != WorkEventKind.Thinking || step.result == null)
+    // A single call is the whole stage: its own row carries the disclosure, so no group header above it.
+    val standalone = !touch && !current && step.events.size == 1
     var retainFocusedEvents by remember { mutableStateOf(false) }
     var previousStandaloneEvent by remember { mutableStateOf<String?>(null) }
     val stageFocus = remember { FocusRequester() }
@@ -248,7 +250,7 @@ private fun AuroraWorkStage(
     val open = expanded || retainFocusedEvents || previousStandaloneEvent?.let(expandedEvents::contains) == true
     val showEvents = (current || open || standalone) && step.events.isNotEmpty()
     val arrivals = if (showEvents && entrance != null) step.events.map { event ->
-        key(event.id) { rememberWorkEventEntrance((step.id to event.id) !in entrance.events, entrance.entranceQueue) }
+        key(event.id) { rememberWorkEventEntrance((step.id to event.id) !in entrance.events) }
     } else emptyList()
     val region = if (open && !current && !standalone && workMenu != null) {
         workMenu.region(AiStudioAction.SetWorkExpanded(replyId, false, step.id), "Свернуть этап")
@@ -287,8 +289,10 @@ private fun AuroraWorkStage(
                 }
             }
         }
-        if (!current) AuroraStageResult(
-            step.result, step.resultContent, laterPhase, showEvents, axis, touch,
+        // The live interim message of a running turn is carried by the current stage until stopReason
+        // promotes it to the final answer, so the result must render for the current stage as well.
+        AuroraStageResult(
+            step.result, step.resultContent, laterPhase, axis, touch,
             reveal = entrance != null, animateOnEntry = entrance?.results?.contains(step.id) == false, stepId = step.id,
         )
     }
@@ -296,22 +300,24 @@ private fun AuroraWorkStage(
 
 @Composable
 private fun AuroraStageResult(
-    result: String?, content: ReplyHistoryContent?, laterPhase: Boolean, showEvents: Boolean, axis: Dp, touch: Boolean,
+    result: String?, content: ReplyHistoryContent?, laterPhase: Boolean, axis: Dp, touch: Boolean,
     reveal: Boolean, animateOnEntry: Boolean, stepId: String,
 ) {
     if (result != null) {
         val connector = if (laterPhase) Modifier.timelineLine(axis) else Modifier
+        // Equal 8dp above and below every intermediate result (operator: «8dp оптимально»).
         AuroraWorkResult(
             result, content, touch,
             connector.fillMaxWidth().padding(
                 start = workContentInset(touch),
-                top = if (showEvents) AuroraLayout.ContentInset else Dp.Hairline,
+                top = AuroraLayout.Space,
             ),
             reveal = reveal, animateOnEntry = animateOnEntry, stepId = stepId,
         )
-    }
-    if (laterPhase) {
-        Spacer(Modifier.fillMaxWidth().height(AuroraLayout.ContentInset).timelineLine(axis))
+        // Between stages only; the final answer supplies its own 8dp top gap.
+        if (laterPhase) {
+            Spacer(Modifier.fillMaxWidth().height(AuroraLayout.Space).timelineLine(axis))
+        }
     }
 }
 
@@ -333,7 +339,7 @@ private fun AuroraStageEvents(
     reveal: Boolean,
 ) {
     val current = step.status == StepStatus.Current
-    val gap = if (touch) AuroraLayout.SmallGap else AuroraLayout.DesktopWorkEventGap
+    val gap = if (touch) AuroraLayout.SmallGap else AuroraLayout.Space
     Column(modifier) {
         step.events.forEachIndexed { index, event ->
             key(event.id) {
@@ -386,15 +392,22 @@ private fun AuroraPastWorkHeader(
     val ink = AuroraColors.WorkMuted
     val inset = if (touch) AuroraLayout.ControlGap else AuroraLayout.SmallGap
     if (!expandable) {
-        AuroraWorkText(step.title, role, marker.padding(vertical = inset), color = ink)
+        val textInset = if (touch) inset else with(LocalDensity.current) {
+            maxOf(Dp.Hairline, (target - HbTypography.PaneTitle.lineHeight.toDp()) / 2)
+        }
+        AuroraWorkText(step.title, role, marker.padding(vertical = textInset), color = ink)
         return
     }
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     var focused by remember { mutableStateOf(false) }
     val showChevron = hovered || focused && HbFocusIndication.keyboardNavigation
+    val reducedMotion = HbTheme.motion == HbMotionPreference.Reduced
+    val chevronAlpha by animateFloatAsState(
+        if (showChevron) 1f else 0f, tween(HbMotions.Default.smallStateChangeMs), label = "Stage chevron",
+    )
     val calls = step.events.size
-    val running = if (step.result == null) 0 else step.events.count { it.status == StepStatus.Current }
+    val running = step.events.count { it.status == StepStatus.Current }
     AuroraControl(
         onClick,
         marker.focusRequester(focus).onFocusChanged { focused = it.isFocused }.hoverable(interaction, enabled = !touch)
@@ -408,7 +421,7 @@ private fun AuroraPastWorkHeader(
             AuroraWorkChevron(expanded, Modifier.padding(start = AuroraLayout.Space))
         } else {
             Row(
-                Modifier.weight(1f).padding(start = labelInset, end = AuroraLayout.Space).padding(vertical = inset),
+                Modifier.weight(1f).padding(start = labelInset, end = AuroraLayout.Space).padding(vertical = Dp.Hairline),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 AuroraWorkText(
@@ -418,7 +431,9 @@ private fun AuroraPastWorkHeader(
                     expanded,
                     Modifier.padding(start = AuroraLayout.Space)
                         .offset(y = AuroraLayout.DesktopWorkStageChevronOffset * HbTheme.textScale)
-                        .graphicsLayer { alpha = if (showChevron) 1f else 0f },
+                        .graphicsLayer {
+                            alpha = if (reducedMotion) (if (showChevron) 1f else 0f) else chevronAlpha
+                        },
                     tint = AuroraColors.WorkMuted,
                 )
             }
@@ -444,7 +459,13 @@ internal fun AuroraWorkChevron(
     expansion: (() -> Float)? = null,
 ) {
     val rotation = if (expansion == null) {
-        modifier.rotate(if (expanded) 0f else ChevronRightRotation)
+        val target = if (expanded) 0f else ChevronRightRotation
+        if (HbTheme.motion == HbMotionPreference.Reduced) {
+            modifier.rotate(target)
+        } else {
+            val angle by animateFloatAsState(target, tween(HbMotions.Default.smallStateChangeMs), label = "Work chevron")
+            modifier.graphicsLayer { rotationZ = angle }
+        }
     } else modifier.graphicsLayer { rotationZ = ChevronRightRotation * (1f - expansion()) }
     HbIcon(HbIconGlyph.ChevronDown, rotation, tint = tint, size = AuroraLayout.Glyph)
 }

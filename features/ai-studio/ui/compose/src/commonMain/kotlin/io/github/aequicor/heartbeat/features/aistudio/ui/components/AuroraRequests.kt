@@ -2,6 +2,9 @@
 
 package io.github.aequicor.heartbeat.features.aistudio.ui.components
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
@@ -45,6 +48,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import io.github.aequicor.heartbeat.designsystem.components.HbIcon
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
+import io.github.aequicor.heartbeat.designsystem.foundation.HbMotionPreference
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as AuroraColors
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as AuroraLayout
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
@@ -82,7 +86,7 @@ internal fun AuroraRequestPanel(
         AuroraRequestTimer(questions)
         when (request) {
             is Request.Permission -> AuroraPermission(request, touch, onAction, inlineStop)
-            is Request.Questions -> AuroraQuestions(request, touch, onAction, inlineStop)
+            is Request.Questions -> AuroraQuestions(request, touch, onAction)
         }
     }
 }
@@ -113,6 +117,9 @@ private fun Modifier.auroraRequestInteraction(
 @Composable
 private fun AuroraRequestTimer(questions: Request.Questions?) {
     val remaining = questions?.remaining ?: 1f
+    // Interpolate between 250 ms ticks so the bar glides instead of ratcheting 4x/second.
+    val gliding by animateFloatAsState(remaining, tween(250, easing = LinearEasing), label = "Request timer")
+    val fraction = if (HbTheme.motion == HbMotionPreference.Reduced) remaining else gliding
     val name = when {
         questions?.timed != true -> "Без ограничения времени"
         questions.frozen -> "Таймер остановлен"
@@ -125,7 +132,7 @@ private fun AuroraRequestTimer(questions: Request.Questions?) {
                 if (questions?.timed == true) progressBarRangeInfo = ProgressBarRangeInfo(remaining, 0f..1f)
             },
     ) {
-        Box(Modifier.fillMaxWidth(remaining).height(AuroraLayout.TimerThickness).background(AuroraColors.Amber))
+        Box(Modifier.fillMaxWidth(fraction).height(AuroraLayout.TimerThickness).background(AuroraColors.Amber))
     }
 }
 
@@ -160,14 +167,13 @@ private fun AuroraQuestions(
     panel: Request.Questions,
     touch: Boolean,
     onAction: (AiStudioAction) -> Unit,
-    inlineStop: Boolean,
 ) {
     Column(
         Modifier.fillMaxWidth().padding(if (touch) AuroraLayout.RequestPadding else AuroraLayout.ContentInset),
         verticalArrangement = Arrangement.spacedBy(if (touch) AuroraLayout.ContentInset else AuroraLayout.Space),
     ) {
         panel.message?.let { AuroraRequestLabel(it, color = AuroraColors.RequestSecondary) }
-        AuroraQuestionHeader(panel, touch, onAction, inlineStop)
+        AuroraQuestionHeader(panel, touch, onAction)
         panel.question.description?.let { AuroraRequestLabel(it, color = AuroraColors.RequestSecondary) }
         panel.error?.let { error ->
             AuroraRequestLabel(
@@ -187,18 +193,16 @@ private fun AuroraQuestionHeader(
     panel: Request.Questions,
     touch: Boolean,
     onAction: (AiStudioAction) -> Unit,
-    inlineStop: Boolean,
 ) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val hasPager = panel.questions.size > 1 || !panel.question.required
         val inlinePager = maxWidth >= AuroraLayout.RequestHorizontalHeader && HbTheme.textScale <= 1.35f
         Column(verticalArrangement = Arrangement.spacedBy(AuroraLayout.SmallGap)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(verticalAlignment = Alignment.Top) {
                 AuroraRequestTitle(
                     panel.question.title, Modifier.weight(1f), required = panel.question.required, compact = !touch,
                 )
-                if (hasPager && inlinePager) AuroraRequestNavigation(panel, touch, onAction)
-                if (inlineStop) AuroraRequestStop({ onAction(AiStudioAction.CancelTurn) }, touch)
+                if (hasPager && inlinePager) AuroraQuestionPager(panel, touch, onAction)
             }
             if (hasPager && !inlinePager) {
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
@@ -206,6 +210,17 @@ private fun AuroraQuestionHeader(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun AuroraQuestionPager(
+    panel: Request.Questions,
+    touch: Boolean,
+    onAction: (AiStudioAction) -> Unit,
+) {
+    Box(Modifier.heightIn(min = AuroraLayout.WorkTitleLine), contentAlignment = Alignment.Center) {
+        AuroraRequestNavigation(panel, touch, onAction)
     }
 }
 
@@ -220,12 +235,14 @@ private fun AuroraRequestTitle(
             if (required) stateDescription = "Обязательный вопрос"
         },
         horizontalArrangement = Arrangement.spacedBy(AuroraLayout.ControlGap),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalAlignment = Alignment.Top,
     ) {
-        HbIcon(
-            HbIconGlyph.Message, tint = AuroraColors.Amber,
-            size = if (compact) AuroraLayout.Glyph else AuroraLayout.RequestGlyph,
-        )
+        Box(Modifier.height(AuroraLayout.WorkTitleLine), contentAlignment = Alignment.Center) {
+            HbIcon(
+                HbIconGlyph.Message, tint = AuroraColors.Amber,
+                size = if (compact) AuroraLayout.Glyph else AuroraLayout.RequestGlyph,
+            )
+        }
         val style = HbTypography.PaneTitle
         BasicText(title, style = style.copy(color = AuroraColors.RequestText))
     }

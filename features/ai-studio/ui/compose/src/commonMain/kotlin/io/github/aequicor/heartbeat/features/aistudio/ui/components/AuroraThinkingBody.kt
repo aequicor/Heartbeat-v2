@@ -42,7 +42,7 @@ internal fun AuroraThinkingBody(
     shown.blocks.forEachIndexed { index, block ->
         key(index) {
             val tail = remember { ThinkingTextTail() }
-            val modifier = if (index == shown.blocks.lastIndex) WorkDetailWidth.then(tail.modifier) else WorkDetailWidth
+            val modifier = if (index == shown.blocks.lastIndex) tail.modifier else Modifier
             AuroraReplyText(
                 block, modifier, HbTypography.Detail.copy(color = AuroraColors.DesktopInk),
                 onTextLayout = tail::update, revealSource = shown.source, revealOffset = shown.offsets[index],

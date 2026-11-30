@@ -281,6 +281,9 @@ internal class ChatEngineConversationDataSourceImpl(
     override fun answerPermission(requestId: String, optionId: String) =
         session.dispatch(SessionEvent.AnswerPermission(requestId, optionId))
 
+    override fun cancelPermission(requestId: String) =
+        session.dispatch(SessionEvent.CancelPermission(requestId))
+
     override fun answerQuestionnaire(requestId: String, answer: QuestionnaireAnswer) =
         session.dispatch(SessionEvent.AnswerQuestionnaire(requestId, answer))
 }
@@ -379,6 +382,7 @@ internal fun List<SessionTimelineItem>.toChatTurn(
     val lastWork = indexOfLast { it is SessionTimelineItem.ToolCall || it is SessionTimelineItem.AgentMessage && it.reasoning }
     val lastMessageIndex = indexOfLast { it is SessionTimelineItem.AgentMessage || it is SessionTimelineItem.ToolCall }
     val currentStatus = status.toStepStatus()
+    val running = status == ChatEngineTurn.Status.Running
 
     fun finishToolStage(stageStatus: ChatHistoryEntry.StepStatus) {
         if (events.isEmpty()) return
@@ -406,8 +410,10 @@ internal fun List<SessionTimelineItem>.toChatTurn(
                     if (summaries.isNotEmpty()) finishToolStage(ChatHistoryEntry.StepStatus.Done)
                     val state = if (index == lastMessageIndex) currentStatus else ChatHistoryEntry.StepStatus.Done
                     events.add(item.toReasoningEvent(text, state))
-                } else if (index < lastWork) {
-                    // ACP marks both intermediate and final output as agent_message_chunk.
+                } else if (running || index < lastWork) {
+                    // ACP marks both intermediate and final output as agent_message_chunk, so the position
+                    // of a chunk only proves it is the answer once the turn got its terminal stopReason.
+                    // Until then every message stays inside the work line as an interim result.
                     if (text.isNotBlank()) {
                         if (events.isEmpty()) preparation.add(text)
                         else summaries.add(text)

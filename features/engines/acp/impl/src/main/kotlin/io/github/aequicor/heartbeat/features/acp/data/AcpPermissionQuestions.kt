@@ -38,8 +38,9 @@ private fun JsonObject.toField(id: String): Field? {
     } ?: return null
     if (options.isEmpty()) return null
     val multiple = get("multiSelect")?.jsonPrimitive?.booleanOrNull == true
+    // Qwen не присылает признак обязательности, и пустой ответ для него допустим.
     return Field(
-        id, title, string("header")?.takeIf(String::isNotBlank), required = true,
+        id, title, string("header")?.takeIf(String::isNotBlank), required = false,
         type = if (multiple) Type.MultiChoice else Type.Choice,
         options = options, freeText = true,
     )
