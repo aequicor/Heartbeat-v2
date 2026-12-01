@@ -57,6 +57,29 @@ internal class ImportChatAttachmentUseCaseImpl(
     }.rethrowCancellation()
 
     @Throwable(CancellationException::class)
+    override suspend fun readForPreview(reference: String): Result<ChatAttachment> = runCatching {
+        val file = attachments.inspect(reference)
+        val (mime, bytes) = attachments.read(attachments.reference(file.location), MaxPreviewReadBytes)
+        val text = runCatching { bytes.decodeToString(throwOnInvalidSequence = true) }.getOrNull()
+        val isText = text != null || mime.startsWith("text/")
+        ChatAttachment(
+            id = file.id,
+            name = file.name,
+            kind = when {
+                isMarkdownAttachment(file.name) -> "Markdown"
+                else -> file.name.substringAfterLast('.', "").uppercase().ifEmpty { "File" }
+            },
+            content = if (isText) text ?: bytes.decodeToString() else Base64.encode(bytes),
+            date = null,
+            storageId = null,
+            size = file.sizeBytes,
+            mimeType = mime,
+            base64Encoded = !isText,
+            source = file,
+        )
+    }.rethrowCancellation()
+
+    @Throwable(CancellationException::class)
     override suspend fun copyToSession(location: AttachmentLocation.ManagedCopy, target: AttachmentCopyTarget) =
         runCatching { attachments.copyToSession(location, target) }.rethrowCancellation()
 
@@ -65,3 +88,5 @@ internal class ImportChatAttachmentUseCaseImpl(
         runCatching { attachments.discardCopy(location) }.rethrowCancellation()
 
 }
+
+private const val MaxPreviewReadBytes = 1_048_576

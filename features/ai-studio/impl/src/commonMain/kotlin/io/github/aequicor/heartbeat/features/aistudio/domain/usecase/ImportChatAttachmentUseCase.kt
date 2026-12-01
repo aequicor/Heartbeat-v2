@@ -11,6 +11,10 @@ internal interface ImportChatAttachmentUseCase {
     @Throwable(CancellationException::class)
     suspend operator fun invoke(reference: String, copyTarget: AttachmentCopyTarget?): Result<ChatAttachment>
 
+    /** Reads a local referenced file in place (no copy) with content populated, for the previewer. */
+    @Throwable(CancellationException::class)
+    suspend fun readForPreview(reference: String): Result<ChatAttachment>
+
     @Throwable(CancellationException::class)
     suspend fun copyToSession(location: AttachmentLocation.ManagedCopy, target: AttachmentCopyTarget): Result<AttachmentLocation.ManagedCopy>
 

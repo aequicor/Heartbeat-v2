@@ -11,6 +11,7 @@ import io.github.aequicor.heartbeat.features.aistudio.domain.exception.StudioRep
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 
+@Suppress("TooManyFunctions")
 internal class WorkspaceFiles {
 
     private var stored: List<File>? = null
@@ -22,6 +23,20 @@ internal class WorkspaceFiles {
     private var groups = listOf<FileGroup>()
 
     fun find(id: String): File? = files.firstOrNull { it.openId == id }
+
+    fun findByPath(target: String): File? {
+        val normalized = normalizeWorkspacePath(target)
+        val base = normalized.substringAfterLast('/')
+        return files.firstOrNull { file ->
+            file.name.equals(base, ignoreCase = true) ||
+                listOfNotNull(file.originalUri, file.managedCopyPath, file.catalogUri).any { uri ->
+                    val path = normalizeWorkspacePath(uri)
+                    path.equals(normalized, ignoreCase = true) ||
+                        path.endsWith("/$normalized", ignoreCase = true) ||
+                        normalized.endsWith("/$path", ignoreCase = true)
+                }
+        }
+    }
 
     fun selectSession() {
         stored = null
@@ -144,6 +159,14 @@ internal class WorkspaceFiles {
             }
         }
     }.distinctBy(File::openId)
+}
+
+internal fun normalizeWorkspacePath(value: String): String {
+    var path = value.removePrefix("./").replace('\\', '/')
+    if (path.startsWith("file://", ignoreCase = true)) path = path.substring("file://".length)
+    // Windows absolute URI carries a leading slash before the drive: /C:/… -> C:/…
+    if (path.length > 2 && path[0] == '/' && path[2] == ':') path = path.substring(1)
+    return path
 }
 
 private val File.catalogKey: String

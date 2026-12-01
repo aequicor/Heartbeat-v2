@@ -13,6 +13,7 @@ import org.intellij.markdown.flavours.gfm.GFMTokenTypes as GfmToken
 import org.intellij.markdown.html.entities.EntityConverter
 import org.intellij.markdown.parser.LinkMap
 
+@Suppress("TooManyFunctions")
 internal class ReplyMarkdownReader(
     private val source: MarkdownSource,
     private val links: LinkMap,
@@ -24,11 +25,7 @@ internal class ReplyMarkdownReader(
         val id = source.originalOffset(node.startOffset)
         return when (node.type) {
             Element.PARAGRAPH -> ReplyBlock.Paragraph(id, node.children.flatMap(::inline).lines())
-            in headingLevels -> {
-                val text = node.children.firstOrNull { it.type == Token.ATX_CONTENT || it.type == Token.SETEXT_CONTENT }
-                val content = text?.children.orEmpty().flatMap(::inline).trim()
-                ReplyBlock.Heading(id, headingLevels.getValue(node.type), content)
-            }
+            in headingLevels -> heading(node, id, headingLevels.getValue(node.type))
             Element.BLOCK_QUOTE, GfmElement.ALERT -> ReplyBlock.Quote(id, blocks(node.children))
             Element.ORDERED_LIST, Element.UNORDERED_LIST -> readList(id, node)
             GfmElement.TABLE -> readTable(id, node)
@@ -49,9 +46,41 @@ internal class ReplyMarkdownReader(
         val checked = items.map { item ->
             item.children.firstOrNull { it.type == GfmToken.CHECK_BOX }?.let { 'x' in source.text(it).lowercase() }
         }
-        return ReplyBlock.ListBlock(id, ordered, start, items.map { item ->
-            blocks(item.children.filterNot { it.type in listMarkers })
-        }, checked)
+        val parsed = items.map { item -> blocks(item.children.filterNot { it.type in listMarkers }) }
+        val markers = parsed.map { content -> itemMarker(content.firstOrNull()?.id) }
+        return ReplyBlock.ListBlock(id, ordered, start, parsed, checked, markers)
+    }
+
+    @Suppress("ReturnCount")
+    private fun itemMarker(contentStart: Int?): ReplyBlock.ListBlock.ItemMarker? {
+        if (contentStart == null) return null
+        val lineStart = source.originalLineStart(contentStart)
+        if (contentStart <= lineStart) return null
+        val lineEnd = source.originalLineEnd(contentStart)
+        return ReplyBlock.ListBlock.ItemMarker(lineStart until contentStart, lineStart..lineEnd)
+    }
+
+    @Suppress("ReturnCount")
+    private fun heading(node: ASTNode, id: Int, level: Int): ReplyBlock.Heading {
+        val contentNode = node.children.firstOrNull { it.type == Token.ATX_CONTENT || it.type == Token.SETEXT_CONTENT }
+        val content = contentNode?.children.orEmpty().flatMap(::inline).trim()
+        val first = content.firstOrNull()?.originalRange?.first
+        val last = content.lastOrNull()?.originalRange?.last
+        if (first == null || last == null) {
+            return ReplyBlock.Heading(id, level, content)
+        }
+        if (contentNode?.type == Token.ATX_CONTENT) {
+            // Reveal ends at the last content char so a caret resting at the line end keeps the
+            // heading formatted (a freshly pasted heading is not stuck showing raw `##`).
+            return ReplyBlock.Heading(id, level, content, id until first, id..last)
+        }
+        val underline = node.children.firstOrNull { it.type == Token.SETEXT_1 || it.type == Token.SETEXT_2 }
+            ?: return ReplyBlock.Heading(id, level, content)
+        val lineEnd = source.lineEnd(underline.endOffset)
+        // Include the newline that ends the content line so hiding the underline leaves no blank line.
+        val markerStart = source.originalOffset((source.lineStart(underline.startOffset) - 1).coerceAtLeast(0))
+        val marker = markerStart until source.originalOffset(lineEnd)
+        return ReplyBlock.Heading(id, level, content, marker, id until source.originalOffset(lineEnd))
     }
 
     private fun readTable(id: Int, node: ASTNode): ReplyBlock.Table {
@@ -72,7 +101,8 @@ internal class ReplyMarkdownReader(
         val rows = node.children.filter { it.type == GfmElement.ROW }.map(::cells).map { row ->
             List(header.size) { index -> row.getOrNull(index).orEmpty() }
         }
-        return ReplyBlock.Table(id, header, rows, alignments)
+        val sourceRange = id until source.originalOffset(node.endOffset)
+        return ReplyBlock.Table(id, header, rows, alignments, sourceRange)
     }
 
     private fun readCode(id: Int, node: ASTNode): ReplyBlock {
@@ -88,9 +118,35 @@ internal class ReplyMarkdownReader(
             "plantuml", "puml", "uml" -> ReplyDiagramKind.PlantUml
             else -> null
         }
-        return if (diagram != null) ReplyBlock.Diagram(id, diagram, content, closed)
-        else ReplyBlock.Code(id, language, content, highlightReplyCode(content, language), opening == null || closed)
+        return if (diagram != null) {
+            ReplyBlock.Diagram(id, diagram, content, closed)
+        } else {
+            val fences = opening?.let { codeFences(node, it, ending) }
+            ReplyBlock.Code(
+                id, language, content, highlightReplyCode(content, language), opening == null || closed,
+                fences?.opening, fences?.closing, fences?.content, fences?.reveal,
+            )
+        }
     }
+
+    private fun codeFences(node: ASTNode, opening: ASTNode, ending: ASTNode?): CodeFences {
+        val start = source.originalOffset(node.startOffset)
+        val openEnd = source.lineEnd(opening.startOffset)
+        val openingRange = start until source.originalOffset(openEnd)
+        val codeStart = source.originalOffset((openEnd + 1).coerceAtMost(source.normalized.length))
+        if (ending == null) {
+            val end = source.originalOffset(source.normalized.length)
+            return CodeFences(openingRange, null, codeStart until end, start until end)
+        }
+        val closeStart = source.lineStart(ending.startOffset)
+        val closeEnd = source.lineEnd(ending.endOffset)
+        val closingRange = source.originalOffset(closeStart) until source.originalOffset(closeEnd)
+        val blockEnd = source.originalOffset((closeEnd + 1).coerceAtMost(source.normalized.length))
+        val content = codeStart until source.originalOffset(closeStart)
+        return CodeFences(openingRange, closingRange, content, start until blockEnd)
+    }
+
+    private class CodeFences(val opening: IntRange, val closing: IntRange?, val content: IntRange, val reveal: IntRange)
 
     private fun codeContent(node: ASTNode, indented: Boolean, indent: Int): String = buildString {
         var body = indented
@@ -180,12 +236,14 @@ internal class ReplyMarkdownReader(
         }
         val runs = display?.children.orEmpty().drop(1).dropLast(1).flatMap(::inline)
         val url = destination.safeLink()
-        if (destination.isAttachmentReference()) {
+        val fileTarget = destination.takeIf { it.isAttachmentReference() || it.isRelativeFileReference() }
+        if (fileTarget != null) {
             val labelText = runs.joinToString("") { it.text }
             if (labelText.isNotBlank()) return listOf(
                 ReplyInline(
                     labelText,
                     attachmentReference = true,
+                    linkTarget = fileTarget,
                     originalRange = node.originalRange(),
                     constructRange = node.originalRange(),
                 ),
@@ -219,6 +277,9 @@ private fun String.safeLink(): String? = takeIf {
 private fun String.isAttachmentReference(): Boolean =
     (startsWith("file:", ignoreCase = true) || startsWith("content:", ignoreCase = true)) &&
         substringAfter(':').isNotBlank() && none(Char::isISOControl)
+
+private fun String.isRelativeFileReference(): Boolean =
+    isNotBlank() && ':' !in this && !startsWith("#") && !startsWith("//") && none(Char::isISOControl)
 
 private fun List<ReplyInline>.lines(): List<List<ReplyInline>> = buildList {
     val current = mutableListOf<ReplyInline>()

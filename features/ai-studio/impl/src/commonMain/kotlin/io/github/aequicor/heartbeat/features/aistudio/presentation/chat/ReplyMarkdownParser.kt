@@ -14,6 +14,15 @@ import org.intellij.markdown.parser.EmptyStreamingMarkdownFile
 import org.intellij.markdown.parser.LinkMap
 import org.intellij.markdown.parser.MarkdownParser
 
+/**
+ * Parses a complete Markdown source into a reply document carrying source ranges.
+ *
+ * Public entry for the live editor, which formats the current draft synchronously instead of
+ * waiting for a debounced store preview.
+ */
+public fun parseReplyMarkdown(source: String): ReplyDocument =
+    ReplyMarkdownParser().parse(source, final = true)
+
 /** Incremental parser for a single reply. Use it from one worker at a time. */
 internal class ReplyMarkdownParser(private val literalFastPath: Boolean = true) {
     private var stream = EmptyStreamingMarkdownFile()
@@ -214,6 +223,14 @@ internal class MarkdownSource(private val original: String) {
         val index = crlf.binarySearch(offset)
         return offset + if (index < 0) -index - 1 else index
     }
+
+    fun lineStart(offset: Int): Int = normalized.lastIndexOf('\n', offset - 1) + 1
+
+    fun originalLineStart(offset: Int): Int = original.lastIndexOf('\n', offset - 1) + 1
+
+    fun lineEnd(offset: Int): Int = normalized.indexOf('\n', offset).let { if (it < 0) normalized.length else it }
+
+    fun originalLineEnd(offset: Int): Int = original.indexOf('\n', offset).let { if (it < 0) original.length else it }
 
     fun originalText(start: Int, end: Int): String =
         original.substring(originalOffset(start), originalOffset(end))

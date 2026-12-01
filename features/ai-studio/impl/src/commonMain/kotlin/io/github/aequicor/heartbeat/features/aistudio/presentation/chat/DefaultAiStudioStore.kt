@@ -128,7 +128,6 @@ internal class DefaultAiStudioStore(
     private val bootstrapMcpSnapshot = MutableStateFlow<BootstrapMcpSnapshot?>(null)
     private val pendingSessionMcp = MutableStateFlow<Map<String, List<AiStudioScreenState.McpServer>>>(emptyMap())
     private val editor = MutableStateFlow(Draft())
-    private val draftPreviewParser = ReplyMarkdownParser()
     private val stream = MutableStateFlow(LiveText())
     private var renderOwner: AuroraTurn? = null
     private var subagentHistoryJob: Job? = null
@@ -377,19 +376,6 @@ internal class DefaultAiStudioStore(
         commands.trySend(command)
     }
 
-    private suspend fun previewDraft(chatId: String, text: String) {
-        val draft = editor.value
-        if (draft.chatId != chatId || draft.text != text) return
-        val document = withContext(defaultDispatcher) { draftPreviewParser.parse(text, final = true) }
-        editor.update { current ->
-            if (current.chatId == chatId && current.text == text) {
-                current.copy(preview = document, previewText = text)
-            } else {
-                current
-            }
-        }
-    }
-
     @Suppress("CyclomaticComplexMethod")
     private suspend fun handle(action: AiStudioAction) {
         when (action) {
@@ -403,7 +389,6 @@ internal class DefaultAiStudioStore(
             is AiStudioAction.SearchPromptReferences,
             AiStudioAction.CancelTurn, is AiStudioAction.CancelChatTurn, is AiStudioAction.AnswerPermission,
             -> Unit
-            is AiStudioAction.PreviewDraft -> previewDraft(action.chatId, action.text)
             is AiStudioAction.MessageReference -> handleMessageReference(action)
             is AiStudioAction.ReadAt -> readAt(action)
             is AiStudioAction.LoadOlderMessages -> if (screen.value.chat?.id == action.chatId &&
@@ -516,6 +501,18 @@ internal class DefaultAiStudioStore(
             is AiStudioAction.SearchFiles -> screen.update { workspaceFiles.search(it, action.text) }
             is AiStudioAction.AttachCatalogFile -> attachCatalogFile(action)
             is AiStudioAction.OpenFile -> openViewer(workspaceFiles.find(action.id))
+            is AiStudioAction.OpenAttachmentLink -> {
+                val id = action.target.substringAfter(':', action.target)
+                val known = workspaceFiles.find(id) ?: workspaceFiles.findByPath(action.target)
+                if (known != null) {
+                    openViewer(known)
+                } else {
+                    // Referenced project files (e.g. .tmp diagrams) are not workspace attachments;
+                    // read them in place without copying into the chat.
+                    val referenced = withContext(defaultDispatcher) { importAttachment?.readForPreview(action.target) }
+                    openViewer(referenced?.getOrNull()?.display())
+                }
+            }
             is AiStudioAction.RemoveUnavailableFile -> persistence?.let {
                 workspaceFiles.removeUnavailable(screen, it, action.sessionId, action.id)
             }

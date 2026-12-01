@@ -244,8 +244,6 @@ public data class AiStudioScreenState(
         val replacesFailedMessage: Boolean = false,
         val selectionStart: Int = 0,
         val selectionEnd: Int = 0,
-        val preview: ReplyDocument? = null,
-        val previewText: String? = null,
     )
 
     public data class PromptReferences(
@@ -289,7 +287,15 @@ public data class AiStudioScreenState(
         public val id: Int
 
         public data class Paragraph(override val id: Int, val lines: List<List<ReplyInline>>) : ReplyBlock
-        public data class Heading(override val id: Int, val level: Int, val text: List<ReplyInline>) : ReplyBlock
+        public data class Heading(
+            override val id: Int,
+            val level: Int,
+            val text: List<ReplyInline>,
+            /** Source range of the `#` markers or the setext underline; null when there is no content. */
+            val markerRange: IntRange? = null,
+            /** Source range that reveals the raw heading while the caret is inside it. */
+            val revealRange: IntRange? = null,
+        ) : ReplyBlock
         public data class Quote(override val id: Int, val blocks: List<ReplyBlock>) : ReplyBlock
         public data class ListBlock(
             override val id: Int,
@@ -297,13 +303,20 @@ public data class AiStudioScreenState(
             val start: Int,
             val items: List<List<ReplyBlock>>,
             val checked: List<Boolean?> = listOf(),
-        ) : ReplyBlock
+            /** Marker and reveal ranges per item, parallel to [items]; null for items without content. */
+            val itemMarkers: List<ItemMarker?> = listOf(),
+        ) : ReplyBlock {
+
+            public data class ItemMarker(val markerRange: IntRange, val revealRange: IntRange)
+        }
 
         public data class Table(
             override val id: Int,
             val header: List<List<ReplyInline>>,
             val rows: List<List<List<ReplyInline>>>,
             val alignments: List<ReplyAlignment>,
+            /** Whole source span of the table, including the separator row. */
+            val sourceRange: IntRange? = null,
         ) : ReplyBlock
 
         public data class Code(
@@ -312,6 +325,14 @@ public data class AiStudioScreenState(
             val source: String,
             val lines: List<ReplyCodeLine>,
             val closed: Boolean,
+            /** Source range of the opening fence line; null for indented code blocks. */
+            val openingFence: IntRange? = null,
+            /** Source range of the closing fence line; null while the fence is open. */
+            val closingFence: IntRange? = null,
+            /** Source range of the code body between the fences. */
+            val contentRange: IntRange? = null,
+            /** Source range that reveals the raw fences while the caret is inside it. */
+            val revealRange: IntRange? = null,
         ) : ReplyBlock
 
         public data class Diagram(
@@ -332,6 +353,8 @@ public data class AiStudioScreenState(
         val code: Boolean = false,
         val url: String? = null,
         val attachmentReference: Boolean = false,
+        /** Raw link destination for workspace files (`file:`/`content:` or a relative path); opens the previewer. */
+        val linkTarget: String? = null,
         val originalRange: IntRange? = null,
         /** Whole source construct including Markdown markers; null for plain text. */
         val constructRange: IntRange? = null,
@@ -852,3 +875,11 @@ public data class AiStudioScreenState(
 private fun AiStudioScreenState.ImageEditor.Mark.toDomain(): ImageMark = ImageMark(x, y, name, description)
 
 private fun ImageMark.display(): AiStudioScreenState.ImageEditor.Mark = AiStudioScreenState.ImageEditor.Mark(x, y, name, description)
+
+/** Diagram format of a file by extension, so the previewer can render it instead of raw source. */
+public val AiStudioScreenState.File.diagramKind: AiStudioScreenState.ReplyDiagramKind?
+    get() = when (name.substringAfterLast('.', "").lowercase()) {
+        "mermaid", "mmd" -> AiStudioScreenState.ReplyDiagramKind.Mermaid
+        "plantuml", "puml", "uml" -> AiStudioScreenState.ReplyDiagramKind.PlantUml
+        else -> null
+    }

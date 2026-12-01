@@ -14,7 +14,6 @@ public sealed interface AiStudioAction {
     public data class FlushDraft(val completion: CompletableDeferred<Boolean>) : AiStudioAction
     public data class EditDraft(val chatId: String, val text: String) : AiStudioAction
     public data class SelectDraftText(val chatId: String, val start: Int, val end: Int) : AiStudioAction
-    public data class PreviewDraft(val chatId: String, val text: String) : AiStudioAction
     public sealed interface MessageReference : AiStudioAction {
 
         public val chatId: String
@@ -162,6 +161,8 @@ public sealed interface AiStudioAction {
     public data class AttachCatalogFile(val draftId: String, val id: String) : AiStudioAction
 
     public data class OpenFile(val id: String) : AiStudioAction
+    /** Opens the previewer for a workspace-file link target (`file:`/`content:` id or a relative path). */
+    public data class OpenAttachmentLink(val target: String) : AiStudioAction
     public data class SearchPromptReferences(val draftId: String, val projectId: String?, val query: String?) : AiStudioAction
     public data class RemoveUnavailableFile(val sessionId: String, val id: String) : AiStudioAction
     public data class OpenResult(val id: String) : AiStudioAction
