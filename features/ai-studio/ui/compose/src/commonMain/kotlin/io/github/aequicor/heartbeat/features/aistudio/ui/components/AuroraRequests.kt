@@ -22,9 +22,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -38,6 +41,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
@@ -46,6 +50,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextOverflow
 import io.github.aequicor.heartbeat.designsystem.components.HbIcon
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
 import io.github.aequicor.heartbeat.designsystem.foundation.HbMotionPreference
@@ -143,22 +148,41 @@ private fun AuroraPermission(
     onAction: (AiStudioAction) -> Unit,
     inlineStop: Boolean,
 ) {
+    val scroll = rememberScrollState()
+    var titleHeight by remember(request.id) { mutableIntStateOf(0) }
+    val pinned = rememberRequestPinned(scroll, 0, titleHeight, request.id)
     Column(
         Modifier.fillMaxWidth().padding(AuroraLayout.RequestPadding),
         verticalArrangement = Arrangement.spacedBy(AuroraLayout.ContentInset),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            AuroraRequestTitle(request.action, Modifier.weight(1f))
-            if (inlineStop) AuroraRequestStop({ onAction(AiStudioAction.CancelTurn) }, touch)
+        if (pinned) AuroraRequestTitle(request.action, Modifier.fillMaxWidth(), maxLines = 1)
+        Column(
+            Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(scroll),
+            verticalArrangement = Arrangement.spacedBy(AuroraLayout.ContentInset),
+        ) {
+            Row(
+                Modifier.onSizeChanged { titleHeight = it.height }.hideScrolledRequestBody(pinned),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                AuroraRequestTitle(request.action, Modifier.weight(1f))
+                if (inlineStop) AuroraRequestStop({ onAction(AiStudioAction.CancelTurn) }, touch)
+            }
+            AuroraPermissionDetails(request)
         }
-        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-            listOf(request.target, request.arguments, request.scope).filter(String::isNotBlank).forEach { detail ->
+        AuroraPermissionActions(request, touch, onAction)
+    }
+}
+
+@Composable
+private fun AuroraPermissionDetails(request: Request.Permission) {
+    Column {
+        listOf(request.target, request.arguments, request.scope)
+            .filter(String::isNotBlank)
+            .forEach { detail ->
                 Box(Modifier.heightIn(min = AuroraLayout.RequestDetailLine), contentAlignment = Alignment.CenterStart) {
                     AuroraText(detail, color = AuroraColors.RequestSecondary)
                 }
             }
-        }
-        AuroraPermissionActions(request, touch, onAction)
     }
 }
 
@@ -168,43 +192,67 @@ private fun AuroraQuestions(
     touch: Boolean,
     onAction: (AiStudioAction) -> Unit,
 ) {
+    val gap = if (touch) AuroraLayout.ContentInset else AuroraLayout.Space
+    val scroll = rememberScrollState()
+    var aboveTitleHeight by remember(panel.id) { mutableIntStateOf(0) }
+    var titleHeight by remember(panel.id) { mutableIntStateOf(0) }
+    val pinned = rememberRequestPinned(scroll, aboveTitleHeight, titleHeight, panel.id)
+    LaunchedEffect(panel.id, panel.index) { scroll.scrollTo(0) }
     Column(
         Modifier.fillMaxWidth().padding(if (touch) AuroraLayout.RequestPadding else AuroraLayout.ContentInset),
-        verticalArrangement = Arrangement.spacedBy(if (touch) AuroraLayout.ContentInset else AuroraLayout.Space),
+        verticalArrangement = Arrangement.spacedBy(gap),
     ) {
-        panel.message?.let { AuroraRequestLabel(it, color = AuroraColors.RequestSecondary) }
-        AuroraQuestionHeader(panel, touch, onAction)
-        panel.question.description?.let { AuroraRequestLabel(it, color = AuroraColors.RequestSecondary) }
-        panel.error?.let { error ->
-            AuroraRequestLabel(
-                error, color = AuroraColors.RequestError,
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        if (pinned) AuroraQuestionHeader(panel, touch, onAction, maxLines = 1)
+        Column(
+            Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(scroll),
+            verticalArrangement = Arrangement.spacedBy(gap),
+        ) {
+            panel.message?.let { message ->
+                AuroraRequestMarkdown(
+                    message, touch, Modifier.onSizeChanged { aboveTitleHeight = it.height },
+                    color = AuroraColors.RequestSecondary,
+                )
+            }
+            AuroraQuestionHeader(
+                panel, touch, onAction,
+                Modifier.onSizeChanged { titleHeight = it.height }.hideScrolledRequestBody(pinned),
             )
+            panel.question.description?.let { description ->
+                AuroraRequestMarkdown(description, touch, color = AuroraColors.RequestSecondary)
+            }
+            panel.error?.let { error ->
+                AuroraRequestLabel(
+                    error, color = AuroraColors.RequestError,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                )
+            }
+            if (panel.question.options.isNotEmpty()) AuroraQuestionOptions(panel, touch, onAction)
+            AuroraQuestionActions(panel, touch, onAction)
         }
-        if (panel.question.options.isNotEmpty()) {
-            AuroraQuestionOptions(panel, touch, onAction, Modifier.weight(1f, fill = false))
-        }
-        AuroraQuestionActions(panel, touch, onAction)
     }
 }
+
+private val Request.Questions.hasPager: Boolean get() = questions.size > 1 || !question.required
 
 @Composable
 private fun AuroraQuestionHeader(
     panel: Request.Questions,
     touch: Boolean,
     onAction: (AiStudioAction) -> Unit,
+    modifier: Modifier = Modifier,
+    maxLines: Int = Int.MAX_VALUE,
 ) {
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val hasPager = panel.questions.size > 1 || !panel.question.required
+    BoxWithConstraints(modifier.fillMaxWidth()) {
         val inlinePager = maxWidth >= AuroraLayout.RequestHorizontalHeader && HbTheme.textScale <= 1.35f
         Column(verticalArrangement = Arrangement.spacedBy(AuroraLayout.SmallGap)) {
             Row(verticalAlignment = Alignment.Top) {
                 AuroraRequestTitle(
-                    panel.question.title, Modifier.weight(1f), required = panel.question.required, compact = !touch,
+                    panel.question.title, Modifier.weight(1f), required = panel.question.required,
+                    compact = !touch, maxLines = maxLines,
                 )
-                if (hasPager && inlinePager) AuroraQuestionPager(panel, touch, onAction)
+                if (panel.hasPager && inlinePager) AuroraQuestionPager(panel, touch, onAction)
             }
-            if (hasPager && !inlinePager) {
+            if (panel.hasPager && !inlinePager) {
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
                     AuroraRequestNavigation(panel, touch, onAction)
                 }
@@ -227,6 +275,7 @@ private fun AuroraQuestionPager(
 @Composable
 private fun AuroraRequestTitle(
     title: String, modifier: Modifier = Modifier, required: Boolean = false, compact: Boolean = false,
+    maxLines: Int = Int.MAX_VALUE,
 ) {
     Row(
         modifier.heightIn(min = AuroraLayout.WorkTitleLine).semantics {
@@ -244,7 +293,10 @@ private fun AuroraRequestTitle(
             )
         }
         val style = HbTypography.PaneTitle
-        BasicText(title, style = style.copy(color = AuroraColors.RequestText))
+        BasicText(
+            title, style = style.copy(color = AuroraColors.RequestText),
+            maxLines = maxLines, overflow = if (maxLines == 1) TextOverflow.Ellipsis else TextOverflow.Clip,
+        )
     }
 }
 

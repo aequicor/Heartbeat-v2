@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
@@ -26,7 +25,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -103,7 +101,7 @@ internal fun AuroraQuestionOptions(
     val requesters = remember(question.id, question.options) { List(question.options.size) { FocusRequester() } }
     val group = if (radio) Modifier.selectableGroup() else Modifier
     Column(
-        modifier.then(group).verticalScroll(rememberScrollState()),
+        modifier.then(group),
         verticalArrangement = Arrangement.spacedBy(AuroraLayout.SmallGap),
     ) {
         question.options.forEachIndexed { index, option ->
