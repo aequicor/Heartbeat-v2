@@ -172,11 +172,19 @@ private fun prepareText(spans: List<ReplyInline>, monospace: FontFamily, owner: 
 
 private val safeLinkPrefixes = listOf("https://", "http://", "mailto:")
 
+@Suppress("CyclomaticComplexMethod")
 private fun AnnotatedString.Builder.appendReplySpans(spans: List<ReplyInline>, monospace: FontFamily) {
     for (span in spans) {
         val start = length
         if (span.attachmentReference) {
-            appendPromptLinkLabel(span.text)
+            val target = span.linkTarget
+            if (target == null) {
+                appendPromptLinkLabel(span.text)
+            } else {
+                withLink(LinkAnnotation.Url(target, TextLinkStyles(style = SpanStyle()))) {
+                    appendPromptLinkLabel(span.text)
+                }
+            }
             span.originalRange?.let { addReferenceOffsets(it.first, it.last + 1, start, length) }
             continue
         }

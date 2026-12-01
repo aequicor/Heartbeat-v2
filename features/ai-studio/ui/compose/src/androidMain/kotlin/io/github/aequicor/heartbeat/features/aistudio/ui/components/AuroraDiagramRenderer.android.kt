@@ -10,7 +10,6 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.CancellationException
@@ -37,7 +36,7 @@ internal actual fun BindAuroraDiagramContext() {
 
 internal actual suspend fun renderAuroraDiagramOnPlatform(
     format: String, source: String, pixelScale: Float,
-): ImageBitmap {
+): RenderedDiagram {
     val application = checkNotNull(diagramApplication) { "Diagram renderer is unavailable" }
     val browser = withContext(Dispatchers.Main.immediate) {
         androidDiagramBrowser?.takeUnless { it.closed }
@@ -52,9 +51,9 @@ internal actual suspend fun renderAuroraDiagramOnPlatform(
         }
         throw canceled
     }
-    val bytes = decodeDiagramResult(result)
-    val bitmap = checkNotNull(BitmapFactory.decodeByteArray(bytes, 0, bytes.size)) { "Invalid diagram image" }
-    return bitmap.asImageBitmap()
+    val decoded = decodeDiagramResult(result)
+    val bitmap = checkNotNull(BitmapFactory.decodeByteArray(decoded.bytes, 0, decoded.bytes.size)) { "Invalid diagram image" }
+    return RenderedDiagram(bitmap.asImageBitmap(), decoded.logicalSize)
 }
 
 @SuppressLint("SetJavaScriptEnabled") // Only the compiled-in renderer origin is served to this WebView.

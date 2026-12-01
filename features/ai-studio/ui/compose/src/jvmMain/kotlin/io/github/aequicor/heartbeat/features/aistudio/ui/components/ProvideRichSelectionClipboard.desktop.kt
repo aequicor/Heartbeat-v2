@@ -17,7 +17,8 @@ internal actual fun ProvideRichSelectionClipboard(
     content: @Composable () -> Unit,
 ) {
     val delegate = LocalClipboard.current
-    val clipboard = remember(selection, delegate) { RichSelectionClipboard(delegate, selection) }
+    val row = LocalAuroraReferenceRow.current
+    val clipboard = remember(selection, delegate, row) { RichSelectionClipboard(delegate, selection, row) }
     CompositionLocalProvider(LocalClipboard provides clipboard) { content() }
 }
 
@@ -25,6 +26,7 @@ internal actual fun ProvideRichSelectionClipboard(
 private class RichSelectionClipboard(
     private val delegate: Clipboard,
     private val selection: SelectionState,
+    private val row: AuroraReferenceRow?,
 ) : Clipboard by delegate {
 
     override suspend fun setClipEntry(clipEntry: ClipEntry?) {
@@ -33,11 +35,17 @@ private class RichSelectionClipboard(
             delegate.setClipEntry(clipEntry)
             return
         }
+        val region = row?.regions?.firstOrNull { it.selection === selection }
+        val mapped = row?.selected(region)
+        val sourceText = region?.rawText
+        val markdown = mapped?.range?.let { range ->
+            sourceText?.let { text -> markdownFragment(text, range.start until range.endExclusive) }
+        }
         delegate.setClipEntry(
             ClipEntry(
                 ClipboardTransferable(
                     plain = parts.joinToString("\n") { it.text },
-                    markdown = null,
+                    markdown = markdown,
                     html = parts.toClipboardHtml(),
                 ),
             ),

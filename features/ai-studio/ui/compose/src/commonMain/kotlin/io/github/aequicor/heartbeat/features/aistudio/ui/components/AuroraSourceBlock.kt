@@ -3,7 +3,12 @@
 package io.github.aequicor.heartbeat.features.aistudio.ui.components
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.draggable2D
+import androidx.compose.foundation.gestures.rememberDraggable2DState
+import androidx.compose.foundation.gestures.rememberTransformableState
+import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -32,6 +37,7 @@ import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as AuroraL
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -44,27 +50,34 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import io.github.aequicor.heartbeat.designsystem.foundation.HbMotions
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as Colors
@@ -131,39 +144,86 @@ private class BlockSource(val code: ReplyBlock.Code?, val diagram: ReplyBlock.Di
     }
 }
 
-private class Preview(val bitmap: ImageBitmap? = null, val failed: Boolean = false, val size: Size? = null) {
+private class Preview(
+    val bitmap: ImageBitmap? = null,
+    val failed: Boolean = false,
+    val size: Size? = null,
+    val error: String? = null,
+) {
     fun unavailable(source: BlockSource, streaming: Boolean) = failed || (!streaming && source.diagram?.closed == false)
 }
 
 private val NoPreview = Preview()
 
+internal fun ReplyDiagramKind.previewFormat(): String = when (this) {
+    ReplyDiagramKind.Mermaid -> "Mermaid"
+    ReplyDiagramKind.PlantUml -> "PlantUML"
+}
+
 @Composable
-private fun diagramPreview(source: BlockSource, view: BlockView): Preview {
+private fun diagramPreview(source: BlockSource, view: BlockView, previewOnly: Boolean, cache: AuroraDiagramPreviews): Preview {
     val diagram = source.diagram ?: return NoPreview
-    val cache = LocalDiagramPreviews.current ?: remember { AuroraDiagramPreviews() }
     val complete = diagram.takeIf { it.closed && source.hasContent }?.source
-    val pixelScale = if (view.expanded) ceil(view.zoom * LocalDensity.current.density).coerceIn(2f, 8f) else 2f
+    if (previewOnly) return cachedPreview(cache, source, complete)
+    val density = LocalDensity.current.density
+    // Render at >= 2x the device density so the raster stays crisp on high-DPI screens; the bitmap is
+    // shown at its logical size (base / 2), so a fixed 2x softens the image whenever density > 1.
+    val pixelScale = if (view.expanded) ceil(view.zoom * density).coerceIn(2f, 8f)
+    else ceil(2f * density).coerceIn(2f, 8f)
     var result by remember(complete, source.format) { mutableStateOf(Preview()) }
     LaunchedEffect(complete, source.format, view.retry, pixelScale) {
         if (complete == null) return@LaunchedEffect
         if (result.failed) result = Preview()
         try {
             val base = cache.preview(source.format, complete)
-            val size = Size(base.width * .5f, base.height * .5f)
-            if (result.bitmap == null) result = Preview(base, size = size)
+            if (result.bitmap == null) result = Preview(base.bitmap, size = base.logicalSize)
             if (pixelScale > 2f) {
                 // Coalesce rapid zoom steps before starting the browser's raster job.
                 delay(DiagramQualityDelayMs)
-                result = Preview(cache.preview(source.format, complete, pixelScale), size = size)
+                val hi = cache.preview(source.format, complete, pixelScale)
+                result = Preview(hi.bitmap, size = hi.logicalSize)
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (_: Exception) {
-            if (result.bitmap == null) result = Preview(failed = true)
+        } catch (failure: Exception) {
+            if (result.bitmap == null) result = Preview(failed = true, error = failure.message)
         }
     }
     return result
 }
+
+/** Overlay windows only display previews the main window rendered; they never start a browser job. */
+@Composable
+private fun cachedPreview(cache: AuroraDiagramPreviews, source: BlockSource, complete: String?): Preview {
+    var result by remember(complete, source.format) { mutableStateOf(Preview()) }
+    val requested by cache.viewerPixelScale.collectAsState()
+    val scale = if (requested > 0f) requested else DefaultViewerDiagramScale
+    LaunchedEffect(complete, source.format, scale) {
+        if (complete == null) return@LaunchedEffect
+        var waited = 0L
+        while (waited < DiagramOverlayWaitMs) {
+            val rendered = cache.peek(source.format, complete, scale)
+            if (rendered != null) {
+                result = Preview(rendered.bitmap, size = rendered.logicalSize)
+                return@LaunchedEffect
+            }
+            // While the main window re-renders at a new scale the previous raster stays on screen,
+            // so a zoom step never blanks the viewport. Only a first frame with nothing to show fails.
+            if (result.bitmap == null) cache.lastFailure?.let { reason ->
+                result = Preview(failed = true, error = reason)
+                return@LaunchedEffect
+            }
+            delay(DiagramOverlayPollMs)
+            waited += DiagramOverlayPollMs
+        }
+        if (result.bitmap == null)
+            result = Preview(failed = true, error = "рендер главного окна не завершился за ${DiagramOverlayWaitMs / 1000} с")
+    }
+    return result
+}
+
+private const val DiagramOverlayWaitMs = 120_000L
+private const val DiagramOverlayPollMs = 150L
 
 @Composable
 @Suppress("InjectDispatcher") // The visible source block owns this background preparation.
@@ -182,13 +242,18 @@ private fun preparedSource(source: BlockSource, show: Boolean): AuroraPreparedCo
 
 private const val DiagramQualityDelayMs = 150L
 
+/** Raster scale for the previewer's first frame, before its viewport has been measured. */
+internal const val DefaultViewerDiagramScale = 2f
+
 @Composable
 internal fun AuroraSourceBlock(
     block: ReplyBlock, touch: Boolean, streaming: Boolean, preparedCode: AuroraPreparedCode? = null,
+    previewOnly: Boolean = false, showToolbar: Boolean = true, fillViewport: Boolean = false,
 ) {
     val source = BlockSource(block as? ReplyBlock.Code, block as? ReplyBlock.Diagram)
     val view = rememberSaveable(saver = BlockView.Saver) { BlockView() }
-    val preview = diagramPreview(source, view)
+    val cache = LocalDiagramPreviews.current ?: remember { AuroraDiagramPreviews() }
+    val preview = diagramPreview(source, view, previewOnly, cache)
     val prepared = preparedCode ?: preparedSource(source, source.code != null || view.sourceMode)
     val sourceX = rememberScrollState()
     val sourceY = rememberLazyListState()
@@ -196,14 +261,17 @@ internal fun AuroraSourceBlock(
     val imageScroll = if (source.diagram != null) rememberScrollState() to rememberScrollState() else null
     var inlineHeight by remember { mutableIntStateOf(0) }
     val body: @Composable () -> Unit = {
-        SourceBlockLayout(source, view, preview, touch, { inlineHeight = it }) {
+        SourceBlockLayout(source, view, preview, touch, { inlineHeight = it }, showToolbar) {
             when {
                 view.sourceMode || source.code != null -> prepared?.let {
                     AuroraCodeViewport(it, view.wrap, touch, view.expanded, sourceX, sourceY, openedStreaming)
                 }
                 !source.hasContent -> AuroraText("Нет данных для диаграммы", small = true)
                 preview.unavailable(source, streaming) ->
-                    AuroraText("Не удалось отобразить диаграмму", small = true, color = Colors.Error)
+                    AuroraText(
+                        "Не удалось отобразить диаграмму" + (preview.error?.let { ": $it" } ?: ""),
+                        small = true, color = Colors.Error,
+                    )
                 preview.bitmap != null -> AuroraDiagramImage(
                     preview.bitmap, requireNotNull(preview.size), source.format, view,
                     requireNotNull(imageScroll).first, imageScroll.second, touch,
@@ -216,16 +284,85 @@ internal fun AuroraSourceBlock(
         view.opener.requestFocus()
         view.restoreFocus = false
     }
-    if (view.expanded) {
-        Spacer(Modifier.fillMaxWidth().height(with(LocalDensity.current) { inlineHeight.toDp() }))
-        AuroraPanelDialog(view::close) { SelectionContainer { body() } }
-    } else body()
+    when {
+        fillViewport && source.diagram != null -> DiagramFillViewport(source, preview, view, cache, touch)
+        view.expanded -> {
+            Spacer(Modifier.fillMaxWidth().height(with(LocalDensity.current) { inlineHeight.toDp() }))
+            AuroraPanelDialog(view::close) { SelectionContainer { body() } }
+        }
+        else -> body()
+    }
+}
+
+/** Full-area, zoomable diagram for the attachment previewer (no message chrome, no dialog). */
+@Composable
+private fun DiagramFillViewport(
+    source: BlockSource, preview: Preview, view: BlockView, cache: AuroraDiagramPreviews, touch: Boolean,
+) {
+    var viewport by remember { mutableStateOf(IntSize.Zero) }
+    LaunchedEffect(source.text) { view.center() }
+    val transform = rememberTransformableState { factor, delta, _ ->
+        view.scaleBy(factor)
+        view.pan += delta
+    }
+    val gestures = if (touch) Modifier.transformable(transform) else Modifier
+        .draggable2D(rememberDraggable2DState { view.pan += it })
+        .pointerHoverIcon(PointerIcon.Hand)
+    val logical = preview.size
+    // Device pixels per logical unit that make the whole diagram fit: the ratio ContentScale.Fit uses,
+    // but measured in px. Under the viewer's constraints no dp arithmetic can inflate it, so the first
+    // frame always shows the entire diagram.
+    val fit = if (logical != null && viewport.width > 0 && viewport.height > 0)
+        minOf(viewport.width / logical.width, viewport.height / logical.height) else 0f
+    val display = fit * view.zoom
+    LaunchedEffect(display) {
+        if (display <= 0f) return@LaunchedEffect
+        val required = display.coerceIn(1f, 8f)
+        val current = cache.viewerPixelScale.value
+        // Hysteresis plus one debounce: re-rasterize only when the requested size really moved, so a
+        // wheel gesture does not queue a browser job per tick (that is what made zoom jerk).
+        if (current > 0f && required / current in 0.8f..1.25f) return@LaunchedEffect
+        delay(DiagramQualityDelayMs)
+        cache.requestViewerPixelScale(required)
+    }
+    Box(
+        Modifier.fillMaxSize().clipToBounds().background(Colors.ViewerSurface)
+            .controlWheelZoom(view::scaleAt).then(gestures).onSizeChanged { viewport = it },
+        contentAlignment = Alignment.Center,
+    ) {
+        val bitmap = preview.bitmap
+        when {
+            // The raster is asked for at this exact destination size, so the draw samples ~1:1. That is
+            // the whole point: minifying a fixed high-scale raster is what dropped the thin connectors.
+            bitmap != null && logical != null && display > 0f -> Canvas(
+                Modifier.fillMaxSize().semantics { contentDescription = source.format },
+            ) {
+                val width = (logical.width * display).roundToInt().coerceAtLeast(1)
+                val height = (logical.height * display).roundToInt().coerceAtLeast(1)
+                drawImage(
+                    bitmap,
+                    dstOffset = IntOffset(
+                        ((size.width - width) / 2f + view.pan.x).roundToInt(),
+                        ((size.height - height) / 2f + view.pan.y).roundToInt(),
+                    ),
+                    dstSize = IntSize(width, height),
+                    filterQuality = FilterQuality.High,
+                )
+            }
+            preview.unavailable(source, streaming = false) ->
+                AuroraText(
+                    "Не удалось отобразить диаграмму" + (preview.error?.let { ": $it" } ?: ""),
+                    small = true, color = Colors.Error,
+                )
+            else -> AuroraText("Подготавливаю диаграмму…", small = true)
+        }
+    }
 }
 
 @Composable
 private fun SourceBlockLayout(
     source: BlockSource, view: BlockView, preview: Preview, touch: Boolean,
-    onInlineHeight: (Int) -> Unit, content: @Composable () -> Unit,
+    onInlineHeight: (Int) -> Unit, showToolbar: Boolean, content: @Composable () -> Unit,
 ) {
     val modal = view.expanded
     val surface = if (modal) {
@@ -240,7 +377,7 @@ private fun SourceBlockLayout(
             .clip(RoundedCornerShape(AuroraLayout.SmallRadius)).background(Colors.WorkHover)
     }
     Column(surface) {
-        DisableSelection { SourceToolbar(source, view, preview, touch) }
+        if (showToolbar) DisableSelection { SourceToolbar(source, view, preview, touch) }
         val body = if (modal) Modifier.weight(1f) else Modifier
         val inset = if (modal && !touch) AuroraLayout.PaneGap else AuroraLayout.ContentInset
         Box(body.fillMaxWidth().padding(

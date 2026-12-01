@@ -63,7 +63,9 @@ async function rasterize(markup, format, pixelScale) {
     if (!(width > 0 && height > 0 && Number.isFinite(width) && Number.isFinite(height))) {
         throw new Error("Diagram has invalid dimensions");
     }
-    if (!Number.isFinite(pixelScale) || pixelScale < 2 || pixelScale > 8) throw new Error("Invalid pixel scale");
+    // Fractional scales are legal: the previewer asks for the exact device pixels it displays, so the
+    // raster is sampled ~1:1 instead of being minified (which drops the 1px connectors).
+    if (!Number.isFinite(pixelScale) || pixelScale < 1 || pixelScale > 8) throw new Error("Invalid pixel scale");
     const axisLimit = pixelScale > 2 ? maxAxis * 2 : maxAxis;
     const pixelLimit = pixelScale > 2 ? maxPixels * 4 : maxPixels;
     const scale = Math.min(pixelScale, axisLimit / width, axisLimit / height, Math.sqrt(pixelLimit / (width * height)));
@@ -84,7 +86,7 @@ async function rasterize(markup, format, pixelScale) {
         canvas.getContext("2d").drawImage(image, 0, 0);
         const png = canvas.toDataURL("image/png");
         if (!png.startsWith(pngPrefix) || png.length > 3_000_000) throw new Error("Diagram image is too large");
-        return png.slice(pngPrefix.length);
+        return { data: png.slice(pngPrefix.length), width, height };
     } finally {
         URL.revokeObjectURL(url);
     }
@@ -97,7 +99,8 @@ window.startAuroraDiagram = async (format, encodedSource, pixelScale = 2) => {
     try {
         const source = new TextDecoder().decode(Uint8Array.from(atob(encodedSource), (character) => character.charCodeAt(0)));
         const svg = await (format === "mermaid" ? renderMermaid(source) : renderPlantUml(source));
-        result = `ok:${await rasterize(svg, format, pixelScale)}`;
+        const raster = await rasterize(svg, format, pixelScale);
+        result = `ok:${raster.width}:${raster.height}:${raster.data}`;
     } catch (error) {
         result = "error";
     }

@@ -16,7 +16,8 @@ private class AndroidRichClipboard(private val clipboard: ClipboardManager?) : R
 
     override fun copy(plain: String, markdown: String?, html: String) {
         val manager = clipboard ?: return
-        if (html.isBlank()) return
-        runCatching { manager.setPrimaryClip(ClipData.newHtmlText("Heartbeat", plain, html)) }
+        val clip = if (html.isBlank()) ClipData.newPlainText("Heartbeat", plain)
+        else ClipData.newHtmlText("Heartbeat", plain, html)
+        runCatching { manager.setPrimaryClip(clip) }
     }
 }

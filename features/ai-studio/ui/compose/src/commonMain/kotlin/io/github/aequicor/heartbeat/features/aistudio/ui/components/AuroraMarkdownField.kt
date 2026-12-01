@@ -33,14 +33,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.sp
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as AuroraColors
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioAction
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.PromptReferences
-import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ReplyDocument
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.parseReplyMarkdown
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.Res
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.prompt_reference_link
 import org.jetbrains.compose.resources.painterResource
@@ -58,8 +61,6 @@ import org.jetbrains.compose.resources.painterResource
 @Composable
 internal fun AuroraMarkdownField(
     state: TextFieldState,
-    preview: ReplyDocument?,
-    previewText: String?,
     onSend: () -> Unit,
     touch: Boolean,
     canSend: Boolean,
@@ -99,14 +100,18 @@ internal fun AuroraMarkdownField(
             }
         }
     }
-    val decorations = remember(preview, previewText) {
-        preview?.markdownDecorations(previewText.orEmpty()).orEmpty()
+    val codeFont = auroraCodeFontFamily()
+    val headingStyle = remember(style.fontSize, touch) {
+        { level: Int ->
+            val (size, _) = auroraHeadingSize(level, style.fontSize.value, touch)
+            SpanStyle(fontSize = size.sp, fontWeight = FontWeight.SemiBold)
+        }
     }
-    val transformation = remember(value.text, decorations, previewText) {
-        MarkdownOutputTransformation(
-            decorations = if (previewText == value.text) decorations else listOf(),
-            source = value.text,
-        )
+    val decorations = remember(value.text, headingStyle, codeFont) {
+        parseReplyMarkdown(value.text).markdownDecorations(value.text, headingStyle, codeFont)
+    }
+    val transformation = remember(value.text, decorations) {
+        MarkdownOutputTransformation(decorations, value.text)
     }
     var textLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
     val displayedText = transformation.displayText(value.selection.end)
@@ -237,6 +242,27 @@ internal fun AuroraMarkdownField(
                         (event.key == Key.DirectionUp && value.selection.end == 0))
                 ) {
                     return@onPreviewKeyEvent true
+                }
+                if (plain && !readOnly && value.selection.collapsed) {
+                    val caret = value.selection.end
+                    val chip = when (event.key) {
+                        Key.DirectionRight, Key.Delete -> transformation.linkStartingAt(caret)
+                        Key.DirectionLeft, Key.Backspace -> transformation.linkEndingAt(caret)
+                        else -> null
+                    }
+                    if (chip != null) {
+                        state.edit {
+                            when (event.key) {
+                                Key.DirectionLeft -> selection = TextRange(chip.first)
+                                Key.DirectionRight -> selection = TextRange(chip.last + 1)
+                                else -> {
+                                    replace(chip.first, chip.last + 1, "")
+                                    selection = TextRange(chip.first)
+                                }
+                            }
+                        }
+                        return@onPreviewKeyEvent true
+                    }
                 }
                 if (enter && plain) {
                     if (canSend && !readOnly) onSend()

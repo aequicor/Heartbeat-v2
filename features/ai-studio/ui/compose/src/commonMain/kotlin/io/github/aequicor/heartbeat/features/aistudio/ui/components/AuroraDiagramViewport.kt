@@ -3,7 +3,6 @@
 package io.github.aequicor.heartbeat.features.aistudio.ui.components
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
@@ -39,6 +38,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
@@ -49,7 +49,6 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.ScrollAxisRange
@@ -84,10 +83,16 @@ internal fun AuroraDiagramViewport(
         val density = LocalDensity.current
         val viewport = with(density) { Size(maxWidth.toPx(), maxHeight.toPx()) }
         val content = with(density) { Size(width.toPx(), height.toPx()) }
-        Image(bitmap, label, Modifier.requiredSize(width, height).graphicsLayer {
-            translationX = pan().x
-            translationY = pan().y
-        }, contentScale = ContentScale.FillBounds)
+        // Mipmap sampling: the raster is minified when zooming out, and cubic/bilinear without
+        // mipmaps alias it into mush; mipmaps area-average each level for a clean downscale.
+        Canvas(
+            Modifier.requiredSize(width, height).graphicsLayer {
+                translationX = pan().x
+                translationY = pan().y
+            }.semantics { contentDescription = label },
+        ) {
+            drawImage(bitmap, filterQuality = FilterQuality.Medium)
+        }
         DiagramScrollbar(
             viewport.width, content.width, { pan().x }, { onPan(Offset(it, 0f)) }, touch,
             horizontal = true,

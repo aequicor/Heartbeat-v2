@@ -139,9 +139,13 @@ internal fun AuroraMessageMenu(
                     add(HbMenuAction("Копировать выделенное", {
                         val plain = selected?.selectedText ?: references.copiedSelection()
                         val parts = (region?.selection ?: selection).selectedTexts.filterNot(AnnotatedString::isEmpty)
+                        val sourceText = region?.rawText
+                        val markdown = selected?.range?.let { range ->
+                            sourceText?.let { text -> markdownFragment(text, range.start until range.endExclusive) }
+                        }
                         richClipboard.copy(
                             plain = plain,
-                            markdown = null,
+                            markdown = markdown,
                             html = parts.toClipboardHtml().ifBlank { listOf(AnnotatedString(plain)).toClipboardHtml() },
                         )
                     }, leadingIcon = { AuroraReferenceIcon(Res.drawable.chat_reference_copy) }))

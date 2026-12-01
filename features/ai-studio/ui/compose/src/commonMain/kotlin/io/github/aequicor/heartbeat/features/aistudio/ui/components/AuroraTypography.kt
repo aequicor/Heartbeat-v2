@@ -15,6 +15,27 @@ import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 @ReadOnlyComposable
 internal fun auroraMessageStyle(): TextStyle = HbTypography.Body.copy(color = AuroraColors.MessageInk)
 
+internal data class AuroraHeadingSize(val fontSize: Float, val lineHeight: Float)
+
+private data class HeadingMetric(val size: Int, val line: Int)
+
+private val HeadingMetrics = listOf(
+    HeadingMetric(24, 32), HeadingMetric(20, 28), HeadingMetric(18, 26),
+    HeadingMetric(17, 24), HeadingMetric(16, 22), HeadingMetric(14, 20),
+)
+private const val TouchBodyFontSize = 16f
+private const val DesktopBodyFontSize = 15f
+
+/**
+ * Scaled heading font size and line height (in sp) shared by the message renderer and the live
+ * editor, so a heading looks identical in a reply and in the composer.
+ */
+internal fun auroraHeadingSize(level: Int, bodyFontSize: Float, touch: Boolean): AuroraHeadingSize {
+    val metric = HeadingMetrics[(level - 1).coerceIn(0, HeadingMetrics.lastIndex)]
+    val factor = bodyFontSize / if (touch) TouchBodyFontSize else DesktopBodyFontSize
+    return AuroraHeadingSize(metric.size * factor, metric.line * factor)
+}
+
 @Composable
 @ReadOnlyComposable
 internal fun auroraLabelStyle(color: Color): TextStyle = HbTypography.Label.copy(color = color)

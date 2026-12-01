@@ -37,6 +37,8 @@ import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as Colors
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.File
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ReplyBlock
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.diagramKind
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.previewCodeLines
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
@@ -65,6 +67,11 @@ internal sealed interface AttachmentPreviewDocument {
 
         override val searchableRows: List<String> = if (blocks.isEmpty()) plainLines else blocks.map(PreparedBlock::searchableText)
     }
+
+    data class Diagram(val block: ReplyBlock.Diagram) : AttachmentPreviewDocument {
+
+        override val searchableRows: List<String> = block.source.lines()
+    }
 }
 
 @Composable
@@ -76,6 +83,10 @@ internal fun rememberAttachmentDocument(file: File, source: Boolean): Attachment
         value = try {
             withContext(Dispatchers.Default) {
                 val text = file.previewText() ?: return@withContext AttachmentPreviewDocument.Unavailable
+                val kind = file.diagramKind
+                if (!source && kind != null) {
+                    return@withContext AttachmentPreviewDocument.Diagram(ReplyBlock.Diagram(0, kind, text, closed = true))
+                }
                 val markdown = file.markdownContent
                 if (!source && markdown != null) {
                     val parsed = markdown.document()
@@ -116,6 +127,10 @@ internal fun AttachmentTextViewport(
             }
             is AttachmentPreviewDocument.Source -> AttachmentSourceViewport(content.lines, wrap, hit, queryLength)
             is AttachmentPreviewDocument.Markdown -> AttachmentMarkdownViewport(content, hit, queryLength)
+            is AttachmentPreviewDocument.Diagram -> AuroraSourceBlock(
+                content.block, touch = false, streaming = false, previewOnly = true, showToolbar = false,
+                fillViewport = true,
+            )
         }
     }
 }

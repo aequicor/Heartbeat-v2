@@ -10,8 +10,8 @@ import java.awt.Toolkit
 import java.awt.datatransfer.DataFlavor
 import java.awt.datatransfer.Transferable
 
-/** The largest clipboard HTML fragment converted on the UI thread. */
-private const val MaxClipboardHtmlLength = 262_144
+/** The largest clipboard text fragment converted on the UI thread. */
+private const val MaxClipboardTextLength = 262_144
 
 @Composable
 internal actual fun rememberRichPasteModifier(
@@ -45,7 +45,7 @@ private fun clipboardText(): String? = clipboard()?.let { transferable ->
 }
 
 private fun clipboardMarkdown(): String? = clipboard()?.let { transferable ->
-    transferable.markdownText()?.takeIf { it.isNotBlank() && it.length <= MaxClipboardHtmlLength }
+    transferable.markdownText()?.takeIf { it.isNotBlank() && it.length <= MaxClipboardTextLength }
         ?: transferable.htmlMarkdown()
 }
 
@@ -56,7 +56,7 @@ private fun Transferable.markdownText(): String? =
 
 private fun Transferable.htmlMarkdown(): String? =
     runCatching { readHtml() }.getOrNull()
-        ?.takeIf { it.length <= MaxClipboardHtmlLength }
+        ?.takeIf { it.length <= MaxClipboardTextLength }
         ?.let { raw -> runCatching { htmlToMarkdown(raw) }.getOrNull() }
         ?.takeIf { it.isNotBlank() }
 

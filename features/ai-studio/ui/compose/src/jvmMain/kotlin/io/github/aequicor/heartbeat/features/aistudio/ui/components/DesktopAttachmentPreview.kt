@@ -53,6 +53,7 @@ import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
 import io.github.aequicor.heartbeat.designsystem.theme.HbSpacing as Spacing
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.File
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.diagramKind
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.imageeditor.ImageEditResult
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.Res
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.attachment_viewer_close
@@ -139,8 +140,13 @@ internal fun AuroraDesktopAttachmentPreview(
                     selected = searchVisible,
                 )
                 Spacer(Modifier.width(Layout.Space))
-                if (file.isMarkdown) {
-                    val label = if (sourceMode) "Отформатированный текст" else "Исходный текст"
+                val diagram = file.diagramKind != null
+                if (file.isMarkdown || diagram) {
+                    val label = when {
+                        !sourceMode -> "Исходный текст"
+                        diagram -> "Диаграмма"
+                        else -> "Отформатированный текст"
+                    }
                     HbTooltip(label) {
                         AuroraHeaderButton(label, {
                             sourceMode = !sourceMode
@@ -151,7 +157,7 @@ internal fun AuroraDesktopAttachmentPreview(
                     }
                     Spacer(Modifier.width(Layout.Space))
                 }
-                if (!file.isMarkdown || sourceMode) {
+                if ((!file.isMarkdown && !diagram) || sourceMode) {
                     ViewerButton("Перенос строк", Res.drawable.attachment_viewer_wrap, { wrap = !wrap }, selected = wrap)
                     Spacer(Modifier.width(Layout.Space))
                 }

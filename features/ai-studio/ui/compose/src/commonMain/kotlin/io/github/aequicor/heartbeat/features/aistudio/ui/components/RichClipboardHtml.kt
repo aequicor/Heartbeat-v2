@@ -15,27 +15,7 @@ internal fun List<AnnotatedString>.toClipboardHtml(): String =
 
 internal fun AnnotatedString.toClipboardHtml(): String {
     if (isEmpty()) return ""
-    val styles = Array(length) { ClipboardStyle() }
-    for (range in spanStyles) {
-        val style = range.item
-        val bold = (style.fontWeight?.weight ?: 0) >= FontWeight.SemiBold.weight
-        val italic = style.fontStyle == FontStyle.Italic
-        val strike = style.textDecoration?.contains(TextDecoration.LineThrough) == true
-        for (index in range.start until range.end) {
-            styles[index] = styles[index].copy(
-                bold = styles[index].bold || bold,
-                italic = styles[index].italic || italic,
-                strike = styles[index].strike || strike,
-            )
-        }
-    }
-    for (range in getStringAnnotations(InlineCodeAnnotation, 0, length)) {
-        for (index in range.start until range.end) styles[index] = styles[index].copy(code = true)
-    }
-    for (range in getLinkAnnotations(0, length)) {
-        val url = (range.item as? LinkAnnotation.Url)?.url ?: continue
-        for (index in range.start until range.end) styles[index] = styles[index].copy(link = url)
-    }
+    val styles = clipboardStyles()
     val html = StringBuilder(length + 32)
     var current = ClipboardStyle()
     for (index in 0 until length) {
@@ -49,6 +29,33 @@ internal fun AnnotatedString.toClipboardHtml(): String {
     }
     close(html, current)
     return html.toString()
+}
+
+private fun AnnotatedString.clipboardStyles(): Array<ClipboardStyle> {
+    val bold = BooleanArray(length)
+    val italic = BooleanArray(length)
+    val strike = BooleanArray(length)
+    val code = BooleanArray(length)
+    val link = arrayOfNulls<String>(length)
+    for (range in spanStyles) {
+        val style = range.item
+        val isBold = (style.fontWeight?.weight ?: 0) >= FontWeight.SemiBold.weight
+        val isItalic = style.fontStyle == FontStyle.Italic
+        val isStrike = style.textDecoration?.contains(TextDecoration.LineThrough) == true
+        for (index in range.start until range.end) {
+            if (isBold) bold[index] = true
+            if (isItalic) italic[index] = true
+            if (isStrike) strike[index] = true
+        }
+    }
+    for (range in getStringAnnotations(InlineCodeAnnotation, 0, length)) {
+        for (index in range.start until range.end) code[index] = true
+    }
+    for (range in getLinkAnnotations(0, length)) {
+        val url = (range.item as? LinkAnnotation.Url)?.url ?: continue
+        for (index in range.start until range.end) link[index] = url
+    }
+    return Array(length) { ClipboardStyle(bold[it], italic[it], strike[it], code[it], link[it]) }
 }
 
 internal fun markdownToClipboardHtml(markdown: String): String {

@@ -184,16 +184,8 @@ private fun AuroraRichBlock(
 private fun AuroraRichHeading(
     text: AnnotatedString, level: Int, touch: Boolean, body: TextStyle, modifier: Modifier, measureTimestampTail: Boolean,
 ) {
-    val (size, line) = when (level) {
-        1 -> 24 to 32
-        2 -> 20 to 28
-        3 -> 18 to 26
-        4 -> 17 to 24
-        5 -> 16 to 22
-        else -> 14 to 20
-    }
-    val factor = body.fontSize.value / if (touch) 16 else 15
-    val style = body.copy(fontSize = (size * factor).sp, lineHeight = (line * factor).sp, fontWeight = FontWeight.SemiBold)
+    val (size, line) = auroraHeadingSize(level, body.fontSize.value, touch)
+    val style = body.copy(fontSize = size.sp, lineHeight = line.sp, fontWeight = FontWeight.SemiBold)
     val heading = modifier.semantics { heading() }
     if (measureTimestampTail) AuroraTimestampParagraph(text, heading, style)
     else AuroraReplyText(text, heading, style)

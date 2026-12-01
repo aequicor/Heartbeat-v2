@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.CancellationException
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -23,6 +25,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.unit.Dp
@@ -44,6 +48,9 @@ import io.github.aequicor.heartbeat.features.aistudio.ui.components.AuroraAttach
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.AuroraAttachmentPreviewWindow
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.AuroraAttachmentModal
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.AuroraDiagramPreviews
+import io.github.aequicor.heartbeat.features.aistudio.ui.components.previewFormat
+import io.github.aequicor.heartbeat.features.aistudio.ui.components.DefaultViewerDiagramScale
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.diagramKind
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.BindAuroraDiagramContext
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.LocalDiagramPreviews
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.LocalAttachmentLoadFailures
@@ -106,6 +113,17 @@ internal fun AiStudioScreen(
     val backgroundSemantics = if (viewer != null) hiddenSemantics else Modifier
     val workspaceSemantics = if (touch && state.filesVisible) hiddenSemantics else backgroundSemantics
     val resizeCursor = if (touch) Modifier else Modifier.auroraHeldResizeCursor(paneResizePointerHeld)
+    val defaultUriHandler = LocalUriHandler.current
+    val fileLinkUriHandler = remember(defaultUriHandler, onAction) {
+        object : UriHandler {
+            override fun openUri(uri: String) {
+                val scheme = uri.substringBefore(':', "").lowercase()
+                val workspaceFile = scheme == "file" || scheme == "content" || (':' !in uri && !uri.startsWith("#"))
+                if (workspaceFile) onAction(AiStudioAction.OpenAttachmentLink(uri)) else defaultUriHandler.openUri(uri)
+            }
+        }
+    }
+    CompositionLocalProvider(LocalUriHandler provides fileLinkUriHandler) {
     BoxWithConstraints(modifier.fillMaxSize().then(resizeCursor).background(canvas).imePadding()) {
         val panes = auroraPaneLayout(
             maxWidth, touch, state.filesVisible, caption, splitterWidth,
@@ -189,6 +207,23 @@ internal fun AiStudioScreen(
                 AuroraFiles(state, touch, onAction, Modifier.padding(top = panes.filesTop).width(panes.filesWidth))
             }
         }
+        // The diagram browser pumps only in the main window, so the previewer's raster requests are
+        // served from here: the first frame at the default scale, then at the exact size the previewer
+        // displays (viewport fit x zoom). Re-rendering that size is what keeps lines from vanishing.
+        val requestedScale by previews.viewerPixelScale.collectAsState()
+        LaunchedEffect(viewer?.openId, requestedScale) {
+            val file = viewer ?: return@LaunchedEffect
+            val kind = file.diagramKind ?: return@LaunchedEffect
+            val text = file.previewText() ?: return@LaunchedEffect
+            val scale = if (requestedScale > 0f) requestedScale else DefaultViewerDiagramScale
+            try {
+                previews.preview(kind.previewFormat(), text, scale)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // Renderer unavailable: the overlay falls back to a failed/source state.
+            }
+        }
         viewer?.let { file ->
             val editSource = attachmentImageEditSource()
             val canEdit = state.allowsFileImport && file.image != null
@@ -210,6 +245,7 @@ internal fun AiStudioScreen(
                 )
             }
         }
+    }
     }
 }
 
