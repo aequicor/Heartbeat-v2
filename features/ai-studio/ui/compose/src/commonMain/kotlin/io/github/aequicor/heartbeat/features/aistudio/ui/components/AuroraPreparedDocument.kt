@@ -18,7 +18,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as AuroraColors
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ReplyAlignment
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ReplyBlock
@@ -39,10 +38,11 @@ internal fun auroraCodeFontFamily(): FontFamily = HbTypography.Code.fontFamily ?
 @Composable
 @Suppress("InjectDispatcher") // The composition owns preparation of its styled document.
 internal fun rememberPreparedDocument(document: ReplyDocument, monospace: FontFamily): PreparedDocument? {
-    var ready by remember { mutableStateOf<PreparedDocument?>(null) }
-    LaunchedEffect(DocumentRevision(document), monospace) {
-        val previous = ready?.takeIf { it.monospace == monospace }?.blocks.orEmpty()
-        ready = withContext(Dispatchers.Default) { document.prepareRichDocument(monospace, previous) }
+    val ink = LocalAuroraRichInk.current
+    var ready by remember(ink) { mutableStateOf<PreparedDocument?>(null) }
+    LaunchedEffect(DocumentRevision(document), monospace, ink) {
+        val previous = ready?.takeIf { it.monospace == monospace && it.ink == ink }?.blocks.orEmpty()
+        ready = withContext(Dispatchers.Default) { document.prepareRichDocument(monospace, previous, ink) }
     }
     return ready
 }
@@ -53,7 +53,11 @@ private class DocumentRevision(private val document: ReplyDocument) {
     override fun hashCode() = 0
 }
 
-internal class PreparedDocument(val monospace: FontFamily, val blocks: List<PreparedBlock>) {
+internal class PreparedDocument(
+    val monospace: FontFamily,
+    val ink: AuroraRichInk,
+    val blocks: List<PreparedBlock>,
+) {
     fun throughSelection(selected: List<AnnotatedString>): PreparedDocument {
         var lastSelectedId = Int.MIN_VALUE
         for (fragment in selected) {
@@ -62,7 +66,7 @@ internal class PreparedDocument(val monospace: FontFamily, val blocks: List<Prep
             lastSelectedId = maxOf(lastSelectedId, id)
         }
         val prefix = blocks.takeWhile { it.source.id <= lastSelectedId }
-        return if (prefix.isEmpty()) this else PreparedDocument(monospace, prefix)
+        return if (prefix.isEmpty()) this else PreparedDocument(monospace, ink, prefix)
     }
 
     fun appendNewBlocks(latest: PreparedDocument?): PreparedDocument {
@@ -71,7 +75,7 @@ internal class PreparedDocument(val monospace: FontFamily, val blocks: List<Prep
         val newBlocks = if (latest != null && latest.monospace == monospace && lastPinnedId != null) {
             latest.blocks.dropWhile { it.source.id <= lastPinnedId }
         } else listOf()
-        return if (newBlocks.isEmpty()) this else PreparedDocument(monospace, blocks + newBlocks)
+        return if (newBlocks.isEmpty()) this else PreparedDocument(monospace, ink, blocks + newBlocks)
     }
 }
 
@@ -97,15 +101,17 @@ internal class PreparedTable(
     }
 
     companion object {
-        suspend fun prepare(table: ReplyBlock.Table, monospace: FontFamily, owner: Int): PreparedTable? {
+        suspend fun prepare(
+            table: ReplyBlock.Table, monospace: FontFamily, owner: Int, ink: AuroraRichInk,
+        ): PreparedTable? {
             if (table.header.isEmpty()) return null
             val context = currentCoroutineContext()
-            val header = table.header.map { prepareText(it, monospace, owner) }
+            val header = table.header.map { prepareText(it, monospace, owner, ink) }
             val widths = header.map { it.length }.toMutableList()
             val rows = table.rows.map { row ->
                 context.ensureActive()
                 row.mapIndexed { index, spans ->
-                    prepareText(spans, monospace, owner).also {
+                    prepareText(spans, monospace, owner, ink).also {
                         if (index < widths.size) widths[index] = maxOf(widths[index], it.length)
                     }
                 }
@@ -118,12 +124,14 @@ internal class PreparedTable(
 internal suspend fun ReplyDocument.prepareRichDocument(
     monospace: FontFamily,
     previous: List<PreparedBlock> = listOf(),
-): PreparedDocument = PreparedDocument(monospace, prepareBlocks(blocks, previous, monospace))
+    ink: AuroraRichInk = MessageRichInk,
+): PreparedDocument = PreparedDocument(monospace, ink, prepareBlocks(blocks, previous, monospace, ink))
 
 private suspend fun prepareBlocks(
     blocks: List<ReplyBlock>,
     previous: List<PreparedBlock>,
     monospace: FontFamily,
+    ink: AuroraRichInk,
     selectionOwner: Int? = null,
 ): List<PreparedBlock> {
     val context = currentCoroutineContext()
@@ -139,23 +147,23 @@ private suspend fun prepareBlocks(
                     block.lines.forEachIndexed { lineIndex, spans ->
                         context.ensureActive()
                         if (lineIndex > 0) append('\n')
-                        appendReplySpans(spans, monospace)
+                        appendReplySpans(spans, monospace, ink)
                     }
                     addStringAnnotation(SelectionBlockAnnotation, owner.toString(), 0, length)
                 }
                 if (text.isEmpty()) null else PreparedBlock(block, text = text)
             }
-            is ReplyBlock.Heading -> PreparedBlock(block, text = prepareText(block.text, monospace, owner))
+            is ReplyBlock.Heading -> PreparedBlock(block, text = prepareText(block.text, monospace, owner, ink))
             is ReplyBlock.Quote -> PreparedBlock(
                 block,
                 children = listOf(
-                    prepareBlocks(block.blocks, prior?.children?.firstOrNull().orEmpty(), monospace, owner),
+                    prepareBlocks(block.blocks, prior?.children?.firstOrNull().orEmpty(), monospace, ink, owner),
                 ),
             )
             is ReplyBlock.ListBlock -> PreparedBlock(block, children = block.items.mapIndexed { itemIndex, item ->
-                prepareBlocks(item, prior?.children?.getOrNull(itemIndex).orEmpty(), monospace, owner)
+                prepareBlocks(item, prior?.children?.getOrNull(itemIndex).orEmpty(), monospace, ink, owner)
             })
-            is ReplyBlock.Table -> PreparedTable.prepare(block, monospace, owner)?.let {
+            is ReplyBlock.Table -> PreparedTable.prepare(block, monospace, owner, ink)?.let {
                 PreparedBlock(block, table = it)
             }
             is ReplyBlock.Code -> PreparedBlock(block, code = prepareAuroraCode(block.source, block.lines, prior?.code))
@@ -164,16 +172,19 @@ private suspend fun prepareBlocks(
     }
 }
 
-private fun prepareText(spans: List<ReplyInline>, monospace: FontFamily, owner: Int): AnnotatedString =
-    buildAnnotatedString {
-        appendReplySpans(spans, monospace)
-        addStringAnnotation(SelectionBlockAnnotation, owner.toString(), 0, length)
-    }
+private fun prepareText(
+    spans: List<ReplyInline>, monospace: FontFamily, owner: Int, ink: AuroraRichInk,
+): AnnotatedString = buildAnnotatedString {
+    appendReplySpans(spans, monospace, ink)
+    addStringAnnotation(SelectionBlockAnnotation, owner.toString(), 0, length)
+}
 
 private val safeLinkPrefixes = listOf("https://", "http://", "mailto:")
 
 @Suppress("CyclomaticComplexMethod")
-private fun AnnotatedString.Builder.appendReplySpans(spans: List<ReplyInline>, monospace: FontFamily) {
+private fun AnnotatedString.Builder.appendReplySpans(
+    spans: List<ReplyInline>, monospace: FontFamily, ink: AuroraRichInk,
+) {
     for (span in spans) {
         val start = length
         if (span.attachmentReference) {
@@ -198,7 +209,7 @@ private fun AnnotatedString.Builder.appendReplySpans(spans: List<ReplyInline>, m
             !candidate.any(Char::isISOControl) && safeLinkPrefixes.any { candidate.startsWith(it, ignoreCase = true) }
         }
         withStyle(span.textStyle(monospace)) {
-            if (url == null) append(span.text) else withLink(linkForSpan(url, span.strike)) { append(span.text) }
+            if (url == null) append(span.text) else withLink(linkForSpan(url, span.strike, ink)) { append(span.text) }
         }
         span.originalRange?.let { addReferenceOffsets(it.first, it.last + 1, start, length) }
         if (span.code && start < length) addStringAnnotation(InlineCodeAnnotation, "", start, length)
@@ -212,7 +223,7 @@ private fun ReplyInline.textStyle(monospace: FontFamily) = SpanStyle(
     textDecoration = if (strike) TextDecoration.LineThrough else null,
 )
 
-private fun linkForSpan(url: String, strike: Boolean): LinkAnnotation.Url {
+private fun linkForSpan(url: String, strike: Boolean, ink: AuroraRichInk): LinkAnnotation.Url {
     val underline = if (strike) {
         TextDecoration.combine(listOf(TextDecoration.Underline, TextDecoration.LineThrough))
     } else {
@@ -221,9 +232,9 @@ private fun linkForSpan(url: String, strike: Boolean): LinkAnnotation.Url {
     return LinkAnnotation.Url(
         url,
         TextLinkStyles(
-            style = SpanStyle(color = AuroraColors.DesktopPrimaryAction, textDecoration = underline),
-            focusedStyle = SpanStyle(background = AuroraColors.Lavender),
-            hoveredStyle = SpanStyle(background = AuroraColors.WorkHover),
+            style = SpanStyle(color = ink.link, textDecoration = underline),
+            focusedStyle = SpanStyle(background = ink.linkFocus),
+            hoveredStyle = SpanStyle(background = ink.linkHover),
         ),
     )
 }

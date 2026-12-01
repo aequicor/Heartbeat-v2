@@ -1,6 +1,7 @@
 package io.github.aequicor.heartbeat.features.aistudio.ui.components
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -15,13 +16,15 @@ internal fun AuroraRequestMarkdown(
     color: Color = AuroraColors.RequestText,
 ) {
     val document = remember(source) { parseReplyMarkdown(source) }
-    val blocks = rememberPreparedDocument(document, auroraCodeFontFamily())?.blocks
-    if (blocks == null) {
-        AuroraRequestLabel(source, modifier, color)
-        return
+    CompositionLocalProvider(LocalAuroraRichInk provides RequestRichInk) {
+        val blocks = rememberPreparedDocument(document, auroraCodeFontFamily())?.blocks
+        if (blocks == null) {
+            AuroraRequestLabel(source, modifier, color)
+        } else {
+            AuroraRichBlocks(
+                blocks, touch, streaming = false, modifier = modifier,
+                bodyStyle = auroraMessageStyle().copy(color = color),
+            )
+        }
     }
-    AuroraRichBlocks(
-        blocks, touch, streaming = false, modifier = modifier,
-        bodyStyle = auroraMessageStyle().copy(color = color),
-    )
 }

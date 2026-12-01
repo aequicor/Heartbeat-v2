@@ -25,12 +25,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
@@ -196,38 +199,50 @@ private fun AuroraQuestions(
     val scroll = rememberScrollState()
     var aboveTitleHeight by remember(panel.id) { mutableIntStateOf(0) }
     var titleHeight by remember(panel.id) { mutableIntStateOf(0) }
+    var collapsed by rememberSaveable(panel.id) { mutableStateOf(false) }
     val pinned = rememberRequestPinned(scroll, aboveTitleHeight, titleHeight, panel.id)
     LaunchedEffect(panel.id, panel.index) { scroll.scrollTo(0) }
+    LaunchedEffect(collapsed) { if (collapsed) scroll.scrollTo(0) }
     Column(
         Modifier.fillMaxWidth().padding(if (touch) AuroraLayout.RequestPadding else AuroraLayout.ContentInset),
         verticalArrangement = Arrangement.spacedBy(gap),
     ) {
-        if (pinned) AuroraQuestionHeader(panel, touch, onAction, maxLines = 1)
-        Column(
-            Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(scroll),
-            verticalArrangement = Arrangement.spacedBy(gap),
-        ) {
-            panel.message?.let { message ->
-                AuroraRequestMarkdown(
-                    message, touch, Modifier.onSizeChanged { aboveTitleHeight = it.height },
-                    color = AuroraColors.RequestSecondary,
-                )
-            }
+        if (collapsed) {
             AuroraQuestionHeader(
-                panel, touch, onAction,
-                Modifier.onSizeChanged { titleHeight = it.height }.hideScrolledRequestBody(pinned),
+                panel, touch, onAction, collapsed = true, onToggle = { collapsed = false }, maxLines = 1,
             )
-            panel.question.description?.let { description ->
-                AuroraRequestMarkdown(description, touch, color = AuroraColors.RequestSecondary)
-            }
-            panel.error?.let { error ->
-                AuroraRequestLabel(
-                    error, color = AuroraColors.RequestError,
-                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        } else {
+            if (pinned) {
+                AuroraQuestionHeader(
+                    panel, touch, onAction, collapsed = false, onToggle = { collapsed = true }, maxLines = 1,
                 )
             }
-            if (panel.question.options.isNotEmpty()) AuroraQuestionOptions(panel, touch, onAction)
-            AuroraQuestionActions(panel, touch, onAction)
+            Column(
+                Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(scroll),
+                verticalArrangement = Arrangement.spacedBy(gap),
+            ) {
+                panel.message?.let { message ->
+                    AuroraRequestMarkdown(
+                        message, touch, Modifier.onSizeChanged { aboveTitleHeight = it.height },
+                        color = AuroraColors.RequestSecondary,
+                    )
+                }
+                AuroraQuestionHeader(
+                    panel, touch, onAction, collapsed = false, onToggle = { collapsed = true },
+                    modifier = Modifier.onSizeChanged { titleHeight = it.height }.hideScrolledRequestBody(pinned),
+                )
+                panel.question.description?.let { description ->
+                    AuroraRequestMarkdown(description, touch, color = AuroraColors.RequestSecondary)
+                }
+                panel.error?.let { error ->
+                    AuroraRequestLabel(
+                        error, color = AuroraColors.RequestError,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    )
+                }
+                if (panel.question.options.isNotEmpty()) AuroraQuestionOptions(panel, touch, onAction)
+                AuroraQuestionActions(panel, touch, onAction)
+            }
         }
     }
 }
@@ -239,20 +254,38 @@ private fun AuroraQuestionHeader(
     panel: Request.Questions,
     touch: Boolean,
     onAction: (AiStudioAction) -> Unit,
+    collapsed: Boolean,
+    onToggle: () -> Unit,
     modifier: Modifier = Modifier,
     maxLines: Int = Int.MAX_VALUE,
 ) {
+    val chevron by animateFloatAsState(if (collapsed) 180f else 0f, tween(180), label = "questionnaire collapse")
     BoxWithConstraints(modifier.fillMaxWidth()) {
-        val inlinePager = maxWidth >= AuroraLayout.RequestHorizontalHeader && HbTheme.textScale <= 1.35f
+        val paged = !collapsed && panel.hasPager
+        val inlinePager = paged && maxWidth >= AuroraLayout.RequestHorizontalHeader && HbTheme.textScale <= 1.35f
         Column(verticalArrangement = Arrangement.spacedBy(AuroraLayout.SmallGap)) {
             Row(verticalAlignment = Alignment.Top) {
                 AuroraRequestTitle(
                     panel.question.title, Modifier.weight(1f), required = panel.question.required,
                     compact = !touch, maxLines = maxLines,
                 )
-                if (panel.hasPager && inlinePager) AuroraQuestionPager(panel, touch, onAction)
+                if (inlinePager) AuroraQuestionPager(panel, touch, onAction)
+                Box(Modifier.heightIn(min = AuroraLayout.WorkTitleLine), contentAlignment = Alignment.Center) {
+                    AuroraControl(
+                        onToggle,
+                        label = if (collapsed) "Развернуть опросник" else "Свернуть опросник",
+                        touch = touch,
+                        background = Color.Transparent,
+                        focus = AuroraColors.Amber,
+                    ) {
+                        HbIcon(
+                            HbIconGlyph.ChevronDown, Modifier.rotate(chevron),
+                            tint = AuroraColors.RequestSecondary, size = AuroraLayout.Glyph,
+                        )
+                    }
+                }
             }
-            if (panel.hasPager && !inlinePager) {
+            if (paged && !inlinePager) {
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
                     AuroraRequestNavigation(panel, touch, onAction)
                 }

@@ -28,6 +28,7 @@ import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.ClipOp
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.clipPath
@@ -416,7 +417,7 @@ internal fun AuroraReplyText(
     val fade = if (revision == null || revision.ranges.isEmpty()) Modifier
     else Modifier.drawReplyReveal(reveal, revision, layout, revealOffset, text.length)
     val code = if (text.hasStringAnnotations(InlineCodeAnnotation, 0, text.length)) {
-        Modifier.drawInlineCode(layout)
+        Modifier.drawInlineCode(layout, LocalAuroraRichInk.current.codeBackground)
     } else Modifier
     val promptLinks = if (text.hasStringAnnotations(PromptLinkAnnotation, 0, text.length)) {
         remember(text) {
@@ -448,7 +449,7 @@ internal fun AuroraReplyText(
     )
 }
 
-private fun Modifier.drawInlineCode(layout: State<TextLayoutResult?>): Modifier = drawWithCache {
+private fun Modifier.drawInlineCode(layout: State<TextLayoutResult?>, background: Color): Modifier = drawWithCache {
     val measured = layout.value
     val paths = if (measured == null) emptyList() else {
         val text = measured.layoutInput.text
@@ -459,7 +460,7 @@ private fun Modifier.drawInlineCode(layout: State<TextLayoutResult?>): Modifier 
     // BasicText paints selection before its glyphs. Paint code backgrounds before both.
     onDrawBehind {
         clipRect {
-            for (path in paths) drawPath(path, HbAuroraColors.WorkHover)
+            for (path in paths) drawPath(path, background)
         }
     }
 }
