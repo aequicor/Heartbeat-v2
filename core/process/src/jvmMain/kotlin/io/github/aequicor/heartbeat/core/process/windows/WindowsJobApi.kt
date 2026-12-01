@@ -13,6 +13,8 @@ internal interface WindowsJobApi : StdCallLibrary {
 
     fun SetInformationJobObject(job: HANDLE, infoClass: Int, information: Pointer, length: Int): Boolean
 
+    fun AssignProcessToJobObject(job: HANDLE, process: HANDLE): Boolean
+
     fun QueryInformationJobObject(
         job: HANDLE,
         infoClass: Int,

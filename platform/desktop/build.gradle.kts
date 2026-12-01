@@ -64,6 +64,7 @@ dependencies {
     implementation(project(":core:database"))
     implementation(project(":core:preferences:api"))
     implementation(project(":core:preferences:datastore"))
+    implementation(project(":core:process"))
     implementation(project(":storage:database"))
     implementation(libs.metro.runtime)
     runtimeOnly(libs.kotlinx.coroutines.swing)

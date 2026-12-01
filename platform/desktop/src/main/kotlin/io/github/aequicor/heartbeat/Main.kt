@@ -22,6 +22,7 @@ import com.arkivanov.essenty.lifecycle.LifecycleRegistry
 import com.arkivanov.essenty.lifecycle.destroy
 import com.arkivanov.essenty.lifecycle.resume
 import dev.zacsweers.metro.createGraphFactory
+import io.github.aequicor.heartbeat.core.process.SubprocessGuard
 import io.github.aequicor.heartbeat.designsystem.components.HbAppName
 import io.github.aequicor.heartbeat.designsystem.components.HbAuroraFont
 import io.github.aequicor.heartbeat.designsystem.components.HbDesktopFocusIndication
@@ -60,6 +61,14 @@ fun main() {
     println("Heartbeat started")
 
     configurePackagedJna()
+
+    // Install before the first subprocess starts: job membership is fixed when a process is created.
+    val guardFailure = SubprocessGuard.installKillOnExit()
+    if (guardFailure != null) {
+        System.err.println("Heartbeat: subprocess kill-on-exit job unavailable: $guardFailure")
+    }
+    Runtime.getRuntime().addShutdownHook(Thread({ SubprocessGuard.forceStopRemaining() }, "subprocess-shutdown"))
+
     val dataDirectory = desktopDataDirectory()
     ensureDataDirectory(dataDirectory)
 

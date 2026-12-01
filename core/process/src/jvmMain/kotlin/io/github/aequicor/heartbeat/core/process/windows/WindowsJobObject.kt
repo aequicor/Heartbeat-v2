@@ -4,6 +4,7 @@ import com.sun.jna.Memory
 import com.sun.jna.Native
 import com.sun.jna.Pointer
 import com.sun.jna.platform.win32.BaseTSD.SIZE_T
+import com.sun.jna.platform.win32.Kernel32
 import com.sun.jna.platform.win32.WinNT.HANDLE
 
 internal class WindowsJobObject private constructor(
@@ -30,6 +31,18 @@ internal class WindowsJobObject private constructor(
                     extended.jobMemoryLimit.toLong(), cpu.getInt(0), cpu.getInt(4), desktop.getInt(0),
                 )
             }
+        }
+    }
+
+    /**
+     * Makes the calling process a member of this job, so the operating system ends the whole process
+     * tree of the job once its handle closes. The handle of `GetCurrentProcess` needs no
+     * `PROCESS_SET_QUOTA` lookup because it is a pseudo handle with full access.
+     */
+    @Throws(WindowsIsolationException::class)
+    fun attachToCurrentProcess(): Unit = withHandle { job ->
+        if (!api.AssignProcessToJobObject(job, Kernel32.INSTANCE.GetCurrentProcess())) {
+            throw WindowsIsolationException("AssignProcessToJobObject", Native.getLastError())
         }
     }
 
@@ -63,6 +76,7 @@ internal class WindowsJobObject private constructor(
         private const val cpuRateInformation = 15
         private const val activeProcessLimit = 0x8
         private const val jobMemoryLimit = 0x200
+        private const val breakawayOk = 0x800
         private const val silentBreakaway = 0x1000
         private const val killOnClose = 0x2000
         private const val cpuRateEnable = 0x1
@@ -71,8 +85,21 @@ internal class WindowsJobObject private constructor(
         val sandboxLimits = Limits(activeProcessLimit or jobMemoryLimit or killOnClose, 1,
             512L * 1024 * 1024, cpuRateEnable or cpuHardCap, 2500, allUiRestrictions)
 
+        /**
+         * `KILL_ON_JOB_CLOSE` plus `BREAKAWAY_OK`: no process count, memory, CPU or desktop limits may
+         * stop a child from starting, and sandboxed grandchildren must be able to leave the job.
+         * Chromium under `cef_server.exe` creates its sandbox targets with `CREATE_BREAKAWAY_FROM_JOB`;
+         * without `BREAKAWAY_OK` that creation fails, the browser never becomes ready and every diagram
+         * render times out. Direct children stay job members, so they still end with the application.
+         */
+        val killOnExitLimits = Limits(killOnClose or breakawayOk, 0, 0L, 0, 0, 0)
+
         @Throws(WindowsIsolationException::class)
         fun create(api: WindowsJobApi = WindowsJobApi.load()): WindowsJobObject = create(api, sandboxLimits)
+
+        @Throws(WindowsIsolationException::class)
+        fun createKillOnExit(api: WindowsJobApi = WindowsJobApi.load()): WindowsJobObject =
+            create(api, killOnExitLimits)
 
         @Throws(WindowsIsolationException::class)
         fun createHandleSource(): WindowsJobObject = create(
