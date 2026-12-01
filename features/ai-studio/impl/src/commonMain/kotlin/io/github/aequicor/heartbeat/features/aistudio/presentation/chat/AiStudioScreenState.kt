@@ -244,6 +244,8 @@ public data class AiStudioScreenState(
         val replacesFailedMessage: Boolean = false,
         val selectionStart: Int = 0,
         val selectionEnd: Int = 0,
+        val preview: ReplyDocument? = null,
+        val previewText: String? = null,
     )
 
     public data class PromptReferences(
@@ -331,6 +333,8 @@ public data class AiStudioScreenState(
         val url: String? = null,
         val attachmentReference: Boolean = false,
         val originalRange: IntRange? = null,
+        /** Whole source construct including Markdown markers; null for plain text. */
+        val constructRange: IntRange? = null,
     )
 
     public enum class ReplyAlignment { Left, Center, Right }

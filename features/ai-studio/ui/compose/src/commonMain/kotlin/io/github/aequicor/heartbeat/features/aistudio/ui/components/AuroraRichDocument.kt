@@ -59,8 +59,10 @@ internal fun AuroraRichDocument(
     val plain = document.plainText
     if (plain != null) {
         val body = archiveReveal?.let { reveal -> Modifier.onPlaced { reveal.markPlaced() } } ?: Modifier
-        SelectionContainer(state = selection, modifier = modifier) {
-            AuroraTimestampParagraph(remember(plain) { AnnotatedString(plain) }, body, auroraMessageStyle(), onTextLayout)
+        ProvideRichSelectionClipboard(selection) {
+            SelectionContainer(state = selection, modifier = modifier) {
+                AuroraTimestampParagraph(remember(plain) { AnnotatedString(plain) }, body, auroraMessageStyle(), onTextLayout)
+            }
         }
         return
     }
@@ -68,14 +70,16 @@ internal fun AuroraRichDocument(
     val monospace = auroraCodeFontFamily()
     val ready = prepared?.takeIf { it.monospace == monospace } ?: rememberPreparedDocument(document, monospace)
     val visible = selectedPreparedDocument(ready, selection)
-    SelectionContainer(state = selection, modifier = modifier) {
-        val blocks = visible?.blocks
-        when {
-            blocks != null -> AuroraDocumentBlocks(
-                blocks, touch, streaming, preparingHeight, archiveReveal, measureTimestampTail = !streaming,
-            )
-            fallbackText.isNotEmpty() -> AuroraReplyText(fallbackText, style = auroraMessageStyle())
-            preparingHeight > Dp.Hairline -> AuroraPreparingReply(minHeight = preparingHeight)
+    ProvideRichSelectionClipboard(selection) {
+        SelectionContainer(state = selection, modifier = modifier) {
+            val blocks = visible?.blocks
+            when {
+                blocks != null -> AuroraDocumentBlocks(
+                    blocks, touch, streaming, preparingHeight, archiveReveal, measureTimestampTail = !streaming,
+                )
+                fallbackText.isNotEmpty() -> AuroraReplyText(fallbackText, style = auroraMessageStyle())
+                preparingHeight > Dp.Hairline -> AuroraPreparingReply(minHeight = preparingHeight)
+            }
         }
     }
 }

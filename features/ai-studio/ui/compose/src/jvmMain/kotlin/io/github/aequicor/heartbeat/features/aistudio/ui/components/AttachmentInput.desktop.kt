@@ -10,16 +10,7 @@ import androidx.compose.ui.draganddrop.DragAndDropEvent
 import androidx.compose.ui.draganddrop.DragAndDropTarget
 import androidx.compose.ui.draganddrop.DragAndDropTransferAction
 import androidx.compose.ui.draganddrop.awtTransferable
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEvent
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.isAltPressed
-import androidx.compose.ui.input.key.isCtrlPressed
-import androidx.compose.ui.input.key.isMetaPressed
-import androidx.compose.ui.input.key.isShiftPressed
-import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioAction
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AttachmentImportSource
 import java.awt.Image
@@ -84,12 +75,6 @@ internal actual fun rememberAttachmentInput(
         },
     )
 }
-
-private val macOs = System.getProperty("os.name").startsWith("Mac", ignoreCase = true)
-
-private fun KeyEvent.isPasteShortcut(): Boolean =
-    type == KeyEventType.KeyDown && key == Key.V && !isShiftPressed && !isAltPressed &&
-        if (macOs) isMetaPressed && !isCtrlPressed else isCtrlPressed && !isMetaPressed
 
 private fun Transferable.hasFiles(): Boolean =
     isDataFlavorSupported(DataFlavor.javaFileListFlavor) || fileUriFlavor() != null

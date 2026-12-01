@@ -14,6 +14,7 @@ public sealed interface AiStudioAction {
     public data class FlushDraft(val completion: CompletableDeferred<Boolean>) : AiStudioAction
     public data class EditDraft(val chatId: String, val text: String) : AiStudioAction
     public data class SelectDraftText(val chatId: String, val start: Int, val end: Int) : AiStudioAction
+    public data class PreviewDraft(val chatId: String, val text: String) : AiStudioAction
     public sealed interface MessageReference : AiStudioAction {
 
         public val chatId: String

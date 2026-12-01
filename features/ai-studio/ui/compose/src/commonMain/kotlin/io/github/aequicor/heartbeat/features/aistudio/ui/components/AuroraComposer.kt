@@ -8,9 +8,11 @@ import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,6 +33,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -65,14 +68,19 @@ import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudio
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.Draft
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.File
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.PromptReferences
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ReplyDocument
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.SessionBootstrapState
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.Res
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.chat_attachment_error
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.session_creation_failed
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.session_project_unavailable
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.StateFlow
 import org.jetbrains.compose.resources.stringResource
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun AuroraLowerControls(
     state: AiStudioScreenState,
@@ -116,6 +124,57 @@ internal fun AuroraLowerControls(
             ))
         }
     }
+    val markdownState = remember(chatId, snapshot.editingMessageId) {
+        TextFieldState(text).also { field ->
+            field.edit {
+                selection = TextRange(
+                    snapshot.selectionStart.coerceIn(0, text.length),
+                    snapshot.selectionEnd.coerceIn(0, text.length),
+                )
+            }
+        }
+    }
+    val currentOnAction by rememberUpdatedState(onAction)
+    var appliedMarkdown by remember(chatId, snapshot.editingMessageId) { mutableStateOf(snapshot) }
+    SideEffect {
+        if (snapshot == appliedMarkdown) return@SideEffect
+        val editingChanged = snapshot.editingMessageId != appliedMarkdown.editingMessageId ||
+            snapshot.replacesFailedMessage != appliedMarkdown.replacesFailedMessage
+        appliedMarkdown = snapshot
+        val sameDraft = snapshot.chatId == chatId && snapshot.references?.hasQuotes != true
+        if (sameDraft && (editingChanged || snapshot.text != markdownState.text.toString())) {
+            markdownState.edit {
+                replace(0, length, snapshot.text)
+                selection = TextRange(
+                    snapshot.selectionStart.coerceIn(0, snapshot.text.length),
+                    snapshot.selectionEnd.coerceIn(0, snapshot.text.length),
+                )
+            }
+        }
+    }
+    LaunchedEffect(markdownState, chatId) {
+        snapshotFlow { markdownState.text.toString() to markdownState.selection }
+            .distinctUntilChanged()
+            .collect { (valueText, selection) ->
+                val current = draft.value
+                if (current.chatId != chatId || current.references?.hasQuotes == true) return@collect
+                if (valueText != current.text) currentOnAction(AiStudioAction.EditDraft(chatId, valueText))
+                if (selection.start != current.selectionStart || selection.end != current.selectionEnd) {
+                    currentOnAction(AiStudioAction.SelectDraftText(chatId, selection.start, selection.end))
+                }
+            }
+    }
+    LaunchedEffect(markdownState, chatId) {
+        snapshotFlow { markdownState.text.toString() }
+            .distinctUntilChanged()
+            .collectLatest { valueText ->
+                val current = draft.value
+                if (current.chatId != chatId || current.references?.hasQuotes == true) return@collectLatest
+                delay(160)
+                currentOnAction(AiStudioAction.PreviewDraft(chatId, valueText))
+            }
+    }
+    val draftPreview = snapshot.takeIf { it.chatId == chatId }
     val submitting = chatId in state.submittingDrafts
     val editing by rememberUpdatedState(state.request == null)
     val measuredPanel = Modifier.onSizeChanged { onPanelHeight(it.height) }
@@ -180,6 +239,9 @@ internal fun AuroraLowerControls(
                     }
                 },
                 maxReferenceHeight = maxReferenceHeight,
+                markdownState = markdownState,
+                preview = draftPreview?.preview,
+                previewText = draftPreview?.previewText,
                 submitting = submitting,
                 onEdit = {
                     val current = draft.value
@@ -350,10 +412,13 @@ private fun AuroraComposer(
     selectionEnd: Int = 0,
     onOpenEditingMessage: () -> Unit = {},
     maxReferenceHeight: Dp = maxTextHeight,
+    markdownState: TextFieldState? = null,
+    preview: ReplyDocument? = null,
+    previewText: String? = null,
     onRestoreCaret: (Int) -> Unit = {},
     attach: @Composable () -> Unit,
 ) {
-    val field = currentField()
+    val field = markdownState?.let { TextFieldValue(it.text.toString(), it.selection) } ?: currentField()
     val working = activity != Activity.Idle
     val stopping = activity == Activity.Stopping
     val invalidImageName = files.any { it.hasInvalidImageExtension() }
@@ -388,6 +453,11 @@ private fun AuroraComposer(
         interaction?.position = AuroraReferenceInteraction.Cursor(0, value.selection.end)
         onEdit(value)
     }
+    val richPaste = rememberRichPasteModifier(
+        enabled = !submitting,
+        currentField = currentField,
+        onPaste = { editText(it) },
+    )
     val surface = if (touch) {
         Modifier.background(AuroraColors.Pearl, RoundedCornerShape(AuroraLayout.ComposerRadius))
             .padding(horizontal = AuroraLayout.ControlGap, vertical = AuroraLayout.SmallGap)
@@ -457,6 +527,38 @@ private fun AuroraComposer(
                     modifier = Modifier.weight(1f), fieldModifier = attachmentInput.pasteModifier,
                     editingMessageId = editingMessageId, selectionStart = selectionStart, selectionEnd = selectionEnd,
                 )
+            } else if (markdownState != null) {
+                AuroraMarkdownField(
+                    state = markdownState,
+                    preview = preview,
+                    previewText = previewText,
+                    onSend = {
+                        onAction(AiStudioAction.EditDraft(referenceDraftId, markdownState.text.toString()))
+                        onAction(AiStudioAction.Send)
+                    },
+                    touch = touch,
+                    canSend = sendEnabled && !working,
+                    maxTextHeight = maxTextHeight,
+                    focused = focused,
+                    readOnly = submitting,
+                    onCancelEdit = if (replacesFailedMessage) {
+                        { onAction(AiStudioAction.CancelMessageEdit) }
+                    } else {
+                        null
+                    },
+                    referenceDraftId = referenceDraftId,
+                    referenceProjectId = referenceProjectId,
+                    references = references,
+                    onAction = onAction,
+                    modifier = Modifier.weight(1f).focusRequester(requester)
+                        .onFocusChanged {
+                            focused = it.isFocused
+                            if (focused) {
+                                interaction?.position = AuroraReferenceInteraction.Cursor(0, field.selection.end)
+                            }
+                        }
+                        .then(attachmentInput.pasteModifier),
+                )
             } else AuroraComposerField(
                 visibleField,
                 ::editText,
@@ -466,7 +568,8 @@ private fun AuroraComposer(
                         focused = it.isFocused
                         if (focused) interaction?.position = AuroraReferenceInteraction.Cursor(0, field.selection.end)
                     }
-                    .then(attachmentInput.pasteModifier),
+                    .then(attachmentInput.pasteModifier)
+                    .then(richPaste),
                 readOnly = submitting,
                 focused = focused,
                 referenceDraftId = referenceDraftId,

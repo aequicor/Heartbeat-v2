@@ -100,7 +100,7 @@ internal fun AuroraWorkTimeline(
                 preparation, reply.interimContent, touch,
                 Modifier.fillMaxWidth().timelineMarker(
                     StepStatus.Done, axis, firstLineCenter, before = false, after = reply.steps.isNotEmpty(), touch = false,
-                ).padding(start = workTextInset(touch), bottom = AuroraLayout.Space),
+                ).padding(start = workContentInset(touch), bottom = AuroraLayout.Space),
                 reveal = entrance != null, animateOnEntry = entrance?.interim == false,
             )
         }
@@ -309,7 +309,7 @@ private fun AuroraStageResult(
         AuroraWorkResult(
             result, content, touch,
             connector.fillMaxWidth().padding(
-                start = workTextInset(touch),
+                start = workContentInset(touch),
                 top = AuroraLayout.Space,
             ),
             reveal = reveal, animateOnEntry = animateOnEntry, stepId = stepId,

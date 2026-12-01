@@ -112,7 +112,8 @@ internal class ReplyMarkdownReader(
     private fun inline(node: ASTNode): List<ReplyInline> {
         val text = source.text(node)
         fun formatted(markerCount: Int, apply: (ReplyInline) -> ReplyInline) =
-            node.children.drop(markerCount).dropLast(markerCount).flatMap(::inline).map(apply)
+            node.children.drop(markerCount).dropLast(markerCount).flatMap(::inline)
+                .map { apply(it).copy(constructRange = node.originalRange()) }
 
         return when (node.type) {
             Element.EMPH -> formatted(1) { it.copy(italic = true) }
@@ -123,7 +124,10 @@ internal class ReplyMarkdownReader(
             Element.IMAGE -> imageText(node, text)
             Element.AUTOLINK, GfmToken.GFM_AUTOLINK -> listOf(autolink(text).let { link ->
                 val from = text.indexOf(link.text).coerceAtLeast(0) + node.startOffset
-                link.copy(originalRange = source.originalOffset(from) until source.originalOffset(from + link.text.length))
+                link.copy(
+                    originalRange = source.originalOffset(from) until source.originalOffset(from + link.text.length),
+                    constructRange = node.originalRange(),
+                )
             })
             Token.BLOCK_QUOTE, Token.HARD_LINE_BREAK -> listOf()
             Token.HTML_TAG -> listOf(ReplyInline(text, originalRange = node.originalRange()))
@@ -143,7 +147,7 @@ internal class ReplyMarkdownReader(
             source.originalOffset(children.first().startOffset + padding) until
                 source.originalOffset(children.last().endOffset - padding)
         }
-        return ReplyInline(value, code = true, originalRange = range)
+        return ReplyInline(value, code = true, originalRange = range, constructRange = node.originalRange())
     }
 
     private fun imageText(node: ASTNode, literal: String): List<ReplyInline> {
@@ -178,9 +182,16 @@ internal class ReplyMarkdownReader(
         val url = destination.safeLink()
         if (destination.isAttachmentReference()) {
             val labelText = runs.joinToString("") { it.text }
-            if (labelText.isNotBlank()) return listOf(ReplyInline(labelText, attachmentReference = true, originalRange = node.originalRange()))
+            if (labelText.isNotBlank()) return listOf(
+                ReplyInline(
+                    labelText,
+                    attachmentReference = true,
+                    originalRange = node.originalRange(),
+                    constructRange = node.originalRange(),
+                ),
+            )
         }
-        return runs.map { it.copy(url = url) }
+        return runs.map { it.copy(url = url, constructRange = node.originalRange()) }
     }
 }
 

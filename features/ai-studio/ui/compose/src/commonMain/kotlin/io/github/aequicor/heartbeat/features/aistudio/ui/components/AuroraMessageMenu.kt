@@ -55,7 +55,6 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
@@ -117,15 +116,16 @@ internal fun AuroraMessageMenu(
     } else null
     val actions = listOfNotNull(replyAction) + auroraMessageActions(message, touch, onAction, liveText) +
         listOfNotNull(workAction)
-    @Suppress("DEPRECATION")
-    val clipboard = LocalClipboardManager.current
+    val richClipboard = rememberRichClipboard()
     val hasContext = !touch && (actions.isNotEmpty() || workMenu != null || referenceRow != null)
     val hasFileMenu = !touch && when (message) {
         is User -> message.files.isNotEmpty()
         is Reply -> message.result != null || message.artifacts.isNotEmpty() ||
             message.steps.any { step -> step.events.any { it.files.isNotEmpty() } }
     }
-    val openContext = remember(hitArea, menu, workMenu, hasContext, referenceRow, references, clipboard, message, liveText) {
+    val openContext = remember(
+        hitArea, menu, workMenu, hasContext, referenceRow, references, richClipboard, message, liveText,
+    ) {
         if (hasContext) { root: Offset ->
             val anchor = hitArea.anchorAt(root - hitArea.rootOrigin)
             val region = referenceRow?.regionAt(root)
@@ -137,15 +137,26 @@ internal fun AuroraMessageMenu(
                     add(HbMenuAction("Цитировать", { references.quote(selected, region?.selection ?: selection) },
                         leadingIcon = { AuroraReferenceIcon(Res.drawable.chat_reference_quote) }))
                     add(HbMenuAction("Копировать выделенное", {
-                        clipboard.setText(AnnotatedString(selected?.selectedText ?: references.copiedSelection()))
+                        val plain = selected?.selectedText ?: references.copiedSelection()
+                        val parts = (region?.selection ?: selection).selectedTexts.filterNot(AnnotatedString::isEmpty)
+                        richClipboard.copy(
+                            plain = plain,
+                            markdown = null,
+                            html = parts.toClipboardHtml().ifBlank { listOf(AnnotatedString(plain)).toClipboardHtml() },
+                        )
                     }, leadingIcon = { AuroraReferenceIcon(Res.drawable.chat_reference_copy) }))
                 } else {
                     val text = region?.rawText?.takeIf(String::isNotBlank) ?: when (message) {
                         is User -> message.text
                         is Reply -> liveText?.value?.textFor(message.id) ?: message.text.ifBlank { message.interim.orEmpty() }
                     }
-                    add(HbMenuAction("Копировать текст", { clipboard.setText(AnnotatedString(text.referencePreviewText())) },
-                        enabled = text.isNotEmpty(), leadingIcon = { AuroraReferenceIcon(Res.drawable.chat_reference_copy) }))
+                    add(HbMenuAction("Копировать текст", {
+                        richClipboard.copy(
+                            plain = text.referencePreviewText(),
+                            markdown = text,
+                            html = markdownToClipboardHtml(text),
+                        )
+                    }, enabled = text.isNotEmpty(), leadingIcon = { AuroraReferenceIcon(Res.drawable.chat_reference_copy) }))
                 }
             } else null
             menu.showAtPointer(anchor, referenceActions ?: listOfNotNull(workMenu?.actionAt(root, onContextMenu)),
@@ -565,16 +576,15 @@ private suspend fun AwaitPointerEventScope.awaitMenuLongPressRelease(id: Pointer
     return pointer
 }
 
-@Suppress("DEPRECATION")
 @Composable
 private fun auroraMessageActions(
     message: Message, touch: Boolean, onAction: (AiStudioAction) -> Unit, liveText: StateFlow<LiveText>?,
 ): List<HbMenuAction> {
-    val clipboard = LocalClipboardManager.current
+    val richClipboard = rememberRichClipboard()
     val hasStream = liveText != null && remember(liveText, message.id) {
         liveText.map { it.textFor(message.id) != null }.distinctUntilChanged()
     }.collectAsState(liveText.value.textFor(message.id) != null).value
-    return remember(message, touch, onAction, clipboard, hasStream, liveText) {
+    return remember(message, touch, onAction, richClipboard, hasStream, liveText) {
         buildList {
             val text = when (message) {
                 is User -> message.text
@@ -582,8 +592,12 @@ private fun auroraMessageActions(
             }
             if (text.isNotEmpty() || hasStream) {
                 add(HbMenuAction("Копировать", {
-                    val current = liveText?.value?.textFor(message.id)
-                    clipboard.setText(AnnotatedString(current ?: text))
+                    val copied = liveText?.value?.textFor(message.id) ?: text
+                    richClipboard.copy(
+                        plain = copied,
+                        markdown = copied,
+                        html = markdownToClipboardHtml(copied),
+                    )
                 }, glyph = HbIconGlyph.Copy))
             }
             if (message is User && !message.answers) {

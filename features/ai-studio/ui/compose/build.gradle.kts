@@ -11,6 +11,7 @@ kotlin {
     sourceSets.jvmMain.dependencies {
         compileOnly(libs.jcef.api)
         implementation(libs.filekit.dialogs.compose)
+        implementation(libs.flexmark.html2md)
     }
     sourceSets.androidMain.dependencies {
         implementation(libs.androidx.activity.compose)
@@ -25,6 +26,7 @@ kotlin {
         implementation(project(":features:settings:api"))
         implementation(project(":navigation:decompose-compose"))
         implementation(project(":di:api"))
+        implementation(libs.jetbrains.markdown)
         implementation(libs.kotlinx.coroutines.core)
     }
     sourceSets.jvmTest.dependencies {

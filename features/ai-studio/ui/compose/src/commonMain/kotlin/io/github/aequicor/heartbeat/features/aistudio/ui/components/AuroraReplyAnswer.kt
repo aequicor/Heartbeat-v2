@@ -540,9 +540,11 @@ private fun AuroraAnswerDocument(
     if (frame.streaming && (document == null || document.plainText != null)) {
         AuroraStreamingPlainText(document?.plainText ?: text, selection, onTextLayout, modifier)
     } else if (document == null) {
-        SelectionContainer(state = selection) {
-            val rendered = remember(text) { PromptLinkTransformation(text).rendered }
-            AuroraTimestampParagraph(rendered, modifier, auroraMessageStyle(), onTextLayout)
+        ProvideRichSelectionClipboard(selection) {
+            SelectionContainer(state = selection) {
+                val rendered = remember(text) { PromptLinkTransformation(text).rendered }
+                AuroraTimestampParagraph(rendered, modifier, auroraMessageStyle(), onTextLayout)
+            }
         }
     } else {
         AuroraRichDocument(
