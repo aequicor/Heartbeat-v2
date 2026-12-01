@@ -100,7 +100,7 @@ internal fun AuroraWorkTimeline(
                 preparation, reply.interimContent, touch,
                 Modifier.fillMaxWidth().timelineMarker(
                     StepStatus.Done, axis, firstLineCenter, before = false, after = reply.steps.isNotEmpty(), touch = false,
-                ).padding(start = workContentInset(touch), bottom = AuroraLayout.Space),
+                ).padding(start = workTextInset(touch), bottom = AuroraLayout.Space),
                 reveal = entrance != null, animateOnEntry = entrance?.interim == false,
             )
         }
@@ -283,7 +283,7 @@ private fun AuroraWorkStage(
             AuroraReferenceRegion(AuroraReferenceSelection(replyId, Kind.Reasoning, step.id), step.details, selection, connector) {
                 SelectionContainer(state = selection) {
                     AuroraReplyText(
-                        step.details, Modifier.padding(start = workContentInset(touch)),
+                        step.details, Modifier.padding(start = workTextInset(touch)),
                         HbTypography.Detail.copy(color = AuroraColors.WorkInk),
                     )
                 }
@@ -309,7 +309,7 @@ private fun AuroraStageResult(
         AuroraWorkResult(
             result, content, touch,
             connector.fillMaxWidth().padding(
-                start = workContentInset(touch),
+                start = workTextInset(touch),
                 top = AuroraLayout.Space,
             ),
             reveal = reveal, animateOnEntry = animateOnEntry, stepId = stepId,
@@ -450,6 +450,12 @@ private fun AuroraPastWorkHeader(
 
 private fun workContentInset(touch: Boolean) =
     if (touch) AuroraLayout.DesktopTarget else AuroraLayout.DesktopWorkContentInset
+
+/** Indent of an event's TEXT (right of the axis line); interim/results align under the line. */
+private fun workTextInset(touch: Boolean) =
+    workContentInset(touch) +
+        (if (touch) AuroraLayout.FileTile - AuroraLayout.Glyph else AuroraLayout.Glyph) +
+        AuroraLayout.Space
 
 @Composable
 internal fun AuroraWorkChevron(
