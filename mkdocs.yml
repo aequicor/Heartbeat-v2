@@ -18,6 +18,7 @@ nav:
   - Дизайн-система: https://github.com/aequicor/Heartbeat-design/blob/master/design-system.md
   - Поддерживаемые таргеты: specs/platforms.md
   - Выпуск: specs/releases.md
+  - Пайплайн проектирования: specs/design-pipeline.md
   - Работа агента: specs/agent-workflow.md
   - Выполнение задач: specs/agent-tool-usage-policy.md
   - Принципы принятия решений: specs/decision-principles.md
