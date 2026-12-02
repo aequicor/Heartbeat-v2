@@ -272,6 +272,8 @@ internal class MessageEditStoreTest {
 
         override suspend fun answerPermission(sessionId: String, requestId: String, optionId: String): Result<Unit> = Result.success(Unit)
 
+        override suspend fun cancelPermission(sessionId: String, requestId: String): Result<Unit> = Result.success(Unit)
+
         override suspend fun answerQuestionnaire(sessionId: String, requestId: String, answer: QuestionnaireAnswer): Result<Unit> = Result.success(Unit)
     }
 

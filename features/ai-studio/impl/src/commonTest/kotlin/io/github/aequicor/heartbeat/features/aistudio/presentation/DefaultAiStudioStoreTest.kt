@@ -182,7 +182,7 @@ class DefaultAiStudioStoreTest {
         assertTrue(store.screenState.value.expandedEvents.isEmpty())
         store.dispatch(AiStudioAction.OpenResult(result.id))
         runCurrent()
-        assertEquals(report, store.screenState.value.viewer)
+        assertEquals(report, store.screenState.value.attachmentViewer?.previewFile)
         assertTrue(store.screenState.value.fileGroups.flatMap { it.files }.any { it.id == "brief" })
 
         store.dispatch(AiStudioAction.CloseViewer)
