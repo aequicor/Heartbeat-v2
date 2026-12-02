@@ -11,6 +11,11 @@ import io.github.aequicor.heartbeat.features.aistudio.domain.model.MessageEditDr
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatSourceSnapshot
 import io.github.aequicor.heartbeat.features.aistudio.domain.exception.EditedImageCopySaveException
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.AttachmentFile
+import io.github.aequicor.heartbeat.features.aistudio.domain.exception.DiagramSourceSaveException
+import io.github.aequicor.heartbeat.features.aistudio.domain.model.DiagramSourceRevision
+import io.github.aequicor.heartbeat.features.aistudio.domain.model.EditedCopyContent
+import io.github.aequicor.heartbeat.features.aistudio.domain.usecase.SaveDiagramCopyUseCase
+import io.github.aequicor.heartbeat.features.aistudio.domain.usecase.SaveDiagramSourceUseCase
 import io.github.aequicor.heartbeat.features.aistudio.domain.usecase.SaveEditedImageCopyUseCase
 
 import io.github.aequicor.heartbeat.core.preferences.api.PreferencesStore
@@ -104,6 +109,8 @@ internal class DefaultAiStudioStore(
     private val saveEditedImageCopy: SaveEditedImageCopyUseCase? = null,
     private val readSubagentHistory: ReadSubagentHistoryUseCase? = null,
     private val previousClose: Job? = null,
+    private val saveDiagramSource: SaveDiagramSourceUseCase? = null,
+    private val saveDiagramCopy: SaveDiagramCopyUseCase? = null,
 ) : AiStudioStore {
 
     override val projectsSessionsStore: ProjectsSessionsStore? = catalog?.let {
@@ -463,6 +470,7 @@ internal class DefaultAiStudioStore(
                 consumePendingAttachment(action.draftId, action.fileId)?.let(::discardAttachmentCopy)
             is AiStudioAction.UpdateDraftAttachment -> updateDraftAttachment(action)
             is AiStudioAction.SaveViewedImageCopy -> saveViewedImageCopy(action)
+            is AiStudioAction.SaveViewedDiagram -> saveViewedDiagram(action)
             is AiStudioAction.RetryEditedImageCopy -> {
                 findEditedCopyDraft(action.sessionId, action.id)?.let { file ->
                     val original = loadEditedCopyDraft(file) ?: return
@@ -1252,6 +1260,69 @@ internal class DefaultAiStudioStore(
             onFailure()
             return null
         }
+    }
+
+    @Throwable(CancellationException::class)
+    private suspend fun saveViewedDiagram(action: AiStudioAction.SaveViewedDiagram) {
+        if (!action.completion.isActive) return
+        val state = screen.value
+        val file = state.viewer?.takeIf {
+            state.chat?.id == action.sessionId && it.openId == action.fileId &&
+                it.diagramKind == AiStudioScreenState.ReplyDiagramKind.PlantUml
+        }
+        if (file == null) {
+            action.completion.complete("Исходник недоступен")
+            return
+        }
+        val message = try {
+            when (action) {
+                is AiStudioAction.SaveViewedDiagram.Source -> saveOpenedDiagramSource(file, action)
+                is AiStudioAction.SaveViewedDiagram.Copy -> saveOpenedDiagramCopy(action)
+            }
+        } catch (cancelled: CancellationException) {
+            action.completion.cancel(cancelled)
+            throw cancelled
+        }
+        action.completion.complete(message)
+    }
+
+    @Throwable(CancellationException::class)
+    private suspend fun saveOpenedDiagramSource(
+        file: File,
+        action: AiStudioAction.SaveViewedDiagram.Source,
+    ): String? {
+        val save = saveDiagramSource ?: return "Запись в исходник недоступна"
+        val result = withContext(defaultDispatcher) {
+            val location = file.attachmentLocation().takeIf { file.storedAttachmentId == null || file.deferredReading }
+            save(location, DiagramSourceRevision(action.expectedText), DiagramSourceRevision(action.text))
+        }
+        val saved = result.getOrElse { failure ->
+            return when (failure) {
+                is DiagramSourceSaveException.Conflict -> "Исходник изменился вне редактора. Правки остались в редакторе."
+                is DiagramSourceSaveException.Unavailable -> "Исходник недоступен для записи"
+                else -> "Не удалось записать исходник"
+            }
+        }
+        screen.update { state ->
+            if (state.viewer !== file) state
+            else state.copy(viewer = file.copy(content = saved.text, base64Encoded = false))
+        }
+        return null
+    }
+
+    @Throwable(CancellationException::class)
+    private suspend fun saveOpenedDiagramCopy(action: AiStudioAction.SaveViewedDiagram.Copy): String? {
+        val save = saveDiagramCopy ?: return "Сохранение копии недоступно"
+        val result = withContext(defaultDispatcher) {
+            val content = when (val input = action.content) {
+                is AiStudioAction.SaveViewedDiagram.Copy.Content.PlantUml -> EditedCopyContent.PlantUml(input.text.encodeToByteArray())
+                is AiStudioAction.SaveViewedDiagram.Copy.Content.Png -> EditedCopyContent.Png(input.bytes)
+            }
+            save(action.sessionId, action.name, action.description, content)
+        }
+        if (result.isFailure) return "Не удалось сохранить вложение. Повторите попытку."
+        if (screen.value.chat?.id == action.sessionId) workspaceFiles.refreshCatalog(screen, persistence)
+        return null
     }
 
     @Throwable(CancellationException::class)

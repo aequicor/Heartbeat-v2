@@ -1,0 +1,112 @@
+package io.github.aequicor.heartbeat.features.aistudio.ui.components
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import io.github.aequicor.heartbeat.designsystem.components.HbIcon
+import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
+import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as Colors
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.PlantUmlNavigation
+
+@Composable
+internal fun PlantUmlNavigationPanel(
+    navigation: PlantUmlNavigation,
+    selection: String?,
+    onSelect: (PlantUmlNavigation.Row) -> Unit,
+    onHide: () -> Unit,
+    modifier: Modifier,
+) {
+    var opened by rememberSaveable { mutableStateOf(listOf("systems")) }
+    val visible = buildList {
+        fun visit(row: PlantUmlNavigation.Row, depth: Int) {
+            add(row to depth)
+            if (row.id in opened) row.children.forEach { visit(it, depth + 1) }
+        }
+        navigation.roots.forEach { visit(it, 0) }
+    }
+    Column(modifier.background(Colors.Pearl)) {
+        PlantUmlPaneHeader("Структура") {
+            Spacer(Modifier.weight(1f))
+            PlantUmlPanelButton("Скрыть структуру", left = true, active = true, onClick = onHide)
+        }
+        LazyColumn(Modifier.fillMaxSize().padding(horizontal = 8.dp, vertical = 4.dp)) {
+            items(visible, key = { it.first.id }) { (row, depth) ->
+                val expanded = row.id in opened
+                val selected = row.id == selection
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = if (row.kind == PlantUmlNavigation.Kind.Relation) 36.dp else 26.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(if (selected) Color(0xFFE5D9F5) else Color.Transparent)
+                        .padding(start = (depth.coerceAtMost(7) * 14).dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (row.children.isNotEmpty()) {
+                        Box(
+                            Modifier.size(22.dp, 26.dp)
+                                .semantics { contentDescription = (if (expanded) "Свернуть " else "Развернуть ") + row.label }
+                                .clickable(role = Role.Button) {
+                                    opened = if (expanded) opened - row.id else opened + row.id
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            HbIcon(HbIconGlyph.ChevronDown, Modifier.rotate(if (expanded) 0f else -90f),
+                                tint = Colors.DesktopWorkMuted, size = 14.dp)
+                        }
+                    } else Spacer(Modifier.size(22.dp, 26.dp))
+                    Row(
+                        Modifier.weight(1f).heightIn(min = 26.dp).semantics { this.selected = selected }
+                            .clickable(role = Role.Button) {
+                                if (row.line != null) onSelect(row)
+                                else opened = if (expanded) opened - row.id else opened + row.id
+                            }.padding(end = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        when (row.kind) {
+                            PlantUmlNavigation.Kind.Group, PlantUmlNavigation.Kind.Container ->
+                                HbIcon(HbIconGlyph.FolderOpen, size = 14.dp, tint = Colors.DesktopWorkMuted)
+                            PlantUmlNavigation.Kind.Element -> PlantUmlGlyph(PlantUmlIcon.Layers, Colors.DesktopWorkMuted)
+                            PlantUmlNavigation.Kind.Relation -> PlantUmlGlyph(PlantUmlIcon.Link, Colors.DesktopWorkMuted)
+                            PlantUmlNavigation.Kind.Field -> Unit
+                        }
+                        Column(Modifier.weight(1f)) {
+                            AuroraText(row.label, small = true, lines = 1)
+                            if (row.kind == PlantUmlNavigation.Kind.Relation)
+                                AuroraText(row.detail, color = Colors.DesktopWorkMuted, small = true, lines = 1)
+                        }
+                        val value = if (row.kind == PlantUmlNavigation.Kind.Group) row.children.size.toString()
+                            else row.detail.takeUnless { row.kind == PlantUmlNavigation.Kind.Relation }.orEmpty()
+                        if (value.isNotEmpty()) AuroraText(value, color = Colors.DesktopWorkMuted, small = true, lines = 1)
+                    }
+                }
+            }
+        }
+    }
+}

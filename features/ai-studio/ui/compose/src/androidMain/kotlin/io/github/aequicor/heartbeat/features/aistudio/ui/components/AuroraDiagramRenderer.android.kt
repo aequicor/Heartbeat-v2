@@ -35,7 +35,7 @@ internal actual fun BindAuroraDiagramContext() {
 }
 
 internal actual suspend fun renderAuroraDiagramOnPlatform(
-    format: String, source: String, pixelScale: Float,
+    format: String, source: String, pixelScale: Float, clearBackground: Boolean,
 ): RenderedDiagram {
     val application = checkNotNull(diagramApplication) { "Diagram renderer is unavailable" }
     val browser = withContext(Dispatchers.Main.immediate) {
@@ -43,7 +43,7 @@ internal actual suspend fun renderAuroraDiagramOnPlatform(
             ?: AndroidDiagramBrowser(application).also { androidDiagramBrowser = it }
     }
     val result = try {
-        browser.render(diagramRequest(format, source, pixelScale))
+        browser.render(diagramRequest(format, source, pixelScale, clearBackground))
     } catch (canceled: CancellationException) {
         withContext(NonCancellable + Dispatchers.Main.immediate) {
             browser.close()
@@ -53,7 +53,7 @@ internal actual suspend fun renderAuroraDiagramOnPlatform(
     }
     val decoded = decodeDiagramResult(result)
     val bitmap = checkNotNull(BitmapFactory.decodeByteArray(decoded.bytes, 0, decoded.bytes.size)) { "Invalid diagram image" }
-    return RenderedDiagram(bitmap.asImageBitmap(), decoded.logicalSize)
+    return RenderedDiagram(bitmap.asImageBitmap(), decoded.logicalSize, decoded.bytes)
 }
 
 @SuppressLint("SetJavaScriptEnabled") // Only the compiled-in renderer origin is served to this WebView.

@@ -8,6 +8,8 @@ import io.github.aequicor.heartbeat.features.aistudio.domain.interactor.Projects
 import io.github.aequicor.heartbeat.features.aistudio.domain.interactor.SessionBootstrapInteractor
 import io.github.aequicor.heartbeat.features.aistudio.domain.usecase.ReadSubagentHistoryUseCase
 import io.github.aequicor.heartbeat.features.aistudio.domain.usecase.ImportChatAttachmentUseCase
+import io.github.aequicor.heartbeat.features.aistudio.domain.usecase.SaveDiagramCopyUseCase
+import io.github.aequicor.heartbeat.features.aistudio.domain.usecase.SaveDiagramSourceUseCase
 import io.github.aequicor.heartbeat.features.aistudio.domain.usecase.SaveEditedImageCopyUseCase
 import io.github.aequicor.heartbeat.features.aistudio.domain.usecase.FindPromptReferencesUseCase
 import io.github.aequicor.heartbeat.features.aistudio.domain.usecase.ObserveProjectsSessionsUseCase
@@ -35,6 +37,8 @@ internal class DefaultAiStudioStoreFactory @Inject constructor(
     private val imageLoader: DraftAttachmentImageLoader,
     private val saveEditedImageCopy: SaveEditedImageCopyUseCase,
     private val readSubagentHistory: ReadSubagentHistoryUseCase,
+    private val saveDiagramSource: SaveDiagramSourceUseCase,
+    private val saveDiagramCopy: SaveDiagramCopyUseCase,
 ) : AiStudioStoreFactory {
 
     override fun create(scope: CoroutineScope, previousClose: Job?): AiStudioStore =
@@ -54,5 +58,7 @@ internal class DefaultAiStudioStoreFactory @Inject constructor(
             saveEditedImageCopy,
             readSubagentHistory,
             previousClose,
+            saveDiagramSource,
+            saveDiagramCopy,
         )
 }

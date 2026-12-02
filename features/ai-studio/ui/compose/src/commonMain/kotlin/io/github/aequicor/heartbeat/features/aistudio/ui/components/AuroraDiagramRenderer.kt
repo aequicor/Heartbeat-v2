@@ -19,6 +19,7 @@ private const val MaxDiagramSourceLength = 32_768
 // exceed 60 s, so the budget covers the queue wait plus the cold start.
 private val renderTimeout = 120.seconds
 private const val MaxEncodedPngLength = 3_000_000
+private const val MaxEncodedSvgLength = 2_000_000
 private const val PngResultPrefix = "ok:"
 private const val MaxDiagramPixelScale = 8f
 
@@ -30,10 +31,18 @@ private const val MinDiagramPixelScale = 1f
 internal expect fun BindAuroraDiagramContext()
 
 /** A rasterized diagram plus its logical (SVG) size, so any pixel scale displays at the right size. */
-internal class RenderedDiagram(val bitmap: ImageBitmap, val logicalSize: Size)
+internal class RenderedDiagram(
+    val bitmap: ImageBitmap,
+    val logicalSize: Size,
+    val png: ByteArray,
+    val svg: ByteArray? = null,
+    val geometry: PlantUmlGeometry? = null,
+)
 
 @Suppress("InjectDispatcher") // Direct callers also decode the preview off the UI thread.
-internal suspend fun renderAuroraDiagram(format: String, source: String, pixelScale: Float = 2f): RenderedDiagram {
+internal suspend fun renderAuroraDiagram(
+    format: String, source: String, pixelScale: Float = 2f, clearBackground: Boolean = false,
+): RenderedDiagram {
     val language = format.lowercase()
     require(language == "mermaid" || language == "plantuml") { "Unknown diagram format" }
     require(source.isNotBlank() && source.length <= MaxDiagramSourceLength) { "Invalid diagram source size" }
@@ -42,7 +51,7 @@ internal suspend fun renderAuroraDiagram(format: String, source: String, pixelSc
     // endless «Подготавливаю диаграмму…» with neither a result nor an error.
     return withTimeoutOrNull(renderTimeout) {
         diagramQueue.withLock {
-            withContext(Dispatchers.Default) { renderAuroraDiagramOnPlatform(language, source, pixelScale) }
+            withContext(Dispatchers.Default) { renderAuroraDiagramOnPlatform(language, source, pixelScale, clearBackground) }
         }
     } ?: error("Diagram renderer timed out")
 }
@@ -81,13 +90,16 @@ internal suspend fun readDiagramAsset(url: String): DiagramAsset? {
     }
 }
 
-internal fun diagramRequest(format: String, source: String, pixelScale: Float = 2f): String =
-    "window.startAuroraDiagram('$format', '${Base64.encode(source.encodeToByteArray())}', $pixelScale)"
+internal fun diagramRequest(format: String, source: String, pixelScale: Float, clearBackground: Boolean): String =
+    "window.startAuroraDiagram('$format', '${Base64.encode(source.encodeToByteArray())}', $pixelScale, $clearBackground)"
 
-internal class DecodedDiagram(val bytes: ByteArray, val logicalSize: Size)
+internal class DecodedDiagram(val bytes: ByteArray, val logicalSize: Size, val svg: ByteArray?)
 
 internal fun decodeDiagramResult(result: String): DecodedDiagram {
-    check(result.startsWith(PngResultPrefix) && result.length <= MaxEncodedPngLength + 64) {
+    if (result.startsWith("syntax:")) {
+        throw PlantUmlSyntaxException(result.removePrefix("syntax:").toIntOrNull()?.takeIf { it > 0 })
+    }
+    check(result.startsWith(PngResultPrefix) && result.length <= MaxEncodedPngLength + MaxEncodedSvgLength + 64) {
         "Diagram preview failed"
     }
     val payload = result.removePrefix(PngResultPrefix)
@@ -98,9 +110,13 @@ internal fun decodeDiagramResult(result: String): DecodedDiagram {
     check(widthEnd > 0 && heightEnd > widthEnd && width != null && height != null && width > 0 && height > 0) {
         "Diagram preview failed"
     }
-    return DecodedDiagram(Base64.decode(payload.substring(heightEnd + 1)), Size(width, height))
+    val svgSeparator = payload.indexOf(':', heightEnd + 1)
+    val png = if (svgSeparator < 0) payload.substring(heightEnd + 1) else payload.substring(heightEnd + 1, svgSeparator)
+    val svg = if (svgSeparator < 0) null else payload.substring(svgSeparator + 1)
+    check(png.length <= MaxEncodedPngLength && (svg?.length ?: 0) <= MaxEncodedSvgLength) { "Diagram preview failed" }
+    return DecodedDiagram(Base64.decode(png), Size(width, height), svg?.let(Base64::decode))
 }
 
 internal expect suspend fun renderAuroraDiagramOnPlatform(
-    format: String, source: String, pixelScale: Float,
+    format: String, source: String, pixelScale: Float, clearBackground: Boolean,
 ): RenderedDiagram

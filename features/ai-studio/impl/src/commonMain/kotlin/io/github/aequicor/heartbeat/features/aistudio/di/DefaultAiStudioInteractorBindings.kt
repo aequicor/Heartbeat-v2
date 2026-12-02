@@ -8,6 +8,12 @@ import io.github.aequicor.heartbeat.features.aistudio.domain.usecase.SaveEditedI
 import io.github.aequicor.heartbeat.features.aistudio.domain.usecase.SaveEditedImageCopyUseCaseImpl
 import io.github.aequicor.heartbeat.features.aistudio.domain.usecase.ReadSubagentHistoryUseCase
 import io.github.aequicor.heartbeat.features.aistudio.domain.usecase.ReadSubagentHistoryUseCaseImpl
+import io.github.aequicor.heartbeat.features.aistudio.data.datasource.DiagramSourceDataSourceImpl
+import io.github.aequicor.heartbeat.features.aistudio.domain.datasource.DiagramSourceDataSource
+import io.github.aequicor.heartbeat.features.aistudio.domain.usecase.SaveDiagramSourceUseCase
+import io.github.aequicor.heartbeat.features.aistudio.domain.usecase.SaveDiagramSourceUseCaseImpl
+import io.github.aequicor.heartbeat.features.aistudio.domain.usecase.SaveDiagramCopyUseCase
+import io.github.aequicor.heartbeat.features.aistudio.domain.usecase.SaveDiagramCopyUseCaseImpl
 import dev.zacsweers.metro.BindingContainer
 import dev.zacsweers.metro.ContributesTo
 import dev.zacsweers.metro.Multibinds
@@ -119,6 +125,15 @@ public interface DefaultAiStudioInteractorBindings {
 
         @Provides
         internal fun provideImportChatAttachmentUseCase(impl: ImportChatAttachmentUseCaseImpl): ImportChatAttachmentUseCase = impl
+
+        @Provides
+        internal fun provideDiagramSourceDataSource(impl: DiagramSourceDataSourceImpl): DiagramSourceDataSource = impl
+
+        @Provides
+        internal fun provideSaveDiagramSourceUseCase(impl: SaveDiagramSourceUseCaseImpl): SaveDiagramSourceUseCase = impl
+
+        @Provides
+        internal fun provideSaveDiagramCopyUseCase(impl: SaveDiagramCopyUseCaseImpl): SaveDiagramCopyUseCase = impl
 
         @Provides
         internal fun provideEditedImageCopyDao(impl: EditedImageCopyDaoImpl): EditedImageCopyDao = impl

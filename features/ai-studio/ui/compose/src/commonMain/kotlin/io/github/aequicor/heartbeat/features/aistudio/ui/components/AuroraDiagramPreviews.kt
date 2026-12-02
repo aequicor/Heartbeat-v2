@@ -21,10 +21,10 @@ internal val LocalDiagramPreviews = staticCompositionLocalOf<AuroraDiagramPrevie
 /** The visible row owns the rendering job. Only finished previews survive row disposal. */
 internal class AuroraDiagramPreviews(
     private val worker: CoroutineDispatcher = Dispatchers.Default,
-    private val render: suspend (String, String, Float) -> RenderedDiagram = ::renderAuroraDiagram,
+    private val render: suspend (String, String, Float, Boolean) -> RenderedDiagram = ::renderAuroraDiagram,
 ) {
 
-    private data class Source(val format: String, val text: String, val scale: Float)
+    private data class Source(val format: String, val text: String, val scale: Float, val clearBackground: Boolean)
 
     private val rendering = Mutex()
     private val previews = linkedMapOf<Source, RenderedDiagram>()
@@ -50,20 +50,25 @@ internal class AuroraDiagramPreviews(
 
     /** Cached render without triggering a new one; overlay windows display what the main window rendered. */
     fun peek(format: String, text: String, pixelScale: Float = 2f): RenderedDiagram? =
-        previews[Source(format, text, pixelScale)]
+        previews[Source(format, text, pixelScale, clearBackground = false)]
 
-    suspend fun preview(format: String, text: String, pixelScale: Float = 2f): RenderedDiagram = withContext(worker) {
+    suspend fun preview(
+        format: String,
+        text: String,
+        pixelScale: Float = 2f,
+        clearBackground: Boolean = false,
+    ): RenderedDiagram = withContext(worker) {
         // Bound the cache lock wait too: a long render behind the lock must fail visibly
         // instead of leaving waiters in an endless «Подготавливаю диаграмму…».
         withTimeoutOrNull(cacheWaitTimeout) {
             rendering.withLock {
-                val key = Source(format, text, pixelScale)
+                val key = Source(format, text, pixelScale, clearBackground)
                 previews.remove(key)?.let { hit ->
                     previews[key] = hit
                     return@withLock hit
                 }
                 val rendered = try {
-                    render(format, text, pixelScale).also { lastFailure = null }
+                    render(format, text, pixelScale, clearBackground).also { lastFailure = null }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (failure: Exception) {
@@ -90,7 +95,7 @@ internal class AuroraDiagramPreviews(
     }
 
     private fun sizeOf(key: Source, rendered: RenderedDiagram): Long =
-        rendered.bitmap.width.toLong() * rendered.bitmap.height * RgbaBytes + key.text.length.toLong() * 2
+        rendered.bitmap.width.toLong() * rendered.bitmap.height * RgbaBytes + rendered.png.size + (rendered.svg?.size ?: 0) + key.text.length.toLong() * 2
 
     private companion object {
         const val RgbaBytes = 4

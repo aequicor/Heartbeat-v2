@@ -1,0 +1,502 @@
+package io.github.aequicor.heartbeat.features.aistudio.ui.components
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import io.github.aequicor.heartbeat.designsystem.components.HbIcon
+import io.github.aequicor.heartbeat.designsystem.components.HbMenu
+import io.github.aequicor.heartbeat.designsystem.components.HbMenuAction
+import io.github.aequicor.heartbeat.designsystem.components.HbMenuPresentation
+import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
+import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as Colors
+import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioAction.SaveViewedDiagram
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.File
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.DiagramEditorOutline
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.PlantUmlNavigation
+import io.github.aequicor.heartbeat.features.aistudio.ui.components.imageeditor.ImageEditorViewport
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
+
+private val NarrowEditorWidth = 1100.dp
+private const val HistoryLimit = 100
+private const val SourceFormat = "plantuml"
+
+@Composable
+internal fun AuroraPlantUmlEditor(
+    file: File,
+    initialSource: String,
+    sessionId: String?,
+    previews: AuroraDiagramPreviews,
+    onAction: (SaveViewedDiagram) -> Unit,
+    onClose: () -> Unit,
+) {
+    var input by remember { mutableStateOf(TextFieldValue(initialSource)) }
+    var saved by remember { mutableStateOf(initialSource) }
+    val undo = remember { mutableStateListOf<TextFieldValue>() }
+    val redo = remember { mutableStateListOf<TextFieldValue>() }
+    var outline by remember { mutableStateOf<DiagramEditorOutline?>(null) }
+    var navigation by remember { mutableStateOf<PlantUmlNavigation?>(null) }
+    var sourceMode by remember { mutableStateOf(false) }
+    var parsedSource by remember { mutableStateOf<String?>(null) }
+    var renderedSource by remember { mutableStateOf<String?>(null) }
+    var focusedRow by remember { mutableStateOf<String?>(null) }
+    var focusRequest by remember { mutableStateOf(0) }
+    var fit by remember { mutableStateOf(1f) }
+    var cameraMoved by remember { mutableStateOf(false) }
+    var selectedLine by remember { mutableStateOf<Int?>(null) }
+    var rendered by remember { mutableStateOf<RenderedDiagram?>(null) }
+    var diagnostic by remember { mutableStateOf<String?>(null) }
+    var diagnosticLine by remember { mutableStateOf<Int?>(null) }
+    var pending by remember { mutableStateOf(false) }
+    var notice by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var editDialog by remember { mutableStateOf<PlantUmlEditForm?>(null) }
+    var closeDialog by remember { mutableStateOf(false) }
+    var export by remember { mutableStateOf<PlantUmlExport?>(null) }
+    var exportText by remember { mutableStateOf(initialSource) }
+    var formSource by remember { mutableStateOf<String?>(null) }
+    var camera by remember { mutableStateOf(ImageEditorViewport()) }
+    var showTree by remember { mutableStateOf(true) }
+    var showSource by remember { mutableStateOf(true) }
+    var narrowPane by remember { mutableStateOf(PlantUmlPane.Source) }
+    var onlyDiagram by remember { mutableStateOf(false) }
+    var treeWidth by remember { mutableStateOf(252.dp) }
+    var sourceWidth by remember { mutableStateOf(396.dp) }
+    val dirty = input.text != saved
+    val sourceLine = selectedLine ?: input.text.take(input.selection.start).count { it == '\n' }
+    val scope = rememberCoroutineScope()
+    val panels = rememberSaveableStateHolder()
+
+    LaunchedEffect(notice) {
+        if (notice != null) {
+            delay(3500)
+            notice = null
+        }
+    }
+
+    LaunchedEffect(input.text) {
+        val requested = input.text
+        val mixed = withContext(Dispatchers.Default) { PlantUmlNavigation.isSourceMode(requested) }
+        val structure = if (mixed) withContext(Dispatchers.Default) { PlantUmlNavigation.read(requested) } else null
+        val parsedOutline = if (mixed) null else DiagramEditorOutline.read(requested)
+        if (requested != input.text) return@LaunchedEffect
+        sourceMode = mixed || parsedOutline?.elements.isNullOrEmpty()
+        navigation = structure?.takeIf { it.roots.isNotEmpty() }
+        focusedRow = focusedRow?.takeIf { structure?.byId?.containsKey(it) == true }
+        parsedSource = requested
+        outline = parsedOutline.also { parsed ->
+            if (selectedLine == null) parsed?.elements?.lastOrNull()?.let { element ->
+                selectedLine = element.line
+                val start = requested.lineSequence().take(element.line).sumOf { it.length + 1 }
+                input = input.copy(selection = TextRange(start.coerceAtMost(requested.length)))
+            }
+        }
+        diagnostic = null
+        diagnosticLine = null
+        if (rendered != null) delay(250)
+        try {
+            val result = previews.preview(SourceFormat, requested, pixelScale = 1f, clearBackground = true)
+            if (input.text == requested) {
+                rendered = result
+                renderedSource = requested
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            if (input.text != requested) return@LaunchedEffect
+            val syntax = failure as? PlantUmlSyntaxException
+            diagnosticLine = syntax?.line?.minus(1)
+            diagnostic = when {
+                requested.isBlank() -> "Нет данных для диаграммы"
+                syntax != null -> "Ошибка синтаксиса PlantUML"
+                else -> "Не удалось построить схему. Проверьте исходник."
+            }
+        }
+    }
+
+    fun update(next: TextFieldValue) {
+        if (next.text != input.text) {
+            if (undo.size == HistoryLimit) undo.removeAt(0)
+            undo += input
+            redo.clear()
+            error = null
+            notice = null
+        }
+        input = next
+    }
+
+    fun moveHistory(repeat: Boolean) {
+        val from = if (repeat) redo else undo
+        val to = if (repeat) undo else redo
+        if (from.isEmpty()) return
+        to += input
+        input = from.removeAt(from.lastIndex)
+        error = null
+        notice = null
+    }
+
+    fun requestClose() {
+        if (!pending) {
+            if (input.text == saved) onClose() else closeDialog = true
+        }
+    }
+
+    fun saveSource() {
+        if (pending || input.text == saved) return
+        val text = input.text
+        val completion = CompletableDeferred<String?>()
+        pending = true
+        error = null
+        onAction(SaveViewedDiagram.Source(file.openId, sessionId, saved, text, completion))
+        scope.launch {
+            try {
+                error = completion.await()
+                if (error == null) {
+                    saved = text
+                    notice = "Сохранено"
+                }
+            } finally {
+                completion.cancel()
+                pending = false
+            }
+        }
+    }
+
+    fun saveCopy(format: PlantUmlExport, name: String, description: String) {
+        if (pending || sessionId == null) return
+        val text = exportText
+        pending = true
+        error = null
+        scope.launch {
+            val completion = CompletableDeferred<String?>()
+            try {
+                val content = when (format) {
+                    PlantUmlExport.Source -> SaveViewedDiagram.Copy.Content.PlantUml(text)
+                    PlantUmlExport.Image -> SaveViewedDiagram.Copy.Content.Png(previews.preview(SourceFormat, text).png)
+                }
+                onAction(SaveViewedDiagram.Copy(file.openId, sessionId, name, description, content, completion))
+                error = completion.await()
+                if (error == null) {
+                    export = null
+                    val suffix = if (format == PlantUmlExport.Image) ".png" else ".puml"
+                    val displayName = name.trim().let { if (it.endsWith(suffix, true)) it else it + suffix }
+                    notice = "Сохранено: " + displayName
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                error = "Не удалось построить изображение из текущего исходника"
+            } finally {
+                completion.cancel()
+                pending = false
+            }
+        }
+    }
+
+    fun openForm(form: PlantUmlEditForm) {
+        formSource = input.text
+        error = null
+        editDialog = form
+    }
+
+    fun openExport(format: PlantUmlExport) {
+        exportText = input.text
+        error = null
+        export = format
+    }
+
+    fun edit(edit: DiagramEditorOutline.Edit) {
+        if (formSource != input.text) {
+            error = "Исходник изменился. Откройте форму снова."
+            editDialog = null
+            return
+        }
+        val current = outline?.takeIf { it.source == input.text } ?: return
+        scope.launch {
+            val result = current.apply(edit)
+            if (input.text != current.source) return@launch
+            result.onSuccess { text ->
+                update(input.copy(text = text, selection = TextRange(input.selection.start.coerceAtMost(text.length))))
+                editDialog = null
+            }.onFailure { error = it.message ?: "Не удалось применить правку" }
+        }
+    }
+
+    AuroraAttachmentLayer(::requestClose) {
+        BoxWithConstraints(Modifier.fillMaxSize().background(Colors.ViewerSurface)) {
+            val windowWidth = maxWidth
+            val narrow = windowWidth < NarrowEditorWidth
+            val hasTree = navigation != null || !sourceMode
+            val activePane = if (!hasTree && narrowPane == PlantUmlPane.Tree) PlantUmlPane.Source else narrowPane
+            val treeVisible = hasTree && !onlyDiagram && if (narrow) activePane == PlantUmlPane.Tree else showTree
+            val sourceVisible = !onlyDiagram && if (narrow) activePane == PlantUmlPane.Source else showSource
+            val focused = focusedRow?.let { navigation?.byId?.get(it) }.takeIf { parsedSource == input.text }
+            val geometry = rendered?.geometry.takeIf { renderedSource == input.text }
+            val edge = focused?.endpoints?.takeIf { it.size == 2 }?.let {
+                geometry?.edges?.get(it[0] to it[1]) ?: geometry?.edges?.get(it[1] to it[0])
+            }
+            val marks = when {
+                focused == null || geometry == null -> emptyList()
+                focused.endpoints.isNotEmpty() -> focused.endpoints.mapNotNull(geometry.elements::get)
+                focused.kind == PlantUmlNavigation.Kind.Field -> listOfNotNull(focused.reference?.let { geometry.rows[it to focused.label] })
+                else -> listOfNotNull(focused.reference?.let(geometry.elements::get))
+            }
+            val selected = outline?.takeIf { it.source == input.text }?.let { current ->
+                (current.elements + current.relations + current.notes).firstOrNull { it.line == selectedLine }
+            }
+            Column(Modifier.fillMaxSize().onPreviewKeyEvent { event ->
+                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                when {
+                    event.key == Key.Escape -> { requestClose(); true }
+                    event.key == Key.Z && (event.isCtrlPressed || event.isMetaPressed) -> {
+                        moveHistory(event.isShiftPressed)
+                        true
+                    }
+                    event.key == Key.Y && (event.isCtrlPressed || event.isMetaPressed) -> { moveHistory(true); true }
+                    else -> false
+                }
+            }) {
+                PlantUmlToolbar(
+                    file.name, dirty, narrow, outline?.takeIf { it.source == input.text }, selected, onlyDiagram,
+                    showTree = if (hasTree && !treeVisible) ({
+                        onlyDiagram = false
+                        if (narrow) narrowPane = PlantUmlPane.Tree else showTree = true
+                    }) else null,
+                    showSource = if (!sourceVisible) ({
+                        onlyDiagram = false
+                        if (narrow) narrowPane = PlantUmlPane.Source else showSource = true
+                    }) else null,
+                    sourceMode = sourceMode,
+                    toggleDiagramMode = { onlyDiagram = !onlyDiagram },
+                    onOpenForm = ::openForm,
+                    onClose = ::requestClose,
+                )
+                Row(Modifier.weight(1f).fillMaxWidth()) {
+                    if (treeVisible) {
+                        panels.SaveableStateProvider("structure") {
+                            val width = Modifier.width(treeWidth.coerceAtMost(windowWidth * .36f) -
+                                if (narrow) 0.dp else 7.dp).fillMaxHeight()
+                            val hide = { if (narrow) narrowPane = PlantUmlPane.Hidden else showTree = false }
+                            val current = navigation
+                            if (current != null) {
+                                PlantUmlNavigationPanel(current, focusedRow, onSelect = { row ->
+                                    val line = row.line
+                                    if (parsedSource == input.text && line != null) {
+                                        focusedRow = row.id
+                                        focusRequest++
+                                        selectedLine = line
+                                        val start = input.text.lineSequence().take(line).sumOf { it.length + 1 }
+                                        input = input.copy(selection = TextRange(start.coerceAtMost(input.text.length)))
+                                    }
+                                }, onHide = hide, modifier = width)
+                            } else {
+                                PlantUmlStructure(outline, sourceLine, onSelect = { item ->
+                                    if (parsedSource == input.text) {
+                                        selectedLine = item.line
+                                        val start = input.text.lineSequence().take(item.line).sumOf { it.length + 1 }
+                                        input = input.copy(selection = TextRange(start.coerceAtMost(input.text.length)))
+                                    }
+                                }, onHide = hide, modifier = width)
+                            }
+                        }
+                        if (narrow) PlantUmlVerticalLine() else PlantUmlDivider { delta ->
+                            treeWidth = (treeWidth + delta).coerceIn(180.dp, 440.dp)
+                        }
+                    }
+                    PlantUmlCanvas(
+                        rendered, diagnostic, { camera }, { cameraMoved = true; camera = camera.copy(pan = camera.pan + it) },
+                        { factor, anchor -> cameraMoved = true; camera = camera.zoomAround(factor, anchor) },
+                        Modifier.weight(1f).fillMaxHeight(),
+                        marks = marks, edge = edge, focusRequest = focusRequest,
+                        onFitChanged = { next ->
+                            if (cameraMoved && fit != next) camera = camera.copy(zoom = camera.zoom * fit / next)
+                            fit = next
+                        },
+                        onReveal = { position -> cameraMoved = true; camera = position },
+                    )
+                    if (sourceVisible) {
+                        if (narrow) PlantUmlVerticalLine() else PlantUmlDivider { delta ->
+                            sourceWidth = (sourceWidth - delta).coerceIn(224.dp, 580.dp)
+                        }
+                        panels.SaveableStateProvider("source") {
+                            PlantUmlSource(
+                                input, sourceLine, diagnostic, diagnosticLine, onEdit = { value ->
+                                    focusedRow = null
+                                    selectedLine = value.text.take(value.selection.start).count { it == '\n' }
+                                    update(value)
+                                },
+                                onHide = { if (narrow) narrowPane = PlantUmlPane.Hidden else showSource = false },
+                                modifier = Modifier.width(if (narrow) 320.dp.coerceAtMost(windowWidth * .55f)
+                                    else sourceWidth.coerceAtMost(windowWidth * .46f) - 7.dp).fillMaxHeight(),
+                                revealLine = focused?.line,
+                            )
+                        }
+                    }
+                }
+                if (error != null && export == null && editDialog == null) PlantUmlMessage(error.orEmpty(), true)
+                if (notice != null) PlantUmlMessage(notice.orEmpty(), false)
+                PlantUmlFooter(
+                    zoom = camera.zoom * fit,
+                    onZoom = { cameraMoved = true; camera = camera.zoomAround(it, Offset.Zero) },
+                    onCenter = { cameraMoved = false; camera = ImageEditorViewport() },
+                    canUndo = undo.isNotEmpty(),
+                    canRedo = redo.isNotEmpty(),
+                    undo = { moveHistory(false) },
+                    redo = { moveHistory(true) },
+                    canSave = dirty && !pending,
+                    canExport = sessionId != null,
+                    canWrite = file.managedCopyPath != null || file.originalUri != null,
+                    save = ::saveSource,
+                    export = ::openExport,
+                )
+            }
+            if (closeDialog) {
+                PlantUmlCloseDialog(
+                    canExport = sessionId != null,
+                    dismiss = { closeDialog = false },
+                    discard = onClose,
+                    export = { closeDialog = false; openExport(PlantUmlExport.Source) },
+                )
+            }
+            export?.let { format ->
+                PlantUmlExportDialog(file.name, format, pending, error, { error = null; export = null }, ::saveCopy)
+            }
+            val current = outline?.takeIf { it.source == input.text }
+            editDialog?.let { form ->
+                if (current != null) PlantUmlEditDialog(form, current, selected, error, { editDialog = null; error = null }, ::edit)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun PlantUmlPaneHeader(label: String, actions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
+    Column {
+        Row(Modifier.fillMaxWidth().height(47.dp).padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            AuroraHeaderText(label, style = HbTypography.Label.copy(fontSize = 16.sp, fontWeight = FontWeight.SemiBold))
+            actions()
+        }
+        PlantUmlHorizontalLine()
+    }
+}
+
+@Composable
+private fun PlantUmlFooter(
+    zoom: Float, onZoom: (Float) -> Unit, onCenter: () -> Unit, canUndo: Boolean, canRedo: Boolean,
+    undo: () -> Unit, redo: () -> Unit, canSave: Boolean, canExport: Boolean, canWrite: Boolean, save: () -> Unit,
+    export: (PlantUmlExport) -> Unit,
+) {
+    Column {
+        PlantUmlHorizontalLine()
+        Row(Modifier.fillMaxWidth().height(51.dp).padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(Modifier.width(164.dp).height(36.dp).background(Colors.ViewerToolbar, RoundedCornerShape(4.dp))
+                .padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween) {
+                PlantUmlTool("Уменьшить", glyph = HbIconGlyph.Minus) { onZoom(1f / 1.25f) }
+                AuroraHeaderText((zoom * 100).roundToInt().toString() + "%",
+                    style = HbTypography.Code.copy(fontSize = 14.sp))
+                PlantUmlTool("Увеличить", glyph = HbIconGlyph.Plus) { onZoom(1.25f) }
+            }
+            PlantUmlTool("Центрировать", asset = PlantUmlIcon.Center, showText = true, onClick = onCenter)
+            Spacer(Modifier.weight(1f))
+            PlantUmlTool("Отменить", asset = PlantUmlIcon.Undo, enabled = canUndo, onClick = undo)
+            PlantUmlTool("Повторить", asset = PlantUmlIcon.Redo, enabled = canRedo, onClick = redo)
+            Spacer(Modifier.width(12.dp))
+            PlantUmlSaveButton(canSave, canExport, save, export, canWrite)
+        }
+    }
+}
+
+@Composable
+internal fun PlantUmlSaveButton(
+    enabled: Boolean, canExport: Boolean, save: () -> Unit, export: (PlantUmlExport) -> Unit, canWrite: Boolean = true,
+) {
+    var expanded by remember(enabled) { mutableStateOf(false) }
+    HbMenu(
+        expanded && enabled, { expanded = false },
+        actions = listOf(
+            HbMenuAction(if (canWrite) "Сохранить изменения" else "Нельзя записать в исходник",
+                { expanded = false; save() }, enabled = canWrite),
+            HbMenuAction("Сохранить копию…", { expanded = false; export(PlantUmlExport.Source) }, enabled = canExport),
+            HbMenuAction("Сохранить изображение…", { expanded = false; export(PlantUmlExport.Image) }, enabled = canExport),
+        ),
+        presentation = HbMenuPresentation.AuroraAttachment,
+        alignEnd = true,
+        popupWidth = 252.dp,
+    ) { modifier ->
+        val ink = if (enabled) Color.White else Color(0xFF6E6E6E)
+        AuroraHeaderButton(
+            "Сохранить", { expanded = !expanded }, modifier.width(125.dp),
+            height = 36.dp, radius = 5.dp, verticalInset = 0.dp, enabled = enabled,
+            fill = if (enabled) Color.Black else Color(0xFFE8E8E8), hoverFill = Color(0xFF242424),
+            contentPadding = PaddingValues(start = 17.dp),
+        ) {
+            AuroraHeaderText("Сохранить", color = ink, style = HbTypography.Label.copy(fontSize = 13.sp))
+            Spacer(Modifier.width(8.dp))
+            HbIcon(HbIconGlyph.ChevronDown, size = 14.dp, tint = ink)
+        }
+    }
+}
+
+@Composable
+internal fun PlantUmlHorizontalLine() {
+    Spacer(Modifier.fillMaxWidth().height(1.dp).background(Colors.HeaderOutline))
+}
+
+@Composable
+internal fun PlantUmlVerticalLine() {
+    Spacer(Modifier.fillMaxHeight().width(1.dp).background(Colors.HeaderOutline))
+}
+
+@Composable
+internal fun PlantUmlMessage(message: String, error: Boolean, modifier: Modifier = Modifier) {
+    AuroraText(message, modifier.background(Colors.ViewerSurface).padding(horizontal = 12.dp, vertical = 6.dp),
+        color = if (error) Colors.Error else Colors.DesktopWorkMuted)
+}

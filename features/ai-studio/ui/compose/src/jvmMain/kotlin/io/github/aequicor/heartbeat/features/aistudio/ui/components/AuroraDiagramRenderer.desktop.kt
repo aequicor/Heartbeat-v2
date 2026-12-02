@@ -48,12 +48,12 @@ internal actual fun BindAuroraDiagramContext() {
 }
 
 internal actual suspend fun renderAuroraDiagramOnPlatform(
-    format: String, source: String, pixelScale: Float,
+    format: String, source: String, pixelScale: Float, clearBackground: Boolean,
 ): RenderedDiagram {
     val result = try {
         // Slightly shorter than the caller's budget so the stall report (exact hang stage) wins.
         withTimeoutOrNull(stageTimeoutMillis) {
-            DesktopDiagramRenderer.render(diagramRequest(format, source, pixelScale))
+            DesktopDiagramRenderer.render(diagramRequest(format, source, pixelScale, clearBackground))
         } ?: error("Diagram renderer timed out: ${DesktopDiagramRenderer.stallReport()}")
     } catch (unavailable: LinkageError) {
         throw IllegalStateException("Diagram browser is unavailable", unavailable)
@@ -62,7 +62,8 @@ internal actual suspend fun renderAuroraDiagramOnPlatform(
     }
     val decoded = decodeDiagramResult(result)
     val bitmap = Image.makeFromEncoded(decoded.bytes).use { it.toComposeImageBitmap() }
-    return RenderedDiagram(bitmap, decoded.logicalSize)
+    val vector = decoded.svg?.let(::preparePlantUmlVector)
+    return RenderedDiagram(bitmap, decoded.logicalSize, decoded.bytes, vector?.first, vector?.second)
 }
 
 private const val stageTimeoutMillis = 100_000L
@@ -169,6 +170,9 @@ private class DesktopDiagramBrowser(application: CefApp) {
 
     suspend fun render(script: String): String {
         ready.await()
+        // A superseded editor revision can stop waiting before the browser returns its result.
+        // Keep the old result associated with that request until the callback has consumed it.
+        response.get()?.join()
         val result = CompletableDeferred<String>()
         check(response.compareAndSet(null, result)) { "Diagram renderer busy" }
         stage = "sending-script"

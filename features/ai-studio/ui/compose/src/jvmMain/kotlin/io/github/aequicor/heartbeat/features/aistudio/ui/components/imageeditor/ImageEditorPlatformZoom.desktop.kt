@@ -6,7 +6,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.awt.LocalAwtWindow
 import androidx.compose.ui.composed
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -17,13 +19,15 @@ import java.awt.GraphicsEnvironment
 import java.awt.KeyboardFocusManager
 import javax.swing.RootPaneContainer
 
+@OptIn(ExperimentalComposeUiApi::class)
 internal actual fun Modifier.imageEditorPlatformZoom(onZoom: (Float, Offset) -> Unit): Modifier = composed {
     var coordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val latestZoom by rememberUpdatedState(onZoom)
     val density = LocalDensity.current.density
-    DisposableEffect(density) {
+    val owner = LocalAwtWindow.current
+    DisposableEffect(density, owner) {
         val target = if (System.getProperty("os.name").startsWith("Mac") && !GraphicsEnvironment.isHeadless()) {
-            (KeyboardFocusManager.getCurrentKeyboardFocusManager().activeWindow as? RootPaneContainer)?.rootPane
+            ((owner ?: KeyboardFocusManager.getCurrentKeyboardFocusManager().activeWindow) as? RootPaneContainer)?.rootPane
         } else null
         val remove = target?.let {
             addMacAttachmentMagnificationListener(it) { factor, point ->

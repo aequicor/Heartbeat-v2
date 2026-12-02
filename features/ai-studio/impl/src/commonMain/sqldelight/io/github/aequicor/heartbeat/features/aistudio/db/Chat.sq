@@ -495,11 +495,12 @@ SELECT EXISTS (
     JOIN session_attachment member ON member.chat_id = c.id
     JOIN sent_attachment snapshot ON snapshot.id = member.snapshot_id
     WHERE c.session_id = :session_id AND member.snapshot_id = :snapshot_id
-      AND owner.project_id = '00000000-0000-0000-0000-000000000000'
+      AND (snapshot.uri = 'diagram-copy:' || snapshot.attachment_id OR (
+      owner.project_id = '00000000-0000-0000-0000-000000000000'
       AND (snapshot.uri = 'edited-image:' || snapshot.attachment_id OR EXISTS (
           SELECT 1 FROM chat_entry e JOIN message_part p ON p.revision_id = e.revision_id
           WHERE e.chat_id = c.id AND p.sent_attachment_id = member.snapshot_id
-      ))
+      ))))
 );
 
 projectFileHeaders:
@@ -545,7 +546,8 @@ SELECT s.id, coalesce(s.size_bytes, a.size_bytes) AS size_bytes, a.presentation,
 FROM session_attachment catalog
 JOIN sent_attachment s ON s.id = catalog.snapshot_id
 JOIN attachment a ON a.id = s.attachment_id
-WHERE catalog.chat_id = :chat_id AND s.uri = 'edited-image:' || a.id
+WHERE catalog.chat_id = :chat_id
+  AND (s.uri = 'diagram-copy:' || a.id OR (:include_images AND s.uri = 'edited-image:' || a.id))
 ORDER BY catalog.rowid DESC;
 
 removeCatalogAttachment:
@@ -616,7 +618,8 @@ WHERE NOT EXISTS (SELECT 1 FROM message_part WHERE sent_attachment_id = sent_att
   AND NOT EXISTS (
       SELECT 1 FROM session_attachment
       WHERE snapshot_id = sent_attachment.id
-        AND sent_attachment.uri = 'edited-image:' || sent_attachment.attachment_id
+        AND (sent_attachment.uri = 'edited-image:' || sent_attachment.attachment_id
+          OR sent_attachment.uri = 'diagram-copy:' || sent_attachment.attachment_id)
   );
 
 deleteUnreferencedAttachments:

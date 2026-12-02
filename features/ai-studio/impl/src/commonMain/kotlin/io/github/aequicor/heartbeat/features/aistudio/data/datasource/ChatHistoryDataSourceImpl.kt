@@ -86,7 +86,7 @@ internal class ChatHistoryDataSourceImpl(
         val file = snapshot.toDomain()
         if (snapshot.transferMode != "resource_link") return@accessStudioRepository file
         val uri = checkNotNull(snapshot.uri)
-        val reference = if (uri == "edited-image:${file.id}") {
+        val reference = if (uri == "edited-image:${file.id}" || uri == "diagram-copy:${file.id}") {
             files.reference(checkNotNull(file.source).location)
         } else uri
         readLinkedAttachment(file, reference)

@@ -62,10 +62,10 @@ internal fun ChatQueries.fullAttachment(snapshotId: String): ChatEntryRecord.Att
 internal fun ChatQueries.readFileCatalog(sessionId: String): List<ChatEntryRecord.Attachment> {
     val chatId = chatForSession(sessionId).executeAsOne()
     val projectId = catalogProjectForChat(chatId).executeAsOneOrNull()
-    if (projectId != null) return readProjectFileCatalog(projectId)
-    val editedCopies = editedImageCopyHeaders(chatId) { id, size, header, mime, mode, uri, original, managed ->
+    val editedCopies = editedImageCopyHeaders(chatId, projectId == null) { id, size, header, mime, mode, uri, original, managed ->
         ChatEntryRecord.Attachment(id, size, header, null, mime, mode, uri, originalUri = original, managedPath = managed)
     }.executeAsList()
+    if (projectId != null) return editedCopies + readProjectFileCatalog(projectId)
     val messageFiles = chatFileHeaders(chatId) { id, size, header, mime, mode, uri, original, managed, addedAt ->
         ChatEntryRecord.Attachment(
             id, size, header, null, mime, mode, uri,

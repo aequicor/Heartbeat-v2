@@ -25,7 +25,7 @@ internal class EditedImageCopyDaoImpl(
 
     @Throwable(DaoException::class, CancellationException::class)
     override suspend fun save(
-        sessionId: String, id: String, name: String, description: String?, path: String, sizeBytes: Long, header: String,
+        sessionId: String, id: String, name: String, description: String?, path: String, sizeBytes: Long, header: String, mimeType: String, diagramCopy: Boolean,
     ): Unit = withContext(ioDispatcher) {
         writeLock.withLock {
             accessStudioDatabase("Save edited image copy") {
@@ -33,20 +33,21 @@ internal class EditedImageCopyDaoImpl(
                 queries.transaction {
                     val chatId = queries.chatForSession(sessionId).executeAsOne()
                     val existing = queries.selectSentAttachment(id).executeAsOneOrNull()
+                    val uri = if (diagramCopy) "diagram-copy:$id" else "edited-image:$id"
                     if (existing == null) {
                         val datedHeader = buildJsonObject {
                             Json.parseToJsonElement(header).jsonObject.forEach { (key, value) -> put(key, value) }
                             put("editedAt", queries.editedImageCopyDate().executeAsOne())
                         }
-                        queries.insertAttachment(id, name, "image/png", sizeBytes, null, path, datedHeader.toString())
+                        queries.insertAttachment(id, name, mimeType, sizeBytes, null, path, datedHeader.toString())
                         queries.insertSentAttachment(
-                            id, id, "resource_link", "edited-image:$id", name, description, "image/png", sizeBytes, null, null,
+                            id, id, "resource_link", uri, name, description, mimeType, sizeBytes, null, null,
                         )
                     } else {
-                        check(existing.uri == "edited-image:$id")
+                        check(existing.uri == uri)
                     }
                     val projectId = queries.catalogProjectForChat(chatId).executeAsOneOrNull()
-                    if (projectId == null) queries.registerEditedImageCopy(chatId, id)
+                    if (diagramCopy || projectId == null) queries.registerEditedImageCopy(chatId, id)
                     else queries.registerProjectImageCopy(projectId, id)
                 }
             }

@@ -4,6 +4,8 @@ import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatImage
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.AttachmentFile
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.AttachmentCopyTarget
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.AttachmentLocation
+import io.github.aequicor.heartbeat.features.aistudio.domain.exception.DiagramSourceSaveException
+import io.github.aequicor.heartbeat.features.aistudio.domain.model.DiagramSourceRevision
 import kotlin.Throws as Throwable
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -26,6 +28,13 @@ internal interface ChatAttachmentDataSource {
 
     @Throwable(Exception::class, CancellationException::class)
     suspend fun read(reference: String, maxBytes: Int): Pair<String, ByteArray>
+
+    @Throwable(DiagramSourceSaveException::class, CancellationException::class)
+    suspend fun replaceDiagramSource(
+        location: AttachmentLocation,
+        expected: DiagramSourceRevision,
+        source: DiagramSourceRevision,
+    ): Unit = throw DiagramSourceSaveException.Unavailable()
 
     /** Decodes the first frame and returns a PNG thumbnail. */
     @Throwable(Exception::class, CancellationException::class)

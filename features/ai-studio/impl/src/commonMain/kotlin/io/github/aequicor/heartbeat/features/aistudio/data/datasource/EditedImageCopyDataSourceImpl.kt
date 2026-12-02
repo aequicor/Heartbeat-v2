@@ -22,6 +22,13 @@ import io.github.aequicor.heartbeat.features.aistudio.domain.model.AttachmentLoc
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
+import io.github.aequicor.heartbeat.features.aistudio.domain.model.AttachmentCopyTarget
+import io.github.aequicor.heartbeat.features.aistudio.domain.model.EditedCopyContent
+import io.github.aequicor.heartbeat.features.aistudio.domain.model.ProjectId
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import okio.Buffer
 import kotlin.Throws as Throwable
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -34,6 +41,7 @@ internal class EditedImageCopyDataSourceImpl(
 
     private val draftRoot = dataDirectory.toPath() / "edited-image-drafts"
     private val files = attachmentFileSystem()
+    private val managed = ManagedAttachmentFiles(dataDirectory.toPath() / "attachments", files)
 
     @Throwable(EditedImageCopySaveException::class, CancellationException::class)
     override suspend fun save(sessionId: String, file: AttachmentFile, png: ByteArray, thumbnail: String?): String {
@@ -56,7 +64,7 @@ internal class EditedImageCopyDataSourceImpl(
         val draft = EditedImageCopyDraftDto.toDto(file, png.size.toLong(), thumbnail, kind)
         stageDraft(sessionId, draft)
         try {
-            dao.save(sessionId, file.id, file.name, file.description, path, png.size.toLong(), header.toString())
+            dao.save(sessionId, file.id, file.name, file.description, path, png.size.toLong(), header.toString(), "image/png", diagramCopy = false)
         } catch (failure: DaoException) {
             val busy = generateSequence(failure as kotlin.Throwable) { it.cause }.any {
                 val message = it.message.orEmpty()
@@ -87,6 +95,52 @@ internal class EditedImageCopyDataSourceImpl(
             }
         } catch (failure: IOException) {
             throw EditedImageCopySaveException(false, failure)
+        }
+    }
+
+    @Throwable(EditedImageCopySaveException::class, CancellationException::class)
+    override suspend fun saveDiagramCopy(
+        sessionId: String,
+        name: String,
+        description: String?,
+        content: EditedCopyContent,
+    ): String {
+        val scopeId = Uuid.parseOrNull(sessionId)?.toString()
+            ?: throw EditedImageCopySaveException(false, IllegalArgumentException("Invalid session ID"))
+        val mime = when (content) {
+            is EditedCopyContent.PlantUml -> "text/plain"
+            is EditedCopyContent.Png -> "image/png"
+        }
+        currentCoroutineContext().ensureActive()
+        return withContext(ioDispatcher + NonCancellable) {
+            val target = AttachmentCopyTarget(ProjectId.Ungrouped.value.toString(), scopeId, isDraft = false, generatedImage = false)
+            val copy = try {
+                managed.store(target, name, mime, originalUri = null) { Buffer().write(content.bytes) }
+            } catch (failure: IOException) {
+                throw EditedImageCopySaveException(false, failure)
+            }
+            val location = copy.location as AttachmentLocation.ManagedCopy
+            val header = buildJsonObject {
+                put("id", copy.id)
+                put("name", name)
+                put("description", description)
+                put("kind", if (content is EditedCopyContent.Png) "PNG" else "PlantUML")
+                put("mimeType", mime)
+                put("sourceSizeBytes", content.bytes.size)
+                if (content is EditedCopyContent.Png) putJsonObject("image") { put("mimeType", mime) }
+            }
+            try {
+                dao.save(sessionId, copy.id, name, description, location.relativePath, content.bytes.size.toLong(),
+                    header.toString(), mime, diagramCopy = true)
+            } catch (failure: DaoException) {
+                try {
+                    managed.discard(location)
+                } catch (cleanup: IOException) {
+                    failure.addSuppressed(cleanup)
+                }
+                throw EditedImageCopySaveException(false, failure)
+            }
+            copy.id
         }
     }
 

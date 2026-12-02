@@ -131,6 +131,38 @@ public sealed interface AiStudioAction {
         val editedImage: AttachmentImportSource? = null,
         val editedThumbnail: String? = null,
     ) : AiStudioAction
+    public sealed interface SaveViewedDiagram : AiStudioAction {
+
+        public val fileId: String
+        public val sessionId: String?
+        public val completion: CompletableDeferred<String?>
+
+        public data class Source(
+            override val fileId: String,
+            override val sessionId: String?,
+            val expectedText: String,
+            val text: String,
+            override val completion: CompletableDeferred<String?>,
+        ) : SaveViewedDiagram
+
+        public class Copy(
+            override val fileId: String,
+            override val sessionId: String,
+            val name: String,
+            val description: String?,
+            val content: Content,
+            override val completion: CompletableDeferred<String?>,
+        ) : SaveViewedDiagram {
+
+            public sealed interface Content {
+
+                public data class PlantUml(val text: String) : Content
+
+                public class Png(public val bytes: ByteArray) : Content
+            }
+        }
+    }
+
     public data class SaveViewedImageCopy(
         val sessionId: String,
         val fileId: String,

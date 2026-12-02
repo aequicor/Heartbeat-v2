@@ -28,6 +28,13 @@ import org.jetbrains.skia.Image
 import org.jetbrains.skia.ImageInfo
 import org.jetbrains.skia.Rect
 import org.jetbrains.skia.Surface
+import io.github.aequicor.heartbeat.features.aistudio.domain.exception.DiagramSourceSaveException
+import io.github.aequicor.heartbeat.features.aistudio.domain.model.DiagramSourceRevision
+import java.nio.file.StandardCopyOption
+import java.nio.file.attribute.PosixFileAttributeView
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlin.Throws as Throwable
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.uuid.Uuid
@@ -88,6 +95,51 @@ internal class ChatAttachmentDataSourceImpl(
     override suspend fun read(reference: String, maxBytes: Int): Pair<String, ByteArray> = withContext(ioDispatcher) {
         val path = attachmentPath(reference)
         path.fileName.toString() to Files.newInputStream(path).source().buffer().use { it.readAttachmentBytes(maxBytes) }
+    }
+
+    @Throwable(DiagramSourceSaveException::class, CancellationException::class)
+    override suspend fun replaceDiagramSource(
+        location: AttachmentLocation,
+        expected: DiagramSourceRevision,
+        source: DiagramSourceRevision,
+    ): Unit = withContext(ioDispatcher) {
+        val path = try {
+            when (location) {
+                is AttachmentLocation.ManagedCopy -> managed.path(location).toNioPath()
+                is AttachmentLocation.Original -> attachmentPath(location.reference)
+            }.toRealPath()
+        } catch (failure: Exception) {
+            throw DiagramSourceSaveException.Unavailable(failure)
+        }
+        val writeLock = DiagramWriteLocks[Math.floorMod(path.hashCode(), DiagramWriteLocks.size)]
+        writeLock.withLock {
+            val temporary = try {
+                Files.createTempFile(path.parent, ".heartbeat-diagram-", ".tmp")
+            } catch (failure: Exception) {
+                throw DiagramSourceSaveException.WriteFailed(failure)
+            }
+            try {
+                Files.writeString(temporary, source.text)
+                Files.getFileAttributeView(path, PosixFileAttributeView::class.java)?.let {
+                    Files.setPosixFilePermissions(temporary, it.readAttributes().permissions())
+                }
+                ensureActive()
+                val bytes = expected.text.encodeToByteArray()
+                val matches = Files.newInputStream(path).use { input ->
+                    input.readNBytes(bytes.size).contentEquals(bytes) && input.read() == -1
+                }
+                if (!matches) throw DiagramSourceSaveException.Conflict()
+                Files.move(temporary, path, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            } catch (failure: DiagramSourceSaveException) {
+                throw failure
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                throw DiagramSourceSaveException.WriteFailed(failure)
+            } finally {
+                runCatching { Files.deleteIfExists(temporary) }
+            }
+        }
     }
 
     private fun attachmentPath(reference: String): Path {
@@ -156,3 +208,5 @@ internal class ChatAttachmentDataSourceImpl(
         }
     }
 }
+
+private val DiagramWriteLocks = List(64) { Mutex() }

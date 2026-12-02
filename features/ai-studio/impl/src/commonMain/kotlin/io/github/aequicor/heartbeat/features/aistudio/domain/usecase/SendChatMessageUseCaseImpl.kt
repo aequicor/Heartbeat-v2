@@ -180,6 +180,7 @@ internal class SendChatMessageUseCaseImpl(
             ))
         }
         if (snapshot is SentMessageAttachment.ResourceLink && !snapshot.uri.startsWith("edited-image:") &&
+            !snapshot.uri.startsWith("diagram-copy:") &&
             (!editBinding || attachment.transferMode == AttachmentTransferMode.ResourceLink)
         ) {
             val meta = snapshot.metadata

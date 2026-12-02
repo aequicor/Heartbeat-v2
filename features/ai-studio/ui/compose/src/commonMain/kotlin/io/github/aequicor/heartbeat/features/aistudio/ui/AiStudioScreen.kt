@@ -181,7 +181,7 @@ internal fun AiStudioScreen(
                             Modifier.fillMaxSize().then(workspaceSemantics).padding(AuroraLayout.Space), close = true)
                     }
                 }
-                if (state.filesVisible && !panes.filesAside) {
+                if (state.filesVisible && !panes.filesAside && viewer == null) {
                     AuroraAttachmentModal({ onAction(AiStudioAction.ToggleFiles(false)) }) {
                         val panelModifier = if (touch) backgroundSemantics.auroraTouchFilesFrame()
                         else Modifier.fillMaxSize().then(backgroundSemantics)
@@ -211,7 +211,7 @@ internal fun AiStudioScreen(
         // served from here: the first frame at the default scale, then at the exact size the previewer
         // displays (viewport fit x zoom). Re-rendering that size is what keeps lines from vanishing.
         val requestedScale by previews.viewerPixelScale.collectAsState()
-        LaunchedEffect(viewer?.openId, requestedScale) {
+        LaunchedEffect(viewer, requestedScale) {
             val file = viewer ?: return@LaunchedEffect
             val kind = file.diagramKind ?: return@LaunchedEffect
             val text = file.previewText() ?: return@LaunchedEffect
@@ -234,7 +234,11 @@ internal fun AiStudioScreen(
                     ))
                 }
             }
-            AuroraAttachmentPreviewWindow(file, previews, saveCopy, state.viewerCopyError) { onAction(AiStudioAction.CloseViewer) }
+            AuroraAttachmentPreviewWindow(
+                file, previews, saveCopy, state.viewerCopyError,
+                sessionId = state.chat?.id,
+                onDiagramAction = onAction,
+            ) { onAction(AiStudioAction.CloseViewer) }
         }
         val attachmentDraftId = state.sessionBootstrap?.id ?: state.chat?.id
         if (attachmentDraftId != null) {

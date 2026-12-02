@@ -46,7 +46,26 @@ async function renderPlantUml(source) {
     });
 }
 
-async function rasterize(markup, format, pixelScale) {
+class PlantUmlSyntaxError extends Error {
+    constructor(line) {
+        super("PlantUML rejected the diagram");
+        this.line = line;
+    }
+}
+
+function encodeSvg(markup) {
+    return new Promise((resolve) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+            const encoded = String(reader.result).split(",", 2)[1];
+            resolve(encoded && encoded.length <= 2_000_000 ? encoded : null);
+        };
+        reader.onerror = () => resolve(null);
+        reader.readAsDataURL(new Blob([markup], { type: "image/svg+xml" }));
+    });
+}
+
+async function rasterize(markup, format, pixelScale, hasPlantUmlHeader, clearBackground) {
     const document = new DOMParser().parseFromString(markup, "image/svg+xml");
     const svg = document.documentElement;
     if (svg.localName !== "svg") throw new Error("Diagram is not an SVG image");
@@ -55,7 +74,14 @@ async function rasterize(markup, format, pixelScale) {
     const firstLabel = svg.querySelector("svg > g > text:first-child");
     if (format === "plantuml" && firstLabel?.getAttribute("fill") === "#33FF02" &&
         firstLabel.textContent.startsWith("PlantUML version ")) {
-        throw new Error("PlantUML rejected the diagram");
+        const labels = svg.querySelectorAll("svg > g > text");
+        const diagnostic = Array.from(labels, (label) => label.textContent.match(/\bline\s+(\d+)\b/i)).find(Boolean);
+        const line = diagnostic ? Number(diagnostic[1]) - (hasPlantUmlHeader ? 0 : 1) : 0;
+        throw new PlantUmlSyntaxError(line);
+    }
+    if (format === "plantuml" && clearBackground) {
+        svg.style.removeProperty("background");
+        svg.style.removeProperty("background-color");
     }
     const viewBox = svg.viewBox.baseVal;
     const width = viewBox.width || svg.width.baseVal.value;
@@ -69,10 +95,12 @@ async function rasterize(markup, format, pixelScale) {
     const axisLimit = pixelScale > 2 ? maxAxis * 2 : maxAxis;
     const pixelLimit = pixelScale > 2 ? maxPixels * 4 : maxPixels;
     const scale = Math.min(pixelScale, axisLimit / width, axisLimit / height, Math.sqrt(pixelLimit / (width * height)));
+    if (!svg.hasAttribute("viewBox")) svg.setAttribute("viewBox", "0 0 " + width + " " + height);
+    const serializer = new XMLSerializer();
+    const vector = clearBackground ? serializer.serializeToString(svg) : null;
     svg.setAttribute("width", Math.max(1, Math.floor(width * scale)));
     svg.setAttribute("height", Math.max(1, Math.floor(height * scale)));
-    if (!svg.hasAttribute("viewBox")) svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
-    const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(svg)], { type: "image/svg+xml" }));
+    const url = URL.createObjectURL(new Blob([serializer.serializeToString(svg)], { type: "image/svg+xml" }));
     try {
         const image = new Image();
         await new Promise((resolve, reject) => {
@@ -86,7 +114,7 @@ async function rasterize(markup, format, pixelScale) {
         canvas.getContext("2d").drawImage(image, 0, 0);
         const png = canvas.toDataURL("image/png");
         if (!png.startsWith(pngPrefix) || png.length > 3_000_000) throw new Error("Diagram image is too large");
-        return { data: png.slice(pngPrefix.length), width, height };
+        return { data: png.slice(pngPrefix.length), width, height, svg: vector == null ? null : await encodeSvg(vector) };
     } finally {
         URL.revokeObjectURL(url);
     }
@@ -94,15 +122,16 @@ async function rasterize(markup, format, pixelScale) {
 
 let result;
 window.takeAuroraDiagramChunk = (offset, length) => result?.substring(offset, offset + length) ?? null;
-window.startAuroraDiagram = async (format, encodedSource, pixelScale = 2) => {
+window.startAuroraDiagram = async (format, encodedSource, pixelScale = 2, clearBackground = false) => {
     result = null;
     try {
         const source = new TextDecoder().decode(Uint8Array.from(atob(encodedSource), (character) => character.charCodeAt(0)));
         const svg = await (format === "mermaid" ? renderMermaid(source) : renderPlantUml(source));
-        const raster = await rasterize(svg, format, pixelScale);
-        result = `ok:${raster.width}:${raster.height}:${raster.data}`;
+        const raster = await rasterize(svg, format, pixelScale, /^\s*@start\w+\b/im.test(source), clearBackground);
+        result = "ok:" + raster.width + ":" + raster.height + ":" + raster.data;
+        if (raster.svg != null) result += ":" + raster.svg;
     } catch (error) {
-        result = "error";
+        result = error instanceof PlantUmlSyntaxError ? "syntax:" + error.line : "error";
     }
     window.auroraDiagramResult?.({ request: result });
 };
