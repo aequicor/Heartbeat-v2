@@ -14,6 +14,7 @@ import io.github.aequicor.heartbeat.features.aistudio.domain.model.AttachmentFil
 import io.github.aequicor.heartbeat.features.aistudio.domain.exception.DiagramSourceSaveException
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.DiagramSourceRevision
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.EditedCopyContent
+import io.github.aequicor.heartbeat.features.aistudio.domain.interactor.MarkdownViewerInteractor
 import io.github.aequicor.heartbeat.features.aistudio.domain.usecase.SaveDiagramCopyUseCase
 import io.github.aequicor.heartbeat.features.aistudio.domain.usecase.SaveDiagramSourceUseCase
 import io.github.aequicor.heartbeat.features.aistudio.domain.usecase.SaveEditedImageCopyUseCase
@@ -111,6 +112,7 @@ internal class DefaultAiStudioStore(
     private val previousClose: Job? = null,
     private val saveDiagramSource: SaveDiagramSourceUseCase? = null,
     private val saveDiagramCopy: SaveDiagramCopyUseCase? = null,
+    markdownInteractor: MarkdownViewerInteractor? = null,
 ) : AiStudioStore {
 
     override val projectsSessionsStore: ProjectsSessionsStore? = catalog?.let {
@@ -153,6 +155,23 @@ internal class DefaultAiStudioStore(
     private val selected get() = chat(workspace.selectedId)
     private val workspaceFiles = WorkspaceFiles()
     private val agentSettingsRefresh = MutableStateFlow(0L)
+    private val markdownViewer = markdownInteractor?.let { interactor ->
+        MarkdownViewerStoreImpl(interactor, defaultDispatcher,
+            onClose = { sessionId, levelId ->
+                screen.update {
+                    val opened = (it.attachmentViewer as? AttachmentViewerState.Markdown)?.document
+                    if (opened?.sessionId == sessionId && opened.levels.first().id == levelId) {
+                        it.copy(attachmentViewer = null)
+                    } else it
+                }
+            },
+            onCopyCreated = { sessionId ->
+                enqueue {
+                    if (screen.value.chat?.id == sessionId) workspaceFiles.refreshCatalog(screen, persistence)
+                }
+            },
+        )
+    }
 
     override val screenState = screen.asStateFlow()
     override val draft = editor.asStateFlow()
@@ -163,6 +182,16 @@ internal class DefaultAiStudioStore(
     }
 
     init {
+        if (markdownViewer != null) scope.launch {
+            markdownViewer.state.collect { markdown ->
+                screen.update { state ->
+                    val opened = (state.attachmentViewer as? AttachmentViewerState.Markdown)?.document
+                    if (opened != null && markdown != null && opened.levels.first().id == markdown.levels.first().id) {
+                        state.copy(attachmentViewer = AttachmentViewerState.Markdown(markdown))
+                    } else state
+                }
+            }
+        }
         if (turnInteractor != null) scope.launch {
             val selectedChat = screen.map { state ->
                 state.chat?.takeIf { it.configuration != null && state.sessionBootstrap == null }?.id
@@ -375,6 +404,12 @@ internal class DefaultAiStudioStore(
             is AiStudioAction.AnswerPermission -> (action.chatId ?: screen.value.chat?.id)?.let { id ->
                 enqueue { answerPermission(id, action) }
             }
+            is AiStudioAction.MarkdownViewer -> scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                val opened = (screen.value.attachmentViewer as? AttachmentViewerState.Markdown)?.document
+                if (opened?.current?.id?.let { it == action.action.levelId } == true) {
+                    markdownViewer?.dispatch(action.action)
+                }
+            }
             else -> enqueue { handle(action) }
         }
     }
@@ -544,7 +579,8 @@ internal class DefaultAiStudioStore(
                     storageError = if (action.failed) "Не удалось сохранить вложение" else it.storageError,
                 )
             }
-            AiStudioAction.CloseViewer -> openViewer(null)
+            is AiStudioAction.MarkdownViewer -> Unit
+            AiStudioAction.CloseViewer -> closeViewer()
             is AiStudioAction.ToggleWork -> screen.update { it.copy(expandedWork = it.expandedWork.toggle(action.id)) }
             is AiStudioAction.ToggleStep -> screen.update {
                 it.copy(expandedSteps = it.expandedSteps.toggle("${action.replyId}/${action.stepId}"))
@@ -713,7 +749,7 @@ internal class DefaultAiStudioStore(
                 attachmentLoadFailures = if (differentChat) emptySet() else it.attachmentLoadFailures,
                 removedAttachmentLinks = if (differentChat) emptySet() else it.removedAttachmentLinks,
                 attachments = target.copy(messageEditConflict = conflict).activeAttachments(),
-                viewer = null,
+                attachmentViewer = null,
                 subagents = workspace.subagents(id),
                 protocolSubagents = if (differentChat) emptyMap() else it.protocolSubagents,
                 openProtocolSubagentId = null,
@@ -806,7 +842,7 @@ internal class DefaultAiStudioStore(
                 existing.copy(picker = bootstrap.picker)
             } else bootstrap
             withProjectsSessions(next.copy(
-                loading = false, sessionBootstrap = updatedBootstrap, filesVisible = false, viewer = null, referenceJump = null,
+                loading = false, sessionBootstrap = updatedBootstrap, filesVisible = false, attachmentViewer = null, referenceJump = null,
                 openProtocolSubagentId = null,
             ))
         }
@@ -1266,7 +1302,9 @@ internal class DefaultAiStudioStore(
     private suspend fun saveViewedDiagram(action: AiStudioAction.SaveViewedDiagram) {
         if (!action.completion.isActive) return
         val state = screen.value
-        val file = state.viewer?.takeIf {
+        val opened = state.attachmentViewer
+        val nested = (opened as? AttachmentViewerState.Markdown)?.document?.current
+        val file = opened?.previewFile?.takeIf {
             state.chat?.id == action.sessionId && it.openId == action.fileId &&
                 it.diagramKind == AiStudioScreenState.ReplyDiagramKind.PlantUml
         }
@@ -1276,7 +1314,7 @@ internal class DefaultAiStudioStore(
         }
         val message = try {
             when (action) {
-                is AiStudioAction.SaveViewedDiagram.Source -> saveOpenedDiagramSource(file, action)
+                is AiStudioAction.SaveViewedDiagram.Source -> saveOpenedDiagramSource(file, nested?.id, action)
                 is AiStudioAction.SaveViewedDiagram.Copy -> saveOpenedDiagramCopy(action)
             }
         } catch (cancelled: CancellationException) {
@@ -1289,6 +1327,7 @@ internal class DefaultAiStudioStore(
     @Throwable(CancellationException::class)
     private suspend fun saveOpenedDiagramSource(
         file: File,
+        levelId: String?,
         action: AiStudioAction.SaveViewedDiagram.Source,
     ): String? {
         val save = saveDiagramSource ?: return "Запись в исходник недоступна"
@@ -1303,9 +1342,14 @@ internal class DefaultAiStudioStore(
                 else -> "Не удалось записать исходник"
             }
         }
-        screen.update { state ->
-            if (state.viewer !== file) state
-            else state.copy(viewer = file.copy(content = saved.text, base64Encoded = false))
+        if (levelId != null) {
+            markdownViewer?.dispatch(MarkdownViewerAction.DiagramSourceSaved(levelId, saved.text))
+        } else {
+            screen.update { state ->
+                val preview = state.attachmentViewer as? AttachmentViewerState.Preview
+                if (preview?.file !== file) state
+                else state.copy(attachmentViewer = preview.copy(file = file.copy(content = saved.text, base64Encoded = false)))
+            }
         }
         return null
     }
@@ -1329,25 +1373,30 @@ internal class DefaultAiStudioStore(
     private suspend fun saveViewedImageCopy(action: AiStudioAction.SaveViewedImageCopy) {
         val loader = imageLoader ?: return
         val state = screen.value
-        val original = state.viewer?.takeIf { state.chat?.id == action.sessionId && it.openId == action.fileId } ?: return
+        val preview = state.attachmentViewer as? AttachmentViewerState.Preview ?: return
+        val original = preview.file.takeIf { state.chat?.id == action.sessionId && it.openId == action.fileId } ?: return
         val name = action.name?.let(::pngCopyName)
         val source = if (name != null) {
             original.withAttachmentDetails(name, action.description, deferredReading = false) ?: return
         } else original
         val copy = importEditedImage(action.sessionId, source, action.source, name, action.thumbnail) {
-            screen.update { it.copy(viewerCopyError = true) }
+            reportViewerCopyError(preview)
         } ?: return
         val loaded = withContext(defaultDispatcher) { loader.load(copy).getOrNull() }
         if (loaded == null) {
             discardAttachmentCopy(copy)
-            screen.update { it.copy(viewerCopyError = true) }
+            reportViewerCopyError(preview)
             return
         }
         if (saveEditedImageCopy == null) {
-            screen.update { it.copy(viewer = loaded, viewerCopyError = false) }
+            screen.update { if (it.attachmentViewer === preview) it.copy(attachmentViewer = AttachmentViewerState.Preview(loaded)) else it }
         } else {
             persistEditedImageCopy(action.sessionId, loaded, openOnSuccess = true)
         }
+    }
+
+    private fun reportViewerCopyError(preview: AttachmentViewerState.Preview) {
+        screen.update { if (it.attachmentViewer === preview) it.copy(attachmentViewer = preview.copy(copyError = true)) else it }
     }
 
     private fun findEditedCopyDraft(sessionId: String, id: String): File? =
@@ -1375,8 +1424,8 @@ internal class DefaultAiStudioStore(
             if (state.chat?.id != sessionId) return@update state.copy(editedImageCopyDrafts = updated)
             state.copy(
                 editedImageCopyDrafts = updated,
-                viewer = if (!openOnSuccess) state.viewer else snapshot?.let { prepared.copy(storedAttachmentId = it) },
-                viewerCopyError = false,
+                attachmentViewer = if (!openOnSuccess) state.attachmentViewer
+                else snapshot?.let { AttachmentViewerState.Preview(prepared.copy(storedAttachmentId = it)) },
                 filesVisible = snapshot == null || state.filesVisible,
             )
         }
@@ -2409,7 +2458,19 @@ internal class DefaultAiStudioStore(
 
     private suspend fun openViewer(file: File?) {
         val opened = loadAttachment(file)
-        screen.update { it.copy(viewer = opened, viewerCopyError = false) }
+        markdownViewer?.dispatch(MarkdownViewerAction.AttachmentOpened(screen.value.chat?.id, opened))
+        val document = markdownViewer?.state?.value
+        screen.update {
+            it.copy(attachmentViewer = document?.let { AttachmentViewerState.Markdown(it) }
+                ?: opened?.let { AttachmentViewerState.Preview(it) })
+        }
+    }
+
+    @Throwable(CancellationException::class)
+    private suspend fun closeViewer() {
+        val opened = (screen.value.attachmentViewer as? AttachmentViewerState.Markdown)?.document
+        if (opened == null) openViewer(null)
+        else markdownViewer?.dispatch(MarkdownViewerAction.CloseTop(opened.current.id))
     }
 
     private suspend fun saveAttachment(file: File?) {

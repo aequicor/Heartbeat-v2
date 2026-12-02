@@ -43,9 +43,11 @@ import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudio
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.Draft
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.LiveText
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AttachmentViewerState
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.AuroraBackdrop
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.AuroraAttachmentDialog
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.AuroraAttachmentPreviewWindow
+import io.github.aequicor.heartbeat.features.aistudio.ui.components.AuroraMarkdownViewer
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.AuroraAttachmentModal
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.AuroraDiagramPreviews
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.previewFormat
@@ -106,11 +108,12 @@ internal fun AiStudioScreen(
     var preferredFilesWidth by rememberSaveable { mutableFloatStateOf(AuroraLayout.FilesPane.value) }
     val caption = HbWindowCaption.current
     val canvas = if (touch) AuroraColors.Canvas else AuroraColors.DesktopCanvas
-    val viewer = state.viewer
+    val attachmentViewer = state.attachmentViewer
+    val preview = attachmentViewer?.previewFile
     val hiddenSemantics = Modifier.clearAndSetSemantics {
         hideFromAccessibility()
     }
-    val backgroundSemantics = if (viewer != null) hiddenSemantics else Modifier
+    val backgroundSemantics = if (attachmentViewer != null) hiddenSemantics else Modifier
     val workspaceSemantics = if (touch && state.filesVisible) hiddenSemantics else backgroundSemantics
     val resizeCursor = if (touch) Modifier else Modifier.auroraHeldResizeCursor(paneResizePointerHeld)
     val defaultUriHandler = LocalUriHandler.current
@@ -181,7 +184,7 @@ internal fun AiStudioScreen(
                             Modifier.fillMaxSize().then(workspaceSemantics).padding(AuroraLayout.Space), close = true)
                     }
                 }
-                if (state.filesVisible && !panes.filesAside && viewer == null) {
+                if (state.filesVisible && !panes.filesAside && attachmentViewer == null) {
                     AuroraAttachmentModal({ onAction(AiStudioAction.ToggleFiles(false)) }) {
                         val panelModifier = if (touch) backgroundSemantics.auroraTouchFilesFrame()
                         else Modifier.fillMaxSize().then(backgroundSemantics)
@@ -211,8 +214,8 @@ internal fun AiStudioScreen(
         // served from here: the first frame at the default scale, then at the exact size the previewer
         // displays (viewport fit x zoom). Re-rendering that size is what keeps lines from vanishing.
         val requestedScale by previews.viewerPixelScale.collectAsState()
-        LaunchedEffect(viewer, requestedScale) {
-            val file = viewer ?: return@LaunchedEffect
+        LaunchedEffect(preview, requestedScale) {
+            val file = preview ?: return@LaunchedEffect
             val kind = file.diagramKind ?: return@LaunchedEffect
             val text = file.previewText() ?: return@LaunchedEffect
             val scale = if (requestedScale > 0f) requestedScale else DefaultViewerDiagramScale
@@ -224,9 +227,14 @@ internal fun AiStudioScreen(
                 // Renderer unavailable: the overlay falls back to a failed/source state.
             }
         }
-        viewer?.let { file ->
+        if (attachmentViewer is AttachmentViewerState.Markdown) {
+            AuroraMarkdownViewer(attachmentViewer.document, previews, touch) {
+                onAction(AiStudioAction.MarkdownViewer(it))
+            }
+        }
+        preview?.let { file ->
             val editSource = attachmentImageEditSource()
-            val canEdit = state.allowsFileImport && file.image != null
+            val canEdit = attachmentViewer is AttachmentViewerState.Preview && state.allowsFileImport && file.image != null
             val saveCopy = state.chat?.id?.takeIf { canEdit }?.let { sessionId ->
                 { result: ImageEditResult ->
                     onAction(AiStudioAction.SaveViewedImageCopy(
@@ -235,7 +243,7 @@ internal fun AiStudioScreen(
                 }
             }
             AuroraAttachmentPreviewWindow(
-                file, previews, saveCopy, state.viewerCopyError,
+                file, previews, saveCopy, (attachmentViewer as? AttachmentViewerState.Preview)?.copyError == true,
                 sessionId = state.chat?.id,
                 onDiagramAction = onAction,
             ) { onAction(AiStudioAction.CloseViewer) }

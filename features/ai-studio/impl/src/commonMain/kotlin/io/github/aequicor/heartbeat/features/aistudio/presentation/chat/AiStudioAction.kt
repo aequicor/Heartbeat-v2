@@ -218,6 +218,8 @@ public sealed interface AiStudioAction {
     public data class ToggleFiles(val visible: Boolean) : AiStudioAction
     public data class ShowFileSearch(val visible: Boolean) : AiStudioAction
     public data class SearchFiles(val text: String) : AiStudioAction
+    public data class MarkdownViewer(val action: MarkdownViewerAction) : AiStudioAction
+
     public data object CloseViewer : AiStudioAction
     public data object NewChat : AiStudioAction
     public data object Send : AiStudioAction

@@ -9,6 +9,7 @@ import io.github.aequicor.heartbeat.features.aistudio.domain.interactor.SessionB
 import io.github.aequicor.heartbeat.features.aistudio.domain.usecase.ReadSubagentHistoryUseCase
 import io.github.aequicor.heartbeat.features.aistudio.domain.usecase.ImportChatAttachmentUseCase
 import io.github.aequicor.heartbeat.features.aistudio.domain.usecase.SaveDiagramCopyUseCase
+import io.github.aequicor.heartbeat.features.aistudio.domain.interactor.MarkdownViewerInteractor
 import io.github.aequicor.heartbeat.features.aistudio.domain.usecase.SaveDiagramSourceUseCase
 import io.github.aequicor.heartbeat.features.aistudio.domain.usecase.SaveEditedImageCopyUseCase
 import io.github.aequicor.heartbeat.features.aistudio.domain.usecase.FindPromptReferencesUseCase
@@ -39,6 +40,7 @@ internal class DefaultAiStudioStoreFactory @Inject constructor(
     private val readSubagentHistory: ReadSubagentHistoryUseCase,
     private val saveDiagramSource: SaveDiagramSourceUseCase,
     private val saveDiagramCopy: SaveDiagramCopyUseCase,
+    private val markdownViewer: MarkdownViewerInteractor,
 ) : AiStudioStoreFactory {
 
     override fun create(scope: CoroutineScope, previousClose: Job?): AiStudioStore =
@@ -60,5 +62,6 @@ internal class DefaultAiStudioStoreFactory @Inject constructor(
             previousClose,
             saveDiagramSource,
             saveDiagramCopy,
+            markdownViewer,
         )
 }

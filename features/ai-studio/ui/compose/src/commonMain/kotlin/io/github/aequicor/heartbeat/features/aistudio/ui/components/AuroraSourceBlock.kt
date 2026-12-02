@@ -249,6 +249,9 @@ internal const val DefaultViewerDiagramScale = 2f
 internal fun AuroraSourceBlock(
     block: ReplyBlock, touch: Boolean, streaming: Boolean, preparedCode: AuroraPreparedCode? = null,
     previewOnly: Boolean = false, showToolbar: Boolean = true, fillViewport: Boolean = false,
+    modifier: Modifier = Modifier,
+    expandButtonModifier: Modifier = Modifier,
+    onExpand: (() -> Unit)? = null,
 ) {
     val source = BlockSource(block as? ReplyBlock.Code, block as? ReplyBlock.Diagram)
     val view = rememberSaveable(saver = BlockView.Saver) { BlockView() }
@@ -261,7 +264,10 @@ internal fun AuroraSourceBlock(
     val imageScroll = if (source.diagram != null) rememberScrollState() to rememberScrollState() else null
     var inlineHeight by remember { mutableIntStateOf(0) }
     val body: @Composable () -> Unit = {
-        SourceBlockLayout(source, view, preview, touch, { inlineHeight = it }, showToolbar) {
+        SourceBlockLayout(
+            source, view, preview, touch, { inlineHeight = it }, showToolbar,
+            if (view.expanded) Modifier else modifier, expandButtonModifier, onExpand,
+        ) {
             when {
                 view.sourceMode || source.code != null -> prepared?.let {
                     AuroraCodeViewport(it, view.wrap, touch, view.expanded, sourceX, sourceY, openedStreaming)
@@ -285,9 +291,9 @@ internal fun AuroraSourceBlock(
         view.restoreFocus = false
     }
     when {
-        fillViewport && source.diagram != null -> DiagramFillViewport(source, preview, view, cache, touch)
+        fillViewport && source.diagram != null -> DiagramFillViewport(source, preview, view, cache, touch, modifier)
         view.expanded -> {
-            Spacer(Modifier.fillMaxWidth().height(with(LocalDensity.current) { inlineHeight.toDp() }))
+            Spacer(modifier.fillMaxWidth().height(with(LocalDensity.current) { inlineHeight.toDp() }))
             AuroraPanelDialog(view::close) { SelectionContainer { body() } }
         }
         else -> body()
@@ -298,6 +304,7 @@ internal fun AuroraSourceBlock(
 @Composable
 private fun DiagramFillViewport(
     source: BlockSource, preview: Preview, view: BlockView, cache: AuroraDiagramPreviews, touch: Boolean,
+    modifier: Modifier,
 ) {
     var viewport by remember { mutableStateOf(IntSize.Zero) }
     LaunchedEffect(source.text) { view.center() }
@@ -326,7 +333,7 @@ private fun DiagramFillViewport(
         cache.requestViewerPixelScale(required)
     }
     Box(
-        Modifier.fillMaxSize().clipToBounds().background(Colors.ViewerSurface)
+        modifier.fillMaxSize().clipToBounds().background(Colors.ViewerSurface)
             .controlWheelZoom(view::scaleAt).then(gestures).onSizeChanged { viewport = it },
         contentAlignment = Alignment.Center,
     ) {
@@ -362,7 +369,8 @@ private fun DiagramFillViewport(
 @Composable
 private fun SourceBlockLayout(
     source: BlockSource, view: BlockView, preview: Preview, touch: Boolean,
-    onInlineHeight: (Int) -> Unit, showToolbar: Boolean, content: @Composable () -> Unit,
+    onInlineHeight: (Int) -> Unit, showToolbar: Boolean, modifier: Modifier,
+    expandButtonModifier: Modifier, onExpand: (() -> Unit)?, content: @Composable () -> Unit,
 ) {
     val modal = view.expanded
     val surface = if (modal) {
@@ -376,8 +384,8 @@ private fun SourceBlockLayout(
         Modifier.fillMaxWidth().onSizeChanged { onInlineHeight(it.height) }
             .clip(RoundedCornerShape(AuroraLayout.SmallRadius)).background(Colors.WorkHover)
     }
-    Column(surface) {
-        if (showToolbar) DisableSelection { SourceToolbar(source, view, preview, touch) }
+    Column(modifier.then(surface)) {
+        if (showToolbar) DisableSelection { SourceToolbar(source, view, preview, touch, expandButtonModifier, onExpand) }
         val body = if (modal) Modifier.weight(1f) else Modifier
         val inset = if (modal && !touch) AuroraLayout.PaneGap else AuroraLayout.ContentInset
         Box(body.fillMaxWidth().padding(
@@ -388,7 +396,10 @@ private fun SourceBlockLayout(
 }
 
 @Composable
-private fun SourceToolbar(source: BlockSource, view: BlockView, preview: Preview, touch: Boolean) {
+private fun SourceToolbar(
+    source: BlockSource, view: BlockView, preview: Preview, touch: Boolean,
+    expandButtonModifier: Modifier, onExpand: (() -> Unit)?,
+) {
     val edge = if (view.expanded) remember { FocusRequester() } else view.opener
     if (view.expanded) SideEffect(edge) { edge.requestFocus() }
     val height = if (view.expanded || touch) AuroraLayout.FileViewerHeader else AuroraLayout.FilePaneHeader
@@ -408,12 +419,16 @@ private fun SourceToolbar(source: BlockSource, view: BlockView, preview: Preview
         SourceAction(
             if (view.expanded) AuroraSourceAction.Close else AuroraSourceAction.Expand, touch,
             onClick = {
-                if (view.expanded) view.close() else {
-                    if (source.diagram != null && preview.bitmap == null) view.sourceMode = true
-                    view.expanded = true
+                when {
+                    view.expanded -> view.close()
+                    onExpand != null -> onExpand()
+                    else -> {
+                        if (source.diagram != null && preview.bitmap == null) view.sourceMode = true
+                        view.expanded = true
+                    }
                 }
             },
-            modifier = Modifier.focusRequester(edge), enabled = view.expanded || source.hasContent,
+            modifier = expandButtonModifier.focusRequester(edge), enabled = view.expanded || source.hasContent,
         )
     }
 }

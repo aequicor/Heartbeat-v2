@@ -7,6 +7,7 @@ import io.github.aequicor.heartbeat.features.aistudio.data.model.ChatEntryRecord
 import io.github.aequicor.heartbeat.features.aistudio.data.model.ChatInterruptionLabels
 import io.github.aequicor.heartbeat.features.aistudio.domain.datasource.ChatAttachmentDataSource
 import io.github.aequicor.heartbeat.features.aistudio.domain.datasource.ChatHistoryDataSource
+import io.github.aequicor.heartbeat.features.aistudio.domain.model.isMarkdownAttachment
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatAttachment
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatHistoryEntry
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatImage
@@ -76,7 +77,17 @@ internal class ChatHistoryDataSourceImpl(
     override suspend fun catalogAttachment(sessionId: String, snapshotId: String): SentMessageAttachment? =
         accessStudioRepository {
             dao.catalogAttachment(sessionId, snapshotId)?.let { (header, snapshot) ->
-                snapshot.toDomain(header.toDomain().id)
+                val file = header.toDomain()
+                val attachment = snapshot.toDomain(file.id)
+                if (snapshot.uri != "markdown-copy:${file.id}") return@let attachment
+                val reference = files.reference(checkNotNull(file.source).location)
+                val current = readLinkedAttachment(file, reference)
+                check(!current.base64Encoded)
+                SentMessageAttachment.Resource(
+                    attachment.metadata.copy(sizeBytes = current.content.encodeToByteArray().size.toLong()),
+                    reference,
+                    SentMessageAttachment.Resource.Content.Text(current.content),
+                )
             }
         }
 
@@ -84,9 +95,21 @@ internal class ChatHistoryDataSourceImpl(
     override suspend fun file(id: String) = accessStudioRepository {
         val snapshot = dao.file(id)
         val file = snapshot.toDomain()
-        if (snapshot.transferMode != "resource_link") return@accessStudioRepository file
+        if (snapshot.transferMode != "resource_link") {
+            val source = file.source
+            return@accessStudioRepository if (source != null && isMarkdownAttachment(file.name, file.kind)) {
+                val current = try {
+                    readLinkedAttachment(file, files.reference(source.location))
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    file
+                }
+                current
+            } else file
+        }
         val uri = checkNotNull(snapshot.uri)
-        val reference = if (uri == "edited-image:${file.id}" || uri == "diagram-copy:${file.id}") {
+        val reference = if (uri == "edited-image:${file.id}" || uri == "diagram-copy:${file.id}" || uri == "markdown-copy:${file.id}") {
             files.reference(checkNotNull(file.source).location)
         } else uri
         readLinkedAttachment(file, reference)

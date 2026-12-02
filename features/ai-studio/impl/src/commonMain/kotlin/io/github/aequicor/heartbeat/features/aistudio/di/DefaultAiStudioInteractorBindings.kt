@@ -1,6 +1,12 @@
 package io.github.aequicor.heartbeat.features.aistudio.di
 
 import io.github.aequicor.heartbeat.features.aistudio.data.dao.EditedImageCopyDao
+import io.github.aequicor.heartbeat.features.aistudio.data.dao.MarkdownViewerDao
+import io.github.aequicor.heartbeat.features.aistudio.data.dao.MarkdownViewerDaoImpl
+import io.github.aequicor.heartbeat.features.aistudio.data.datasource.MarkdownViewerDataSourceImpl
+import io.github.aequicor.heartbeat.features.aistudio.domain.datasource.MarkdownViewerDataSource
+import io.github.aequicor.heartbeat.features.aistudio.domain.interactor.MarkdownViewerInteractor
+import io.github.aequicor.heartbeat.features.aistudio.domain.interactor.MarkdownViewerInteractorImpl
 import io.github.aequicor.heartbeat.features.aistudio.data.dao.EditedImageCopyDaoImpl
 import io.github.aequicor.heartbeat.features.aistudio.data.datasource.EditedImageCopyDataSourceImpl
 import io.github.aequicor.heartbeat.features.aistudio.domain.datasource.EditedImageCopyDataSource
@@ -92,6 +98,20 @@ public interface DefaultAiStudioInteractorBindings {
         @SingleIn(AppScope::class)
         @Named("studio-chat-writes")
         internal fun provideChatWriteLock(): Mutex = Mutex()
+
+        @Provides
+        @SingleIn(AppScope::class)
+        @Named("markdown-viewer-writes")
+        internal fun provideMarkdownWriteLock(): Mutex = Mutex()
+
+        @Provides
+        internal fun provideMarkdownViewerDao(impl: MarkdownViewerDaoImpl): MarkdownViewerDao = impl
+
+        @Provides
+        internal fun provideMarkdownViewerDataSource(impl: MarkdownViewerDataSourceImpl): MarkdownViewerDataSource = impl
+
+        @Provides
+        internal fun provideMarkdownViewerInteractor(impl: MarkdownViewerInteractorImpl): MarkdownViewerInteractor = impl
 
         @Provides
         @SingleIn(AppScope::class)

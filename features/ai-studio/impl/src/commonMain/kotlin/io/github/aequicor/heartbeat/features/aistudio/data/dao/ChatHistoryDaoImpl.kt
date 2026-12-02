@@ -110,7 +110,7 @@ internal class ChatHistoryDaoImpl(
                 history.transaction {
                     val projectId = history.catalogProjectForChat(chatId).executeAsOneOrNull()
                     val uri = history.selectSentAttachment(snapshotId).executeAsOneOrNull()?.uri
-                    val sessionCopy = uri == "diagram-copy:$snapshotId"
+                    val sessionCopy = uri == "diagram-copy:$snapshotId" || uri == "markdown-copy:$snapshotId"
                     if (projectId == null || sessionCopy) history.removeCatalogAttachment(chatId, snapshotId)
                     else history.removeProjectCatalogAttachment(projectId, snapshotId)
                     history.clearUnreferencedHistory()

@@ -43,8 +43,7 @@ public data class AiStudioScreenState(
     val attachments: List<File> = listOf(),
     val fileSearch: String = "",
     val fileSearchVisible: Boolean = false,
-    val viewer: File? = null,
-    val viewerCopyError: Boolean = false,
+    val attachmentViewer: AttachmentViewerState? = null,
     val editedImageCopyDrafts: Map<String, List<EditedImageCopyDraft>> = emptyMap(),
     val chatsVisible: Boolean = false,
     val filesVisible: Boolean = false,
@@ -79,6 +78,8 @@ public data class AiStudioScreenState(
     val protocolSubagents: Map<String, SubagentConversation> = emptyMap(),
     val openProtocolSubagentId: String? = null,
 ) {
+
+    public val viewer: File? get() = attachmentViewer?.previewFile
 
     public data class McpServer(val name: String, val status: Status) {
 
