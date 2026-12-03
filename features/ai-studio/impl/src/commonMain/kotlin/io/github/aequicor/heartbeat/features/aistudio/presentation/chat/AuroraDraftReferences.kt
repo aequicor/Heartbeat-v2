@@ -49,7 +49,7 @@ internal fun ChatMessageBody.originalReferenceText(): String = content.joinToStr
 }
 
 internal fun ChatMessageBody.displayReferences(): AuroraDraftReferences? =
-    takeIf { reply != null || hasQuotes }?.let(::AuroraDraftReferences)
+    takeIf { reply != null || hasQuotes || htmlMarkup.isNotEmpty() }?.let(::AuroraDraftReferences)
 
 internal fun Draft.body() = references?.body ?: ChatMessageBody(content = listOf(Node.Text(text)))
 

@@ -7,5 +7,10 @@ import kotlin.coroutines.cancellation.CancellationException
 internal fun interface FindPromptReferencesUseCase {
 
     @Throwable(CancellationException::class)
-    suspend operator fun invoke(sessionId: String?, projectId: String?, query: String): Result<List<PromptReference>>
+    suspend operator fun invoke(
+        sessionId: String?,
+        projectId: String?,
+        query: String,
+        skillsOnly: Boolean,
+    ): Result<List<PromptReference>>
 }

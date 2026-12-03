@@ -248,7 +248,7 @@ private fun AnnotatedString.Builder.appendPreviewBlocks(blocks: List<PreparedBlo
 }
 
 internal fun String.referencePreviewText(): String {
-    val links = LocalPromptLink.findIn(this).iterator()
+    val links = LocalPromptLink.findInComposer(this).iterator()
     if (!links.hasNext()) return this
     return buildString {
         var offset = 0

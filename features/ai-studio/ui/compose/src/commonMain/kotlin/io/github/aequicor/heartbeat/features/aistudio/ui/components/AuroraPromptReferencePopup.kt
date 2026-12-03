@@ -137,7 +137,11 @@ private fun PromptReferenceRow(entry: Entry, active: Boolean, onHover: () -> Uni
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(Layout.PromptReferenceTile), contentAlignment = Alignment.Center) {
-            AuroraAttachmentThumbnail(entry.image, Modifier.fillMaxSize().clip(RoundedCornerShape(Layout.ControlGap))) {
+            if (entry.category == Category.Snippet) {
+                BasicText(entry.name.substringBefore(' '), style = muted)
+            } else AuroraAttachmentThumbnail(
+                entry.image, Modifier.fillMaxSize().clip(RoundedCornerShape(Layout.ControlGap)),
+            ) {
                 val icon = when {
                     entry.category == Category.Skill -> Res.drawable.prompt_reference_skill
                     entry.name.endsWith(".md", ignoreCase = true) -> Res.drawable.prompt_reference_markdown
@@ -148,7 +152,8 @@ private fun PromptReferenceRow(entry: Entry, active: Boolean, onHover: () -> Uni
         }
         Column(Modifier.weight(1f)) {
             BasicText(
-                entry.name, style = HbTypography.Label.copy(color = Colors.DesktopInk, fontWeight = FontWeight.Medium),
+                if (entry.category == Category.Snippet) entry.name.substringAfter(" · ") else entry.name,
+                style = HbTypography.Label.copy(color = Colors.DesktopInk, fontWeight = FontWeight.Medium),
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             val detail = if (entry.category == Category.Skill) {
@@ -170,4 +175,5 @@ private fun Category.title(): String = when (this) {
     Category.SessionFile -> "ФАЙЛЫ СЕССИИ"
     Category.ProjectFile -> "ФАЙЛЫ ПРОЕКТА"
     Category.Skill -> "СКИЛЫ"
+    Category.Snippet -> "СНИПЕТЫ"
 }

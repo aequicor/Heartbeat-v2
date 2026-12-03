@@ -21,7 +21,7 @@ internal class PromptLinkTransformation(
     private val segments = mutableListOf<Link>()
     val rendered = buildAnnotatedString {
         var start = 0
-        for (match in LocalPromptLink.findIn(source)) {
+        for (match in LocalPromptLink.findInComposer(source)) {
             val partStart = length
             append(source, start, match.range.first)
             addReferenceOffsets(start, match.range.first, partStart, length)

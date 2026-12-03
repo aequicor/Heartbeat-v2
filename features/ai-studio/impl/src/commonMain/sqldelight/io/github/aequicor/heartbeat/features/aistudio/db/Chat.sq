@@ -502,6 +502,10 @@ SELECT EXISTS (
           SELECT 1 FROM chat_entry e JOIN message_part p ON p.revision_id = e.revision_id
           WHERE e.chat_id = c.id AND p.sent_attachment_id = member.snapshot_id
       ))))
+    UNION ALL
+    SELECT 1 FROM chat c JOIN html_artifact artifact ON artifact.chat_id = c.id
+    JOIN html_artifact_version version ON version.artifact_id = artifact.id
+    WHERE c.session_id = :session_id AND version.snapshot_id = :snapshot_id AND version.evicted_at IS NULL
 );
 
 projectFileHeaders:

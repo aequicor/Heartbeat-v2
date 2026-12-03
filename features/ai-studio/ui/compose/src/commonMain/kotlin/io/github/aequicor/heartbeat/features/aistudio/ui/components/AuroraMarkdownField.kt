@@ -82,15 +82,21 @@ internal fun AuroraMarkdownField(
     val query = value.promptReferenceQuery()?.takeIf { focused && !readOnly && it != dismissed }
     val results = references?.takeIf {
         query != null && it.draftId == referenceDraftId && it.projectId == referenceProjectId && it.query == query.query
+            && it.snippetsAndSkills == query.snippetsAndSkills
     }
     val choices = results?.entries.orEmpty()
     var highlightedEntry by remember(query) { mutableStateOf<PromptReferences.Entry?>(null) }
     val highlighted = highlightedEntry?.takeIf { it in choices } ?: choices.firstOrNull()
-    var requestedQuery by remember(referenceDraftId, referenceProjectId) { mutableStateOf<String?>(null) }
-    LaunchedEffect(referenceDraftId, referenceProjectId, query?.query) {
-        if (requestedQuery != query?.query) {
-            requestedQuery = query?.query
-            onActionLatest(AiStudioAction.SearchPromptReferences(referenceDraftId, referenceProjectId, query?.query))
+    val search = query?.let {
+        AiStudioAction.SearchPromptReferences(referenceDraftId, referenceProjectId, it.query, it.snippetsAndSkills)
+    }
+    var requestedQuery by remember(referenceDraftId, referenceProjectId) {
+        mutableStateOf<AiStudioAction.SearchPromptReferences?>(null)
+    }
+    LaunchedEffect(referenceDraftId, referenceProjectId, search) {
+        if (requestedQuery != search) {
+            requestedQuery = search
+            onActionLatest(search ?: AiStudioAction.SearchPromptReferences(referenceDraftId, referenceProjectId, null))
         }
     }
     DisposableEffect(referenceDraftId, referenceProjectId) {

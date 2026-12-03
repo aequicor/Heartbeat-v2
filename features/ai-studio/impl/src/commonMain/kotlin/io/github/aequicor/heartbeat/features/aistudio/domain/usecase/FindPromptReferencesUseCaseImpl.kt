@@ -22,12 +22,16 @@ internal class FindPromptReferencesUseCaseImpl(
 ) : FindPromptReferencesUseCase {
 
     @Throwable(CancellationException::class)
-    override suspend fun invoke(sessionId: String?, projectId: String?, query: String): Result<List<PromptReference>> =
-        runCatching {
-            val project = projectId?.let { projects.findById(ProjectId.parse(it)) } as? Project.WithDirectory
-            val sessionFiles = if (sessionId == null) emptyList() else findSessionFiles(sessionId, query)
-            sessionFiles + references.search(project?.directory, query)
-        }.rethrowCancellation()
+    override suspend fun invoke(
+        sessionId: String?,
+        projectId: String?,
+        query: String,
+        skillsOnly: Boolean,
+    ): Result<List<PromptReference>> = runCatching {
+        val project = projectId?.let { projects.findById(ProjectId.parse(it)) } as? Project.WithDirectory
+        val sessionFiles = if (sessionId == null || skillsOnly) emptyList() else findSessionFiles(sessionId, query)
+        sessionFiles + references.search(project?.directory, query, skillsOnly)
+    }.rethrowCancellation()
 
     @Throwable(Exception::class, CancellationException::class)
     private suspend fun findSessionFiles(sessionId: String, query: String): List<PromptReference> {

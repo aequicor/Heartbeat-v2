@@ -8,5 +8,5 @@ import kotlin.coroutines.cancellation.CancellationException
 internal interface PromptReferenceDataSource {
 
     @Throwable(Exception::class, CancellationException::class)
-    suspend fun search(directory: ProjectDirectory?, query: String): List<PromptReference>
+    suspend fun search(directory: ProjectDirectory?, query: String, skillsOnly: Boolean): List<PromptReference>
 }

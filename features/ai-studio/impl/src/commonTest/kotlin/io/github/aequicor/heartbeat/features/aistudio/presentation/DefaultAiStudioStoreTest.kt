@@ -6,10 +6,14 @@ package io.github.aequicor.heartbeat.features.aistudio.presentation.chat
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.ReplyMarkdownParser
 
 import io.github.aequicor.heartbeat.core.preferences.api.PreferencesStore
+import io.github.aequicor.heartbeat.features.aistudio.data.dto.decodeChatMessageBody
+import io.github.aequicor.heartbeat.features.aistudio.data.dto.encodeChatMessageBody
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.AttachmentCopyTarget
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.AttachmentLocation
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatAttachment
+import io.github.aequicor.heartbeat.features.aistudio.domain.model.SentAttachmentMetadata
 import io.github.aequicor.heartbeat.features.aistudio.domain.usecase.ImportChatAttachmentUseCase
+import io.github.aequicor.heartbeat.features.aistudio.domain.usecase.withHtmlMarkupYaml
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AuroraMock
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioAction
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.Access
@@ -213,7 +217,10 @@ class DefaultAiStudioStoreTest {
         val data = TestPreferences()
         val initial = AuroraMock.workspace()
         val chat = initial.chats.first { it.summary.id == initial.selectedId }
-        val html = File("flow", "flow.html", "HTML", "<button>Flow</button>", htmlVersion = 2)
+        val html = File(
+            "flow", "flow.html", "HTML", "<button id=flow-button>Flow</button>",
+            originalUri = "file:///flow.html", htmlVersion = 2,
+        )
         val original = Reply("html-reply", "12:00", status = ReplyStatus.Completed, artifacts = listOf(html))
         data.snapshot.value = Json.encodeToString(initial.copy(chats = listOf(chat.copy(messages = listOf(original)))))
         val importer = object : ImportChatAttachmentUseCase {
@@ -247,8 +254,10 @@ class DefaultAiStudioStoreTest {
         val completion = CompletableDeferred<Boolean>()
         store.dispatch(
             AiStudioAction.SaveHtmlMarkup(
-                initial.selectedId, html.openId, { import -> import(listOf("rendered.png")) },
-                "Добавить контраст", null, completion,
+                initial.selectedId, html.openId,
+                listOf(AiStudioAction.SaveHtmlMarkup.Marker(1, "#flow-button", "Добавить контраст")),
+                AiStudioAction.SaveHtmlMarkup.Png({ import -> import(listOf("rendered.png")) }, null),
+                completion,
             ),
         )
         runCurrent()
@@ -258,10 +267,24 @@ class DefaultAiStudioStoreTest {
         store.dispatch(AiStudioAction.CloseViewer)
         runCurrent()
 
-        val attached = store.screenState.value.attachments.single()
         assertNull(store.screenState.value.attachmentViewer)
-        assertEquals("flow-v2-markup.png", attached.name)
-        assertEquals("Добавить контраст", attached.description)
+        assertEquals(listOf("flow.html", "flow-v2-markup.png"), store.screenState.value.attachments.map(File::name))
+        assertEquals("", store.draft.value.text)
+        store.dispatch(AiStudioAction.EditDraft(initial.selectedId, "Посмотри разметку"))
+        runCurrent()
+        val body = assertNotNull(store.draft.value.references?.body)
+        assertEquals("Посмотри разметку", body.text)
+        assertEquals(body, decodeChatMessageBody(encodeChatMessageBody(body)))
+        val files = store.screenState.value.attachments.map { SentAttachmentMetadata(it.id, it.name, null, null, null) }
+        val yaml = body.text.withHtmlMarkupYaml(body.htmlMarkup, files)
+        assertTrue(yaml.startsWith("Посмотри разметку\n\n---\nhtml_markup:"))
+        assertTrue("\"version\":2" in yaml)
+        assertTrue("\"selector\":\"#flow-button\"" in yaml)
+        assertTrue("\"comment\":\"Добавить контраст\"" in yaml)
+        assertTrue("\"png\":\"flow-v2-markup.png\"" in yaml)
+        val withoutPng = body.text.withHtmlMarkupYaml(body.htmlMarkup, files.take(1))
+        assertFalse("\"png\"" in withoutPng)
+        assertEquals(body.text, body.text.withHtmlMarkupYaml(body.htmlMarkup, files.drop(1)))
         assertEquals(before, store.screenState.value.messages)
     }
 

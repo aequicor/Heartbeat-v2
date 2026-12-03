@@ -4,6 +4,7 @@ import io.github.aequicor.heartbeat.features.aistudio.domain.model.AttachmentTra
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatMessageBody
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatSourceReference
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatSourceSnapshot
+import io.github.aequicor.heartbeat.features.aistudio.domain.model.HtmlPromptMarkup
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.SentAttachmentMetadata
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.SentMessageAttachment.Resource.Content
 import kotlinx.serialization.SerialName
@@ -14,7 +15,19 @@ import kotlinx.serialization.json.Json
 internal data class ChatMessageBodyDto(
     val reply: Snapshot? = null,
     val content: List<Node>,
+    val htmlMarkup: List<HtmlMarkup> = emptyList(),
 ) {
+
+    @Serializable
+    data class HtmlMarkup(
+        val fileId: String,
+        val version: Long?,
+        val pngFileId: String?,
+        val markers: List<Marker>,
+    ) {
+        @Serializable
+        data class Marker(val number: Int, val selector: String, val comment: String)
+    }
 
     @Serializable
     sealed interface Node {
@@ -83,6 +96,11 @@ internal data class ChatMessageBodyDto(
 
 internal fun ChatMessageBodyDto.toDomain(): ChatMessageBody = ChatMessageBody(
     reply = reply?.toDomain(),
+    htmlMarkup = htmlMarkup.map { markup ->
+        HtmlPromptMarkup(markup.fileId, markup.version, markup.pngFileId, markup.markers.map {
+            HtmlPromptMarkup.Marker(it.number, it.selector, it.comment)
+        })
+    },
     content = content.map { node ->
         when (node) {
             is ChatMessageBodyDto.Node.Text -> ChatMessageBody.Node.Text(node.value)
@@ -93,6 +111,11 @@ internal fun ChatMessageBodyDto.toDomain(): ChatMessageBody = ChatMessageBody(
 
 internal fun ChatMessageBody.toDto(): ChatMessageBodyDto = ChatMessageBodyDto(
     reply = reply?.toDto(),
+    htmlMarkup = htmlMarkup.map { markup ->
+        ChatMessageBodyDto.HtmlMarkup(markup.fileId, markup.version, markup.pngFileId, markup.markers.map {
+            ChatMessageBodyDto.HtmlMarkup.Marker(it.number, it.selector, it.comment)
+        })
+    },
     content = content.map { node ->
         when (node) {
             is ChatMessageBody.Node.Text -> ChatMessageBodyDto.Node.Text(node.value)
@@ -104,7 +127,7 @@ internal fun ChatMessageBody.toDto(): ChatMessageBodyDto = ChatMessageBodyDto(
 internal const val ChatMessageBodyPart = "quote-reply"
 
 internal fun encodeChatMessageBody(body: ChatMessageBody?): String? =
-    body?.takeIf { it.reply != null || it.hasQuotes }?.let { Json.encodeToString(it.toDto()) }
+    body?.takeIf { it.reply != null || it.hasQuotes || it.htmlMarkup.isNotEmpty() }?.let { Json.encodeToString(it.toDto()) }
 
 internal fun decodeChatMessageBody(encoded: String?): ChatMessageBody? =
     encoded?.let { Json.decodeFromString<ChatMessageBodyDto>(it).toDomain() }

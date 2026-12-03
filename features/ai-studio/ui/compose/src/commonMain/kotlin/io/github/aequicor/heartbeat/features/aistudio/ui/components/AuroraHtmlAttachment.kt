@@ -2,6 +2,7 @@ package io.github.aequicor.heartbeat.features.aistudio.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -11,13 +12,16 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -27,7 +31,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -39,7 +42,6 @@ import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudio
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.File
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.FileRow
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.HtmlPreviewState
-import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AttachmentViewerState.HtmlPreviewSize
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
@@ -57,7 +59,6 @@ internal fun AuroraInlineHtml(
     var hasBeenVisible by remember(request) { mutableStateOf(false) }
     val reflow = LocalAuroraHistoryReflow.current
     val density = LocalDensity.current
-    val inlineSizes = LocalHtmlInlineSizes.current
     val sharedPage = LocalHtmlLivePage.current
     val initialHeight = htmlInlinePlaceholderHeight(touch).value.toInt()
     val page = remember(request, initialHeight) {
@@ -67,8 +68,7 @@ internal fun AuroraInlineHtml(
     val active = hasBeenVisible && !preparing
     page.Bind(active, onAction)
     val state = LocalHtmlPreviews.current[request].withCachedPreview(page)
-    val inViewer = LocalHtmlViewerFileId.current == file.openId && sharedPage?.value === page
-    var measuredSize by remember(request) { mutableStateOf<HtmlPreviewSize?>(null) }
+    val inViewer = LocalExpandedHtmlPage.current === page
     var contentHeight by rememberSaveable(request) { mutableStateOf<Int?>(null) }
     val headerHeight = if (touch) AuroraLayout.HtmlTouchToolbarHeight else AuroraLayout.HtmlDesktopToolbarHeight
     val placeholderHeight = if (touch) AuroraLayout.HtmlInlineTouchHeight else AuroraLayout.HtmlInlineDesktopHeight
@@ -86,27 +86,14 @@ internal fun AuroraInlineHtml(
             if (state is HtmlPreviewState.Ready && !file.htmlVersionEvicted) {
                 AuroraControl(
                     {
-                        val size = measuredSize?.let { bounds ->
-                            contentHeight?.let { height -> HtmlPreviewSize(bounds.width, height) }
-                        }
                         sharedPage?.value = page
-                        onAction(AiStudioAction.OpenArtifact(replyId, file.id, size))
+                        onAction(AiStudioAction.OpenArtifact(replyId, file.id))
                     },
                     touch = touch, background = AuroraColors.Canvas, round = false,
                 ) { AuroraText("Развернуть", small = true) }
             }
         }
-        Box(Modifier.weight(1f).fillMaxWidth().onSizeChanged { size ->
-                if (size.width > 0 && size.height > 0) {
-                    val measured = with(density) {
-                        IntSize(size.width.toDp().value.roundToInt(), size.height.toDp().value.roundToInt())
-                    }
-                    measuredSize = HtmlPreviewSize(measured.width, measured.height)
-                    if (contentHeight == measured.height && inlineSizes[file.openId] != measured) {
-                        inlineSizes[file.openId] = measured
-                    }
-                }
-        }) {
+        Box(Modifier.weight(1f).fillMaxWidth()) {
             if (!inViewer) {
                 page.content(HtmlLivePage.Options(active, contentHeight, { height ->
                     contentHeight?.let { previous ->
@@ -114,7 +101,6 @@ internal fun AuroraInlineHtml(
                         reflow?.beforeHtmlResize(replyId, delta)
                     }
                     contentHeight = height
-                    measuredSize?.let { inlineSizes[file.openId] = IntSize(it.width, height) }
                 }, onAction))
             }
         }
@@ -128,88 +114,124 @@ internal fun AuroraHtmlViewer(
     touch: Boolean,
     draft: HtmlMarkupDraft,
     sessionId: String?,
+    expandedPage: HtmlLivePage?,
     onAction: (AiStudioAction) -> Unit,
-    openedPreviewSize: HtmlPreviewSize?,
 ) {
     val initialHeight = htmlInlinePlaceholderHeight(touch).value.toInt()
-    val sharedPage = LocalHtmlLivePage.current?.value?.takeIf { it.file.openId == file.openId }
-    val page = sharedPage ?: remember(file.openId, initialHeight) {
+    val page = expandedPage ?: remember(file.openId, initialHeight) {
         HtmlLivePage(file, "viewer:${file.openId}", initialHeight)
     }
     RetainHtmlBrowser(page.runtime)
     page.Bind(true, onAction)
     val markup = remember(page, draft) { HtmlMarkupEditor(draft, page.markup) }
-    var viewportMode by remember { mutableStateOf(HtmlViewportMode.Preview) }
-    var freeSize by remember { mutableStateOf<IntSize?>(null) }
+    var viewportMode by remember { mutableStateOf(HtmlViewportMode.Desktop) }
+    var zoom by remember { mutableFloatStateOf(HtmlZoomDefault.toFloat()) }
+    val deviceSizes = remember { mutableStateMapOf<HtmlViewportMode, IntSize>() }
     var availableSize by remember { mutableStateOf(IntSize(960, 640)) }
-    val cachedPreviewSize = LocalHtmlInlineSizes.current[file.openId]
-    val previewSize = remember(file.openId, openedPreviewSize) {
-        openedPreviewSize?.let { IntSize(it.width, it.height) } ?: cachedPreviewSize
-    }
-    var measuredPreviewSize by remember(file.openId) { mutableStateOf<IntSize?>(null) }
     val save = rememberHtmlMarkupSave(file, sessionId, markup, onAction)
     val close: () -> Unit = { if (!markup.saving) onAction(AiStudioAction.CloseViewer) }
     AuroraAttachmentLayer(close) {
         var history by remember(file.htmlArtifactId) { mutableStateOf(false) }
         val request = page.request
         Column(Modifier.fillMaxSize().background(AuroraColors.ViewerSurface)) {
-            HtmlAttachmentHeader(
-                file, LocalHtmlPreviews.current[request].withCachedPreview(page), touch,
-                center = if (touch) ({}) else ({ HtmlMarkupToolbar(markup) }),
-            ) {
-                HtmlMarkupSave(markup, sessionId != null, save)
-                if (versions.size > 1) {
-                    HbMenu(
-                        expanded = history,
-                        onDismissRequest = { history = false },
-                        actions = versions.map { version ->
-                            HbMenuAction(
-                                label = listOfNotNull(version.size, version.date).joinToString("  "),
-                                onClick = {
-                                    if (!markup.saving && version.id != file.openId) onAction(AiStudioAction.OpenFile(version.id))
+            val viewportTools: @Composable () -> Unit = {
+                HtmlViewportMenu(viewportMode, !markup.saving, touch) {
+                    if (it != viewportMode) {
+                        if (it == HtmlViewportMode.Free && it !in deviceSizes) deviceSizes[it] = availableSize
+                        viewportMode = it
+                        zoom = HtmlZoomDefault.toFloat()
+                    }
+                }
+                HtmlViewerZoom(zoom.roundToInt(), !markup.saving, touch) { zoom = it.toFloat() }
+            }
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val compact = touch || maxWidth < 900.dp
+                Column {
+                    HtmlAttachmentHeader(
+                        file, LocalHtmlPreviews.current[request].withCachedPreview(page), touch,
+                        center = if (compact) ({}) else ({ HtmlMarkupToolbar(markup) }),
+                    ) {
+                        if (!compact) viewportTools()
+                        HtmlMarkupSave(markup, sessionId != null, save)
+                        if (versions.size > 1) {
+                            HbMenu(
+                                expanded = history,
+                                onDismissRequest = { history = false },
+                                actions = versions.map { version ->
+                                    HbMenuAction(
+                                        label = listOfNotNull(version.size, version.date).joinToString("  "),
+                                        onClick = {
+                                            if (!markup.saving && version.id != file.openId) onAction(AiStudioAction.OpenFile(version.id))
+                                        },
+                                        selected = version.id == file.openId,
+                                    )
                                 },
-                                selected = version.id == file.openId,
-                            )
-                        },
-                        alignEnd = true,
-                    ) { anchor ->
-                        AuroraControl(
-                            { history = !history }, anchor, touch = touch,
-                            background = AuroraColors.Canvas, round = false,
+                                alignEnd = true,
+                            ) { anchor ->
+                                AuroraControl(
+                                    { history = !history }, anchor, touch = touch,
+                                    background = AuroraColors.Canvas, round = false,
+                                ) {
+                                    AuroraText("Версии", small = true)
+                                }
+                            }
+                        }
+                        AuroraControl(close, touch = touch, enabled = !markup.saving, background = AuroraColors.Canvas, round = false) {
+                            AuroraText("Закрыть", small = true)
+                        }
+                    }
+                    if (compact) {
+                        Row(
+                            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                                .padding(horizontal = AuroraLayout.ContentInset),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(AuroraLayout.SmallGap),
                         ) {
-                            AuroraText("Версии", small = true)
+                            viewportTools()
+                            HtmlMarkupToolbar(markup)
+                        }
+                    }
+                    if (viewportMode != HtmlViewportMode.Desktop) {
+                        Box(
+                            Modifier.fillMaxWidth().padding(horizontal = AuroraLayout.ContentInset),
+                            contentAlignment = Alignment.CenterEnd,
+                        ) {
+                            HtmlViewportDimensions(
+                                htmlViewportSize(viewportMode, deviceSizes[viewportMode], availableSize),
+                                !markup.saving, touch,
+                            ) { deviceSizes[viewportMode] = it }
                         }
                     }
                 }
-                AuroraControl(close, touch = touch, enabled = !markup.saving, background = AuroraColors.Canvas, round = false) {
-                    AuroraText("Закрыть", small = true)
-                }
             }
-            if (touch) HtmlMarkupToolbar(markup)
-            BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)
-                .padding(if (touch) AuroraLayout.ContentInset else AuroraLayout.HtmlViewerDesktopInset)) {
+            Box(Modifier.fillMaxWidth().height(AuroraLayout.Stroke).background(AuroraColors.MessageDivider))
+            BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
                 val available = IntSize(
                     maxWidth.value.roundToInt().coerceAtLeast(1),
                     maxHeight.value.roundToInt().coerceAtLeast(1),
                 )
-                val fallback = htmlViewportSize(viewportMode, previewSize, freeSize, available, touch)
-                val measurePreview = viewportMode == HtmlViewportMode.Preview
-                val viewport = measuredPreviewSize?.takeIf { measurePreview && it.width == fallback.width } ?: fallback
+                val desktop = viewportMode == HtmlViewportMode.Desktop
+                val viewport = htmlViewportSize(viewportMode, deviceSizes[viewportMode], available, zoom)
                 SideEffect {
                     availableSize = available
                     markup.useViewport(viewport)
                 }
                 FittedHtmlViewport(
-                    viewport, Modifier.fillMaxSize(), scrollTall = viewportMode == HtmlViewportMode.Preview,
+                    viewport, Modifier.fillMaxSize(), desktop = desktop, zoom = zoom, touch = touch,
+                    onZoom = { nextZoom, scroll ->
+                        if (!markup.saving) {
+                            val newViewport = htmlViewportSize(viewportMode, deviceSizes[viewportMode], available, nextZoom)
+                            page.markup.scrollAfterResize(scroll, newViewport)
+                            zoom = nextZoom
+                        }
+                    },
                 ) {
-                    Box(Modifier.fillMaxSize().clip(RoundedCornerShape(AuroraLayout.ChatSurfaceRadius))) {
+                    Box(Modifier.fillMaxSize()) {
                         page.content(
                             HtmlLivePage.Options(
                                 active = true,
-                                restoredHeight = (measuredPreviewSize ?: previewSize)?.height,
-                                onContentHeight = if (measurePreview) {
-                                    { height -> measuredPreviewSize = IntSize(fallback.width, height) }
-                                } else null,
+                                restoredHeight = null,
+                                onContentHeight = null,
                                 onAction = onAction,
                             ),
                         )
@@ -217,28 +239,7 @@ internal fun AuroraHtmlViewer(
                     }
                 }
             }
-            if (viewportMode == HtmlViewportMode.Free) {
-                Box(Modifier.fillMaxWidth().padding(horizontal = AuroraLayout.ContentInset),
-                    contentAlignment = Alignment.CenterEnd,
-                ) {
-                    HtmlViewportDimensions(freeSize ?: availableSize, !markup.saving, touch) { freeSize = it }
-                }
-            }
-            Row(
-                Modifier.fillMaxWidth()
-                    .height(if (touch) AuroraLayout.HtmlTouchToolbarHeight else AuroraLayout.HtmlDesktopToolbarHeight)
-                    .padding(end = AuroraLayout.ContentInset),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(AuroraLayout.SmallGap),
-            ) {
-                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                    HtmlMarkupFooter(markup)
-                }
-                HtmlViewportMenu(viewportMode, !markup.saving, touch) {
-                    if (it == HtmlViewportMode.Free && freeSize == null) freeSize = availableSize
-                    viewportMode = it
-                }
-            }
+            HtmlMarkupFooter(markup)
         }
     }
 }

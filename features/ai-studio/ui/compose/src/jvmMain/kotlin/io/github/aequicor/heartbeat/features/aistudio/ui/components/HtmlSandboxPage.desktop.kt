@@ -12,6 +12,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.awt.LocalAwtWindow
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
@@ -35,13 +36,13 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import java.awt.EventQueue
 import java.awt.KeyEventDispatcher
 import java.awt.KeyboardFocusManager
 import java.awt.event.InputEvent
 import java.awt.event.KeyEvent
 import java.awt.event.MouseEvent
-import java.awt.event.MouseWheelEvent
 import javax.swing.SwingUtilities
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
@@ -124,8 +125,13 @@ internal actual fun AuroraHtmlBrowser(
 private fun HtmlBrowserCanvas(open: HtmlBrowserSession, modifier: Modifier, inline: Boolean) {
     val focus = remember { FocusRequester() }
     val density = LocalDensity.current.density
+    val rasterScale = LocalHtmlRasterScale.current
     val surface = open.surface
     val browser = open.browser
+    var canvasSize by remember { mutableStateOf(IntSize.Zero) }
+    LaunchedEffect(open, canvasSize, density, rasterScale) {
+        if (canvasSize != IntSize.Zero) surface.resize(browser, canvasSize, density, rasterScale)
+    }
     val window = LocalAwtWindow.current
     val focused = remember(open) { mutableStateOf(false) }
     DisposableEffect(open, window) {
@@ -145,7 +151,7 @@ private fun HtmlBrowserCanvas(open: HtmlBrowserSession, modifier: Modifier, inli
         onDispose { if (window != null) manager.removeKeyEventDispatcher(dispatcher) }
     }
     Canvas(
-        modifier.clipToBounds().onSizeChanged { surface.resize(browser, it, density) }
+        modifier.clipToBounds().onSizeChanged { canvasSize = it }
             .focusRequester(focus)
             .onFocusChanged {
                 focused.value = it.isFocused
@@ -172,14 +178,16 @@ private fun HtmlBrowserCanvas(open: HtmlBrowserSession, modifier: Modifier, inli
                         val event = awaitPointerEvent()
                         val pointer = event.changes.firstOrNull { !it.isConsumed } ?: continue
                         if (event.type == PointerEventType.Scroll || event.type == PointerEventType.PanMove) {
-                            val mouse = event.nativeEvent as? MouseWheelEvent
-                            val delta = if (event.type == PointerEventType.PanMove) {
-                                (pointer.panOffset.y / density / HtmlTrackpadPixelsPerWheelUnit).toDouble()
-                            } else mouse?.preciseWheelRotation ?: pointer.scrollDelta.y.toDouble()
-                            if (delta != 0.0 && !inline) {
-                                if (mouse == null) surface.scroll(browser, pointer.position, density, delta)
-                                else surface.forwardMouse(browser, mouse, pointer.position, density)
-                                pointer.consume()
+                            if (!inline) {
+                                val delta = if (event.type == PointerEventType.PanMove) {
+                                    pointer.panOffset / density
+                                } else {
+                                    pointer.scrollDelta * HtmlWheelPixelsPerUnit
+                                }
+                                if (delta != Offset.Zero) {
+                                    open.scrollAt(pointer.position / density, delta)
+                                    pointer.consume()
+                                }
                             }
                             continue
                         }
@@ -194,11 +202,23 @@ private fun HtmlBrowserCanvas(open: HtmlBrowserSession, modifier: Modifier, inli
             },
     ) {
         surface.pageFrame?.let {
-            drawImage(it)
+            val logicalSize = surface.pageFrameSize ?: return@let
+            val target = if (inline) {
+                IntSize((logicalSize.width * density).roundToInt(), (logicalSize.height * density).roundToInt())
+            } else {
+                IntSize(size.width.roundToInt(), size.height.roundToInt())
+            }
+            if (target.width > 0 && target.height > 0) drawImage(it, dstSize = target)
         }
         surface.popupFrame?.let {
             val position = surface.popupPosition
-            drawImage(it, dstOffset = IntOffset((position.x * density).roundToInt(), (position.y * density).roundToInt()))
+            val popupSize = surface.popupSize
+            if (popupSize.width > 0 && popupSize.height > 0) {
+                drawImage(
+                    it, dstOffset = IntOffset((position.x * density).roundToInt(), (position.y * density).roundToInt()),
+                    dstSize = IntSize((popupSize.width * density).roundToInt(), (popupSize.height * density).roundToInt()),
+                )
+            }
         }
     }
 }
@@ -264,6 +284,10 @@ private class HtmlBrowserSession(
     val browser: CefBrowser
     var documentReady by mutableStateOf(false)
         private set
+
+    fun scrollAt(position: Offset, delta: Offset) {
+        markup?.scrollAt(position, delta)
+    }
 
     fun setAutoHeight(enabled: Boolean) {
         surface.setAutoHeight(browser, enabled)
@@ -337,7 +361,7 @@ private class HtmlBrowserSession(
 }
 
 private const val HtmlBrowserFrameRate = 60
-private const val HtmlTrackpadPixelsPerWheelUnit = 24f
+private const val HtmlWheelPixelsPerUnit = 24f
 
 private class HtmlBrowserRequests(
     private val page: ByteArray,

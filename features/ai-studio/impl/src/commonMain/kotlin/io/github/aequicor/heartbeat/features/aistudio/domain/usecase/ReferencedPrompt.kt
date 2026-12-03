@@ -8,6 +8,7 @@ import io.github.aequicor.heartbeat.features.aistudio.domain.model.AttachmentLoc
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.AttachmentTransferMode
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatImage
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatMessageBody
+import io.github.aequicor.heartbeat.features.aistudio.domain.model.PromptSnippet
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.SentMessageAttachment
 import kotlin.Throws as Throwable
 import kotlin.coroutines.cancellation.CancellationException
@@ -30,7 +31,7 @@ internal fun ChatMessageBody.withReferenceContext(): String = buildString {
         when (node) {
             is ChatMessageBody.Node.Text -> {
                 append("{\"text\":")
-                appendPromptString(node.value)
+                appendPromptString(PromptSnippet.expand(node.value))
                 append('}')
             }
             is ChatMessageBody.Node.Quote -> {

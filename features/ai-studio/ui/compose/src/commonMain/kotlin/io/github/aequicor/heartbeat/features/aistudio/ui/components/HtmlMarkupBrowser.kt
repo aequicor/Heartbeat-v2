@@ -3,6 +3,7 @@ package io.github.aequicor.heartbeat.features.aistudio.ui.components
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.unit.IntSize
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -20,6 +21,21 @@ internal class HtmlMarkupBrowser {
     fun pick(point: Offset) {
         if (!point.x.isFinite() || !point.y.isFinite()) return
         execute?.invoke("window.heartbeatMarkup({pick: ${++pickId}, x: ${point.x}, y: ${point.y}})")
+    }
+
+    fun scrollAt(point: Offset, delta: Offset) {
+        if (!point.x.isFinite() || !point.y.isFinite() || !delta.x.isFinite() || !delta.y.isFinite()) return
+        execute?.invoke(
+            "window.heartbeatMarkup({wheelX: ${delta.x}, wheelY: ${delta.y}, x: ${point.x}, y: ${point.y}})",
+        )
+    }
+
+    fun scrollAfterResize(delta: Offset, viewport: IntSize) {
+        if (delta == Offset.Zero || !delta.x.isFinite() || !delta.y.isFinite()) return
+        execute?.invoke(
+            "window.heartbeatMarkup({zoomScrollX: ${delta.x}, zoomScrollY: ${delta.y}," +
+                " width: ${viewport.width}, height: ${viewport.height}})",
+        )
     }
 
     fun resolve(selectors: List<String>) {
@@ -137,10 +153,49 @@ internal val HtmlMarkupReporter = """
             }
             return Array.from(stack).filter(element => element !== document.documentElement && element !== document.body);
         }
+        function scrollAt(command) {
+            const target = document.elementFromPoint(command.x, command.y);
+            if (!target) return;
+            const wheel = new WheelEvent('wheel', {
+                bubbles: true, cancelable: true, composed: true,
+                clientX: command.x, clientY: command.y, deltaX: command.wheelX, deltaY: command.wheelY
+            });
+            if (!target.dispatchEvent(wheel)) return;
+            const root = document.scrollingElement;
+            let x = command.wheelX, y = command.wheelY;
+            for (let node = target; node && node !== root && (x || y); node = node.parentElement) {
+                const style = getComputedStyle(node);
+                const left = node.scrollLeft, top = node.scrollTop;
+                node.scrollBy({
+                    left: /^(auto|scroll)$/.test(style.overflowX) ? x : 0,
+                    top: /^(auto|scroll)$/.test(style.overflowY) ? y : 0,
+                    behavior: 'instant'
+                });
+                x -= node.scrollLeft - left;
+                y -= node.scrollTop - top;
+            }
+            window.scrollBy({ left: x, top: y, behavior: 'instant' });
+        }
         addEventListener('message', event => {
             if (event.source !== parent || event.origin !== 'https://heartbeat-html.invalid') return;
             const command = event.data?.heartbeatMarkup;
             if (!command) return;
+            if ([command.wheelX, command.wheelY, command.x, command.y].every(Number.isFinite)) {
+                scrollAt(command);
+                return;
+            }
+            if (Number.isFinite(command.zoomScrollX) && Number.isFinite(command.zoomScrollY)) {
+                const adjustScroll = frames => {
+                    const resized = Math.abs(innerWidth - command.width) <= 1 && Math.abs(innerHeight - command.height) <= 1;
+                    if (resized || frames === 0) {
+                        window.scrollBy({ left: command.zoomScrollX, top: command.zoomScrollY, behavior: 'instant' });
+                    } else {
+                        requestAnimationFrame(() => adjustScroll(frames - 1));
+                    }
+                };
+                requestAnimationFrame(() => adjustScroll(10));
+                return;
+            }
             let targets;
             if (Number.isSafeInteger(command.pick) && Number.isFinite(command.x) && Number.isFinite(command.y)) {
                 targets = elementsAt(command.x, command.y).map(element => describe(element, path(element)))

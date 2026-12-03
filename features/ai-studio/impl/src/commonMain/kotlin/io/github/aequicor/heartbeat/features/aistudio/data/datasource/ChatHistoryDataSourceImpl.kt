@@ -79,15 +79,19 @@ internal class ChatHistoryDataSourceImpl(
     override suspend fun catalogAttachment(sessionId: String, snapshotId: String): SentMessageAttachment? =
         accessStudioRepository {
             dao.catalogAttachment(sessionId, snapshotId)?.let { (header, snapshot) ->
-                if (header.htmlVersion != null) return@let null
+                val version = header.htmlVersion
+                if (version?.evicted == true) return@let null
                 val file = header.toDomain()
                 val attachment = snapshot.toDomain(file.id)
-                if (snapshot.uri != "markdown-copy:${file.id}") return@let attachment
+                if (version == null && snapshot.uri != "markdown-copy:${file.id}") return@let attachment
                 val reference = files.reference(checkNotNull(file.source).location)
                 val current = readLinkedAttachment(file, reference)
                 check(!current.base64Encoded)
                 SentMessageAttachment.Resource(
-                    attachment.metadata.copy(sizeBytes = current.content.encodeToByteArray().size.toLong()),
+                    attachment.metadata.copy(
+                        mimeType = current.mimeType ?: attachment.metadata.mimeType,
+                        sizeBytes = current.content.encodeToByteArray().size.toLong(),
+                    ),
                     reference,
                     SentMessageAttachment.Resource.Content.Text(current.content),
                 )

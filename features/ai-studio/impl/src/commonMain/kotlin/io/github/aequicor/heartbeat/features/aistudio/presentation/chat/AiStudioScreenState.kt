@@ -254,6 +254,7 @@ public data class AiStudioScreenState(
         val projectId: String?,
         val query: String,
         val entries: List<Entry>,
+        val snippetsAndSkills: Boolean = false,
     ) {
 
         public data class Entry(
@@ -265,7 +266,7 @@ public data class AiStudioScreenState(
             val snapshotId: String? = null,
         )
 
-        public enum class Category { CatalogAttachment, SessionFile, ProjectFile, Skill }
+        public enum class Category { CatalogAttachment, SessionFile, ProjectFile, Skill, Snippet }
     }
 
     public data class LiveText(

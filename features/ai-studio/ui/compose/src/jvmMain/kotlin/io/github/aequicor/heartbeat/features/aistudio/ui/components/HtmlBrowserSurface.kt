@@ -39,6 +39,8 @@ internal class HtmlBrowserSurface(inline: Boolean) : Canvas() {
 
     private var layoutSize = IntSize(1, 1)
     private var layoutDensity = 1f
+    private var rasterScale = 1f
+    private var emulatedDensity: Double? = null
 
     @Volatile
     private var viewport = Rectangle(0, 0, 1, 1)
@@ -70,17 +72,22 @@ internal class HtmlBrowserSurface(inline: Boolean) : Canvas() {
     private var edgeFallback: Timer? = null
     private var displayedContentEdge = false
 
-    private val page = mutableStateOf<ImageBitmap?>(null)
+    private val page = mutableStateOf<PaintedFrame?>(null)
     private val popup = mutableStateOf<ImageBitmap?>(null)
     private val popupBounds = mutableStateOf(Rectangle())
 
-    val pageFrame get() = page.value
-    val currentPageFrame get() = pageFrame?.takeIf { matchesViewport(it.width, it.height) }
+    val pageFrame get() = page.value?.bitmap
+    val pageFrameSize get() = page.value?.logicalSize
+    val currentPageFrame get() = page.value?.takeIf {
+        it.logicalSize.width == viewport.width && it.logicalSize.height == viewport.height
+    }?.bitmap
     val popupFrame get() = popup.value
     val popupPosition get() = popupBounds.value.location
+    val popupSize get() = popupBounds.value.size
 
     fun documentLoaded(browser: CefBrowser) {
         documentLoaded = true
+        updateRasterDensity(browser)
         invalidateFrame.invoke(browser)
     }
 
@@ -96,15 +103,15 @@ internal class HtmlBrowserSurface(inline: Boolean) : Canvas() {
         EventQueue.invokeLater {
             if (!autoHeight || completedMeasurement != measurement) return@invokeLater
             if (height != null) {
-                val maxHeight = (MaxSurfacePixels / (viewport.width * scale * scale)).toInt() - 2
+                val maxHeight = (MaxSurfacePixels / (viewport.width * layoutDensity * layoutDensity)).toInt() - 2
                 val fitted = height.coerceAtMost(maxHeight.coerceIn(1, MaxInlineHtmlHeight))
-                val displayedHeight = page.value?.height ?: 0
-                val growing = displayedHeight > 0 && fitted * scale > displayedHeight + FrameSizeTolerance
+                val displayedHeight = pageFrameSize?.height ?: 0
+                val growing = displayedHeight > 0 && fitted > displayedHeight
                 val waitForEdge = displayedContentEdge || growing
                 if (fitted != viewport.height || pendingHeight != null || waitForEdge) {
                     pendingHeight = PendingHeight(fitted, applyHeight)
                     if (waitForEdge) waitForContentEdge(browser)
-                    resizeViewport(browser, viewport.width, fitted, scale)
+                    resizeViewport(browser, viewport.width, fitted)
                 } else {
                     applyHeight(fitted)
                 }
@@ -125,7 +132,7 @@ internal class HtmlBrowserSurface(inline: Boolean) : Canvas() {
             contentEdgeDeadline = 0L
             clearInputFrameHold()
             edgeFallback?.stop()
-            resize(browser, layoutSize, layoutDensity)
+            resize(browser, layoutSize, layoutDensity, rasterScale)
         }
         invalidateFrame.invoke(browser)
     }
@@ -164,25 +171,52 @@ internal class HtmlBrowserSurface(inline: Boolean) : Canvas() {
     }
 
     fun close() {
+        documentLoaded = false
         clearInputFrameHold()
         edgeFallback?.stop()
     }
 
-    fun resize(browser: CefBrowser, size: IntSize, density: Float) {
+    fun resize(browser: CefBrowser, size: IntSize, density: Float, rasterScale: Float) {
         layoutSize = size
         layoutDensity = density
+        this.rasterScale = rasterScale
         val width = (size.width / density).roundToInt().coerceAtLeast(1)
         val height = pendingHeight?.height ?: (size.height / density).roundToInt().coerceAtLeast(1)
-        resizeViewport(browser, width, height, density.toDouble())
+        resizeViewport(browser, width, height)
     }
 
-    private fun resizeViewport(browser: CefBrowser, width: Int, height: Int, density: Double) {
+    private fun resizeViewport(browser: CefBrowser, width: Int, height: Int) {
         val bounds = Rectangle(0, 0, width, height)
+        val safeDensity = sqrt(MaxSurfacePixels.toDouble() / ((width + 1.0) * (height + 1.0)))
+        val density = minOf(layoutDensity.toDouble() * rasterScale, safeDensity)
         if (viewport == bounds && scale == density) return
         viewport = bounds
         scale = density
         setSize(bounds.width, bounds.height)
         resize.invoke(browser, bounds.width, bounds.height)
+        if (documentLoaded) {
+            updateRasterDensity(browser)
+            invalidateFrame.invoke(browser)
+        }
+    }
+
+    private fun updateRasterDensity(browser: CefBrowser) {
+        val requested = scale.takeIf { it > layoutDensity }
+        if (requested == emulatedDensity) return
+        emulatedDensity = requested
+        val client = browser.devToolsClient ?: return
+        val update = if (requested == null) {
+            client.executeDevToolsMethod("Emulation.clearDeviceMetricsOverride")
+        } else {
+            // Zero dimensions preserve the existing CSS viewport. Only the pixel ratio changes.
+            client.executeDevToolsMethod(
+                "Emulation.setDeviceMetricsOverride",
+                """{"width":0,"height":0,"deviceScaleFactor":$requested,"mobile":false}""",
+            )
+        }
+        update.whenComplete { _, _ ->
+            EventQueue.invokeLater { if (documentLoaded && emulatedDensity == requested) invalidateFrame.invoke(browser) }
+        }
     }
 
     fun forwardMouse(browser: CefBrowser, event: MouseEvent, position: Offset, density: Float) {
@@ -209,16 +243,6 @@ internal class HtmlBrowserSurface(inline: Boolean) : Canvas() {
 
     fun forwardKey(browser: CefBrowser, eventId: Int, modifiers: Int, code: Int, character: Char) {
         key.invoke(browser, KeyEvent(this, eventId, System.currentTimeMillis(), modifiers, code, character))
-    }
-
-    fun scroll(browser: CefBrowser, position: Offset, density: Float, delta: Double) {
-        val x = (position.x / density).roundToInt()
-        val y = (position.y / density).roundToInt()
-        val rotation = delta.roundToInt().takeUnless { it == 0 } ?: delta.sign.toInt()
-        wheel.invoke(browser, MouseWheelEvent(
-            this, MouseEvent.MOUSE_WHEEL, System.currentTimeMillis(), 0, x, y, x, y,
-            0, false, MouseWheelEvent.WHEEL_UNIT_SCROLL, 1, rotation, delta,
-        ))
     }
 
     fun handler(): Any {
@@ -266,27 +290,30 @@ internal class HtmlBrowserSurface(inline: Boolean) : Canvas() {
         if (!documentLoaded || (!isPopup && framesHeld()) || !validFrame(width, height)) return
         if (!isPopup && !matchesViewport(width, height)) return
         val frameMeasurement = measurement
+        val frameSize = IntSize(viewport.width, viewport.height)
+        val pixelScale = width.toDouble() / frameSize.width
         val stride = width * Int.SIZE_BYTES
-        if (!isPopup && hasStamp(pixels, width, 0, HtmlProbePixels)) return
+        if (!isPopup && hasStamp(pixels, width, 0, HtmlProbePixels, pixelScale)) return
         val measuringContent = autoHeight
         val hasContentEdge = if (!isPopup && measuringContent) {
             // A height probe can invalidate the lower tiles even when the final height stays the same.
-            val complete = hasStamp(pixels, width, (height - 1) * stride, HtmlContentEdgePixels)
+            val complete = hasStamp(pixels, width, (height - 1) * stride, HtmlContentEdgePixels, pixelScale)
             if (!complete && waitingForContentEdge()) return
             complete
         } else false
         val bytes = ByteArray(stride * height)
         pixels.duplicate().get(bytes)
-        if (!isPopup && measuringContent) roundBottomCorners(bytes, width, height, stride)
+        if (!isPopup && measuringContent) roundBottomCorners(bytes, width, height, stride, pixelScale)
         val info = ImageInfo(width, height, ColorType.BGRA_8888, ColorAlphaType.PREMUL)
         val frame = Image.makeRaster(info, bytes, stride).use { it.toComposeImageBitmap() }
         if (isPopup) {
             popup.value = frame
             return
         }
+        val painted = PaintedFrame(frame, frameSize)
         if (!measuringContent) {
             if (autoHeight || !matchesViewport(width, height)) return
-            page.value = frame
+            page.value = painted
             return
         }
         EventQueue.invokeLater {
@@ -297,11 +324,11 @@ internal class HtmlBrowserSurface(inline: Boolean) : Canvas() {
             if (!hasContentEdge && waitingForContentEdge()) return@invokeLater
             displayedContentEdge = displayedContentEdge || hasContentEdge
             if (pending == null) {
-                page.value = frame
+                page.value = painted
             } else {
                 pendingHeight = null
                 Snapshot.withMutableSnapshot {
-                    page.value = frame
+                    page.value = painted
                     pending.apply(pending.height)
                 }
             }
@@ -310,10 +337,10 @@ internal class HtmlBrowserSurface(inline: Boolean) : Canvas() {
 
     private fun framesHeld(): Boolean = measuringHeight || inputFrameHold != null
 
-    private fun roundBottomCorners(bytes: ByteArray, width: Int, height: Int, stride: Int) {
+    private fun roundBottomCorners(bytes: ByteArray, width: Int, height: Int, stride: Int, pixelScale: Double) {
         // Keep the mask in the bitmap so it also applies when the chat replays a cached frame.
         val maxRadius = minOf(width / 2, height).toDouble()
-        val radius = (HbAuroraLayout.ChatSurfaceRadius.value * scale).coerceAtMost(maxRadius)
+        val radius = (HbAuroraLayout.ChatSurfaceRadius.value * pixelScale).coerceAtMost(maxRadius)
         val cornerSize = ceil(radius).toInt()
         for (y in 0 until cornerSize) {
             val distance = (radius - y - 0.5).coerceAtLeast(0.0)
@@ -336,13 +363,16 @@ internal class HtmlBrowserSurface(inline: Boolean) : Canvas() {
     private fun waitingForContentEdge(): Boolean = contentEdgeDeadline != 0L && System.nanoTime() < contentEdgeDeadline
 
     private fun matchesViewport(width: Int, height: Int): Boolean =
-        abs(width - viewport.width * scale) < FrameSizeTolerance &&
-            abs(height - viewport.height * scale) < FrameSizeTolerance
+        matchesViewport(width, height, scale) || matchesViewport(width, height, layoutDensity.toDouble())
 
-    private fun hasStamp(pixels: ByteBuffer, width: Int, row: Int, colors: List<Int>): Boolean {
-        if (width < (colors.size * scale).roundToInt().coerceAtLeast(colors.size)) return false
+    private fun matchesViewport(width: Int, height: Int, density: Double): Boolean =
+        abs(width - viewport.width * density) < FrameSizeTolerance &&
+            abs(height - viewport.height * density) < FrameSizeTolerance
+
+    private fun hasStamp(pixels: ByteBuffer, width: Int, row: Int, colors: List<Int>, pixelScale: Double): Boolean {
+        if (width < (colors.size * pixelScale).roundToInt().coerceAtLeast(colors.size)) return false
         return colors.withIndex().all { (index, rgb) ->
-            val offset = row + ((index + 0.5) * scale).toInt() * Int.SIZE_BYTES
+            val offset = row + ((index + 0.5) * pixelScale).toInt() * Int.SIZE_BYTES
             val blue = pixels[offset].toInt() and 0xff
             val green = pixels[offset + 1].toInt() and 0xff
             val red = pixels[offset + 2].toInt() and 0xff
@@ -354,6 +384,7 @@ internal class HtmlBrowserSurface(inline: Boolean) : Canvas() {
         width > 0 && height > 0 && width.toLong() * height <= MaxSurfacePixels
 
     private class PendingHeight(val height: Int, val apply: (Int) -> Unit)
+    private class PaintedFrame(val bitmap: ImageBitmap, val logicalSize: IntSize)
 
     private companion object {
         const val MaxSurfacePixels = 16_777_216L

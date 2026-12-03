@@ -30,16 +30,17 @@ internal class PromptReferenceDataSourceImpl(
     private val scanner = PromptReferenceScanner(attachments, ::children, ::readSkill)
 
     @Throwable(Exception::class, CancellationException::class)
-    override suspend fun search(directory: ProjectDirectory?, query: String) = withContext(ioDispatcher) {
-        val project = when (directory) {
-            is ProjectDirectory.Local -> Uri.fromFile(File(directory.path.toString())).toString()
-            is ProjectDirectory.DocumentTree -> Uri.parse(directory.uri).let {
-                DocumentsContract.buildDocumentUriUsingTree(it, DocumentsContract.getTreeDocumentId(it)).toString()
+    override suspend fun search(directory: ProjectDirectory?, query: String, skillsOnly: Boolean) =
+        withContext(ioDispatcher) {
+            val project = when (directory) {
+                is ProjectDirectory.Local -> Uri.fromFile(File(directory.path.toString())).toString()
+                is ProjectDirectory.DocumentTree -> Uri.parse(directory.uri).let {
+                    DocumentsContract.buildDocumentUriUsingTree(it, DocumentsContract.getTreeDocumentId(it)).toString()
+                }
+                null -> null
             }
-            null -> null
+            scanner.search(project, Uri.fromFile(File(context.filesDir, ".agents/skills")).toString(), query, skillsOnly)
         }
-        scanner.search(project, Uri.fromFile(File(context.filesDir, ".agents/skills")).toString(), query)
-    }
 
     private fun children(directory: String): List<PromptReferenceEntry> = runCatching {
         val uri = Uri.parse(directory)

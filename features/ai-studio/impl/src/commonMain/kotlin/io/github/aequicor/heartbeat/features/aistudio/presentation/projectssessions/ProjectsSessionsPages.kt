@@ -1,5 +1,6 @@
 package io.github.aequicor.heartbeat.features.aistudio.presentation.projectssessions
 
+import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatPrompt
 import io.github.aequicor.heartbeat.features.aistudio.domain.interactor.ProjectsSessionsInteractor
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.Page
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ProjectId
@@ -85,7 +86,7 @@ private fun PagesDraft.sessionState(
     }
     return ProjectsSessionsState.SessionItem(
         id = id,
-        title = session.title,
+        title = ChatPrompt.displayTitle(session.title),
         status = session.workState.toNavigationStatus(),
         expanded = searching || session.isExpanded,
         children = visible,

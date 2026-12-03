@@ -39,11 +39,14 @@ internal fun ReplyDocument.markdownDecorations(
     codeFont: FontFamily = FontFamily.Monospace,
 ): List<MarkdownDecoration> {
     val grouped = linkedMapOf<IntRange, MutableList<ReplyInline>>()
+    val snippets = LocalPromptLink.findInComposer(source).filter(LocalPromptLink::snippet)
+        .associateBy(LocalPromptLink::range)
     collectInlines(blocks).forEach { inline ->
         val construct = inline.constructRange ?: return@forEach
         grouped.getOrPut(construct) { mutableListOf() } += inline
     }
     val inlineDecorations = grouped.mapNotNull { (construct, inlines) ->
+        snippets[construct]?.let { return@mapNotNull it.promptLinkDecoration() }
         val text = inlines.joinToString("") { it.text }
         text.takeIf(String::isNotEmpty)?.let {
             val link = inlines.any { inline -> inline.url != null || inline.attachmentReference }
@@ -62,14 +65,14 @@ internal fun ReplyDocument.markdownDecorations(
 
 /** Prompt-link chips available without a parsed preview, so they survive typing and bootstrap. */
 internal fun promptLinkDecorations(source: String): List<MarkdownDecoration> =
-    LocalPromptLink.findIn(source).map { link ->
-        MarkdownDecoration(
-            construct = link.range,
-            text = "$LinkChipLead${link.label}",
-            style = SpanStyle(fontWeight = FontWeight.Medium, color = AuroraColors.DesktopPrimaryAction),
-            link = true,
-        )
-    }.toList()
+    LocalPromptLink.findInComposer(source).map(LocalPromptLink::promptLinkDecoration).toList()
+
+private fun LocalPromptLink.promptLinkDecoration() = MarkdownDecoration(
+    construct = range,
+    text = "$LinkChipLead$label",
+    style = SpanStyle(fontWeight = FontWeight.Medium, color = AuroraColors.DesktopPrimaryAction),
+    link = true,
+)
 
 private fun collectInlines(blocks: List<ReplyBlock>): List<ReplyInline> = blocks.flatMap { block ->
     when (block) {

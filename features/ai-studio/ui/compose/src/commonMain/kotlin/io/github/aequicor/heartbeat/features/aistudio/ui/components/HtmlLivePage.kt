@@ -29,6 +29,13 @@ internal class HtmlLivePage(val file: File, val request: String, initialHeight: 
         )
     }
 
+    fun represents(viewed: File): Boolean {
+        if (file.openId == viewed.openId) return true
+        // A freshly published reply can have the source id before the viewer receives the snapshot id.
+        val version = file.htmlVersion ?: loaded?.number
+        return file.openId == file.id && file.id == viewed.id && version != null && version == viewed.htmlVersion
+    }
+
     @Composable
     fun Bind(active: Boolean, onAction: (AiStudioAction) -> Unit) {
         val send by rememberUpdatedState(onAction)
@@ -58,4 +65,4 @@ internal class HtmlLivePage(val file: File, val request: String, initialHeight: 
 }
 
 internal val LocalHtmlLivePage = compositionLocalOf<MutableState<HtmlLivePage?>?> { null }
-internal val LocalHtmlViewerFileId = compositionLocalOf<String?> { null }
+internal val LocalExpandedHtmlPage = compositionLocalOf<HtmlLivePage?> { null }

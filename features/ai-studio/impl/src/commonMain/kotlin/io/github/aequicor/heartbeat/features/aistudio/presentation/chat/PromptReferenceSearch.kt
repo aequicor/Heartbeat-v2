@@ -1,6 +1,7 @@
 package io.github.aequicor.heartbeat.features.aistudio.presentation.chat
 
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.PromptReference
+import io.github.aequicor.heartbeat.features.aistudio.domain.model.PromptSnippet
 import io.github.aequicor.heartbeat.features.aistudio.domain.usecase.FindPromptReferencesUseCase
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.File
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ImageAttachment
@@ -34,15 +35,19 @@ internal class PromptReferenceSearch(
         scope.launch {
             combine(requests, screen, ::lookup).distinctUntilChanged().collectLatest { lookup ->
                 if (lookup == null) return@collectLatest
+                val snippets = if (lookup.request.snippetsAndSkills) snippetEntries(lookup.query) else emptyList()
+                if (snippets.isNotEmpty()) publish(lookup, snippets)
                 delay(SearchDebounceMillis)
                 withContext(defaultDispatcher) {
-                    val drafts = draftEntries(lookup.files, lookup.query)
+                    val skillsOnly = lookup.request.snippetsAndSkills
+                    val drafts = if (skillsOnly) emptyList() else draftEntries(lookup.files, lookup.query)
                     if (drafts.isNotEmpty()) publish(lookup, drafts)
                     val sessionId = lookup.sessionId.takeIf { storage == null }
-                    val references = find(sessionId, lookup.request.projectId, lookup.query)
+                    val references = find(sessionId, lookup.request.projectId, lookup.query, skillsOnly)
                         .getOrNull()?.map(PromptReference::display).orEmpty()
-                    val catalog = catalogEntries(lookup)
-                    publish(lookup, (catalog + drafts + references).distinctBy { it.category to (it.snapshotId ?: it.uri) })
+                    val catalog = if (skillsOnly) emptyList() else catalogEntries(lookup)
+                    val entries = snippets + catalog + drafts + references
+                    publish(lookup, entries.distinctBy { it.category to (it.snapshotId ?: it.uri) })
                 }
             }
         }
@@ -92,7 +97,9 @@ internal class PromptReferenceSearch(
         screen.update { state ->
             if (lookup(requests.value, state) != lookup) return@update state
             val (request, query) = lookup
-            state.copy(promptReferences = PromptReferences(request.draftId, request.projectId, query, entries))
+            state.copy(promptReferences = PromptReferences(
+                request.draftId, request.projectId, query, entries, request.snippetsAndSkills,
+            ))
         }
     }
 
@@ -146,3 +153,7 @@ private fun PromptReference.display() = PromptReferences.Entry(
 )
 
 private const val SearchDebounceMillis = 100L
+
+private fun snippetEntries(query: String): List<PromptReferences.Entry> = PromptSnippet.entries
+    .filter { it.number.toString().startsWith(query) || it.title.contains(query, ignoreCase = true) }
+    .map { PromptReferences.Entry(PromptReferences.Category.Snippet, it.label, it.uri, it.description) }

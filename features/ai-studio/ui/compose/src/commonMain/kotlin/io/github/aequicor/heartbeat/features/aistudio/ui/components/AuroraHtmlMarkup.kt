@@ -34,6 +34,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -41,9 +42,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.aequicor.heartbeat.designsystem.components.HbTooltip
@@ -53,14 +53,11 @@ import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioAction
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.File
-import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ImageEditor
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.imageeditor.ImageEditAnnotation
-import io.github.aequicor.heartbeat.features.aistudio.ui.components.imageeditor.ImageEditDocument
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.imageeditor.ImageEditorColorSelect
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.imageeditor.ImageEditorIconButton
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.imageeditor.ImageEditorSelect
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.imageeditor.drawAnnotation
-import io.github.aequicor.heartbeat.features.aistudio.ui.components.imageeditor.render
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.imageeditor.withLongSide
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.Res
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.image_editor_brush
@@ -110,9 +107,9 @@ internal fun HtmlMarkupToolbar(editor: HtmlMarkupEditor) {
 @Composable
 internal fun HtmlMarkupSave(editor: HtmlMarkupEditor, canSave: Boolean, onSave: () -> Unit) {
     val enabled = canSave && !editor.saving && (editor.draft.strokes.isNotEmpty() || editor.draft.marks.isNotEmpty())
-    HbTooltip("Сохранить изображение") {
+    HbTooltip("Сохранить разметку") {
         AuroraControl(
-            onSave, label = "Сохранить изображение", enabled = enabled, round = false,
+            onSave, label = "Сохранить разметку", enabled = enabled, round = false,
             background = if (enabled) Colors.Primary else Colors.Canvas,
         ) {
             Image(
@@ -217,7 +214,8 @@ internal fun BoxScope.HtmlMarkupOverlay(editor: HtmlMarkupEditor) {
             }
             editor.draft.marks.forEach { note ->
                 val target = editor.bounds[note.target.selector] ?: return@forEach
-                drawAnnotation(markupBadge(note.number, target, density.density, measurer, accent, labelStyle))
+                val label = measurer.measure(AnnotatedString(note.number.toString()), labelStyle)
+                drawMarkupBadge(target, label, accent)
             }
         }
     }
@@ -336,17 +334,20 @@ private fun HtmlMarkupInput(label: String, onCancel: () -> Unit, onSave: (String
     }
 }
 
-private fun markupBadge(
-    number: Int,
+private fun DrawScope.drawMarkupBadge(
     target: HtmlMarkupTarget,
-    density: Float,
-    measurer: androidx.compose.ui.text.TextMeasurer,
+    label: androidx.compose.ui.text.TextLayoutResult,
     accent: Color,
-    labelStyle: TextStyle,
-): ImageEditAnnotation.Label = ImageEditAnnotation.Label(
-    Offset(target.right * density + 2 * density, target.top * density),
-    measurer.measure(AnnotatedString(number.toString()), labelStyle.copy(color = Color.White, background = accent)),
-)
+) {
+    val diameter = maxOf(20.dp.toPx(), maxOf(label.size.width, label.size.height) + 6.dp.toPx())
+    val radius = diameter / 2f
+    val center = Offset(
+        (target.right * density + radius / 2f).coerceIn(radius, (size.width - radius).coerceAtLeast(radius)),
+        (target.top * density + radius).coerceIn(radius, (size.height - radius).coerceAtLeast(radius)),
+    )
+    drawCircle(accent, radius, center)
+    drawText(label, color = Color.White, topLeft = center - Offset(label.size.width / 2f, label.size.height / 2f))
+}
 
 @Composable
 internal fun rememberHtmlMarkupSave(
@@ -357,10 +358,6 @@ internal fun rememberHtmlMarkupSave(
 ): () -> Unit {
     val scope = rememberCoroutineScope()
     val importSource = attachmentImageEditSource()
-    val measurer = rememberTextMeasurer()
-    val density = LocalDensity.current.density
-    val accent = Colors.DesktopPrimaryAction
-    val labelStyle = HbTypography.Label
     LaunchedEffect(editor.status) {
         if (editor.status != null) {
             delay(3_000)
@@ -373,28 +370,32 @@ internal fun rememberHtmlMarkupSave(
         editor.saving = true
         scope.launch {
             try {
-                val original = checkNotNull(editor.browser.capture?.invoke())
-                check(original.width > 1 && original.height > 1)
-                val notes = editor.draft.marks
-                val strokes = editor.draft.strokes + notes.mapNotNull { note ->
-                    editor.bounds[note.target.selector]?.let { markupBadge(note.number, it, density, measurer, accent, labelStyle) }
+                val notes = editor.draft.marks.map { note ->
+                    AiStudioAction.SaveHtmlMarkup.Marker(note.number, note.target.selector, note.comment)
                 }
-                val size = IntSize(original.width, original.height)
-                val doc = strokes.fold(ImageEditDocument(size, ImageEditor("", emptyList()))) { value, stroke ->
-                    value.annotate(stroke)
+                val strokes = editor.draft.strokes
+                val png = if (strokes.isEmpty()) null else {
+                    val original = checkNotNull(editor.browser.capture?.invoke())
+                    check(original.width > 1 && original.height > 1)
+                    val size = checkNotNull(editor.viewport)
+                    val (bytes, thumbnail) = withContext(Dispatchers.Default) {
+                        val rendered = renderHtmlMarkup(original, strokes, size)
+                        val preview = renderHtmlMarkup(original, strokes, size.withLongSide(192))
+                        rendered.encodeAttachmentPng() to Base64.encode(preview.encodeAttachmentPng())
+                    }
+                    AiStudioAction.SaveHtmlMarkup.Png(importSource(bytes), thumbnail)
                 }
-                val (bytes, thumbnail) = withContext(Dispatchers.Default) {
-                    val rendered = doc.render(original, if (maxOf(size.width, size.height) > 1920) size.withLongSide(1920) else size)
-                    rendered.encodeAttachmentPng() to Base64.encode(doc.render(original, size.withLongSide(192)).encodeAttachmentPng())
-                }
-                val description = notes.joinToString("\n") { "${it.number}. ${it.target.label} — ${it.comment}" }.ifBlank { null }
                 val done = CompletableDeferred<Boolean>(coroutineContext[kotlinx.coroutines.Job])
-                onAction(AiStudioAction.SaveHtmlMarkup(sessionId, file.openId, importSource(bytes), description, thumbnail, done))
-                editor.status = if (done.await()) "Изображение сохранено" else "Не удалось сохранить изображение"
+                onAction(AiStudioAction.SaveHtmlMarkup(sessionId, file.openId, notes, png, done))
+                editor.status = when {
+                    !done.await() -> "Не удалось сохранить разметку"
+                    png != null -> "Изображение сохранено"
+                    else -> "Маркеры сохранены"
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                editor.status = "Не удалось сохранить изображение"
+                editor.status = "Не удалось сохранить разметку"
             } finally {
                 editor.saving = false
             }

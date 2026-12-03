@@ -166,11 +166,15 @@ public sealed interface AiStudioAction {
     public data class SaveHtmlMarkup(
         val sessionId: String,
         val fileId: String,
-        val source: AttachmentImportSource,
-        val description: String?,
-        val thumbnail: String?,
+        val markers: List<Marker>,
+        val png: Png?,
         val completion: CompletableDeferred<Boolean>,
-    ) : AiStudioAction
+    ) : AiStudioAction {
+
+        public data class Marker(val number: Int, val selector: String, val comment: String)
+
+        public data class Png(val source: AttachmentImportSource, val thumbnail: String?)
+    }
 
     public data class SaveViewedImageCopy(
         val sessionId: String,
@@ -206,7 +210,12 @@ public sealed interface AiStudioAction {
     public data class OpenAttachmentLink(val target: String) : AiStudioAction
     public data class LoadHtmlPreview(val key: String, val file: AiStudioScreenState.File) : AiStudioAction
     public data class ReleaseHtmlPreview(val key: String) : AiStudioAction
-    public data class SearchPromptReferences(val draftId: String, val projectId: String?, val query: String?) : AiStudioAction
+    public data class SearchPromptReferences(
+        val draftId: String,
+        val projectId: String?,
+        val query: String?,
+        val snippetsAndSkills: Boolean = false,
+    ) : AiStudioAction
     public data class RemoveUnavailableFile(val sessionId: String, val id: String) : AiStudioAction
     public data class OpenResult(val id: String) : AiStudioAction
     public data class OpenArtifact(

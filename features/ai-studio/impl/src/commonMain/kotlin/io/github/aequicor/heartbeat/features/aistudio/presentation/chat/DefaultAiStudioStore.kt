@@ -155,7 +155,7 @@ internal class DefaultAiStudioStore(
     private lateinit var workspace: AuroraWorkspace
     private val selected get() = chat(workspace.selectedId)
     private val workspaceFiles = WorkspaceFiles()
-    private val stagedHtmlMarkup = mutableMapOf<String, File>()
+    private val stagedHtmlMarkup = mutableMapOf<String, StagedHtmlMarkup>()
     private val htmlPreviewJobs = mutableMapOf<String, Job>()
     private val agentSettingsRefresh = MutableStateFlow(0L)
     private val markdownViewer = markdownInteractor?.let { interactor ->
@@ -734,7 +734,7 @@ internal class DefaultAiStudioStore(
         }
         val differentChat = screen.value.chat?.id != id
         if (differentChat) {
-            stagedHtmlMarkup.values.forEach(::discardAttachmentCopy)
+            stagedHtmlMarkup.values.mapNotNull(StagedHtmlMarkup::png).forEach(::discardAttachmentCopy)
             stagedHtmlMarkup.clear()
             workspaceFiles.selectSession()
             htmlPreviewJobs.values.forEach { it.cancel() }
@@ -796,7 +796,7 @@ internal class DefaultAiStudioStore(
         val id = session.id.value.toString()
         if (workspace.chats.none { it.summary.id == id }) {
             val chat = Chat(
-                id, session.title, project.title,
+                id, ChatPrompt.displayTitle(session.title), project.title,
                 navigationStatus = session.workState.toNavigationStatus(),
                 projectId = project.id.value.toString(),
             )
@@ -1387,36 +1387,39 @@ internal class DefaultAiStudioStore(
     private suspend fun saveHtmlMarkup(action: AiStudioAction.SaveHtmlMarkup) {
         val state = screen.value
         val source = (state.attachmentViewer as? AttachmentViewerState.Preview)?.file
-        val importer = importAttachment
-        if (!action.completion.isActive || importer == null || !state.allowsFileImport ||
-            state.chat?.id != action.sessionId || source?.openId != action.fileId || !source.isHtml ||
-            !hasAttachmentDraft(action.sessionId)
+        if (!action.completion.isActive || state.chat?.id != action.sessionId || source?.openId != action.fileId ||
+            !source.isHtml || source.htmlVersionEvicted || !hasAttachmentDraft(action.sessionId) ||
+            (source.storedAttachmentId == null && source.attachmentLocation() == null) ||
+            (action.png == null && action.markers.isEmpty())
         ) {
             action.completion.complete(false)
             return
         }
         var imported: File? = null
         try {
-            val target = draftCopyTarget(action.sessionId, generatedImage = true)
-            action.source.withReferences { references ->
-                imported = withContext(defaultDispatcher) { importer(references.single(), target).getOrThrow() }.display()
+            val png = action.png?.let { image ->
+                val importer = checkNotNull(importAttachment)
+                val target = draftCopyTarget(action.sessionId, generatedImage = true)
+                image.source.withReferences { references ->
+                    imported = withContext(defaultDispatcher) {
+                        importer(references.single(), target).getOrThrow()
+                    }.display()
+                }
+                val file = checkNotNull(imported)
+                val fileImage = checkNotNull(file.image)
+                file.copy(
+                    name = source.htmlMarkupPngName(),
+                    image = fileImage.copy(thumbnail = image.thumbnail ?: fileImage.thumbnail),
+                    kind = "${EditedImageKindPrefix}Разметка HTML",
+                    deferredReading = file.exceedsInlineImageLimit,
+                )
             }
-            val file = checkNotNull(imported)
-            val image = checkNotNull(file.image)
-            val version = source.htmlVersion?.let { "-v$it" }.orEmpty()
-            val stem = source.name.substringBeforeLast('.').take(100)
-            val markup = file.copy(
-                name = "$stem$version-markup.png",
-                description = action.description,
-                image = image.copy(thumbnail = action.thumbnail ?: image.thumbnail),
-                kind = "${EditedImageKindPrefix}Разметка HTML",
-                deferredReading = file.exceedsInlineImageLimit,
-            )
             if (!action.completion.complete(true)) {
-                discardAttachmentCopy(file)
+                imported?.let(::discardAttachmentCopy)
                 return
             }
-            stagedHtmlMarkup.put(action.fileId, markup)?.let(::discardAttachmentCopy)
+            val markup = StagedHtmlMarkup(source, action.markers, png)
+            stagedHtmlMarkup.put(action.fileId, markup)?.png?.let(::discardAttachmentCopy)
         } catch (cancelled: CancellationException) {
             imported?.let(::discardAttachmentCopy)
             action.completion.cancel(cancelled)
@@ -1613,7 +1616,18 @@ internal class DefaultAiStudioStore(
 
     @Throwable(CancellationException::class)
     private suspend fun attachments(value: List<File>) {
-        updateChat(workspace.selectedId) { it.withActiveAttachments(value) }
+        val chatId = workspace.selectedId
+        if (editor.value.body().htmlMarkup.isNotEmpty()) {
+            val attachedIds = value.mapTo(mutableSetOf(), File::id)
+            editReferenceDraft(chatId) { draft ->
+                val body = draft.body()
+                val kept = body.htmlMarkup.filter { it.fileId in attachedIds }.map { markup ->
+                    markup.copy(pngFileId = markup.pngFileId?.takeIf { it in attachedIds })
+                }
+                draft.withBody(body.copy(htmlMarkup = kept))
+            }
+        }
+        updateChat(chatId) { it.withActiveAttachments(value) }
         screen.update { it.copy(attachments = value).clearAttachmentError(workspace.selectedId) }
         saveAttachmentsNow(workspace.selectedId)
     }
@@ -2533,8 +2547,18 @@ internal class DefaultAiStudioStore(
         if (opened is AttachmentViewerState.Preview && opened.file.isHtml && chatId != null &&
             stagedHtmlMarkup.isNotEmpty() && hasAttachmentDraft(chatId)
         ) {
-            val files = stagedHtmlMarkup.values.toList()
-            attachments(chat(chatId).activeAttachments() + files)
+            val markup = stagedHtmlMarkup.values.toList()
+            val metadata = markup.map(StagedHtmlMarkup::metadata)
+            val updatedIds = metadata.mapTo(mutableSetOf()) { it.fileId }
+            val replacedPng = editor.value.body().htmlMarkup
+                .filter { it.fileId in updatedIds }.mapNotNullTo(mutableSetOf()) { it.pngFileId }
+            val files = chat(chatId).activeAttachments().filterNot { it.id in replacedPng } +
+                markup.flatMap(StagedHtmlMarkup::files)
+            editReferenceDraft(chatId) { draft ->
+                val body = draft.body()
+                draft.withBody(body.copy(htmlMarkup = body.htmlMarkup.filterNot { it.fileId in updatedIds } + metadata))
+            }
+            attachments(files.distinctBy(File::id))
             stagedHtmlMarkup.clear()
         }
         if (document == null) openViewer(null)

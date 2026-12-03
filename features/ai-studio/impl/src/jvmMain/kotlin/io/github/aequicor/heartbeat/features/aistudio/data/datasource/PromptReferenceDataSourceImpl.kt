@@ -30,12 +30,13 @@ internal class PromptReferenceDataSourceImpl(
     private val scanner = PromptReferenceScanner(attachments, ::children, ::readSkill)
 
     @Throwable(Exception::class, CancellationException::class)
-    override suspend fun search(directory: ProjectDirectory?, query: String) = withContext(ioDispatcher) {
-        val project = (directory as? ProjectDirectory.Local)?.path?.toNioPath()?.toUri()?.toASCIIString()
-        val userSkills = System.getProperty("user.home")?.toPath()
-            ?.resolve(".agents/skills")?.toNioPath()?.toUri()?.toASCIIString()
-        scanner.search(project, userSkills, query)
-    }
+    override suspend fun search(directory: ProjectDirectory?, query: String, skillsOnly: Boolean) =
+        withContext(ioDispatcher) {
+            val project = (directory as? ProjectDirectory.Local)?.path?.toNioPath()?.toUri()?.toASCIIString()
+            val userSkills = System.getProperty("user.home")?.toPath()
+                ?.resolve(".agents/skills")?.toNioPath()?.toUri()?.toASCIIString()
+            scanner.search(project, userSkills, query, skillsOnly)
+        }
 
     private fun children(uri: String): List<PromptReferenceEntry> = runCatching {
         Files.newDirectoryStream(Path.of(URI(uri))).use { paths ->

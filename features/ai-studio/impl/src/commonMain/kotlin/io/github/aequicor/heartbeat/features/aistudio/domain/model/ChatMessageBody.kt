@@ -3,6 +3,7 @@ package io.github.aequicor.heartbeat.features.aistudio.domain.model
 internal data class ChatMessageBody(
     val reply: ChatSourceSnapshot? = null,
     val content: List<Node> = emptyList(),
+    val htmlMarkup: List<HtmlPromptMarkup> = emptyList(),
 ) {
 
     val text: String

@@ -407,7 +407,9 @@ private fun AuroraComposer(
 
     Column(
         modifier.fillMaxWidth().then(attachmentInput.dropModifier).then(surface)
-            .then(if (messageReferences != null) Modifier.heightIn(max = maxReferenceHeight) else Modifier),
+            .then(if (messageReferences?.reply != null || messageReferences?.hasQuotes == true) {
+                Modifier.heightIn(max = maxReferenceHeight)
+            } else Modifier),
         verticalArrangement = Arrangement.spacedBy(AuroraLayout.SmallGap),
     ) {
         if (!submitting && (editingMessage != null || replacesFailedMessage)) {

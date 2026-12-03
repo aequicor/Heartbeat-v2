@@ -31,9 +31,10 @@ internal suspend fun FindPromptReferencesUseCase.importPromptImages(
         for (link in links) {
             if (link.uri in existing) continue
             // A pasted path can reference any local file. Resolve only files offered by this chat's picker.
-            val reference = invoke(chat.summary.id, chat.summary.projectId, link.label).getOrNull()?.firstOrNull {
-                it.category != PromptReference.Category.Skill && it.uri == link.uri && it.name == link.label
-            } ?: continue
+            val reference = invoke(chat.summary.id, chat.summary.projectId, link.label, skillsOnly = false)
+                .getOrNull()?.firstOrNull {
+                    it.category != PromptReference.Category.Skill && it.uri == link.uri && it.name == link.label
+                } ?: continue
             val file = attachments(reference.uri, copyTarget = null).getOrNull()?.display() ?: continue
             if (file.image == null) continue
             existing.add(link.uri)

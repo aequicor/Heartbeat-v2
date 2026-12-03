@@ -19,6 +19,7 @@ import io.github.aequicor.heartbeat.features.aistudio.db.SelectWorkspaceSessions
 import io.github.aequicor.heartbeat.features.aistudio.db.StudioProjectQueries
 import io.github.aequicor.heartbeat.features.aistudio.db.StudioWorkspaceQueries
 import io.github.aequicor.heartbeat.features.aistudio.domain.exception.StudioRepositoryException
+import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatPrompt
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ProjectId
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.SessionStatus
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.SessionWorkState
@@ -311,7 +312,7 @@ internal class StudioWorkspacePersistence(
                 ?: Chat(record.id, record.title, record.alias)
             val restored = summary.copy(
                 id = record.id,
-                title = record.title,
+                title = ChatPrompt.displayTitle(record.title),
                 project = record.alias,
                 projectId = record.project_id,
                 parentId = record.parent_session_id,

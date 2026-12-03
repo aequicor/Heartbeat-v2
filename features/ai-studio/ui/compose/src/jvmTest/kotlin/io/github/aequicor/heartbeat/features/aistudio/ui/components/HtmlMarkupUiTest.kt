@@ -18,13 +18,14 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
+import androidx.compose.ui.unit.IntSize
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioAction
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.File
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.test.Test
-import kotlin.test.assertContains
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -54,12 +55,15 @@ internal class HtmlMarkupUiTest {
 
         onNodeWithText("Маркеры").performClick()
         runOnIdle {
-            editor.browser.execute = {}
+            editor.useViewport(IntSize(480, 260))
+            var command = ""
+            editor.browser.execute = { command = it }
             editor.browser.capture = { ImageBitmap(960, 520) }
             editor.browser.pick(Offset(110f, 120f))
+            val pickId = command.substringAfter("pick: ").substringBefore(',').toInt()
             editor.browser.receive(
                 HtmlMarkupReportPrefix + """
-                {"pick":1,"targets":[
+                {"pick":$pickId,"targets":[
                     {"selector":"#cover","label":"Cover","left":30,"top":40,"right":180,"bottom":200},
                     {"selector":"#under","label":"Underlying button","left":50,"top":60,"right":160,"bottom":170}
                 ]}
@@ -71,14 +75,24 @@ internal class HtmlMarkupUiTest {
         onNode(hasSetTextAction()).performTextReplacement("Добавить контраст")
         onNodeWithText("Сохранить").performClick()
         onNodeWithText("Черновик версии").assertIsDisplayed()
+        onNodeWithContentDescription("Сохранить разметку").performClick()
+        waitUntil(timeoutMillis = 5_000) { saved.get() != null }
+        val markerOnly = assertNotNull(saved.getAndSet(null))
+        assertEquals("flow-v2", markerOnly.fileId)
+        assertEquals(
+            AiStudioAction.SaveHtmlMarkup.Marker(1, "#under", "Добавить контраст"),
+            markerOnly.markers.single(),
+        )
+        assertNull(markerOnly.png)
+
         onNodeWithText("Кисть").performClick()
         onRoot().performTouchInput { swipe(Offset(100f, 260f), Offset(240f, 320f)) }
         runOnIdle { assertTrue(editor.draft.strokes.isNotEmpty()) }
-        onNodeWithContentDescription("Сохранить изображение").performClick()
+        onNodeWithContentDescription("Сохранить разметку").performClick()
         waitUntil(timeoutMillis = 5_000) { saved.get() != null }
         val request = assertNotNull(saved.get())
         assertEquals("flow-v2", request.fileId)
-        assertContains(assertNotNull(request.description), "Underlying button — Добавить контраст")
-        assertNotNull(request.thumbnail)
+        assertEquals(markerOnly.markers, request.markers)
+        assertNotNull(assertNotNull(request.png).thumbnail)
     }
 }

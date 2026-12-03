@@ -19,9 +19,10 @@ internal class PromptReferenceScanner(
 ) {
 
     @Throwable(Exception::class, CancellationException::class)
-    suspend fun search(project: String?, userSkills: String?, query: String): List<PromptReference> {
+    suspend fun search(project: String?, userSkills: String?, query: String, skillsOnly: Boolean): List<PromptReference> {
         val projectSkills = project?.let { childDirectory(it, ".agents") }?.let { childDirectory(it, "skills") }
-        return projectFiles(project, query) + skills(listOfNotNull(projectSkills, userSkills), query)
+        val files = if (skillsOnly) emptyList() else projectFiles(project, query)
+        return files + skills(listOfNotNull(projectSkills, userSkills), query)
     }
 
     private fun childDirectory(parent: String, name: String): String? =

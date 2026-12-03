@@ -55,10 +55,15 @@ private fun ChatHistoryEntry.Message.parts(): List<Part> = buildList {
         is ChatHistoryEntry.User -> {
             encodeChatMessageBody(messageBody)?.let { add(Part("text", body = it, title = ChatMessageBodyPart)) }
             check(sentAttachments.isEmpty() || sentAttachments.size == files.size)
+            val markupIds = messageBody?.htmlMarkup.orEmpty().flatMap { listOfNotNull(it.fileId, it.pngFileId) }.toSet()
             files.forEachIndexed { index, file ->
                 val snapshot = sentAttachments.getOrNull(index)
                 check(snapshot == null || snapshot.metadata.fileId == file.id)
-                add(file.toPart(snapshot = snapshot).copy(snapshot = snapshot?.toRecord()))
+                // An HTML version reuses its catalog file row, whose ID differs from the draft binding.
+                val binding = file.id.takeIf { it in markupIds }?.let { id ->
+                    buildJsonObject { put("draftFileId", id) }.toString()
+                }
+                add(file.toPart(partHeader = binding, snapshot = snapshot).copy(snapshot = snapshot?.toRecord()))
             }
         }
         is ChatHistoryEntry.Reply -> {

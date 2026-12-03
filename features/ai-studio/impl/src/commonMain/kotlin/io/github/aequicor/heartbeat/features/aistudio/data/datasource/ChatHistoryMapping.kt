@@ -37,7 +37,7 @@ internal fun ChatEntryRecord.toDomain(keepAttachmentReference: Boolean = false):
     val prompt = meta.string("promptId")
     val content = when (role) {
         "user" -> ChatHistoryEntry.User(
-            id, time, text().orEmpty(), prompt, attachments.map { it.second },
+            id, time, text().orEmpty(), prompt, roots.mapNotNull { it.toUserAttachment(keepAttachmentReference) },
             meta.enumOrNull<ChatHistoryEntry.Delivery>("delivery") ?: ChatHistoryEntry.Delivery.Sent,
             meta.string("error"), meta["answers"]?.jsonPrimitive?.boolean ?: false,
             meta.enumOrNull<ChatHistoryEntry.Scenario>("scenario") ?: ChatHistoryEntry.Scenario.Standard,
@@ -71,9 +71,16 @@ internal fun ChatEntryRecord.toDomain(keepAttachmentReference: Boolean = false):
 private fun List<ChatEntryRecord.Part>.toDeliverySnapshots() =
     if (none { it.snapshot != null }) emptyList()
     else filter { it.kind == "attachment" }.map { part ->
-        val file = checkNotNull(part.attachment).toDomain()
+        val file = checkNotNull(part.toUserAttachment())
         checkNotNull(part.snapshot) { "Missing snapshot at message part ${part.id}" }.toDomain(file.id)
     }
+
+private fun ChatEntryRecord.Part.toUserAttachment(keepReference: Boolean = false): ChatAttachment? {
+    val file = attachment?.toDomain(keepReference) ?: return null
+    val draftFileId = header?.let { Json.parseToJsonElement(it) as? JsonObject }?.string("draftFileId")
+        ?: return file
+    return file.copy(id = draftFileId, source = file.source?.copy(id = draftFileId))
+}
 
 private fun List<ChatHistoryEntry.Step>.groupLegacyWork(working: Boolean): List<ChatHistoryEntry.Step> {
     if (none { it.isLegacyCall }) return this
