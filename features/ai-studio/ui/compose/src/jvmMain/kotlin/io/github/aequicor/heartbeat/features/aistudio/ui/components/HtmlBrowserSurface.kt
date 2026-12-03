@@ -6,6 +6,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.unit.IntSize
+import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout
 import org.cef.browser.CefBrowser
 import org.cef.handler.CefScreenInfo
 import org.jetbrains.skia.ColorAlphaType
@@ -25,8 +26,10 @@ import java.nio.ByteBuffer
 import java.util.concurrent.TimeUnit
 import javax.swing.Timer
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.roundToInt
 import kotlin.math.sign
+import kotlin.math.sqrt
 
 internal class HtmlBrowserSurface(private val inline: Boolean) : Canvas() {
 
@@ -239,6 +242,7 @@ internal class HtmlBrowserSurface(private val inline: Boolean) : Canvas() {
         } else false
         val bytes = ByteArray(stride * height)
         pixels.duplicate().get(bytes)
+        if (!isPopup && inline) roundBottomCorners(bytes, width, height, stride)
         val info = ImageInfo(width, height, ColorType.BGRA_8888, ColorAlphaType.PREMUL)
         val frame = Image.makeRaster(info, bytes, stride).use { it.toComposeImageBitmap() }
         if (isPopup) {
@@ -267,6 +271,28 @@ internal class HtmlBrowserSurface(private val inline: Boolean) : Canvas() {
     }
 
     private fun framesHeld(): Boolean = measuringHeight || inputFrameHold != null
+
+    private fun roundBottomCorners(bytes: ByteArray, width: Int, height: Int, stride: Int) {
+        // Keep the mask in the bitmap so it also applies when the chat replays a cached frame.
+        val maxRadius = minOf(width / 2, height).toDouble()
+        val radius = (HbAuroraLayout.ChatSurfaceRadius.value * scale).coerceAtMost(maxRadius)
+        val cornerSize = ceil(radius).toInt()
+        for (y in 0 until cornerSize) {
+            val distance = (radius - y - 0.5).coerceAtLeast(0.0)
+            val inset = radius - sqrt(radius * radius - distance * distance)
+            val row = (height - 1 - y) * stride
+            for (x in 0 until ceil(inset).toInt()) {
+                val opacity = (x + 1 - inset).coerceIn(0.0, 1.0)
+                val left = row + x * Int.SIZE_BYTES
+                val right = row + (width - 1 - x) * Int.SIZE_BYTES
+                // The browser supplies premultiplied BGRA, so fade every channel with alpha.
+                for (channel in 0 until Int.SIZE_BYTES) {
+                    bytes[left + channel] = ((bytes[left + channel].toInt() and 0xff) * opacity).roundToInt().toByte()
+                    bytes[right + channel] = ((bytes[right + channel].toInt() and 0xff) * opacity).roundToInt().toByte()
+                }
+            }
+        }
+    }
 
     // A late paint from the probe may follow the frame that already committed its height.
     private fun waitingForContentEdge(): Boolean = contentEdgeDeadline != 0L && System.nanoTime() < contentEdgeDeadline

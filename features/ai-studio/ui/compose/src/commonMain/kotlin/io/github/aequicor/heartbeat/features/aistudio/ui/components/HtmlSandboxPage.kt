@@ -244,7 +244,7 @@ private fun htmlProbeStamp(): String {
         </style>""".trimIndent()
 }
 
-// Each published inline frame is clipped by the rounded card, including this bottom-left corner.
+// The desktop renderer reads this edge before masking the bottom corners of the frame.
 private fun htmlContentEdge() = """
     document.addEventListener('DOMContentLoaded', () => {
         const edge = document.createElement('span');
