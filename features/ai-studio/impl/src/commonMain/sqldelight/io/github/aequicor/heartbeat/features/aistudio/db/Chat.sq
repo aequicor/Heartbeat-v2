@@ -614,6 +614,7 @@ deleteUnreferencedSentAttachments:
 DELETE FROM sent_attachment
 WHERE NOT EXISTS (SELECT 1 FROM message_part WHERE sent_attachment_id = sent_attachment.id)
   AND NOT EXISTS (SELECT 1 FROM project_attachment WHERE snapshot_id = sent_attachment.id)
+  AND NOT EXISTS (SELECT 1 FROM html_artifact_version WHERE snapshot_id = sent_attachment.id)
   AND NOT EXISTS (SELECT 1 FROM draft_attachment WHERE snapshot_id = sent_attachment.id)
   AND NOT EXISTS (SELECT 1 FROM edit_draft_attachment WHERE snapshot_id = sent_attachment.id)
   AND NOT EXISTS (
@@ -636,3 +637,93 @@ WHERE id IN :ids
   AND NOT EXISTS (SELECT 1 FROM sent_attachment WHERE attachment_id = attachment.id)
   AND NOT EXISTS (SELECT 1 FROM draft_attachment WHERE attachment_id = attachment.id)
   AND NOT EXISTS (SELECT 1 FROM edit_draft_attachment WHERE attachment_id = attachment.id);
+CREATE TABLE html_artifact (
+    id TEXT NOT NULL PRIMARY KEY,
+    chat_id TEXT NOT NULL REFERENCES chat(id) ON DELETE CASCADE,
+    source_key TEXT,
+    UNIQUE (chat_id, source_key)
+);
+
+CREATE TABLE html_artifact_version (
+    id TEXT NOT NULL PRIMARY KEY,
+    artifact_id TEXT NOT NULL REFERENCES html_artifact(id) ON DELETE CASCADE,
+    number INTEGER NOT NULL CHECK (number > 0),
+    base_number INTEGER CHECK (base_number > 0 AND base_number < number),
+    snapshot_id TEXT NOT NULL UNIQUE REFERENCES sent_attachment(id),
+    content_hash TEXT NOT NULL,
+    evicted_at INTEGER,
+    UNIQUE (artifact_id, number)
+);
+
+CREATE TABLE html_artifact_publication (
+    chat_id TEXT NOT NULL REFERENCES chat(id) ON DELETE CASCADE,
+    event_key TEXT NOT NULL,
+    version_id TEXT NOT NULL REFERENCES html_artifact_version(id) ON DELETE CASCADE,
+    PRIMARY KEY (chat_id, event_key)
+);
+
+CREATE TABLE html_attachment_cleanup (
+    managed_path TEXT NOT NULL PRIMARY KEY
+);
+
+findHtmlPublication:
+SELECT v.snapshot_id
+FROM html_artifact_publication p JOIN html_artifact_version v ON v.id = p.version_id
+WHERE p.chat_id = :chat_id AND p.event_key = :event_key;
+
+findHtmlSource:
+SELECT id FROM html_artifact WHERE chat_id = :chat_id AND source_key = :source_key;
+
+insertHtmlArtifact:
+INSERT INTO html_artifact(id, chat_id, source_key) VALUES (?, ?, ?);
+
+latestHtmlVersion:
+SELECT * FROM html_artifact_version WHERE artifact_id = :artifact_id ORDER BY number DESC LIMIT 1;
+
+insertHtmlVersion:
+INSERT INTO html_artifact_version(id, artifact_id, number, base_number, snapshot_id, content_hash)
+VALUES (?, ?, ?, ?, ?, ?);
+
+insertHtmlPublication:
+INSERT INTO html_artifact_publication(chat_id, event_key, version_id) VALUES (?, ?, ?);
+
+htmlVersionForSnapshot:
+SELECT v.artifact_id, v.number, v.evicted_at
+FROM html_artifact_version v WHERE v.snapshot_id = :snapshot_id;
+
+htmlVersionsForArtifact:
+SELECT snapshot_id FROM html_artifact_version
+WHERE artifact_id = :artifact_id AND evicted_at IS NULL
+ORDER BY number DESC;
+
+htmlVersionsToEvict:
+SELECT v.snapshot_id, a.id AS attachment_id, a.managed_path
+FROM html_artifact_version v JOIN sent_attachment s ON s.id = v.snapshot_id
+JOIN attachment a ON a.id = s.attachment_id
+WHERE v.artifact_id = :artifact_id AND v.evicted_at IS NULL AND v.number <= :through;
+
+markHtmlVersionEvicted:
+UPDATE html_artifact_version SET evicted_at = :now WHERE snapshot_id = :snapshot_id;
+
+clearHtmlManagedPath:
+UPDATE attachment SET managed_path = NULL WHERE id = :id;
+
+queueHtmlCleanup:
+INSERT OR IGNORE INTO html_attachment_cleanup(managed_path) VALUES (:path);
+
+pendingHtmlCleanup:
+SELECT managed_path FROM html_attachment_cleanup;
+
+completeHtmlCleanup:
+DELETE FROM html_attachment_cleanup WHERE managed_path = :path;
+
+lockHtmlRecovery:
+UPDATE html_attachment_cleanup SET managed_path = managed_path WHERE managed_path IS NULL;
+
+indexedHtmlPaths:
+SELECT a.managed_path
+FROM html_artifact artifact
+JOIN html_artifact_version version ON version.artifact_id = artifact.id
+JOIN sent_attachment snapshot ON snapshot.id = version.snapshot_id
+JOIN attachment a ON a.id = snapshot.attachment_id
+WHERE artifact.chat_id = :chat_id AND a.managed_path IS NOT NULL;

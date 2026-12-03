@@ -2,9 +2,7 @@ package io.github.aequicor.heartbeat.features.aistudio.data.dao
 
 import io.github.aequicor.heartbeat.features.aistudio.data.dto.ChatMessageBodyPart
 import io.github.aequicor.heartbeat.features.aistudio.data.dto.decodeChatMessageBody
-import dev.zacsweers.metro.Inject
 import app.cash.sqldelight.coroutines.asFlow
-import dev.zacsweers.metro.Named
 import io.github.aequicor.heartbeat.core.database.DatabaseConnection
 import io.github.aequicor.heartbeat.features.aiengine.api.session.ContextWindowUsage
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionKey
@@ -18,6 +16,8 @@ import io.github.aequicor.heartbeat.features.aistudio.db.ChatDraftQueries
 import io.github.aequicor.heartbeat.features.aistudio.db.ChatQueries
 import io.github.aequicor.heartbeat.features.aistudio.db.Message_part
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
@@ -32,17 +32,18 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatSecurityMode
+import io.github.aequicor.heartbeat.features.aistudio.domain.model.HtmlAttachmentMimeType
 import kotlin.Throws as Throwable
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Clock
 import kotlin.uuid.Uuid
 
-@Inject
 internal class ChatConversationDaoImpl(
     private val connection: DatabaseConnection,
-    @Named("io") private val ioDispatcher: CoroutineDispatcher,
-    @Named("studio-chat-writes") private val writeLock: Mutex,
+    private val ioDispatcher: CoroutineDispatcher,
+    private val writeLock: Mutex,
     private val draftOwnership: ChatDraftOwnership,
+    private val dataDirectory: String? = null,
 ) : ChatConversationDao {
 
     @Throwable(DaoException::class, CancellationException::class)
@@ -137,9 +138,24 @@ internal class ChatConversationDaoImpl(
                 val history = ChatQueries(connection.driver)
                 val chat = history.chatForSession(sessionId).executeAsOne()
                 val owner = if (messages.any { it.status == "draft" }) draftOwnership.claim() else null
-                history.transaction {
-                    for (message in messages) history.writeTurnMessage(chat, message, owner)
+                val html = dataDirectory?.let(::HtmlAttachmentPublication)
+                val context = currentCoroutineContext()
+                try {
+                    history.transaction {
+                        for (message in messages) {
+                            context.ensureActive()
+                            history.writeTurnMessage(chat, message, owner, html)
+                        }
+                        context.ensureActive()
+                    }
+                } catch (cancelled: CancellationException) {
+                    html?.discardUncommitted(cancelled)
+                    throw cancelled
+                } catch (failure: Exception) {
+                    html?.discardUncommitted(failure)
+                    throw failure
                 }
+                html?.clean(history)
             }
         }
     }
@@ -320,7 +336,12 @@ private fun ChatDraftQueries.consumeDraft(
     return files.map { it.attachment_id }
 }
 
-private fun ChatQueries.writeTurnMessage(chatId: String, message: ChatTurnMessageRecord, owner: Uuid?): Long {
+private fun ChatQueries.writeTurnMessage(
+    chatId: String,
+    message: ChatTurnMessageRecord,
+    owner: Uuid?,
+    html: HtmlAttachmentPublication? = null,
+): Long {
     val header = if (message.status == "draft" && owner != null) message.header.withDraftOwner(owner) else message.header
     // A write as the first statement lets SQLite wait for another writer before taking a read snapshot.
     insertFirstRevision(message.role, message.status, Clock.System.now().toEpochMilliseconds(), message.id, header, chatId)
@@ -341,7 +362,11 @@ private fun ChatQueries.writeTurnMessage(chatId: String, message: ChatTurnMessag
     // Delivery updates only change the header. The reserved prompt parts stay immutable.
     if (message.expectedRevisionId != null) return revision
 
-    writePromptParts(revision, message.parts)
+    val publishHtml: ((ChatTurnMessageRecord.Attachment) -> String)? =
+        html?.takeIf { message.role == "assistant" }?.let { publisher ->
+            { file -> publisher.write(this, chatId, message.id, file) }
+        }
+    writePromptParts(revision, message.parts, publishHtml = publishHtml)
     return revision
 }
 
@@ -349,12 +374,18 @@ private fun ChatQueries.writePromptParts(
     revision: Long,
     parts: List<ChatTurnMessageRecord.Part>,
     editBindings: Boolean = false,
+    publishHtml: ((ChatTurnMessageRecord.Attachment) -> String)? = null,
 ) {
     val remaining = ArrayDeque(selectParts(revision).executeAsList())
     val partIds = ArrayList<Long>(parts.size)
     for ((index, part) in parts.withIndex()) {
         val snapshotId = part.attachment?.let {
-            if (editBindings) writeEditedAttachmentSnapshot(it, part.snapshot) else writeAttachmentSnapshot(it, part.snapshot)
+            when {
+                editBindings -> writeEditedAttachmentSnapshot(it, part.snapshot)
+                publishHtml != null && it.existingId == null && it.mimeType == HtmlAttachmentMimeType &&
+                    (it.content.isNotEmpty() || it.linkUri == null) -> publishHtml(it)
+                else -> writeAttachmentSnapshot(it, part.snapshot)
+            }
         }
         partIds += syncPart(
             remaining, Message_part(

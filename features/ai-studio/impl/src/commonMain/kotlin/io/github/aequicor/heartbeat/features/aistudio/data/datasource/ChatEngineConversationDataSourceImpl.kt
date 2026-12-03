@@ -233,6 +233,7 @@ internal class ChatEngineConversationDataSourceImpl(
         private val attachedReferences = mutableSetOf<SessionContent.Resource>()
         private val replyFiles = linkedMapOf<String, ChatAttachment>()
         private val toolFiles = mutableMapOf<String, MutableMap<String, ChatAttachment>>()
+        private val htmlEdits = mutableMapOf<Pair<String, SessionContent.Resource>, ChatAttachment>()
 
         private suspend fun receive(content: SessionContent, directory: String?): ChatAttachment? {
             if (content is SessionContent.Text) return null
@@ -255,17 +256,31 @@ internal class ChatEngineConversationDataSourceImpl(
                         }
                     }
                     is SessionTimelineItem.ToolCall -> for (result in item.output) {
-                        val content = item.attachmentContent(result) ?: continue
-                        val file = receive(content, item.workingDirectory ?: session.key.workingDirectory) ?: continue
-                        if (item.isGeneratedImage(file)) replyFiles.recordAttachment(file)
+                        val html = item.htmlEditReference(result)
+                        val content = html ?: item.attachmentContent(result) ?: continue
+                        val directory = item.workingDirectory ?: session.key.workingDirectory
+                        val file = if (html != null) {
+                            val key = item.id to html
+                            htmlEdits[key] ?: attachments.receiveWorkspaceHtml(html, directory, result as ToolOutput.Diff)
+                                ?.also { htmlEdits[key] = it }
+                        } else receive(content, directory)
+                        if (file == null) continue
+                        if (item.isGeneratedImage(file) || html != null) replyFiles.recordAttachment(file)
                         else toolFiles.getOrPut(item.id) { linkedMapOf() }.recordAttachment(file)
                     }
                     is SessionTimelineItem.UserMessage, is SessionTimelineItem.ContextCompaction -> Unit
                 }
             }
-            return items.toChatTurn(
+            val turn = items.toChatTurn(
                 status, permission, toolFiles.mapValues { it.value.values.toList() }, attachedReferences,
-            ).copy(artifacts = replyFiles.values.toList())
+            )
+            if (status != ChatEngineTurn.Status.Running) {
+                for (link in agentHtmlLinks(turn.text)) {
+                    val file = attachments.receiveWorkspaceHtml(link, session.key.workingDirectory) ?: continue
+                    if (file.content.isNotEmpty()) replyFiles.recordAttachment(file)
+                }
+            }
+            return turn.copy(artifacts = replyFiles.values.toList())
         }
     }
 

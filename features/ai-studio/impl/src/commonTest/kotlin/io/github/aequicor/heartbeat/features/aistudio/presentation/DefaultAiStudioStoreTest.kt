@@ -6,6 +6,10 @@ package io.github.aequicor.heartbeat.features.aistudio.presentation.chat
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.ReplyMarkdownParser
 
 import io.github.aequicor.heartbeat.core.preferences.api.PreferencesStore
+import io.github.aequicor.heartbeat.features.aistudio.domain.model.AttachmentCopyTarget
+import io.github.aequicor.heartbeat.features.aistudio.domain.model.AttachmentLocation
+import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatAttachment
+import io.github.aequicor.heartbeat.features.aistudio.domain.usecase.ImportChatAttachmentUseCase
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AuroraMock
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioAction
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.Access
@@ -27,12 +31,14 @@ import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudio
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.WorkEventKind
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AuroraWorkspace
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.prepareFileGroups
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -200,6 +206,63 @@ class DefaultAiStudioStoreTest {
         assertFalse(store.screenState.value.fileSearchVisible)
         assertEquals("", store.screenState.value.fileSearch)
         assertTrue(store.screenState.value.fileGroups.flatMap { it.files }.any { it.id == "brief" })
+    }
+
+    @Test
+    fun savedHtmlMarkupAttachesOnlyWhenTheViewerCloses() = runTest {
+        val data = TestPreferences()
+        val initial = AuroraMock.workspace()
+        val chat = initial.chats.first { it.summary.id == initial.selectedId }
+        val html = File("flow", "flow.html", "HTML", "<button>Flow</button>", htmlVersion = 2)
+        val original = Reply("html-reply", "12:00", status = ReplyStatus.Completed, artifacts = listOf(html))
+        data.snapshot.value = Json.encodeToString(initial.copy(chats = listOf(chat.copy(messages = listOf(original)))))
+        val importer = object : ImportChatAttachmentUseCase {
+            override suspend fun invoke(reference: String, copyTarget: AttachmentCopyTarget?): Result<ChatAttachment> {
+                assertEquals("rendered.png", reference)
+                assertEquals(true, copyTarget?.generatedImage)
+                return Result.success(
+                    ChatAttachment("markup", reference, "PNG", "", null, null, 10,
+                        image = ChatAttachment.Image("image/png", null), mimeType = "image/png"),
+                )
+            }
+
+            override suspend fun readForPreview(reference: String): Result<ChatAttachment> = error("Unexpected preview")
+
+            override suspend fun copyToSession(
+                location: AttachmentLocation.ManagedCopy,
+                target: AttachmentCopyTarget,
+            ): Result<AttachmentLocation.ManagedCopy> = error("Unexpected copy")
+
+            override suspend fun discard(location: AttachmentLocation.ManagedCopy): Result<Unit> =
+                error("Unexpected discard")
+        }
+        val store = DefaultAiStudioStore(
+            data, backgroundScope, defaultDispatcher = StandardTestDispatcher(testScheduler), importAttachment = importer,
+        )
+        runCurrent()
+        store.dispatch(AiStudioAction.OpenFile(html.openId))
+        runCurrent()
+        assertEquals(html, store.screenState.value.attachmentViewer?.previewFile)
+        val before = store.screenState.value.messages
+        val completion = CompletableDeferred<Boolean>()
+        store.dispatch(
+            AiStudioAction.SaveHtmlMarkup(
+                initial.selectedId, html.openId, { import -> import(listOf("rendered.png")) },
+                "Добавить контраст", null, completion,
+            ),
+        )
+        runCurrent()
+        assertEquals(true, completion.await())
+        assertTrue(store.screenState.value.attachments.isEmpty())
+
+        store.dispatch(AiStudioAction.CloseViewer)
+        runCurrent()
+
+        val attached = store.screenState.value.attachments.single()
+        assertNull(store.screenState.value.attachmentViewer)
+        assertEquals("flow-v2-markup.png", attached.name)
+        assertEquals("Добавить контраст", attached.description)
+        assertEquals(before, store.screenState.value.messages)
     }
 
     @Test

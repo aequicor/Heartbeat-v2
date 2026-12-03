@@ -5,6 +5,7 @@ import io.github.aequicor.heartbeat.features.aistudio.data.model.ChatTurnMessage
 import io.github.aequicor.heartbeat.features.aistudio.data.model.SentAttachmentRecord
 import io.github.aequicor.heartbeat.features.aistudio.db.ChatQueries
 import io.github.aequicor.heartbeat.features.aistudio.db.Sent_attachment
+import io.github.aequicor.heartbeat.features.aistudio.domain.model.HtmlAttachmentVersion
 import kotlin.io.encoding.Base64
 import kotlin.uuid.Uuid
 
@@ -51,13 +52,18 @@ internal fun ChatQueries.addAttachmentSnapshot(fileId: String, snapshot: SentAtt
 internal fun ChatQueries.fileHeader(snapshotId: String): ChatEntryRecord.Attachment =
     snapshotHeader(snapshotId) { id, size, header, mime, mode, uri, original, managed ->
         ChatEntryRecord.Attachment(id, size, header, null, mime, mode, uri, originalUri = original, managedPath = managed)
-    }.executeAsOne()
+    }.executeAsOne().let { it.copy(htmlVersion = htmlVersion(snapshotId)) }
 
 internal fun ChatQueries.fullAttachment(snapshotId: String): ChatEntryRecord.Attachment =
     storedAttachmentSnapshot(snapshotId) { id, size, header, mime, mode, uri, original, managed, text, blob ->
         val content = text ?: blob?.let { Base64.encode(it) }
         ChatEntryRecord.Attachment(id, size, header, content, mime, mode, uri, blob != null, original, managed)
-    }.executeAsOne()
+    }.executeAsOne().let { it.copy(htmlVersion = htmlVersion(snapshotId)) }
+
+private fun ChatQueries.htmlVersion(snapshotId: String): HtmlAttachmentVersion? =
+    htmlVersionForSnapshot(snapshotId) { artifact, number, evicted ->
+        HtmlAttachmentVersion(artifact, number, evicted != null)
+    }.executeAsOneOrNull()
 
 internal fun ChatQueries.readFileCatalog(sessionId: String): List<ChatEntryRecord.Attachment> {
     val chatId = chatForSession(sessionId).executeAsOne()
@@ -72,16 +78,20 @@ internal fun ChatQueries.readFileCatalog(sessionId: String): List<ChatEntryRecor
             originalUri = original, managedPath = managed, addedAt = addedAt.takeIf(String::isNotEmpty),
         )
     }.executeAsList()
-    return editedCopies + messageFiles
+    return editedCopies + withHtmlVersions(messageFiles)
 }
 
 internal fun ChatQueries.readProjectFileCatalog(projectId: String): List<ChatEntryRecord.Attachment> =
-    projectFileHeaders(projectId) { id, size, header, mime, mode, uri, original, managed, addedAt ->
+    withHtmlVersions(projectFileHeaders(projectId) { id, size, header, mime, mode, uri, original, managed, addedAt ->
         ChatEntryRecord.Attachment(
             id, size, header, null, mime, mode, uri,
             originalUri = original, managedPath = managed, addedAt = addedAt.takeIf(String::isNotEmpty),
         )
-    }.executeAsList()
+    }.executeAsList())
+
+private fun ChatQueries.withHtmlVersions(files: List<ChatEntryRecord.Attachment>) = files.map { file ->
+    if (file.uri?.startsWith("html-preview:") == true) file.copy(htmlVersion = htmlVersion(file.id)) else file
+}.filterNot { it.htmlVersion?.evicted == true }
 
 internal fun Sent_attachment.toRecord() = SentAttachmentRecord(
     transfer_mode, uri, name, description, mime_type, size_bytes, content_text, content_blob,

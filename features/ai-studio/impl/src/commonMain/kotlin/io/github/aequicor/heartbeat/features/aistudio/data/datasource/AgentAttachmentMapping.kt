@@ -5,6 +5,7 @@ import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionTimelin
 import io.github.aequicor.heartbeat.features.aiengine.api.session.ToolCallKind
 import io.github.aequicor.heartbeat.features.aiengine.api.session.ToolCallStatus
 import io.github.aequicor.heartbeat.features.aiengine.api.session.ToolOutput
+import io.github.aequicor.heartbeat.features.aistudio.MaxAttachmentHtmlPreviewBytes
 import io.github.aequicor.heartbeat.features.aistudio.MaxAttachmentImagePreviewBytes
 import io.github.aequicor.heartbeat.features.aistudio.domain.datasource.ChatAttachmentDataSource
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.AttachmentFile
@@ -13,6 +14,8 @@ import io.github.aequicor.heartbeat.features.aistudio.domain.model.AttachmentTra
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatAttachment
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatImage
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatPng
+import io.github.aequicor.heartbeat.features.aistudio.domain.model.HtmlAttachmentMimeType
+import io.github.aequicor.heartbeat.features.aistudio.domain.model.isHtmlAttachment
 import okio.Buffer
 import okio.Path.Companion.toPath
 import kotlin.Throws as Throwable
@@ -30,6 +33,25 @@ internal suspend fun ChatAttachmentDataSource.receiveAgentAttachment(content: Se
     }
 
 @Throwable(CancellationException::class)
+internal suspend fun ChatAttachmentDataSource.receiveWorkspaceHtml(
+    content: SessionContent.Resource,
+    directory: String?,
+    change: ToolOutput.Diff? = null,
+): ChatAttachment? {
+    if (directory == null) return null
+    val target = if (content.uri.startsWith("file:", ignoreCase = true)) content.uri.replace(" ", "%20") else content.uri
+    val reference = agentFileReference(target, directory)
+    val canonical = workspaceHtmlSource(reference, directory) ?: return null
+    val file = receiveReference(content.copy(uri = canonical), directory) ?: return null
+    val oldHash = change?.takeIf {
+        it.scope == ToolOutput.DiffScope.File && it.newText.length <= MaxAttachmentHtmlPreviewBytes &&
+            Base64.encode(it.newText.encodeToByteArray()) == file.content
+    }?.oldText?.takeIf { it.length <= MaxAttachmentHtmlPreviewBytes }
+        ?.let { Buffer().writeUtf8(it).readByteString().sha256().hex() }
+    return file.copy(htmlBaseContentHash = oldHash)
+}
+
+@Throwable(CancellationException::class)
 private suspend fun ChatAttachmentDataSource.receiveArtifact(
     artifact: SessionContent.Artifact,
     directory: String?,
@@ -41,11 +63,16 @@ private suspend fun ChatAttachmentDataSource.receiveArtifact(
     val content: String
     val bytes: ByteArray
     val imageType = ChatImage.forMimeType(declaredType)
-    val limit = if (encoded && imageType != null) MaxAttachmentImagePreviewBytes else MaxArtifactBytes
+    val html = isHtmlAttachment(artifact.fileName(imageType), declaredType)
+    val limit = when {
+        html -> MaxAttachmentHtmlPreviewBytes
+        encoded && imageType != null -> MaxAttachmentImagePreviewBytes
+        else -> MaxArtifactBytes
+    }
     when (payload) {
         is SessionContent.Artifact.Payload.Text -> {
             content = payload.text
-            if (content.length > MaxArtifactBytes) return null
+            if (content.length > limit) return null
             bytes = content.encodeToByteArray()
         }
         is SessionContent.Artifact.Payload.Base64 -> {
@@ -72,6 +99,7 @@ private suspend fun ChatAttachmentDataSource.receiveArtifact(
         ?.takeIf { it.isLocalAgentFile() }
     val sourceFile = reference?.let { inspectAgentAttachment(it) }
     val name = sourceFile?.name ?: artifact.fileName(format)
+    val attachmentMime = if (format == null && isHtmlAttachment(name, mimeType)) HtmlAttachmentMimeType else mimeType
     val image = if (format != null) {
         try {
             if (format == ChatImage.Png && bytes.size <= MaxArtifactBytes) ChatPng.validate(bytes)
@@ -83,16 +111,16 @@ private suspend fun ChatAttachmentDataSource.receiveArtifact(
             null
         }
     } else null
-    if (bytes.size > MaxArtifactBytes && image == null) return null
+    if (bytes.size > MaxArtifactBytes && image == null && attachmentMime != HtmlAttachmentMimeType) return null
     // ACP content blocks have no attachment ID. The source and original bytes identify
     // a replay even when the agent changes between text and Base64 resource blocks.
     val source = sourceFile?.location?.originalUri ?: reference ?: artifact.fileReference() ?: name
     val id = "artifact-" + Buffer().writeUtf8(source).writeByte(0).write(bytes).readByteString().sha256().hex()
     return ChatAttachment(
         id, name, attachmentKind(name), content, null, null, bytes.size.toLong(),
-        image = image, mimeType = mimeType, base64Encoded = encoded,
+        image = image, mimeType = attachmentMime, base64Encoded = encoded,
         source = reference?.let {
-            AttachmentFile(id, name, sourceFile?.location ?: AttachmentLocation.Original(it), mimeType = mimeType,
+            AttachmentFile(id, name, sourceFile?.location ?: AttachmentLocation.Original(it), mimeType = attachmentMime,
                 sizeBytes = sourceFile?.sizeBytes ?: bytes.size.toLong())
         },
     )
@@ -119,13 +147,47 @@ private suspend fun ChatAttachmentDataSource.receiveReference(
     } else inspected?.name ?: title ?: fileName ?: "Вложение"
     val id = "reference-" + Buffer().writeUtf8(uri).readByteString().sha256().hex()
     val image = thumbnailForReference(uri, inspected, mime)
+    val html = isHtmlAttachment(name, mime)
+    val htmlBytes = if (html && inspected != null) readHtmlAttachment(uri) else null
+    if (htmlBytes != null) return htmlSourceAttachment(name, uri, location, htmlBytes)
     return ChatAttachment(
         id, name, attachmentKind(fileName ?: name), "", null, null, inspected?.sizeBytes,
-        image = image, mimeType = mime,
+        image = image, mimeType = if (html) HtmlAttachmentMimeType else mime,
         base64Encoded = mime?.startsWith("text/") == false,
         source = AttachmentFile(id, name, location, mimeType = mime, sizeBytes = inspected?.sizeBytes),
         transferMode = AttachmentTransferMode.ResourceLink,
     )
+}
+
+private fun htmlSourceAttachment(
+    name: String,
+    uri: String,
+    location: AttachmentLocation,
+    bytes: ByteArray,
+): ChatAttachment {
+    val id = "html-" + Buffer().writeUtf8(uri).writeByte(0).write(bytes).readByteString().sha256().hex()
+    return ChatAttachment(
+        id, name, "HTML", Base64.encode(bytes), null, null, bytes.size.toLong(),
+        mimeType = HtmlAttachmentMimeType, base64Encoded = true,
+        source = AttachmentFile(id, name, location, mimeType = HtmlAttachmentMimeType, sizeBytes = bytes.size.toLong()),
+        transferMode = AttachmentTransferMode.ResourceLink,
+    )
+}
+
+@Throwable(CancellationException::class)
+private suspend fun ChatAttachmentDataSource.readHtmlAttachment(uri: String): ByteArray? = try {
+    read(uri, MaxAttachmentHtmlPreviewBytes).second.takeIf { it.size <= MaxAttachmentHtmlPreviewBytes }
+} catch (cancelled: CancellationException) {
+    throw cancelled
+} catch (_: Exception) {
+    null
+}
+
+internal fun SessionTimelineItem.ToolCall.htmlEditReference(output: ToolOutput): SessionContent.Resource? {
+    val diff = output as? ToolOutput.Diff ?: return null
+    return if (kind == ToolCallKind.EDIT && status == ToolCallStatus.COMPLETED &&
+        isHtmlAttachment(diff.path, null)
+    ) SessionContent.Resource(diff.path, HtmlAttachmentMimeType, null) else null
 }
 
 internal fun String.isGeneratedImageStorageName(): Boolean =
@@ -221,6 +283,7 @@ internal fun SessionContent.Artifact.fileName(format: ChatImage? = null): String
     fileReference()?.displayFileName()?.let { return it }
     val type = mimeType?.substringBefore(';')?.lowercase()
     val extension = (format ?: ChatImage.forMimeType(type))?.extension ?: when (type) {
+        HtmlAttachmentMimeType -> "html"
         "text/plain" -> "txt"
         "text/markdown" -> "md"
         "application/pdf" -> "pdf"

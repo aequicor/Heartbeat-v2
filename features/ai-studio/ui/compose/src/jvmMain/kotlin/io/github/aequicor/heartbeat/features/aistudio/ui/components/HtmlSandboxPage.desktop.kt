@@ -1,0 +1,385 @@
+package io.github.aequicor.heartbeat.features.aistudio.ui.components
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.focusable
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.awt.LocalAwtWindow
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent as ComposeKeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.nativeKeyCode
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.utf16CodePoint
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import java.awt.EventQueue
+import java.awt.KeyEventDispatcher
+import java.awt.KeyboardFocusManager
+import java.awt.event.InputEvent
+import java.awt.event.KeyEvent
+import java.awt.event.MouseEvent
+import java.awt.event.MouseWheelEvent
+import javax.swing.SwingUtilities
+import kotlin.math.roundToInt
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.cef.CefClient
+import org.cef.CefSettings.LogSeverity
+import org.cef.browser.CefBrowser
+import org.cef.browser.CefFrame
+import org.cef.callback.CefCallback
+import org.cef.handler.CefDisplayHandlerAdapter
+import org.cef.handler.CefLifeSpanHandlerAdapter
+import org.cef.handler.CefLoadHandler.ErrorCode
+import org.cef.handler.CefLoadHandlerAdapter
+import org.cef.handler.CefRequestHandler.TerminationStatus
+import org.cef.handler.CefRequestHandlerAdapter
+import org.cef.handler.CefResourceHandlerAdapter
+import org.cef.handler.CefResourceRequestHandlerAdapter
+import org.cef.misc.BoolRef
+import org.cef.misc.IntRef
+import org.cef.misc.StringRef
+import org.cef.network.CefRequest
+import org.cef.network.CefResponse
+
+@Composable
+internal actual fun AuroraHtmlBrowser(
+    source: String,
+    modifier: Modifier,
+    initialHeight: Int?,
+    onContentHeight: ((Int) -> Unit)?,
+    onReady: () -> Unit,
+    onFailure: () -> Unit,
+    markup: HtmlMarkupBrowser?,
+    restoredHeight: Int?,
+) {
+    val ready = rememberUpdatedState(onReady)
+    val failed = rememberUpdatedState(onFailure)
+    val heightChanged = rememberUpdatedState(onContentHeight)
+    val inline = onContentHeight != null
+    var session by remember { mutableStateOf<HtmlBrowserSession?>(null) }
+    LaunchedEffect(source) {
+        try {
+            val application = withContext(Dispatchers.IO) { JetBrainsDiagramBrowser.start() }
+            val page = htmlSandboxPage(
+                source, initialHeight, markProbeFrames = inline, markup = markup != null, restoredHeight = restoredHeight,
+            )
+            session = HtmlBrowserSession(application.createClient(), page,
+                if (inline) ({ height: Int -> heightChanged.value?.invoke(height) }) else null,
+                { ready.value() }, { failed.value() }, markup)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: LinkageError) {
+            failed.value()
+        } catch (_: Exception) {
+            failed.value()
+        }
+    }
+    val open = session ?: return
+    DisposableEffect(open) {
+        open.browser.createImmediately()
+        markup?.run {
+            execute = { code -> open.browser.executeJavaScript(code, HtmlSandboxEntry, 0) }
+            capture = { open.surface.pageFrame }
+        }
+        onDispose {
+            markup?.disconnect()
+            open.close()
+        }
+    }
+    HtmlBrowserCanvas(open, modifier, inline)
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+private fun HtmlBrowserCanvas(open: HtmlBrowserSession, modifier: Modifier, inline: Boolean) {
+    val focus = remember { FocusRequester() }
+    val density = LocalDensity.current.density
+    val surface = open.surface
+    val browser = open.browser
+    val window = LocalAwtWindow.current
+    val focused = remember(open) { mutableStateOf(false) }
+    DisposableEffect(open, window) {
+        // Edit shortcuts belong to the focused HTML field before Swing or Compose can handle them.
+        val manager = KeyboardFocusManager.getCurrentKeyboardFocusManager()
+        val dispatcher = KeyEventDispatcher { event ->
+            window != null && manager.focusedWindow === window && focused.value &&
+                SwingUtilities.isDescendingFrom(event.component, window) &&
+                browser.handleHtmlEditShortcut(
+                    event.keyCode.takeUnless { it == KeyEvent.VK_UNDEFINED } ?: event.extendedKeyCode,
+                    event.keyChar.code,
+                    event.modifiersEx,
+                    event.id,
+                )
+        }
+        if (window != null) manager.addKeyEventDispatcher(dispatcher)
+        onDispose { if (window != null) manager.removeKeyEventDispatcher(dispatcher) }
+    }
+    Canvas(
+        modifier.clipToBounds().onSizeChanged { surface.resize(browser, it, density) }
+            .focusRequester(focus)
+            .onFocusChanged {
+                focused.value = it.isFocused
+                browser.setFocus(it.isFocused)
+            }
+            .onPreviewKeyEvent { event ->
+                browser.handleHtmlEditShortcut(
+                    event.key.nativeKeyCode, event.utf16CodePoint, event.awtModifiers(), event.awtEventId(),
+                )
+            }
+            .onKeyEvent { event ->
+                if (event.key == Key.Escape) return@onKeyEvent false
+                val id = event.awtEventId()
+                val character = event.utf16CodePoint.toChar()
+                if (id == KeyEvent.KEY_TYPED && character == KeyEvent.CHAR_UNDEFINED) return@onKeyEvent false
+                val code = if (id == KeyEvent.KEY_TYPED) KeyEvent.VK_UNDEFINED else event.key.nativeKeyCode
+                surface.forwardKey(browser, id, event.awtModifiers(), code, character)
+                true
+            }
+            .focusable()
+            .pointerInput(open, inline, density) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val pointer = event.changes.firstOrNull { !it.isConsumed } ?: continue
+                        if (event.type == PointerEventType.Scroll || event.type == PointerEventType.PanMove) {
+                            val mouse = event.nativeEvent as? MouseWheelEvent
+                            val delta = if (event.type == PointerEventType.PanMove) {
+                                (pointer.panOffset.y / density / HtmlTrackpadPixelsPerWheelUnit).toDouble()
+                            } else mouse?.preciseWheelRotation ?: pointer.scrollDelta.y.toDouble()
+                            if (delta != 0.0 && !inline) {
+                                if (mouse == null) surface.scroll(browser, pointer.position, density, delta)
+                                else surface.forwardMouse(browser, mouse, pointer.position, density)
+                                pointer.consume()
+                            }
+                            continue
+                        }
+                        val mouse = event.nativeEvent as? MouseEvent ?: continue
+                        if (event.type == PointerEventType.Press) focus.requestFocus()
+                        surface.forwardMouse(browser, mouse, pointer.position, density)
+                        if (event.type == PointerEventType.Press || event.type == PointerEventType.Release ||
+                            mouse.id == MouseEvent.MOUSE_DRAGGED
+                        ) pointer.consume()
+                    }
+                }
+            },
+    ) {
+        surface.pageFrame?.let {
+            drawImage(it)
+        }
+        surface.popupFrame?.let {
+            val position = surface.popupPosition
+            drawImage(it, dstOffset = IntOffset((position.x * density).roundToInt(), (position.y * density).roundToInt()))
+        }
+    }
+}
+
+private fun ComposeKeyEvent.awtEventId(): Int = when (type) {
+    KeyEventType.KeyDown -> KeyEvent.KEY_PRESSED
+    KeyEventType.KeyUp -> KeyEvent.KEY_RELEASED
+    else -> KeyEvent.KEY_TYPED
+}
+
+private fun ComposeKeyEvent.awtModifiers(): Int =
+    (if (isShiftPressed) InputEvent.SHIFT_DOWN_MASK else 0) or
+        (if (isCtrlPressed) InputEvent.CTRL_DOWN_MASK else 0) or
+        (if (isAltPressed) InputEvent.ALT_DOWN_MASK else 0) or
+        (if (isMetaPressed) InputEvent.META_DOWN_MASK else 0)
+
+private fun CefBrowser.handleHtmlEditShortcut(keyCode: Int, character: Int, modifiers: Int, eventId: Int): Boolean {
+    val shortcut = modifiers and (InputEvent.CTRL_DOWN_MASK or InputEvent.META_DOWN_MASK)
+    if (shortcut != InputEvent.CTRL_DOWN_MASK && shortcut != InputEvent.META_DOWN_MASK) return false
+    if (modifiers and (InputEvent.ALT_DOWN_MASK or InputEvent.ALT_GRAPH_DOWN_MASK) != 0) return false
+    val shifted = modifiers and InputEvent.SHIFT_DOWN_MASK != 0
+    val key = HtmlEditKeys[keyCode] ?: HtmlEditKeys[KeyEvent.getExtendedKeyCodeForChar(character)]
+        ?: (character + KeyEvent.VK_A - 1).takeIf { character in 1..26 }
+    val command = when (key) {
+        KeyEvent.VK_Z -> if (shifted) CefFrame::redo else CefFrame::undo
+        KeyEvent.VK_Y -> CefFrame::redo.takeUnless { shifted }
+        KeyEvent.VK_A -> CefFrame::selectAll.takeUnless { shifted }
+        KeyEvent.VK_C -> CefFrame::copy.takeUnless { shifted }
+        KeyEvent.VK_V -> CefFrame::paste.takeUnless { shifted }
+        KeyEvent.VK_X -> CefFrame::cut.takeUnless { shifted }
+        else -> null
+    } ?: return false
+    if (eventId != KeyEvent.KEY_PRESSED) return true
+    val frame = focusedFrame ?: return false
+    try {
+        if (frame.url != "about:srcdoc" || !frame.isValid) return false
+        command(frame)
+        return true
+    } finally {
+        frame.dispose()
+    }
+}
+
+private val HtmlEditKeys = listOf(
+    KeyEvent.VK_A to 'ф',
+    KeyEvent.VK_C to 'с',
+    KeyEvent.VK_V to 'м',
+    KeyEvent.VK_X to 'ч',
+    KeyEvent.VK_Y to 'н',
+    KeyEvent.VK_Z to 'я',
+).flatMap { (key, russian) -> listOf(key to key, KeyEvent.getExtendedKeyCodeForChar(russian.code) to key) }.toMap()
+
+private class HtmlBrowserSession(
+    private val client: CefClient,
+    page: String,
+    onContentHeight: ((Int) -> Unit)?,
+    onReady: () -> Unit,
+    onFailure: () -> Unit,
+    private val markup: HtmlMarkupBrowser?,
+) {
+
+    private val payload = page.encodeToByteArray()
+    val surface = HtmlBrowserSurface(inline = onContentHeight != null)
+    val browser: CefBrowser
+
+    init {
+        try {
+            if (onContentHeight != null || markup != null) {
+                client.addDisplayHandler(object : CefDisplayHandlerAdapter() {
+                    override fun onConsoleMessage(
+                        browser: CefBrowser, level: LogSeverity, message: String, source: String, line: Int,
+                    ): Boolean {
+                        if (source != HtmlSandboxEntry) return false
+                        if (markup != null && message.startsWith(HtmlMarkupReportPrefix)) {
+                            EventQueue.invokeLater { markup.receive(message) }
+                            return true
+                        }
+                        if (onContentHeight == null) return false
+                        if (message == HtmlHeightProbeStarted) {
+                            surface.startMeasurement()
+                            return true
+                        }
+                        val height = htmlReportedHeight(source, message)
+                        if (height == null && message != HtmlHeightProbeEnded) return false
+                        surface.finishMeasurement(browser, height, onContentHeight)
+                        return true
+                    }
+                })
+            }
+            client.addRequestHandler(HtmlBrowserRequests(payload, onFailure))
+            client.addLifeSpanHandler(object : CefLifeSpanHandlerAdapter() {
+                override fun onAfterCreated(browser: CefBrowser) {
+                    browser.setWindowlessFrameRate(HtmlBrowserFrameRate)
+                }
+
+                override fun onBeforePopup(
+                    browser: CefBrowser, frame: CefFrame, targetUrl: String, targetFrameName: String,
+                ): Boolean = true
+            })
+            client.addLoadHandler(object : CefLoadHandlerAdapter() {
+                override fun onLoadEnd(browser: CefBrowser, frame: CefFrame, httpStatusCode: Int) {
+                    if (frame.isMain && frame.url == HtmlSandboxEntry) {
+                        EventQueue.invokeLater(if (httpStatusCode == 200) onReady else onFailure)
+                    }
+                }
+
+                override fun onLoadError(
+                    browser: CefBrowser, frame: CefFrame, errorCode: ErrorCode, errorText: String, failedUrl: String,
+                ) {
+                    if (frame.isMain && failedUrl == HtmlSandboxEntry) EventQueue.invokeLater(onFailure)
+                }
+            })
+            browser = JetBrainsDiagramBrowser.create(client, HtmlSandboxEntry, surface.handler(), surface)
+        } catch (failure: Throwable) {
+            client.dispose()
+            throw failure
+        }
+    }
+
+    fun close() {
+        surface.close()
+        browser.close(true)
+        client.dispose()
+    }
+}
+
+private const val HtmlBrowserFrameRate = 60
+private const val HtmlTrackpadPixelsPerWheelUnit = 24f
+
+private class HtmlBrowserRequests(
+    private val page: ByteArray,
+    private val onFailure: () -> Unit,
+) : CefRequestHandlerAdapter() {
+
+    override fun onBeforeBrowse(
+        browser: CefBrowser, frame: CefFrame, request: CefRequest, userGesture: Boolean, isRedirect: Boolean,
+    ): Boolean = isRedirect || request.url != if (frame.isMain) HtmlSandboxEntry else "about:srcdoc"
+
+    override fun getResourceRequestHandler(
+        browser: CefBrowser,
+        frame: CefFrame?,
+        request: CefRequest,
+        isNavigation: Boolean,
+        isDownload: Boolean,
+        requestInitiator: String,
+        disableDefaultHandling: BoolRef,
+    ): CefResourceRequestHandlerAdapter? {
+        if (!isDownload && (request.url.startsWith("data:") || request.url.startsWith("blob:"))) return null
+        disableDefaultHandling.set(true)
+        val document = request.url == HtmlSandboxEntry && request.method == "GET" && isNavigation && !isDownload
+        return object : CefResourceRequestHandlerAdapter() {
+            override fun getResourceHandler(browser: CefBrowser, frame: CefFrame?, request: CefRequest) =
+                HtmlBrowserResource(page.takeIf { document })
+        }
+    }
+
+    override fun onRenderProcessTerminated(
+        browser: CefBrowser, status: TerminationStatus, errorCode: Int, errorString: String,
+    ) {
+        EventQueue.invokeLater(onFailure)
+    }
+}
+
+private class HtmlBrowserResource(private val bytes: ByteArray?) : CefResourceHandlerAdapter() {
+
+    private var offset = 0
+
+    override fun processRequest(request: CefRequest, callback: CefCallback): Boolean {
+        callback.Continue()
+        return true
+    }
+
+    override fun getResponseHeaders(response: CefResponse, responseLength: IntRef, redirectUrl: StringRef) {
+        response.setStatus(if (bytes == null) 403 else 200)
+        response.setMimeType(if (bytes == null) "text/plain" else "text/html")
+        response.setHeaderByName("Content-Security-Policy", HtmlSandboxPolicy, true)
+        response.setHeaderByName("X-Content-Type-Options", "nosniff", true)
+        responseLength.set(bytes?.size ?: 0)
+    }
+
+    override fun readResponse(dataOut: ByteArray, bytesToRead: Int, bytesRead: IntRef, callback: CefCallback): Boolean {
+        val data = bytes ?: return false
+        val length = minOf(data.size - offset, bytesToRead)
+        data.copyInto(dataOut, endIndex = offset + length, startIndex = offset)
+        offset += length
+        bytesRead.set(length)
+        return length > 0
+    }
+}

@@ -1,6 +1,7 @@
 package io.github.aequicor.heartbeat.features.aistudio.data.datasource
 
 import dev.zacsweers.metro.Inject
+import io.github.aequicor.heartbeat.features.aistudio.MaxAttachmentHtmlPreviewBytes
 import io.github.aequicor.heartbeat.features.aistudio.attachmentImagePreviewLimit
 import io.github.aequicor.heartbeat.features.aistudio.data.dao.ChatHistoryDao
 import io.github.aequicor.heartbeat.features.aistudio.data.model.ChatEntryRecord
@@ -8,6 +9,7 @@ import io.github.aequicor.heartbeat.features.aistudio.data.model.ChatInterruptio
 import io.github.aequicor.heartbeat.features.aistudio.domain.datasource.ChatAttachmentDataSource
 import io.github.aequicor.heartbeat.features.aistudio.domain.datasource.ChatHistoryDataSource
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.isMarkdownAttachment
+import io.github.aequicor.heartbeat.features.aistudio.domain.model.isHtmlAttachment
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatAttachment
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatHistoryEntry
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatImage
@@ -33,7 +35,7 @@ internal class ChatHistoryDataSourceImpl(
             val record = dao.source(sessionId, displayId, revisionId) ?: return@accessStudioRepository null
             val entry = record.toDomain(keepAttachmentReference = true)
             val links = record.parts.mapNotNull { it.attachment }
-                .filter { it.transferMode == "resource_link" && it.uri != null }
+                .filter { it.transferMode == "resource_link" && it.uri != null && it.htmlVersion == null }
                 .associateBy { it.id }
             suspend fun hydrate(attachment: ChatAttachment): ChatAttachment {
                 val link = links[attachment.storageId]?.uri ?: return attachment
@@ -77,6 +79,7 @@ internal class ChatHistoryDataSourceImpl(
     override suspend fun catalogAttachment(sessionId: String, snapshotId: String): SentMessageAttachment? =
         accessStudioRepository {
             dao.catalogAttachment(sessionId, snapshotId)?.let { (header, snapshot) ->
+                if (header.htmlVersion != null) return@let null
                 val file = header.toDomain()
                 val attachment = snapshot.toDomain(file.id)
                 if (snapshot.uri != "markdown-copy:${file.id}") return@let attachment
@@ -109,6 +112,10 @@ internal class ChatHistoryDataSourceImpl(
             } else file
         }
         val uri = checkNotNull(snapshot.uri)
+        if (file.htmlVersion?.evicted == true) return@accessStudioRepository file
+        if (file.htmlVersion != null) {
+            return@accessStudioRepository readLinkedAttachment(file, files.reference(checkNotNull(file.source).location))
+        }
         val reference = if (uri == "edited-image:${file.id}" || uri == "diagram-copy:${file.id}" || uri == "markdown-copy:${file.id}") {
             files.reference(checkNotNull(file.source).location)
         } else uri
@@ -117,7 +124,11 @@ internal class ChatHistoryDataSourceImpl(
 
     @Throwable(StudioRepositoryException::class, CancellationException::class)
     private suspend fun readLinkedAttachment(file: ChatAttachment, uri: String): ChatAttachment = try {
-        val limit = if (ChatImage.forMimeType(file.mimeType) != null) attachmentImagePreviewLimit(file.kind) else ChatImage.MaxBytes
+        val limit = when {
+            ChatImage.forMimeType(file.mimeType) != null -> attachmentImagePreviewLimit(file.kind)
+            isHtmlAttachment(file.name, file.mimeType) -> MaxAttachmentHtmlPreviewBytes
+            else -> ChatImage.MaxBytes
+        }
         val bytes = files.read(uri, limit).second
         check(bytes.size <= limit)
         val format = ChatImage.identify(bytes)

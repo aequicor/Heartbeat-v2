@@ -62,6 +62,7 @@ import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudio
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.Reply
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ReplyFailure
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ReplyStatus
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ReplyBlock
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ReplyDocument
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ReplyHistoryContent
 import kotlinx.coroutines.Dispatchers
@@ -108,7 +109,10 @@ internal fun AuroraReplyAnswer(
     // Use the placed archive body as the starting size for subsequent resize animations.
     val opening = archiveReveal?.takeUnless { it.isPlaced }
     // finalResize animates (in sync with the work collapse) instead of snapping the answer height.
-    val immediate = opening != null || liveText != null || keepStartDuringResize
+    // An interactive HTML card already presents its new size with the matching browser frame.
+    // Animating the reply separately would leave a gap below a shrinking card.
+    val interactiveResize = reply.status == ReplyStatus.Completed && !finalResize && reply.artifacts.any(File::isHtml)
+    val immediate = opening != null || liveText != null || keepStartDuringResize || interactiveResize
     val size = when {
         anchoredHeight != null -> auroraMeasuredHeightMotion(
             anchoredHeight,
@@ -311,6 +315,10 @@ private fun AuroraReplyBlocks(
         }
     }
     val result = reply.result
+    val htmlFiles = reply.artifacts.filter(File::isHtml)
+    val regularFiles = reply.artifacts.filterNot(File::isHtml)
+    val htmlPositions = remember(frame.document, htmlFiles) { htmlPositions(frame.document, htmlFiles) }
+    val placedHtml = htmlPositions.values.flatten().mapTo(mutableSetOf(), File::openId)
     val attachmentTail = reply.status == ReplyStatus.Completed && !streaming && reply.text.isEmpty()
     if (result != null) {
         val open = { onAction(AiStudioAction.OpenResult(reply.id)) }
@@ -331,14 +339,14 @@ private fun AuroraReplyBlocks(
         }
     }
     if (touch) {
-        AuroraArtifactRows(reply.artifacts, reply.id, touch = true, onAction, width)
+        AuroraArtifactRows(regularFiles, reply.id, touch = true, onAction, width)
     } else {
-        reply.artifacts.forEachIndexed { index, file ->
+        regularFiles.forEachIndexed { index, file ->
             key(file.openId) {
                 AuroraMessageAttachment(
                     file, onAction, { onAction(AiStudioAction.OpenArtifact(reply.id, file.id)) },
                     Modifier.trackReplyArrivalBlock().auroraFadeInOnEntry(true),
-                    measureTimestampTail = attachmentTail && index == reply.artifacts.lastIndex,
+                    measureTimestampTail = attachmentTail && index == regularFiles.lastIndex && htmlFiles.isEmpty(),
                 )
             }
         }
@@ -347,12 +355,43 @@ private fun AuroraReplyBlocks(
         AuroraPreparingReply(width, preparingHeight)
     } else if (frame.text.isNotEmpty()) {
         AuroraReferenceRegion(AuroraReferenceSelection(reply.id, Kind.FinalResult), frame.text, selection) {
+            val embeds: Map<Int, @Composable () -> Unit> = htmlPositions.mapValues { (_, files) ->
+                {
+                    for (file in files) key(file.openId) {
+                        AuroraInlineHtml(file, reply.id, touch, reply.status == ReplyStatus.Working, onAction)
+                    }
+                }
+            }
             AuroraAnswerDocument(
-                frame, touch, selection, onTextLayout, width, preparingHeight, archiveReveal,
+                frame, touch, selection, onTextLayout, width, preparingHeight, archiveReveal, embeds,
             )
         }
     }
+    for (file in htmlFiles) if (file.openId !in placedHtml) key(file.openId) {
+        AuroraInlineHtml(file, reply.id, touch, frame.preparing || reply.status == ReplyStatus.Working, onAction)
+    }
 }
+
+private fun htmlPositions(document: ReplyDocument?, files: List<File>): Map<Int, List<File>> {
+    if (document?.plainText != null || files.isEmpty()) return emptyMap()
+    val matched = mutableSetOf<String>()
+    return buildMap {
+        for (block in document?.blocks.orEmpty().filterIsInstance<ReplyBlock.Paragraph>()) {
+            val embeds = block.lines.flatten().mapNotNull { span ->
+                val target = span.linkTarget?.let(::htmlLinkPath) ?: return@mapNotNull null
+                files.singleOrNull { file ->
+                    val source = file.htmlSourceUri?.let(::htmlLinkPath) ?: return@singleOrNull false
+                    source == target || !target.startsWith('/') && source.endsWith("/$target")
+                }?.takeIf { matched.add(it.openId) }
+            }
+            if (embeds.isNotEmpty()) put(block.id, embeds)
+        }
+    }
+}
+
+private fun htmlLinkPath(uri: String): String = uri.removePrefix("file://").removePrefix("./")
+    .replace("%20", " ", ignoreCase = true).replace('\\', '/')
+
 
 @Composable
 internal fun AuroraArtifactRows(
@@ -534,6 +573,7 @@ private fun AuroraAnswerDocument(
     onTextLayout: (TextLayoutResult) -> Unit, modifier: Modifier = Modifier,
     preparingHeight: Dp = Dp.Hairline,
     archiveReveal: ArchiveReveal? = null,
+    htmlEmbeds: Map<Int, @Composable () -> Unit> = mapOf(),
 ) {
     val document = frame.document
     val text = frame.text
@@ -550,7 +590,7 @@ private fun AuroraAnswerDocument(
         AuroraRichDocument(
             document, touch, selection, modifier, onTextLayout,
             streaming = frame.streaming, preparingHeight = preparingHeight, prepared = frame.prepared,
-            archiveReveal = archiveReveal,
+            archiveReveal = archiveReveal, htmlEmbeds = htmlEmbeds,
         )
     }
 }

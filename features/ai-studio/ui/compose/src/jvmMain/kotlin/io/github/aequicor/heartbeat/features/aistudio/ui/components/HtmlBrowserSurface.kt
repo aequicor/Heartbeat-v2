@@ -1,0 +1,318 @@
+package io.github.aequicor.heartbeat.features.aistudio.ui.components
+
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.toComposeImageBitmap
+import androidx.compose.ui.unit.IntSize
+import org.cef.browser.CefBrowser
+import org.cef.handler.CefScreenInfo
+import org.jetbrains.skia.ColorAlphaType
+import org.jetbrains.skia.ColorType
+import org.jetbrains.skia.Image
+import org.jetbrains.skia.ImageInfo
+import java.awt.Canvas
+import java.awt.EventQueue
+import java.awt.Point
+import java.awt.Rectangle
+import java.awt.event.KeyEvent
+import java.awt.event.MouseEvent
+import java.awt.event.MouseWheelEvent
+import java.lang.reflect.Method
+import java.lang.reflect.Proxy
+import java.nio.ByteBuffer
+import java.util.concurrent.TimeUnit
+import javax.swing.Timer
+import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlin.math.sign
+
+internal class HtmlBrowserSurface(private val inline: Boolean) : Canvas() {
+
+    @Volatile
+    private var viewport = Rectangle(0, 0, 1, 1)
+
+    @Volatile
+    private var scale = 1.0
+
+    @Volatile
+    private var measuringHeight = false
+
+    @Volatile
+    private var measurement = 0L
+
+    @Volatile
+    private var inputFrameHold: Timer? = null
+
+    @Volatile
+    private var measurementInput: Timer? = null
+
+    @Volatile
+    private var pendingHeight: PendingHeight? = null
+
+    @Volatile
+    private var contentEdgeDeadline = 0L
+
+    private var edgeFallback: Timer? = null
+    private var displayedContentEdge = false
+
+    private val page = mutableStateOf<ImageBitmap?>(null)
+    private val popup = mutableStateOf<ImageBitmap?>(null)
+    private val popupBounds = mutableStateOf(Rectangle())
+
+    val pageFrame get() = page.value
+    val popupFrame get() = popup.value
+    val popupPosition get() = popupBounds.value.location
+
+    fun startMeasurement() {
+        measuringHeight = true
+        measurementInput = inputFrameHold
+        measurement++
+    }
+
+    fun finishMeasurement(browser: CefBrowser, height: Int?, applyHeight: (Int) -> Unit) {
+        val completedMeasurement = measurement
+        val handledInput = measurementInput
+        EventQueue.invokeLater {
+            if (completedMeasurement != measurement) return@invokeLater
+            if (height != null) {
+                val maxHeight = (MaxSurfacePixels / (viewport.width * scale * scale)).toInt() - 2
+                val fitted = height.coerceAtMost(maxHeight.coerceIn(1, MaxInlineHtmlHeight))
+                val displayedHeight = page.value?.height ?: 0
+                val growing = displayedHeight > 0 && fitted * scale > displayedHeight + FrameSizeTolerance
+                val waitForEdge = displayedContentEdge || growing
+                if (fitted != viewport.height || pendingHeight != null || waitForEdge) {
+                    pendingHeight = PendingHeight(fitted, applyHeight)
+                    if (waitForEdge) waitForContentEdge(browser)
+                    resizeViewport(browser, viewport.width, fitted, scale)
+                } else {
+                    applyHeight(fitted)
+                }
+            }
+            if (inputFrameHold === handledInput) clearInputFrameHold()
+            measuringHeight = false
+            invalidateFrame.invoke(browser)
+        }
+    }
+
+    private fun waitForContentEdge(browser: CefBrowser) {
+        contentEdgeDeadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(ContentEdgeTimeoutMillis.toLong())
+        edgeFallback?.stop()
+        edgeFallback = Timer(ContentEdgeTimeoutMillis) {
+            contentEdgeDeadline = 0L
+            invalidateFrame.invoke(browser)
+        }.apply {
+            isRepeats = false
+            start()
+        }
+    }
+
+    private fun holdFramesForInput(browser: CefBrowser) {
+        if (!inline) return
+        // HTMLElement actions can paint at the previous viewport height before their resize report
+        // reaches the wrapper. Keep the previous raster until the probe takes over or input settles.
+        clearInputFrameHold()
+        val timeout = Timer(InputFrameHoldMillis) { event ->
+            if (event.source === inputFrameHold) {
+                clearInputFrameHold()
+                if (!measuringHeight) invalidateFrame.invoke(browser)
+            }
+        }
+        timeout.isRepeats = false
+        inputFrameHold = timeout
+        timeout.start()
+    }
+
+    private fun clearInputFrameHold() {
+        inputFrameHold?.stop()
+        inputFrameHold = null
+    }
+
+    fun close() {
+        clearInputFrameHold()
+        edgeFallback?.stop()
+    }
+
+    fun resize(browser: CefBrowser, size: IntSize, density: Float) {
+        val width = (size.width / density).roundToInt().coerceAtLeast(1)
+        val height = pendingHeight?.height ?: (size.height / density).roundToInt().coerceAtLeast(1)
+        resizeViewport(browser, width, height, density.toDouble())
+    }
+
+    private fun resizeViewport(browser: CefBrowser, width: Int, height: Int, density: Double) {
+        val bounds = Rectangle(0, 0, width, height)
+        if (viewport == bounds && scale == density) return
+        viewport = bounds
+        scale = density
+        setSize(bounds.width, bounds.height)
+        resize.invoke(browser, bounds.width, bounds.height)
+    }
+
+    fun forwardMouse(browser: CefBrowser, event: MouseEvent, position: Offset, density: Float) {
+        val x = (position.x / density).roundToInt()
+        val y = (position.y / density).roundToInt()
+        if (event is MouseWheelEvent) {
+            // JCEF sends integer wheel units to the out-of-process browser.
+            val rotation = event.wheelRotation.takeUnless { it == 0 } ?: event.preciseWheelRotation.sign.toInt()
+            wheel.invoke(browser, MouseWheelEvent(
+                this, event.id, event.`when`, event.modifiersEx, x, y, event.xOnScreen, event.yOnScreen,
+                event.clickCount, event.isPopupTrigger, event.scrollType, event.scrollAmount,
+                rotation, event.preciseWheelRotation,
+            ))
+        } else {
+            if (event.id == MouseEvent.MOUSE_RELEASED && event.button == MouseEvent.BUTTON1) {
+                holdFramesForInput(browser)
+            }
+            mouse.invoke(browser, MouseEvent(
+                this, event.id, event.`when`, event.modifiersEx, x, y, event.xOnScreen, event.yOnScreen,
+                event.clickCount, event.isPopupTrigger, event.button,
+            ))
+        }
+    }
+
+    fun forwardKey(browser: CefBrowser, eventId: Int, modifiers: Int, code: Int, character: Char) {
+        key.invoke(browser, KeyEvent(this, eventId, System.currentTimeMillis(), modifiers, code, character))
+    }
+
+    fun scroll(browser: CefBrowser, position: Offset, density: Float, delta: Double) {
+        val x = (position.x / density).roundToInt()
+        val y = (position.y / density).roundToInt()
+        val rotation = delta.roundToInt().takeUnless { it == 0 } ?: delta.sign.toInt()
+        wheel.invoke(browser, MouseWheelEvent(
+            this, MouseEvent.MOUSE_WHEEL, System.currentTimeMillis(), 0, x, y, x, y,
+            0, false, MouseWheelEvent.WHEEL_UNIT_SCROLL, 1, rotation, delta,
+        ))
+    }
+
+    fun handler(): Any {
+        val type = Class.forName("org.cef.handler.CefNativeRenderHandler")
+        return Proxy.newProxyInstance(type.classLoader, arrayOf(type)) { proxy, method, args ->
+            when (method.name) {
+                "getViewRect" -> viewport
+                "getScreenPoint" -> args[1] as Point
+                "getDeviceScaleFactor" -> scale
+                "getScreenInfo" -> {
+                    (args[1] as CefScreenInfo).Set(scale, ScreenDepth, ChannelDepth, false, viewport, viewport)
+                    true
+                }
+                "onPopupShow" -> if (args[1] == false) {
+                    popup.value = null
+                } else Unit
+                "onPopupSize" -> { popupBounds.value = args[1] as Rectangle }
+                "onPaintWithSharedMem" -> renderShared(args)
+                "onPaint" -> render(args[1] as Boolean, args[3] as ByteBuffer, args[4] as Int, args[5] as Int)
+                "onCursorChange", "startDragging" -> false
+                "equals" -> proxy === args[0]
+                "hashCode" -> System.identityHashCode(proxy)
+                "toString" -> "Aurora HTML render handler"
+                else -> null
+            }
+        }
+    }
+
+    private fun renderShared(args: Array<out Any>) {
+        val isPopup = args[1] as Boolean
+        val width = args[5] as Int
+        val height = args[6] as Int
+        if ((!isPopup && framesHeld()) || !validFrame(width, height)) return
+        val memory = sharedLookup.invoke(sharedCache, args[3] as String, args[4] as Long)
+        sharedLock.invoke(memory)
+        try {
+            val pixels = sharedWrap.invoke(memory, width * height * Int.SIZE_BYTES) as ByteBuffer
+            render(isPopup, pixels, width, height)
+        } finally {
+            sharedUnlock.invoke(memory)
+        }
+    }
+
+    private fun render(isPopup: Boolean, pixels: ByteBuffer, width: Int, height: Int) {
+        if ((!isPopup && framesHeld()) || !validFrame(width, height)) return
+        val frameMeasurement = measurement
+        val stride = width * Int.SIZE_BYTES
+        val hasContentEdge = if (!isPopup && inline) {
+            if (!matchesViewport(width, height) || hasStamp(pixels, width, 0, HtmlProbePixels)) return
+            // A height probe can invalidate the lower tiles even when the final height stays the same.
+            val complete = hasStamp(pixels, width, (height - 1) * stride, HtmlContentEdgePixels)
+            if (!complete && waitingForContentEdge()) return
+            complete
+        } else false
+        val bytes = ByteArray(stride * height)
+        pixels.duplicate().get(bytes)
+        val info = ImageInfo(width, height, ColorType.BGRA_8888, ColorAlphaType.PREMUL)
+        val frame = Image.makeRaster(info, bytes, stride).use { it.toComposeImageBitmap() }
+        if (isPopup) {
+            popup.value = frame
+            return
+        }
+        if (!inline) {
+            page.value = frame
+            return
+        }
+        EventQueue.invokeLater {
+            if (frameMeasurement != measurement || framesHeld() || !matchesViewport(width, height)) return@invokeLater
+            val pending = pendingHeight
+            if (!hasContentEdge && waitingForContentEdge()) return@invokeLater
+            displayedContentEdge = displayedContentEdge || hasContentEdge
+            if (pending == null) {
+                page.value = frame
+            } else {
+                pendingHeight = null
+                Snapshot.withMutableSnapshot {
+                    page.value = frame
+                    pending.apply(pending.height)
+                }
+            }
+        }
+    }
+
+    private fun framesHeld(): Boolean = measuringHeight || inputFrameHold != null
+
+    // A late paint from the probe may follow the frame that already committed its height.
+    private fun waitingForContentEdge(): Boolean = contentEdgeDeadline != 0L && System.nanoTime() < contentEdgeDeadline
+
+    private fun matchesViewport(width: Int, height: Int): Boolean =
+        abs(width - viewport.width * scale) < FrameSizeTolerance &&
+            abs(height - viewport.height * scale) < FrameSizeTolerance
+
+    private fun hasStamp(pixels: ByteBuffer, width: Int, row: Int, colors: List<Int>): Boolean {
+        if (width < (colors.size * scale).roundToInt().coerceAtLeast(colors.size)) return false
+        return colors.withIndex().all { (index, rgb) ->
+            val offset = row + ((index + 0.5) * scale).toInt() * Int.SIZE_BYTES
+            val blue = pixels[offset].toInt() and 0xff
+            val green = pixels[offset + 1].toInt() and 0xff
+            val red = pixels[offset + 2].toInt() and 0xff
+            ((red shl 16) or (green shl 8) or blue) == rgb
+        }
+    }
+
+    private fun validFrame(width: Int, height: Int): Boolean =
+        width > 0 && height > 0 && width.toLong() * height <= MaxSurfacePixels
+
+    private class PendingHeight(val height: Int, val apply: (Int) -> Unit)
+
+    private companion object {
+        const val MaxSurfacePixels = 16_777_216L
+        const val FrameSizeTolerance = 2.0
+        const val InputFrameHoldMillis = 90
+        const val ContentEdgeTimeoutMillis = 400
+        const val ScreenDepth = 24
+        const val ChannelDepth = 8
+
+        val resize: Method by lazy { CefBrowser::class.java.getMethod("wasResized", Int::class.java, Int::class.java) }
+        val invalidateFrame: Method by lazy { CefBrowser::class.java.getMethod("invalidate") }
+        val mouse: Method by lazy { CefBrowser::class.java.getMethod("sendMouseEvent", MouseEvent::class.java) }
+        val wheel: Method by lazy { CefBrowser::class.java.getMethod("sendMouseWheelEvent", MouseWheelEvent::class.java) }
+        val key: Method by lazy { CefBrowser::class.java.getMethod("sendKeyEvent", KeyEvent::class.java) }
+        val sharedType: Class<*> by lazy { Class.forName("com.jetbrains.cef.SharedMemory") }
+        val sharedCacheType: Class<*> by lazy { Class.forName("com.jetbrains.cef.SharedMemoryCache") }
+        val sharedCache: Any by lazy {
+            sharedType.getMethod("loadDynamicLib").invoke(null)
+            sharedCacheType.getConstructor().newInstance()
+        }
+        val sharedLookup: Method by lazy { sharedCacheType.getMethod("get", String::class.java, Long::class.java) }
+        val sharedLock: Method by lazy { sharedType.getMethod("lock") }
+        val sharedUnlock: Method by lazy { sharedType.getMethod("unlock") }
+        val sharedWrap: Method by lazy { sharedType.getMethod("wrap", Int::class.java) }
+    }
+}

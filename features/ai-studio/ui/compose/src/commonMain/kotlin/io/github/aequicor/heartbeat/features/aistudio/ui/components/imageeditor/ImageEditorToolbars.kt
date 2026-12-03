@@ -251,7 +251,7 @@ internal fun ImageEditorFooter(
 }
 
 @Composable
-private fun ImageEditorColorSelect(
+internal fun ImageEditorColorSelect(
     title: String, color: ImageEditorColor?, onChange: (ImageEditorColor?) -> Unit, nullable: Boolean = false,
 ) {
     ImageEditorSelect(title, color, (if (nullable) listOf(null) else emptyList()) + ImageEditorColor.entries,
@@ -378,7 +378,7 @@ internal fun ImageEditorPrimary(
 }
 
 @Composable
-private fun ImageEditorIconButton(
+internal fun ImageEditorIconButton(
     label: String, icon: DrawableResource, onClick: () -> Unit, enabled: Boolean = true, active: Boolean = false,
 ) {
     HbTooltip(label) {

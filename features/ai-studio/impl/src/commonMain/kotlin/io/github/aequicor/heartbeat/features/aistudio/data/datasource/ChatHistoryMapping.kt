@@ -203,6 +203,8 @@ internal fun ChatEntryRecord.Attachment.toDomain(keepReference: Boolean = false)
             AttachmentFile(fileId, name, it, meta.string("description"),
                 mediaType, meta["sourceSizeBytes"]?.jsonPrimitive?.longOrNull)
         },
+        htmlVersion = htmlVersion,
+        htmlSourceUri = meta.string("htmlSourceUri"),
         transferMode = if (transferMode == "resource_link") {
             AttachmentTransferMode.ResourceLink
         } else AttachmentTransferMode.Resource,

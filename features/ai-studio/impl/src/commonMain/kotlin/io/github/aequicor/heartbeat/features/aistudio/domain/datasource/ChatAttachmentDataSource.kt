@@ -29,6 +29,9 @@ internal interface ChatAttachmentDataSource {
     @Throwable(Exception::class, CancellationException::class)
     suspend fun read(reference: String, maxBytes: Int): Pair<String, ByteArray>
 
+    @Throwable(CancellationException::class)
+    suspend fun workspaceHtmlSource(reference: String, workingDirectory: String): String? = null
+
     @Throwable(DiagramSourceSaveException::class, CancellationException::class)
     suspend fun replaceDiagramSource(
         location: AttachmentLocation,

@@ -52,6 +52,11 @@ object HbAuroraLayout {
     val FileRow = 72.dp
     val FileIssueRow = 56.dp
     val ComposerMaxText = 160.dp
+    val HtmlInlineDesktopHeight = 318.dp
+    val HtmlInlineTouchHeight = 242.dp
+    val HtmlDesktopToolbarHeight = 44.dp
+    val HtmlTouchToolbarHeight = 49.dp
+    val HtmlViewerDesktopInset = 28.dp
     val DraftAttachmentHeight = 58.dp
     val DraftAttachmentImageWidth = 176.dp
     val DraftAttachmentFileWidth = 174.dp

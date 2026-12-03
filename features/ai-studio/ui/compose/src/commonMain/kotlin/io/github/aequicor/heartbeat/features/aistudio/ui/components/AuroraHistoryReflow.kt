@@ -11,6 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -42,6 +43,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
+internal val LocalAuroraHistoryReflow = compositionLocalOf<AuroraHistoryReflow?> { null }
+
 /** Anchors the activated row while a work disclosure changes the size of its reply. */
 internal class AuroraHistoryReflow(
     private val list: LazyListState,
@@ -54,6 +57,7 @@ internal class AuroraHistoryReflow(
     private var reservedTail by mutableFloatStateOf(0f)
     private var anchored: AnchoredResize? = null
     private val preCompensated = mutableSetOf<String>()
+    private val htmlCompensated = mutableSetOf<String>()
     private var openingAnchor = restoredAnchor?.takeIf { it.offset > 0 && it.messageId != null }
     private var incomingAnswerPlaced by mutableStateOf(false)
     private val shortHistoryClearances = mutableStateMapOf<String, State<Int>>()
@@ -157,6 +161,27 @@ internal class AuroraHistoryReflow(
         if (preCompensated.remove(id)) return
         tail.resized(id, delta, before, scope, selected)
     }
+
+    fun beforeHtmlResize(id: String, delta: Int) {
+        if (delta == 0 || list.isScrollInProgress || anchored != null) return
+        val first = list.firstVisibleItemIndex
+        val layout = list.layoutInfo
+        val reply = layout.visibleItemsInfo.firstOrNull { it.key == id } ?: return
+        if (reply.index < first || !list.canScrollBackward && !list.canScrollForward) return
+
+        val toTail = layout.visibleItemsInfo.firstOrNull { it.index == 0 }?.let { (-it.offset).coerceAtLeast(0) }
+        val tailChange = when {
+            delta > 0 -> -minOf(reservedTail.roundToInt(), delta)
+            toTail != null -> (-delta - toTail).coerceAtLeast(0)
+            else -> 0
+        }
+        tail.releaseReplyStart(id)
+        htmlCompensated += id
+        reservedTail += tailChange
+        list.requestScrollToItem(first, list.firstVisibleItemScrollOffset + delta + tailChange)
+    }
+
+    fun consumeHtmlResize(id: String): Boolean = htmlCompensated.remove(id)
 
     /**
      * Compensates streaming work growth from the animator frame, before the list measures, so the

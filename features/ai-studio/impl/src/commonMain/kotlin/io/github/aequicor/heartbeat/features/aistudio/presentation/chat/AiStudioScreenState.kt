@@ -8,6 +8,7 @@ import io.github.aequicor.heartbeat.features.aistudio.domain.model.ImageMark
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ImageMarkDescription
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.Project
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ProjectId
+import io.github.aequicor.heartbeat.features.aistudio.domain.model.isHtmlAttachment
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.isMarkdownAttachment
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -37,6 +38,7 @@ public data class AiStudioScreenState(
     val restoreIndex: Int = 0,
     val fileGroups: List<FileGroup> = listOf(),
     val attachmentLoadFailures: Set<String> = emptySet(),
+    val htmlPreviews: Map<String, HtmlPreviewState> = mapOf(),
     val removedAttachmentLinks: Set<String> = emptySet(),
     val promptReferences: PromptReferences? = null,
     val fileChoices: List<File> = listOf(),
@@ -682,6 +684,13 @@ public data class AiStudioScreenState(
         Failed("Ошибка"),
     }
 
+    public sealed interface HtmlPreviewState {
+        public data object Loading : HtmlPreviewState
+        public data class Ready(val source: String, val number: Long?) : HtmlPreviewState
+        public data object Evicted : HtmlPreviewState
+        public data object Failed : HtmlPreviewState
+    }
+
     @Serializable
     public data class File(
         val id: String,
@@ -701,6 +710,10 @@ public data class AiStudioScreenState(
         val deferredReading: Boolean = false,
         @Transient internal val catalogUri: String? = null,
         @Transient internal val catalogSnapshotId: String? = null,
+        val htmlArtifactId: String? = null,
+        val htmlVersion: Long? = null,
+        val htmlVersionEvicted: Boolean = false,
+        val htmlSourceUri: String? = null,
     ) {
         public val openId: String get() = storedAttachmentId ?: id
 
@@ -737,6 +750,9 @@ public data class AiStudioScreenState(
         public val isPatch: Boolean get() = kind == "Патч" || mimeType == "text/x-diff" || mimeType == "text/x-patch"
         private val isTextFile: Boolean get() = !base64Encoded || mimeType?.startsWith("text/") == true || isPatch
         public val canPreview: Boolean get() = image != null || isTextFile
+        public val isHtml: Boolean
+            get() = image == null && isHtmlAttachment(name, mimeType)
+
         public val isMarkdown: Boolean get() = isTextFile && image == null && isMarkdownAttachment(name, kind)
 
         public fun previewText(): String? {
@@ -820,6 +836,7 @@ public data class AiStudioScreenState(
         val managedCopyPath: String? = null,
         val canRemove: Boolean = false,
         val usesSavedContent: Boolean = false,
+        val htmlVersions: List<FileRow> = emptyList(),
     ) {
         val accessibilityLabel: String = listOfNotNull(name, size, date).joinToString(", ")
     }

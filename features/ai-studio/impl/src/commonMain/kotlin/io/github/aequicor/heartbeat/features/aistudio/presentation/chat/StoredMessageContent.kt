@@ -14,6 +14,9 @@ internal suspend fun File.withContent(storage: StudioWorkspaceStorage?): File {
     return copy(
         content = opened.content, mimeType = opened.mimeType ?: mimeType,
         base64Encoded = opened.base64Encoded, image = opened.image,
+        htmlArtifactId = opened.htmlArtifactId ?: htmlArtifactId,
+        htmlVersion = opened.htmlVersion ?: htmlVersion,
+        htmlVersionEvicted = opened.htmlVersionEvicted,
     )
 }
 

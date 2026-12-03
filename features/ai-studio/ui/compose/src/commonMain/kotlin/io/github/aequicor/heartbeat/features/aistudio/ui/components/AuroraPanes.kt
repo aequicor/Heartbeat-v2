@@ -247,6 +247,10 @@ private fun AuroraFileList(
                 )
             }
             items(group.files, key = { "file:${it.id}" }) { file ->
+                if (file.htmlVersions.isNotEmpty()) {
+                    AuroraFileListRow(file, touch, { onAction(AiStudioAction.OpenFile(file.id)) })
+                    return@items
+                }
                 val issue = attachmentFileIssue(
                     file.originalUri.takeUnless { file.usesSavedContent },
                     file.managedCopyPath.takeUnless { file.usesSavedContent },

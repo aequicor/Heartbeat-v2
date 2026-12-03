@@ -1,6 +1,7 @@
 package io.github.aequicor.heartbeat.features.aistudio.presentation.chat
 
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.AttachmentTransferMode
+import io.github.aequicor.heartbeat.features.aistudio.domain.model.isHtmlAttachment
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatAttachment
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatHistoryEntry
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatMessageBody
@@ -64,6 +65,9 @@ internal fun ChatHistoryEntry.snapshot(
         } else emptyList()
         Kind.FinalResult, Kind.ToolCall, Kind.ToolResult -> files.takeIf { range == null }.orEmpty()
         else -> emptyList()
+    }.filterNot { file ->
+        reply != null && (file.htmlVersion != null ||
+            isHtmlAttachment(file.name, file.mimeType))
     }.distinctBy { it.storageId ?: it.id }.map { file ->
         file.snapshot(user?.sentAttachments?.firstOrNull { it.metadata.fileId == file.id })
     }

@@ -24,9 +24,11 @@ internal class ManagedAttachmentFiles(private val root: Path, private val fileSy
         sourceName: String,
         mimeType: String?,
         originalUri: String?,
+        namePrefix: String = "",
         openSource: () -> Source,
     ): AttachmentFile {
         require(target.projectId.matches(StorageKey) && target.scopeId.matches(StorageKey))
+        require(namePrefix.isEmpty() || namePrefix == HtmlDirectoryPrefix)
         val project = root / target.projectId
         val parent = when {
             target.projectId != ProjectId.Ungrouped.value.toString() -> project / "files"
@@ -35,7 +37,7 @@ internal class ManagedAttachmentFiles(private val root: Path, private val fileSy
         }
         fileSystem.createDirectories(parent)
         val id = Uuid.random().toString()
-        val directory = if (target.generatedImage) reserveClipboardImage(parent) else (parent / id).also {
+        val directory = if (target.generatedImage) reserveClipboardImage(parent) else (parent / "$namePrefix$id").also {
             fileSystem.createDirectory(it, mustCreate = true)
         }
         val name = if (target.generatedImage) "${directory.name}.png" else sourceName
@@ -139,6 +141,20 @@ internal class ManagedAttachmentFiles(private val root: Path, private val fileSy
         return root / relative
     }
 
+    fun discardUntrackedHtml(scopeId: String, indexed: Set<String>) {
+        require(scopeId.matches(StorageKey))
+        val directory = root / ProjectId.Ungrouped.value.toString() / "sessions" / scopeId
+        for (folder in fileSystem.listOrNull(directory).orEmpty()) {
+            if (!folder.name.matches(HtmlDirectoryName) || !fileSystem.metadata(folder).isDirectory) continue
+            if (fileSystem.canonicalize(folder) != fileSystem.canonicalize(root) / folder.relativeTo(root)) continue
+            val files = fileSystem.list(folder)
+            if (files.any { it.relativeTo(root).toString() in indexed }) continue
+            if (files.any { it.name != ".partial" && !it.name.matches(HtmlStoredFileName) }) continue
+            files.forEach { fileSystem.delete(it) }
+            fileSystem.delete(folder)
+        }
+    }
+
     private fun reserveClipboardImage(parent: Path): Path {
         val used = fileSystem.list(parent).mapNotNull { it.name.removePrefix("clipboard-").toLongOrNull() }
         var index = (used.maxOrNull() ?: 0L) + 1L
@@ -157,3 +173,7 @@ internal class ManagedAttachmentFiles(private val root: Path, private val fileSy
 
 private val StorageKey = Regex("[A-Za-z0-9-]+")
 private val FileExtension = Regex("[A-Za-z0-9]{1,16}")
+
+internal const val HtmlDirectoryPrefix = "html-"
+private val HtmlDirectoryName = Regex("html-[0-9a-f-]{36}")
+private val HtmlStoredFileName = Regex("attachment(?:\\.[A-Za-z0-9]{1,16})?")

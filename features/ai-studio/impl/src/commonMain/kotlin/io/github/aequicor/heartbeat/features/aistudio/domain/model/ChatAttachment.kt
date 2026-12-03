@@ -8,6 +8,9 @@ internal data class ChatAttachment(
     val base64Encoded: Boolean = false,
     val source: AttachmentFile? = null,
     val transferMode: AttachmentTransferMode = AttachmentTransferMode.Resource,
+    val htmlVersion: HtmlAttachmentVersion? = null,
+    val htmlSourceUri: String? = null,
+    val htmlBaseContentHash: String? = null,
 ) {
 
     data class Date(val year: Int, val month: Int, val day: Int, val time: String)

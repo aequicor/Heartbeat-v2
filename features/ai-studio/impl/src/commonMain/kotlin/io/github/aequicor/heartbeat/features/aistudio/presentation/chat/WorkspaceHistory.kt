@@ -2,6 +2,7 @@ package io.github.aequicor.heartbeat.features.aistudio.presentation.chat
 
 import io.github.aequicor.heartbeat.features.aistudio.domain.interactor.ChatHistoryInteractor
 import io.github.aequicor.heartbeat.features.aistudio.domain.exception.StudioRepositoryException
+import io.github.aequicor.heartbeat.features.aistudio.domain.model.HtmlAttachmentMimeType
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatAttachment
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatHistoryEntry
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.AttachmentLocation
@@ -91,6 +92,10 @@ internal fun ChatAttachment.display() = File(id, name, kind, content,
     sourceSizeBytes = source?.sizeBytes,
     description = source?.description,
     deferredReading = transferMode == AttachmentTransferMode.ResourceLink,
+    htmlArtifactId = htmlVersion?.artifactId,
+    htmlVersion = htmlVersion?.number,
+    htmlVersionEvicted = htmlVersion?.evicted == true,
+    htmlSourceUri = htmlSourceUri ?: source?.location?.originalUri?.takeIf { mimeType == HtmlAttachmentMimeType },
 )
 
 internal fun ChatHistoryEntry.Message.display(): Message = when (this) {

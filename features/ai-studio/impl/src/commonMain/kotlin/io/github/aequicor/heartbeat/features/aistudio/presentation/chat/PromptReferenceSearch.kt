@@ -72,6 +72,7 @@ internal class PromptReferenceSearch(
             }
         }.orEmpty()
         return files.asSequence()
+            .filter { it.htmlArtifactId == null }
             .filter { it.name.contains(lookup.query, ignoreCase = true) }
             .sortedByDescending { it.name.startsWith(lookup.query, ignoreCase = true) }
             .mapNotNull { file ->

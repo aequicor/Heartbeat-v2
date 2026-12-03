@@ -91,6 +91,19 @@ internal class ChatAttachmentDataSourceImpl(
         )
     }
 
+    @Throwable(CancellationException::class)
+    override suspend fun workspaceHtmlSource(reference: String, workingDirectory: String): String? = withContext(ioDispatcher) {
+        try {
+            val root = pathOf(workingDirectory).toRealPath()
+            val file = attachmentPath(reference).toRealPath()
+            file.takeIf { it != root && it.startsWith(root) }?.toUri()?.toASCIIString()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     @Throwable(Exception::class, CancellationException::class)
     override suspend fun read(reference: String, maxBytes: Int): Pair<String, ByteArray> = withContext(ioDispatcher) {
         val path = attachmentPath(reference)

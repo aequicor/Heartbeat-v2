@@ -191,12 +191,16 @@ private class DesktopDiagramBrowser(application: CefApp) {
  * JBR adds an out-of-process browser and an offscreen handler to the upstream JCEF API.
  * Resolve those extensions only for diagram preview so plain JBR can still run Aurora.
  */
-private object JetBrainsDiagramBrowser {
+internal object JetBrainsDiagramBrowser {
     private const val SurfaceSize = 512
     private const val ScreenDepth = 24
     private const val ChannelDepth = 8
 
-    fun start(): CefApp {
+    private val application by lazy(::createApplication)
+
+    fun start(): CefApp = application
+
+    private fun createApplication(): CefApp {
         val javaHome = File(System.getProperty("java.home"))
         val app = when {
             System.getProperty("os.name").startsWith("Mac") ->
@@ -255,12 +259,16 @@ private object JetBrainsDiagramBrowser {
                 else -> null
             }
         }
+        return create(client, DiagramWeb.Entry, handler, surface)
+    }
+
+    fun create(client: CefClient, url: String, handler: Any, surface: Component): CefBrowser {
         val rendering = Class.forName("org.cef.browser.CefRendering")
         val withHandler = Class.forName("org.cef.browser.CefRendering\$CefRenderingWithHandler")
             .getConstructor(CefRenderHandler::class.java, Component::class.java)
             .newInstance(handler, surface)
         return CefClient::class.java.getMethod("createBrowser", String::class.java, rendering, Boolean::class.java)
-            .invoke(client, DiagramWeb.Entry, withHandler, false) as CefBrowser
+            .invoke(client, url, withHandler, false) as CefBrowser
     }
 }
 

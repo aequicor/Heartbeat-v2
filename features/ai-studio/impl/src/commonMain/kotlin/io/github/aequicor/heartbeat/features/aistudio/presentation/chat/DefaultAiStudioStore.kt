@@ -40,6 +40,7 @@ import io.github.aequicor.heartbeat.features.aistudio.domain.model.Session
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.SessionBootstrapResult
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.SessionId
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.SessionWorkState
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.HtmlPreviewState
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.Activity
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.Anchor
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.Chat
@@ -154,6 +155,8 @@ internal class DefaultAiStudioStore(
     private lateinit var workspace: AuroraWorkspace
     private val selected get() = chat(workspace.selectedId)
     private val workspaceFiles = WorkspaceFiles()
+    private val stagedHtmlMarkup = mutableMapOf<String, File>()
+    private val htmlPreviewJobs = mutableMapOf<String, Job>()
     private val agentSettingsRefresh = MutableStateFlow(0L)
     private val markdownViewer = markdownInteractor?.let { interactor ->
         MarkdownViewerStoreImpl(interactor, defaultDispatcher,
@@ -504,6 +507,7 @@ internal class DefaultAiStudioStore(
             is AiStudioAction.CancelAttachment ->
                 consumePendingAttachment(action.draftId, action.fileId)?.let(::discardAttachmentCopy)
             is AiStudioAction.UpdateDraftAttachment -> updateDraftAttachment(action)
+            is AiStudioAction.SaveHtmlMarkup -> saveHtmlMarkup(action)
             is AiStudioAction.SaveViewedImageCopy -> saveViewedImageCopy(action)
             is AiStudioAction.SaveViewedDiagram -> saveViewedDiagram(action)
             is AiStudioAction.RetryEditedImageCopy -> {
@@ -543,6 +547,8 @@ internal class DefaultAiStudioStore(
             is AiStudioAction.ShowFileSearch -> screen.update { workspaceFiles.setSearchVisible(it, action.visible) }
             is AiStudioAction.SearchFiles -> screen.update { workspaceFiles.search(it, action.text) }
             is AiStudioAction.AttachCatalogFile -> attachCatalogFile(action)
+            is AiStudioAction.LoadHtmlPreview -> loadHtmlPreview(action)
+            is AiStudioAction.ReleaseHtmlPreview -> releaseHtmlPreview(action.key)
             is AiStudioAction.OpenFile -> openViewer(workspaceFiles.find(action.id))
             is AiStudioAction.OpenAttachmentLink -> {
                 val id = action.target.substringAfter(':', action.target)
@@ -726,7 +732,13 @@ internal class DefaultAiStudioStore(
             else -> anchorIndex + if (live == null) 0 else 1
         }
         val differentChat = screen.value.chat?.id != id
-        if (differentChat) workspaceFiles.selectSession()
+        if (differentChat) {
+            stagedHtmlMarkup.values.forEach(::discardAttachmentCopy)
+            stagedHtmlMarkup.clear()
+            workspaceFiles.selectSession()
+            htmlPreviewJobs.values.forEach { it.cancel() }
+            htmlPreviewJobs.clear()
+        }
         workspaceFiles.refresh(messages)
         screen.update {
             val next = withoutSessionBootstrap(it).copy(
@@ -747,6 +759,7 @@ internal class DefaultAiStudioStore(
                 openedHistory = AiStudioScreenState.OpenedHistory(live?.id ?: visibleMessages.firstOrNull()?.id),
                 fileGroups = workspaceFiles.groups(it.fileSearch),
                 attachmentLoadFailures = if (differentChat) emptySet() else it.attachmentLoadFailures,
+                htmlPreviews = if (differentChat) mapOf() else it.htmlPreviews,
                 removedAttachmentLinks = if (differentChat) emptySet() else it.removedAttachmentLinks,
                 attachments = target.copy(messageEditConflict = conflict).activeAttachments(),
                 attachmentViewer = null,
@@ -1367,6 +1380,50 @@ internal class DefaultAiStudioStore(
         if (result.isFailure) return "Не удалось сохранить вложение. Повторите попытку."
         if (screen.value.chat?.id == action.sessionId) workspaceFiles.refreshCatalog(screen, persistence)
         return null
+    }
+
+    @Throwable(CancellationException::class)
+    private suspend fun saveHtmlMarkup(action: AiStudioAction.SaveHtmlMarkup) {
+        val state = screen.value
+        val source = (state.attachmentViewer as? AttachmentViewerState.Preview)?.file
+        val importer = importAttachment
+        if (!action.completion.isActive || importer == null || !state.allowsFileImport ||
+            state.chat?.id != action.sessionId || source?.openId != action.fileId || !source.isHtml ||
+            !hasAttachmentDraft(action.sessionId)
+        ) {
+            action.completion.complete(false)
+            return
+        }
+        var imported: File? = null
+        try {
+            val target = draftCopyTarget(action.sessionId, generatedImage = true)
+            action.source.withReferences { references ->
+                imported = withContext(defaultDispatcher) { importer(references.single(), target).getOrThrow() }.display()
+            }
+            val file = checkNotNull(imported)
+            val image = checkNotNull(file.image)
+            val version = source.htmlVersion?.let { "-v$it" }.orEmpty()
+            val stem = source.name.substringBeforeLast('.').take(100)
+            val markup = file.copy(
+                name = "$stem$version-markup.png",
+                description = action.description,
+                image = image.copy(thumbnail = action.thumbnail ?: image.thumbnail),
+                kind = "${EditedImageKindPrefix}Разметка HTML",
+                deferredReading = file.exceedsInlineImageLimit,
+            )
+            if (!action.completion.complete(true)) {
+                discardAttachmentCopy(file)
+                return
+            }
+            stagedHtmlMarkup.put(action.fileId, markup)?.let(::discardAttachmentCopy)
+        } catch (cancelled: CancellationException) {
+            imported?.let(::discardAttachmentCopy)
+            action.completion.cancel(cancelled)
+            throw cancelled
+        } catch (_: Exception) {
+            imported?.let(::discardAttachmentCopy)
+            action.completion.complete(false)
+        }
     }
 
     @Throwable(CancellationException::class)
@@ -2457,7 +2514,7 @@ internal class DefaultAiStudioStore(
     }
 
     private suspend fun openViewer(file: File?) {
-        val opened = loadAttachment(file)
+        val opened = if (file?.isHtml == true) workspaceFiles.storedHtml(file) ?: file else loadAttachment(file)
         markdownViewer?.dispatch(MarkdownViewerAction.AttachmentOpened(screen.value.chat?.id, opened))
         val document = markdownViewer?.state?.value
         screen.update {
@@ -2468,15 +2525,57 @@ internal class DefaultAiStudioStore(
 
     @Throwable(CancellationException::class)
     private suspend fun closeViewer() {
-        val opened = (screen.value.attachmentViewer as? AttachmentViewerState.Markdown)?.document
-        if (opened == null) openViewer(null)
-        else markdownViewer?.dispatch(MarkdownViewerAction.CloseTop(opened.current.id))
+        val state = screen.value
+        val opened = state.attachmentViewer
+        val document = (opened as? AttachmentViewerState.Markdown)?.document
+        val chatId = state.chat?.id
+        if (opened is AttachmentViewerState.Preview && opened.file.isHtml && chatId != null &&
+            stagedHtmlMarkup.isNotEmpty() && hasAttachmentDraft(chatId)
+        ) {
+            val files = stagedHtmlMarkup.values.toList()
+            attachments(chat(chatId).activeAttachments() + files)
+            stagedHtmlMarkup.clear()
+        }
+        if (document == null) openViewer(null)
+        else markdownViewer?.dispatch(MarkdownViewerAction.CloseTop(document.current.id))
     }
 
     private suspend fun saveAttachment(file: File?) {
         if (screen.value.artifactToSave != null) return
         val opened = loadAttachment(file) ?: return
         screen.update { it.copy(artifactToSave = opened) }
+    }
+
+    private fun loadHtmlPreview(action: AiStudioAction.LoadHtmlPreview) {
+        if (!action.file.isHtml) return
+        val file = workspaceFiles.storedHtml(action.file) ?: action.file
+        htmlPreviewJobs.remove(action.key)?.cancel()
+        screen.update { it.copy(htmlPreviews = it.htmlPreviews + (action.key to HtmlPreviewState.Loading)) }
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            val loaded = try {
+                val opened = withContext(defaultDispatcher) { file.withContent(persistence) }
+                val source = opened.previewText()
+                when {
+                    opened.htmlVersionEvicted -> HtmlPreviewState.Evicted
+                    source != null && (source.isNotEmpty() || opened.htmlVersion != null) ->
+                        HtmlPreviewState.Ready(source, opened.htmlVersion)
+                    else -> HtmlPreviewState.Failed
+                }
+            } catch (failure: StudioRepositoryException) {
+                HtmlPreviewState.Failed
+            }
+            if (htmlPreviewJobs[action.key] == coroutineContext[Job]) {
+                screen.update { it.copy(htmlPreviews = it.htmlPreviews + (action.key to loaded)) }
+                htmlPreviewJobs.remove(action.key)
+            }
+        }
+        htmlPreviewJobs[action.key] = job
+        job.start()
+    }
+
+    private fun releaseHtmlPreview(key: String) {
+        htmlPreviewJobs.remove(key)?.cancel()
+        screen.update { it.copy(htmlPreviews = it.htmlPreviews - key) }
     }
 
     private suspend fun loadAttachment(file: File?): File? {

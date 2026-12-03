@@ -24,6 +24,10 @@ internal class WorkspaceFiles {
 
     fun find(id: String): File? = files.firstOrNull { it.openId == id }
 
+    fun storedHtml(file: File): File? = stored?.firstOrNull {
+        it.htmlVersion != null && (it.openId == file.openId || it.id == file.openId)
+    }
+
     fun findByPath(target: String): File? {
         val normalized = normalizeWorkspacePath(target)
         val base = normalized.substringAfterLast('/')
@@ -83,15 +87,18 @@ internal class WorkspaceFiles {
         files = (displayed + catalog.orEmpty()).distinctBy(File::openId)
         val listed = if (catalog == null) displayed else {
             // Use persisted membership for saved attachments and retain unpublished live files.
+            val publishedHtml = catalog.filter { it.htmlVersion != null }.mapTo(mutableSetOf(), File::id)
             catalog + displayed.filter {
-                it.storedAttachmentId == null && it.id !in removedFileIds && it.catalogKey !in removedFileKeys
+                it.storedAttachmentId == null && it.id !in publishedHtml &&
+                    it.id !in removedFileIds && it.catalogKey !in removedFileKeys
             }
         }
-        val next = if (projectCatalog) listed.distinctBy(File::openId) else listed.groupBy(File::catalogKey).values.map { versions ->
+        val regular = listed.filter { it.htmlArtifactId == null }
+        val next = (if (projectCatalog) regular.distinctBy(File::openId) else regular.groupBy(File::catalogKey).values.map { versions ->
             val newest = versions.first()
             val firstDate = versions.asSequence().mapNotNull(File::date).minWithOrNull(FileDateOrder)
             if (firstDate == newest.date) newest else newest.copy(date = firstDate)
-        }.distinctBy(File::id)
+        }.distinctBy(File::id)) + listed.filter { it.htmlArtifactId != null && !it.htmlVersionEvicted }.distinctBy(File::openId)
         if (next != listedFiles) {
             listedFiles = next
             groups = prepareFileGroups(next)

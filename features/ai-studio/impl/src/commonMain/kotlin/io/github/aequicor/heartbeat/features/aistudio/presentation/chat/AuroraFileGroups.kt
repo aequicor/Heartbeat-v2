@@ -16,7 +16,11 @@ private const val Kibibyte = 1_024
 private const val Mebibyte = Kibibyte * Kibibyte
 
 internal fun prepareFileGroups(files: List<File>): List<FileGroup> {
-    val dated = files.map { file -> file to file.date?.takeIf { it.month in 1..months.size } }
+    val versions = files.filter { it.htmlArtifactId != null }.groupBy(File::htmlArtifactId)
+        .mapValues { (_, group) -> group.sortedByDescending(File::htmlVersion) }
+    val latest = versions.values.mapNotNull { it.firstOrNull()?.openId }.toSet()
+    val dated = files.filter { it.htmlArtifactId == null || it.openId in latest }
+        .map { file -> file to file.date?.takeIf { it.month in 1..months.size } }
     val groups = dated.sortedWith(
         compareByDescending<Pair<File, FileDate?>> { it.second?.year }
             .thenByDescending { it.second?.month }
@@ -30,7 +34,11 @@ internal fun prepareFileGroups(files: List<File>): List<FileGroup> {
             val name = months[number - 1].first
             if (multipleYears) "$name $year" else name
         } ?: "Без даты"
-        FileGroup(key, title, entries.map { (file, date) -> file.toRow(date) })
+        FileGroup(key, title, entries.map { (file, date) ->
+            file.toRow(date).copy(htmlVersions = versions[file.htmlArtifactId].orEmpty().map { version ->
+                version.toRow(version.date?.takeIf { it.month in 1..months.size })
+            })
+        })
     }
 }
 
@@ -42,11 +50,12 @@ private fun File.toRow(date: FileDate?): FileRow {
         null, "application/octet-stream" -> extension in MediaExtensions
         else -> mimeType.substringBefore('/') in MediaMimeTypes
     }
-    val metadata = kind.takeIf { catalogUri == "edited-image:$id" && it.startsWith(EditedImageKindPrefix) } ?: sizeLabel
+    val metadata = htmlVersion?.let { "HTML · v$it" }
+        ?: kind.takeIf { catalogUri == "edited-image:$id" && it.startsWith(EditedImageKindPrefix) } ?: sizeLabel
     return FileRow(
         openId, name, extension, metadata, dateLabel, image, media, originalUri, managedCopyPath,
-        canRemove = storedAttachmentId != null,
-        usesSavedContent = storedAttachmentId != null && !deferredReading,
+        canRemove = storedAttachmentId != null && htmlVersion == null,
+        usesSavedContent = storedAttachmentId != null && (!deferredReading || htmlVersion != null),
     )
 }
 

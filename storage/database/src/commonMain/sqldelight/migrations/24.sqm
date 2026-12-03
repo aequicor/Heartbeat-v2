@@ -1,0 +1,28 @@
+CREATE TABLE html_artifact (
+    id TEXT NOT NULL PRIMARY KEY,
+    chat_id TEXT NOT NULL REFERENCES chat(id) ON DELETE CASCADE,
+    source_key TEXT,
+    UNIQUE (chat_id, source_key)
+);
+
+CREATE TABLE html_artifact_version (
+    id TEXT NOT NULL PRIMARY KEY,
+    artifact_id TEXT NOT NULL REFERENCES html_artifact(id) ON DELETE CASCADE,
+    number INTEGER NOT NULL CHECK (number > 0),
+    base_number INTEGER CHECK (base_number > 0 AND base_number < number),
+    snapshot_id TEXT NOT NULL UNIQUE REFERENCES sent_attachment(id),
+    content_hash TEXT NOT NULL,
+    evicted_at INTEGER,
+    UNIQUE (artifact_id, number)
+);
+
+CREATE TABLE html_artifact_publication (
+    chat_id TEXT NOT NULL REFERENCES chat(id) ON DELETE CASCADE,
+    event_key TEXT NOT NULL,
+    version_id TEXT NOT NULL REFERENCES html_artifact_version(id) ON DELETE CASCADE,
+    PRIMARY KEY (chat_id, event_key)
+);
+
+CREATE TABLE html_attachment_cleanup (
+    managed_path TEXT NOT NULL PRIMARY KEY
+);

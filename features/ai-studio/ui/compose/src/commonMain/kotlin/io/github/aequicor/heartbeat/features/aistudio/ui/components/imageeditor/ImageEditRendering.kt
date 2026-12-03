@@ -70,7 +70,7 @@ private fun DrawScope.inImageEditCoordinates(transform: ImageEditTransform, draw
     }
 }
 
-private fun DrawScope.drawAnnotation(annotation: ImageEditAnnotation) {
+internal fun DrawScope.drawAnnotation(annotation: ImageEditAnnotation) {
     when (annotation) {
         is ImageEditAnnotation.Label -> drawText(annotation.layout, topLeft = annotation.at)
         is ImageEditAnnotation.Brush -> {

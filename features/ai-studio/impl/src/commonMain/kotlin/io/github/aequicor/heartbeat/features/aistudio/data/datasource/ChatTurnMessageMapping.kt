@@ -155,6 +155,7 @@ private fun ChatAttachment.toPart(
             managedPath = (source?.location as? AttachmentLocation.ManagedCopy)?.relativePath,
             base64Encoded = base64Encoded || image != null,
             description = source?.description,
+            htmlBaseContentHash = htmlBaseContentHash,
             linkUri = (source?.location as? AttachmentLocation.Original)?.reference
                 ?.takeIf { transferMode == AttachmentTransferMode.ResourceLink },
         ),

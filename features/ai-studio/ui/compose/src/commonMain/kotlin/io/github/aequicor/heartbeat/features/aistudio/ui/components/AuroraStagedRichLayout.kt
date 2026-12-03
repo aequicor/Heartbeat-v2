@@ -67,6 +67,7 @@ internal fun AuroraDocumentBlocks(
     archiveReveal: ArchiveReveal? = null,
     bodyStyle: TextStyle = auroraMessageStyle(),
     measureTimestampTail: Boolean = false,
+    htmlEmbeds: Map<Int, @Composable () -> Unit> = mapOf(),
 ) {
     val stageOpening = remember {
         supportsAuroraStagedRichLayout() &&
@@ -75,7 +76,8 @@ internal fun AuroraDocumentBlocks(
     if (!stageOpening) {
         val body = archiveReveal?.let { reveal -> Modifier.onPlaced { reveal.markPlaced() } } ?: Modifier
         AuroraRichBlocks(
-            blocks, touch, streaming, modifier = body, bodyStyle = bodyStyle, measureTimestampTail = measureTimestampTail,
+            blocks, touch, streaming, modifier = body, bodyStyle = bodyStyle,
+            measureTimestampTail = measureTimestampTail, htmlEmbeds = htmlEmbeds,
         )
         return
     }
@@ -86,14 +88,14 @@ internal fun AuroraDocumentBlocks(
         val followsHeading = blocks.getOrNull(range.first - 1)?.source is ReplyBlock.Heading
         val containsTimestampTail = measureTimestampTail && range.last == blocks.lastIndex
         key(id) {
-            remember(group, followsHeading, touch, streaming, bodyStyle, containsTimestampTail) {
+            remember(group, followsHeading, touch, streaming, bodyStyle, containsTimestampTail, htmlEmbeds) {
                 val viewport = group.first().takeIf { it.hasOwnViewport }?.source?.let { it::class }
                 AuroraRichLayoutSlot(id, viewport) {
                     AuroraRichBlocks(
                         group, touch, streaming,
                         modifier = CullRichGroupElement,
                         firstGroup = range.first == 0, followsHeading = followsHeading, bodyStyle = bodyStyle,
-                        measureTimestampTail = containsTimestampTail,
+                        measureTimestampTail = containsTimestampTail, htmlEmbeds = htmlEmbeds,
                     )
                 }
             }

@@ -1,6 +1,7 @@
 package io.github.aequicor.heartbeat.features.aistudio
 
 internal const val MaxAttachmentImagePreviewBytes = 16 * 1024 * 1024
+internal const val MaxAttachmentHtmlPreviewBytes = 8 * 1024 * 1024
 
 // A lossless copy can be larger than the source JPEG. Bound it by the rendered pixel budget.
 private const val MaxEditedImagePreviewBytes = 68 * 1024 * 1024

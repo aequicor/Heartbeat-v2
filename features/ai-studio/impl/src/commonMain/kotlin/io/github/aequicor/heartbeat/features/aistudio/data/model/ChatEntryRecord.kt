@@ -1,5 +1,7 @@
 package io.github.aequicor.heartbeat.features.aistudio.data.model
 
+import io.github.aequicor.heartbeat.features.aistudio.domain.model.HtmlAttachmentVersion
+
 internal data class ChatEntryRecord(
     val position: Long, val revision: Long, val message: Long, val predatesEdit: Boolean,
     val role: String, val header: String, val parts: List<Part>,
@@ -23,6 +25,7 @@ internal data class ChatEntryRecord(
         val originalUri: String? = null,
         val managedPath: String? = null,
         val addedAt: String? = null,
+        val htmlVersion: HtmlAttachmentVersion? = null,
     )
 
     data class Revision(val role: String, val status: String, val hasAttachments: Boolean)

@@ -34,5 +34,6 @@ internal data class ChatTurnMessageRecord(
         val base64Encoded: Boolean = false,
         val description: String? = null,
         val linkUri: String? = null,
+        val htmlBaseContentHash: String? = null,
     )
 }

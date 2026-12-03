@@ -6,8 +6,6 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
-import dev.zacsweers.metro.Inject
-import dev.zacsweers.metro.Named
 import io.github.aequicor.heartbeat.core.database.DatabaseConnection
 import io.github.aequicor.heartbeat.features.aistudio.data.exception.DaoException
 import io.github.aequicor.heartbeat.features.aistudio.db.ChatQueries
@@ -25,12 +23,12 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Clock
 import kotlin.uuid.Uuid
 
-@Inject
 internal class ChatHistoryDaoImpl(
     private val connection: DatabaseConnection,
-    @Named("io") private val ioDispatcher: CoroutineDispatcher,
-    @Named("studio-chat-writes") private val writeLock: Mutex,
+    private val ioDispatcher: CoroutineDispatcher,
+    private val writeLock: Mutex,
     private val draftOwnership: ChatDraftOwnership,
+    private val dataDirectory: String? = null,
 ) : ChatHistoryDao {
 
     @Throwable(DaoException::class, CancellationException::class)
@@ -38,7 +36,10 @@ internal class ChatHistoryDaoImpl(
         sessionId: String, before: Long?, limit: Int, interruption: ChatInterruptionLabels,
     ): List<ChatEntryRecord> = read {
         val chatId = chatForSession(sessionId).executeAsOne()
-        if (before == null) writeLock.withLock { recoverInterruptedDrafts(chatId, draftOwnership, interruption) }
+        if (before == null) writeLock.withLock {
+            recoverInterruptedDrafts(chatId, draftOwnership, interruption)
+            dataDirectory?.let { HtmlAttachmentPublication(it).recover(this, chatId) }
+        }
         transactionWithResult {
             selectHistoryPage(chatId, before, limit.toLong()).executeAsList().map { row ->
                 val deferred = historyUsesPreview(row.status)

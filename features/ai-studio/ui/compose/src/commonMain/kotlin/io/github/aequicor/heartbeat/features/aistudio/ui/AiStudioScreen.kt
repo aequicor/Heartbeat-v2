@@ -56,12 +56,16 @@ import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.diagramK
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.BindAuroraDiagramContext
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.LocalDiagramPreviews
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.LocalAttachmentLoadFailures
+import io.github.aequicor.heartbeat.features.aistudio.ui.components.LocalHtmlPreviews
+import io.github.aequicor.heartbeat.features.aistudio.ui.components.LocalHtmlInlineEnabled
+import io.github.aequicor.heartbeat.features.aistudio.ui.components.AuroraHtmlViewer
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.LocalRemovedAttachmentLinks
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.AuroraChats
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.AuroraDesktopSidebar
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.AuroraFiles
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.AuroraPaneSplitter
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.AuroraPanelDialog
+import io.github.aequicor.heartbeat.features.aistudio.ui.components.HtmlMarkupDraft
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.attachmentImageEditSource
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.AuroraWorkspace
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.auroraSidebarSurface
@@ -97,6 +101,7 @@ internal fun AiStudioScreen(
     LaunchedEffect(state.fileToCopy) {
         state.fileToCopy?.let(copyFile)
     }
+    val htmlMarkupDrafts = remember { mutableMapOf<Pair<String?, String>, HtmlMarkupDraft>() }
     val previews = remember(state.chat?.id) { AuroraDiagramPreviews() }
     val touch = HbSizes.minimumTarget >= AuroraLayout.TouchTarget
     var paneResizePointerHeld by remember { mutableStateOf(false) }
@@ -167,6 +172,8 @@ internal fun AiStudioScreen(
                 CompositionLocalProvider(
                     LocalDiagramPreviews provides previews,
                     LocalAttachmentLoadFailures provides state.attachmentLoadFailures,
+                    LocalHtmlPreviews provides state.htmlPreviews,
+                    LocalHtmlInlineEnabled provides (state.attachmentViewer == null),
                     LocalRemovedAttachmentLinks provides state.removedAttachmentLinks,
                 ) {
                     AuroraWorkspace(
@@ -233,6 +240,21 @@ internal fun AiStudioScreen(
             }
         }
         preview?.let { file ->
+            if (file.isHtml) {
+                val versions = state.fileGroups.asSequence().flatMap { it.files.asSequence() }
+                    .firstOrNull { row -> row.htmlVersions.any { it.id == file.openId } }?.htmlVersions.orEmpty()
+                CompositionLocalProvider(
+                    LocalHtmlPreviews provides state.htmlPreviews,
+                    LocalRemovedAttachmentLinks provides state.removedAttachmentLinks,
+                ) {
+                    val markupKey = state.chat?.id to file.openId
+                    val markupDraft = remember(markupKey) { htmlMarkupDrafts.getOrPut(markupKey, ::HtmlMarkupDraft) }
+                    AuroraHtmlViewer(
+                        file, versions, touch, markupDraft, state.chat?.id?.takeIf { state.allowsFileImport }, onAction,
+                    )
+                }
+                return@let
+            }
             val editSource = attachmentImageEditSource()
             val canEdit = attachmentViewer is AttachmentViewerState.Preview && state.allowsFileImport && file.image != null
             val saveCopy = state.chat?.id?.takeIf { canEdit }?.let { sessionId ->

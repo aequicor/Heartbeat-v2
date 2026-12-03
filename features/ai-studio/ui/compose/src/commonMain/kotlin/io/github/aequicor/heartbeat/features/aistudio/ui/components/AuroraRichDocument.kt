@@ -55,6 +55,7 @@ internal fun AuroraRichDocument(
     preparingHeight: Dp = Dp.Hairline,
     prepared: PreparedDocument? = null,
     archiveReveal: ArchiveReveal? = null,
+    htmlEmbeds: Map<Int, @Composable () -> Unit> = mapOf(),
 ) {
     val plain = document.plainText
     if (plain != null) {
@@ -75,7 +76,8 @@ internal fun AuroraRichDocument(
             val blocks = visible?.blocks
             when {
                 blocks != null -> AuroraDocumentBlocks(
-                    blocks, touch, streaming, preparingHeight, archiveReveal, measureTimestampTail = !streaming,
+                    blocks, touch, streaming, preparingHeight, archiveReveal,
+                    measureTimestampTail = !streaming, htmlEmbeds = htmlEmbeds,
                 )
                 fallbackText.isNotEmpty() -> AuroraReplyText(fallbackText, style = auroraMessageStyle())
                 preparingHeight > Dp.Hairline -> AuroraPreparingReply(minHeight = preparingHeight)
@@ -115,6 +117,7 @@ internal fun AuroraRichBlocks(
     followsHeading: Boolean = false,
     bodyStyle: TextStyle = auroraMessageStyle(),
     measureTimestampTail: Boolean = false,
+    htmlEmbeds: Map<Int, @Composable () -> Unit> = mapOf(),
 ) {
     Column(modifier) {
         blocks.forEachIndexed { index, prepared ->
@@ -130,11 +133,23 @@ internal fun AuroraRichBlocks(
                 // Text applies its own gap so long documents do not create a layout node per separator.
                 val textBlock = block is ReplyBlock.Heading || block is ReplyBlock.Paragraph
                 if (!textBlock && gap > Dp.Hairline) Spacer(Modifier.height(gap))
+                val embeddedHtml = htmlEmbeds[block.id]
                 CompositionLocalProvider(LocalReplyRevealBlock provides block.id) {
-                    AuroraRichBlock(
-                        prepared, touch, if (textBlock) gap else Dp.Hairline, streaming, bodyStyle,
-                        measureTimestampTail && index == blocks.lastIndex,
-                    )
+                    if (embeddedHtml != null && block is ReplyBlock.Paragraph &&
+                        block.lines.flatten().singleOrNull { it.text.isNotBlank() }?.linkTarget != null
+                    ) {
+                        if (gap > Dp.Hairline) Spacer(Modifier.height(gap))
+                        embeddedHtml()
+                    } else {
+                        AuroraRichBlock(
+                            prepared, touch, if (textBlock) gap else Dp.Hairline, streaming, bodyStyle,
+                            measureTimestampTail && index == blocks.lastIndex && embeddedHtml == null,
+                        )
+                        if (embeddedHtml != null) {
+                            Spacer(Modifier.height(AuroraLayout.ContentInset))
+                            embeddedHtml()
+                        }
+                    }
                 }
             }
         }

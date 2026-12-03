@@ -135,10 +135,22 @@ public interface DefaultAiStudioInteractorBindings {
         ): StudioWorkspaceStorage = WorkspaceHistory(metadata, history, dispatcher)
 
         @Provides
-        internal fun provideChatHistoryDao(impl: ChatHistoryDaoImpl): ChatHistoryDao = impl
+        internal fun provideChatHistoryDao(
+            connection: DatabaseConnection,
+            @Named("io") dispatcher: CoroutineDispatcher,
+            @Named("studio-chat-writes") writeLock: Mutex,
+            draftOwnership: ChatDraftOwnership,
+            dataDirectory: String,
+        ): ChatHistoryDao = ChatHistoryDaoImpl(connection, dispatcher, writeLock, draftOwnership, dataDirectory)
 
         @Provides
-        internal fun provideChatConversationDao(impl: ChatConversationDaoImpl): ChatConversationDao = impl
+        internal fun provideChatConversationDao(
+            connection: DatabaseConnection,
+            @Named("io") dispatcher: CoroutineDispatcher,
+            @Named("studio-chat-writes") writeLock: Mutex,
+            draftOwnership: ChatDraftOwnership,
+            dataDirectory: String,
+        ): ChatConversationDao = ChatConversationDaoImpl(connection, dispatcher, writeLock, draftOwnership, dataDirectory)
 
         @Provides
         internal fun provideChatConversationDataSource(impl: ChatConversationDataSourceImpl): ChatConversationDataSource = impl

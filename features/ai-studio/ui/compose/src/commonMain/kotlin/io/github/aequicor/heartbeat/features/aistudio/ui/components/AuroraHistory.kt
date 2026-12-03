@@ -157,6 +157,7 @@ internal fun AuroraHistory(
     CompositionLocalProvider(
         LocalAuroraCompletedDocuments provides completedDocuments,
         LocalAuroraReferenceHighlight provides highlight,
+        LocalAuroraHistoryReflow provides reflow,
     ) {
         LazyColumn(
             modifier = modifier.nestedScroll(reflow).onGloballyPositioned {
@@ -695,7 +696,8 @@ private fun Modifier.trackReplyHeight(
     }.onSizeChanged { size ->
         val previous = tracker.height
         tracker.height = size.height
-        if (tracker.anchored) return@onSizeChanged
+        val htmlCompensated = reflow?.consumeHtmlResize(reply.id) == true
+        if (tracker.anchored || htmlCompensated) return@onSizeChanged
         val before = tracker.before
         if (previous > 0 && tracker.tracked && before != null) {
             reflow?.streamingReplyResized(

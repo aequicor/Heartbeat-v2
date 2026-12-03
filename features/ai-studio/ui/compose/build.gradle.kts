@@ -4,6 +4,7 @@ plugins {
     id("heartbeat-desktop-wheel")
     id("heartbeat-kmp-compose")
     id("heartbeat-metro")
+    alias(libs.plugins.kotlin.serialization)
 }
 
 kotlin {
@@ -28,6 +29,7 @@ kotlin {
         implementation(project(":di:api"))
         implementation(libs.jetbrains.markdown)
         implementation(libs.kotlinx.coroutines.core)
+        implementation(libs.kotlinx.serialization.json)
     }
     sourceSets.jvmTest.dependencies {
         implementation(compose.uiTest)
