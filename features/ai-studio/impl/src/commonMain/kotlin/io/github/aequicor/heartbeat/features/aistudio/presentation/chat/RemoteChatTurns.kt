@@ -11,6 +11,7 @@ import io.github.aequicor.heartbeat.features.aistudio.domain.model.AttachmentLoc
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.AttachmentTransferMode
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatHistoryEntry
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatTurn
+import io.github.aequicor.heartbeat.features.aistudio.domain.model.HtmlWidgetTheme
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.MessageEditDraft
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.Access
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.File
@@ -91,13 +92,14 @@ internal class RemoteChatTurns(
     fun start(
         chatId: String,
         submission: Submission,
+        htmlWidgetTheme: HtmlWidgetTheme = HtmlWidgetTheme.Light,
         render: (ChatTurn) -> Unit,
         complete: (Result<Unit>?) -> Unit,
     ) {
         if (isRunning(chatId)) return
         val cancellationRequested = CompletableDeferred<Unit>()
         cancellations.value += chatId to cancellationRequested
-        jobs[chatId] = scope.launch {
+        jobs[chatId] = scope.launch(htmlWidgetTheme) {
             var terminal: ChatTurn? = null
             var outcome: Result<Unit>? = null
             try {

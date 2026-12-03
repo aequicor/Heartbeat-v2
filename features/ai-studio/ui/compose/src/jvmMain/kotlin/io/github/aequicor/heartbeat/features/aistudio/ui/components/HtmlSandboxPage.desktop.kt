@@ -8,6 +8,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.ExperimentalComposeUiApi
@@ -47,6 +48,8 @@ import javax.swing.SwingUtilities
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import org.cef.CefClient
@@ -113,10 +116,6 @@ internal actual fun AuroraHtmlBrowser(
         snapshotFlow { open.surface.pageFrame }.first { it != null }
         runtime.ready = true
     }
-    LaunchedEffect(open, autoHeight) {
-        snapshotFlow { open.documentReady }.first { it }
-        open.setAutoHeight(autoHeight)
-    }
     HtmlBrowserCanvas(open, modifier, autoHeight)
 }
 
@@ -129,8 +128,20 @@ private fun HtmlBrowserCanvas(open: HtmlBrowserSession, modifier: Modifier, inli
     val surface = open.surface
     val browser = open.browser
     var canvasSize by remember { mutableStateOf(IntSize.Zero) }
-    LaunchedEffect(open, canvasSize, density, rasterScale) {
-        if (canvasSize != IntSize.Zero) surface.resize(browser, canvasSize, density, rasterScale)
+    val requestedDensity by rememberUpdatedState(density)
+    val requestedRasterScale by rememberUpdatedState(rasterScale)
+    val documentReady = open.documentReady
+    LaunchedEffect(open, inline, documentReady) {
+        snapshotFlow { Triple(canvasSize, requestedDensity, requestedRasterScale) }
+            .conflate()
+            .collect { (size, pixelDensity, raster) ->
+                if (size == IntSize.Zero) return@collect
+                if (documentReady && !inline) open.setAutoHeight(false)
+                surface.resize(browser, size, pixelDensity, raster)
+                if (documentReady && inline) open.setAutoHeight(true)
+                // Send updates throughout a pinch and keep only the newest viewport between renders.
+                if (documentReady && !inline) delay(HtmlViewerResizeIntervalMillis)
+            }
     }
     val window = LocalAwtWindow.current
     val focused = remember(open) { mutableStateOf(false) }
@@ -201,14 +212,15 @@ private fun HtmlBrowserCanvas(open: HtmlBrowserSession, modifier: Modifier, inli
                 }
             },
     ) {
-        surface.pageFrame?.let {
-            val logicalSize = surface.pageFrameSize ?: return@let
-            val target = if (inline) {
-                IntSize((logicalSize.width * density).roundToInt(), (logicalSize.height * density).roundToInt())
-            } else {
-                IntSize(size.width.roundToInt(), size.height.roundToInt())
-            }
-            if (target.width > 0 && target.height > 0) drawImage(it, dstSize = target)
+        surface.frameForDisplay(inline)?.let { frame ->
+            val width = frame.logicalSize.width * density
+            val height = frame.logicalSize.height * density
+            val fit = if (inline) minOf(1f, size.width / width, size.height / height) else 1f
+            val target = if (inline) IntSize(
+                (width * fit).roundToInt(),
+                (height * fit).roundToInt(),
+            ) else IntSize(size.width.roundToInt(), size.height.roundToInt())
+            if (target.width > 0 && target.height > 0) drawImage(frame.bitmap, dstSize = target)
         }
         surface.popupFrame?.let {
             val position = surface.popupPosition
@@ -290,6 +302,7 @@ private class HtmlBrowserSession(
     }
 
     fun setAutoHeight(enabled: Boolean) {
+        if (surface.autoHeight == enabled) return
         surface.setAutoHeight(browser, enabled)
         browser.executeJavaScript("window.heartbeatSetAutoHeight?.($enabled)", HtmlSandboxEntry, 0)
     }
@@ -361,6 +374,7 @@ private class HtmlBrowserSession(
 }
 
 private const val HtmlBrowserFrameRate = 60
+private const val HtmlViewerResizeIntervalMillis = 60L
 private const val HtmlWheelPixelsPerUnit = 24f
 
 private class HtmlBrowserRequests(

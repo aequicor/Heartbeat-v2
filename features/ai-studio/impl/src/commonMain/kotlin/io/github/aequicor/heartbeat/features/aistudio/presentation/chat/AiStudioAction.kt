@@ -210,6 +210,8 @@ public sealed interface AiStudioAction {
     public data class OpenAttachmentLink(val target: String) : AiStudioAction
     public data class LoadHtmlPreview(val key: String, val file: AiStudioScreenState.File) : AiStudioAction
     public data class ReleaseHtmlPreview(val key: String) : AiStudioAction
+    public data class UpdateHtmlWidgetTheme(val tokens: Map<String, String>) : AiStudioAction
+
     public data class SearchPromptReferences(
         val draftId: String,
         val projectId: String?,

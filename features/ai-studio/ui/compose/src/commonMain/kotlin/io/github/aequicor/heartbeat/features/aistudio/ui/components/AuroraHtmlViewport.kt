@@ -321,7 +321,10 @@ internal fun FittedHtmlViewport(
             val viewportModifier = Modifier.fillMaxSize().then(
                 if (overflow) Modifier.verticalScroll(vertical).horizontalScroll(horizontal) else Modifier,
             )
-            CompositionLocalProvider(LocalHtmlRasterScale provides scale.coerceAtLeast(1f)) {
+            // Desktop zoom changes the CSS viewport. Keep its raster close to the on-screen size,
+            // rounding up to reuse the same density across small changes during a pinch.
+            val rasterScale = if (desktop) ceil(scale * 8f) / 8f else scale.coerceAtLeast(1f)
+            CompositionLocalProvider(LocalHtmlRasterScale provides rasterScale) {
                 Layout(content = content, modifier = viewportModifier.clipToBounds()) { children, constraints ->
                     val placeable = children.single().measure(Constraints.fixed(logicalSize.width, logicalSize.height))
                     val layoutWidth = constraints.constrainWidth(ceil(frame.width).toInt())

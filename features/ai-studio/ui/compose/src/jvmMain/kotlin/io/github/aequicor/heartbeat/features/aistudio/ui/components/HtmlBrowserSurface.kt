@@ -37,10 +37,8 @@ internal class HtmlBrowserSurface(inline: Boolean) : Canvas() {
     var autoHeight = inline
         private set
 
-    private var layoutSize = IntSize(1, 1)
     private var layoutDensity = 1f
     private var rasterScale = 1f
-    private var emulatedDensity: Double? = null
 
     @Volatile
     private var viewport = Rectangle(0, 0, 1, 1)
@@ -73,11 +71,13 @@ internal class HtmlBrowserSurface(inline: Boolean) : Canvas() {
     private var displayedContentEdge = false
 
     private val page = mutableStateOf<PaintedFrame?>(null)
+    private val inlinePage = mutableStateOf<PaintedFrame?>(null)
     private val popup = mutableStateOf<ImageBitmap?>(null)
     private val popupBounds = mutableStateOf(Rectangle())
 
     val pageFrame get() = page.value?.bitmap
-    val pageFrameSize get() = page.value?.logicalSize
+    fun frameForDisplay(inline: Boolean): PaintedFrame? = if (inline) inlinePage.value else page.value
+
     val currentPageFrame get() = page.value?.takeIf {
         it.logicalSize.width == viewport.width && it.logicalSize.height == viewport.height
     }?.bitmap
@@ -87,7 +87,6 @@ internal class HtmlBrowserSurface(inline: Boolean) : Canvas() {
 
     fun documentLoaded(browser: CefBrowser) {
         documentLoaded = true
-        updateRasterDensity(browser)
         invalidateFrame.invoke(browser)
     }
 
@@ -105,7 +104,7 @@ internal class HtmlBrowserSurface(inline: Boolean) : Canvas() {
             if (height != null) {
                 val maxHeight = (MaxSurfacePixels / (viewport.width * layoutDensity * layoutDensity)).toInt() - 2
                 val fitted = height.coerceAtMost(maxHeight.coerceIn(1, MaxInlineHtmlHeight))
-                val displayedHeight = pageFrameSize?.height ?: 0
+                val displayedHeight = inlinePage.value?.logicalSize?.height ?: 0
                 val growing = displayedHeight > 0 && fitted > displayedHeight
                 val waitForEdge = displayedContentEdge || growing
                 if (fitted != viewport.height || pendingHeight != null || waitForEdge) {
@@ -125,14 +124,16 @@ internal class HtmlBrowserSurface(inline: Boolean) : Canvas() {
     fun setAutoHeight(browser: CefBrowser, enabled: Boolean) {
         if (autoHeight == enabled) return
         autoHeight = enabled
-        if (!enabled) {
+        popup.value = null
+        if (enabled) {
+            startMeasurement()
+        } else {
             measurement++
             measuringHeight = false
             pendingHeight = null
             contentEdgeDeadline = 0L
             clearInputFrameHold()
             edgeFallback?.stop()
-            resize(browser, layoutSize, layoutDensity, rasterScale)
         }
         invalidateFrame.invoke(browser)
     }
@@ -177,7 +178,6 @@ internal class HtmlBrowserSurface(inline: Boolean) : Canvas() {
     }
 
     fun resize(browser: CefBrowser, size: IntSize, density: Float, rasterScale: Float) {
-        layoutSize = size
         layoutDensity = density
         this.rasterScale = rasterScale
         val width = (size.width / density).roundToInt().coerceAtLeast(1)
@@ -188,35 +188,17 @@ internal class HtmlBrowserSurface(inline: Boolean) : Canvas() {
     private fun resizeViewport(browser: CefBrowser, width: Int, height: Int) {
         val bounds = Rectangle(0, 0, width, height)
         val safeDensity = sqrt(MaxSurfacePixels.toDouble() / ((width + 1.0) * (height + 1.0)))
-        val density = minOf(layoutDensity.toDouble() * rasterScale, safeDensity)
+        val requestedDensity = (layoutDensity.toDouble() * rasterScale).coerceAtLeast(1.0)
+        val density = minOf(requestedDensity, safeDensity)
         if (viewport == bounds && scale == density) return
+        val densityChanged = scale != density
         viewport = bounds
         scale = density
         setSize(bounds.width, bounds.height)
+        // Notify the off-screen browser of the raster density through its render handler.
+        if (densityChanged) notifyScreenInfoChanged.invoke(browser)
         resize.invoke(browser, bounds.width, bounds.height)
-        if (documentLoaded) {
-            updateRasterDensity(browser)
-            invalidateFrame.invoke(browser)
-        }
-    }
-
-    private fun updateRasterDensity(browser: CefBrowser) {
-        val requested = scale.takeIf { it > layoutDensity }
-        if (requested == emulatedDensity) return
-        emulatedDensity = requested
-        val client = browser.devToolsClient ?: return
-        val update = if (requested == null) {
-            client.executeDevToolsMethod("Emulation.clearDeviceMetricsOverride")
-        } else {
-            // Zero dimensions preserve the existing CSS viewport. Only the pixel ratio changes.
-            client.executeDevToolsMethod(
-                "Emulation.setDeviceMetricsOverride",
-                """{"width":0,"height":0,"deviceScaleFactor":$requested,"mobile":false}""",
-            )
-        }
-        update.whenComplete { _, _ ->
-            EventQueue.invokeLater { if (documentLoaded && emulatedDensity == requested) invalidateFrame.invoke(browser) }
-        }
+        if (documentLoaded) invalidateFrame.invoke(browser)
     }
 
     fun forwardMouse(browser: CefBrowser, event: MouseEvent, position: Offset, density: Float) {
@@ -323,14 +305,11 @@ internal class HtmlBrowserSurface(inline: Boolean) : Canvas() {
             val pending = pendingHeight
             if (!hasContentEdge && waitingForContentEdge()) return@invokeLater
             displayedContentEdge = displayedContentEdge || hasContentEdge
-            if (pending == null) {
+            pendingHeight = null
+            Snapshot.withMutableSnapshot {
+                inlinePage.value = painted
                 page.value = painted
-            } else {
-                pendingHeight = null
-                Snapshot.withMutableSnapshot {
-                    page.value = painted
-                    pending.apply(pending.height)
-                }
+                if (pending != null) pending.apply(pending.height)
             }
         }
     }
@@ -384,7 +363,7 @@ internal class HtmlBrowserSurface(inline: Boolean) : Canvas() {
         width > 0 && height > 0 && width.toLong() * height <= MaxSurfacePixels
 
     private class PendingHeight(val height: Int, val apply: (Int) -> Unit)
-    private class PaintedFrame(val bitmap: ImageBitmap, val logicalSize: IntSize)
+    internal class PaintedFrame(val bitmap: ImageBitmap, val logicalSize: IntSize)
 
     private companion object {
         const val MaxSurfacePixels = 16_777_216L
@@ -395,6 +374,7 @@ internal class HtmlBrowserSurface(inline: Boolean) : Canvas() {
         const val ChannelDepth = 8
 
         val resize: Method by lazy { CefBrowser::class.java.getMethod("wasResized", Int::class.java, Int::class.java) }
+        val notifyScreenInfoChanged: Method by lazy { CefBrowser::class.java.getMethod("notifyScreenInfoChanged") }
         val invalidateFrame: Method by lazy { CefBrowser::class.java.getMethod("invalidate") }
         val mouse: Method by lazy { CefBrowser::class.java.getMethod("sendMouseEvent", MouseEvent::class.java) }
         val wheel: Method by lazy { CefBrowser::class.java.getMethod("sendMouseWheelEvent", MouseWheelEvent::class.java) }

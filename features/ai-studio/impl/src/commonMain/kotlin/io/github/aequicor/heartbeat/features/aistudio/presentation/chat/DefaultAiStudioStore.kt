@@ -60,6 +60,7 @@ import io.github.aequicor.heartbeat.features.aistudio.presentation.contract.Proj
 import io.github.aequicor.heartbeat.features.aistudio.presentation.contract.ProjectsSessionsStore
 import io.github.aequicor.heartbeat.features.aistudio.presentation.projectssessions.ProjectsSessionsStoreImpl
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatPrompt
+import io.github.aequicor.heartbeat.features.aistudio.domain.model.HtmlWidgetTheme
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ChatEnginePickerState.Selection
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -155,6 +156,7 @@ internal class DefaultAiStudioStore(
     private lateinit var workspace: AuroraWorkspace
     private val selected get() = chat(workspace.selectedId)
     private val workspaceFiles = WorkspaceFiles()
+    private var htmlWidgetTheme = HtmlWidgetTheme.Light
     private val stagedHtmlMarkup = mutableMapOf<String, StagedHtmlMarkup>()
     private val htmlPreviewJobs = mutableMapOf<String, Job>()
     private val agentSettingsRefresh = MutableStateFlow(0L)
@@ -566,6 +568,7 @@ internal class DefaultAiStudioStore(
                 workspaceFiles.removeUnavailable(screen, it, action.sessionId, action.id)
             }
             is AiStudioAction.OpenResult -> openViewer(findMessage(action.id).let { (it as? Reply)?.result })
+            is AiStudioAction.UpdateHtmlWidgetTheme -> htmlWidgetTheme = HtmlWidgetTheme(action.tokens.toMap())
             is AiStudioAction.OpenArtifact ->
                 findArtifact(action.replyId, action.fileId)?.let { openViewer(it, action.htmlPreviewSize) }
             is AiStudioAction.CopyFile -> if (screen.value.fileToCopy == null) {
@@ -2094,7 +2097,7 @@ internal class DefaultAiStudioStore(
         if (screen.value.chat?.id == id) observeSubagentHistory(id)
         if (remote.isRunning(id)) return
         remote.start(
-            id, submission,
+            id, submission, htmlWidgetTheme,
             render = { update ->
                 if (workspace.chats.any { it.summary.id == id }) renderRemoteTurn(id, update)
             },

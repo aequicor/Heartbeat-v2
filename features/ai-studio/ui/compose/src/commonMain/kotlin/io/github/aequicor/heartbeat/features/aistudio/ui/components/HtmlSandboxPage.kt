@@ -72,8 +72,12 @@ private val HtmlHeightReporter = """
             });
         }
         addEventListener('message', event => {
-            if (event.source !== parent || event.origin !== 'https://heartbeat-html.invalid'
-                || (event.data !== 'heartbeat-measure-height' && event.data !== 'heartbeat-check-overflow')) return;
+            if (event.source !== parent || event.origin !== 'https://heartbeat-html.invalid') return;
+            if (event.data === 'heartbeat-request-height') {
+                requestMeasurement();
+                return;
+            }
+            if (event.data !== 'heartbeat-measure-height' && event.data !== 'heartbeat-check-overflow') return;
             const checkingOverflow = event.data === 'heartbeat-check-overflow';
             requestAnimationFrame(() => {
                 const rect = body.getBoundingClientRect();
@@ -153,7 +157,7 @@ private fun htmlHeightRelay(initialHeight: Int, markProbeFrames: Boolean, restor
         if (!frame) return;
         if (enabled) {
             frame.setAttribute('scrolling', 'no');
-            checkOverflow();
+            frame.contentWindow?.postMessage('heartbeat-request-height', '*');
         } else {
             cancelReveal();
             clearTimeout(probe);

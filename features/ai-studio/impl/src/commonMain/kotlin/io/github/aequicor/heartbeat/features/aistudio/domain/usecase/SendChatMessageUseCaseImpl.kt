@@ -19,6 +19,7 @@ import io.github.aequicor.heartbeat.features.aistudio.domain.exception.ChatTurnE
 import io.github.aequicor.heartbeat.features.aistudio.domain.exception.StudioRepositoryException
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatAttachment
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatMessageBody
+import io.github.aequicor.heartbeat.features.aistudio.domain.model.HtmlWidgetTheme
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.PromptSnippet
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatEngineTurn
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatHistoryEntry
@@ -277,9 +278,10 @@ internal class SendChatMessageUseCaseImpl(
                 }
             }
             val context = user.messageBody
+            val widgetTheme = currentCoroutineContext()[HtmlWidgetTheme]
             val text = if (context != null && (context.reply != null || context.hasQuotes)) {
-                context.withReferenceContext()
-            } else PromptSnippet.expand(user.text)
+                context.withReferenceContext(widgetTheme)
+            } else PromptSnippet.expand(user.text, widgetTheme)
             val attachments = user.sentAttachments +
                 (preparedReferences ?: context?.referenceAttachments(files, conversation).orEmpty())
             val prompt = text.withHtmlMarkupYaml(context?.htmlMarkup.orEmpty(), user.sentAttachments.map { it.metadata })

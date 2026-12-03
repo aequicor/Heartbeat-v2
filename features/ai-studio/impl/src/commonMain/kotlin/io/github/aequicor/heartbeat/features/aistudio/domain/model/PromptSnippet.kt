@@ -15,19 +15,12 @@ internal enum class PromptSnippet(
             "В ответе вынеси ссылку на файл на отдельную строку. " +
             "Если пользователь просит доработать виджет, внеси изменения в существующий HTML-файл " +
             "и снова дай ссылку на него.\n\n" +
-            "Оформи виджет в стиле Heartbeat Aurora. В первую очередь используй параметры окружения, если они " +
-            "доступны: активную тему, палитру, шрифты, масштаб текста и размеры области превью. " +
-            "В проекте Heartbeat сверь их с design/design-system.md, HbColorPalettes, HbAuroraColors, " +
-            "HbTypography и HbAuroraLayout. Перенеси значения семантических токенов в CSS-переменные. " +
-            "Если активная тема не известна, используй светлую Aurora: белую поверхность, текст #20232A, " +
-            "вторичный текст #555D68, акцент #3F1D62, фон выделения #E5D9F5, границу #CDD7CC " +
-            "и системный шрифт без внешней загрузки. Используй доступную ширину контейнера и дай контенту " +
-            "перестраиваться. Проверь карточку в чате и просмотрщик в режимах Desktop, " +
-            "Phone 390 × 844 и Tablet 768 × 1024 CSS px. Контент должен помещаться без горизонтальной прокрутки и обрезки.\n\n" +
-            "Открой HTML в браузере и проверь, что интерактивные элементы работают. " +
-            "Если это схема из четырёх этапов с кнопкой «Следующий этап», проверь, что она проходит все четыре этапа, " +
-            "обновляет подпись и возвращается к первому. Убедись, что виджет помещается на узкой ширине. " +
-            "Если найдёшь дефект, исправь тот же файл и повтори проверку.",
+            "Оформи виджет в стиле Heartbeat Aurora с готовыми CSS-переменными из этого сообщения. " +
+            "Адаптируй вёрстку к ширине контейнера, включая 390 CSS px для Phone и 768 CSS px для Tablet. " +
+            "Контент должен помещаться без горизонтальной прокрутки и обрезки.\n\n" +
+            "Проверь в исходнике обработчики действий и адаптивную вёрстку. " +
+            "Для этой проверки не открывай браузеры или другие приложения и не ищи инструменты тестирования. " +
+            "Как только файл готов, сразу верни ссылку. Heartbeat покажет интерактивный виджет в чате.",
     ),
     ShortAnswer(
         1,
@@ -110,7 +103,7 @@ internal enum class PromptSnippet(
                 match.range to snippet
             }
 
-        fun expand(text: String): String {
+        fun expand(text: String, widgetTheme: HtmlWidgetTheme? = null): String {
             val selected = findIn(text).toList()
             if (selected.isEmpty()) return text
             val message = StringBuilder(text)
@@ -119,7 +112,11 @@ internal enum class PromptSnippet(
                 val followingSpace = text.getOrNull(end) == ' '
                 message.deleteRange(range.first, end + if (followingSpace) 1 else 0)
             }
-            return (listOf(message.toString().trimEnd()) + selected.map { it.second.instruction }.distinct())
+            val instructions = selected.map { it.second }.distinct().map { snippet ->
+                if (snippet == HtmlWidgets) snippet.instruction + "\n\n" + (widgetTheme ?: HtmlWidgetTheme.Light).prompt()
+                else snippet.instruction
+            }
+            return (listOf(message.toString().trimEnd()) + instructions)
                 .filter(String::isNotBlank).joinToString("\n\n")
         }
     }
