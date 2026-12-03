@@ -45,6 +45,10 @@ internal class HtmlMarkupBrowser {
     fun disconnect() {
         execute = null
         capture = null
+        invalidateTargets()
+    }
+
+    fun invalidateTargets() {
         pickId++
         boundsId++
     }

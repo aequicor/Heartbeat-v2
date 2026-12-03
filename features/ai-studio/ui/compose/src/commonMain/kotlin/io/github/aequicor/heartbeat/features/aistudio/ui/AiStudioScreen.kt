@@ -19,6 +19,7 @@ import kotlinx.coroutines.CancellationException
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -30,6 +31,7 @@ import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
@@ -57,7 +59,10 @@ import io.github.aequicor.heartbeat.features.aistudio.ui.components.BindAuroraDi
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.LocalDiagramPreviews
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.LocalAttachmentLoadFailures
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.LocalHtmlPreviews
-import io.github.aequicor.heartbeat.features.aistudio.ui.components.LocalHtmlInlineEnabled
+import io.github.aequicor.heartbeat.features.aistudio.ui.components.LocalHtmlInlineSizes
+import io.github.aequicor.heartbeat.features.aistudio.ui.components.HtmlLivePage
+import io.github.aequicor.heartbeat.features.aistudio.ui.components.LocalHtmlLivePage
+import io.github.aequicor.heartbeat.features.aistudio.ui.components.LocalHtmlViewerFileId
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.AuroraHtmlViewer
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.LocalRemovedAttachmentLinks
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.AuroraChats
@@ -101,6 +106,8 @@ internal fun AiStudioScreen(
     LaunchedEffect(state.fileToCopy) {
         state.fileToCopy?.let(copyFile)
     }
+    val htmlInlineSizes = remember(state.chat?.id) { mutableStateMapOf<String, IntSize>() }
+    val htmlLivePage = remember(state.chat?.id) { mutableStateOf<HtmlLivePage?>(null) }
     val htmlMarkupDrafts = remember { mutableMapOf<Pair<String?, String>, HtmlMarkupDraft>() }
     val previews = remember(state.chat?.id) { AuroraDiagramPreviews() }
     val touch = HbSizes.minimumTarget >= AuroraLayout.TouchTarget
@@ -115,6 +122,9 @@ internal fun AiStudioScreen(
     val canvas = if (touch) AuroraColors.Canvas else AuroraColors.DesktopCanvas
     val attachmentViewer = state.attachmentViewer
     val preview = attachmentViewer?.previewFile
+    LaunchedEffect(attachmentViewer) {
+        if (preview?.isHtml != true) htmlLivePage.value = null
+    }
     val hiddenSemantics = Modifier.clearAndSetSemantics {
         hideFromAccessibility()
     }
@@ -173,7 +183,9 @@ internal fun AiStudioScreen(
                     LocalDiagramPreviews provides previews,
                     LocalAttachmentLoadFailures provides state.attachmentLoadFailures,
                     LocalHtmlPreviews provides state.htmlPreviews,
-                    LocalHtmlInlineEnabled provides (state.attachmentViewer == null),
+                    LocalHtmlInlineSizes provides htmlInlineSizes,
+                    LocalHtmlLivePage provides htmlLivePage,
+                    LocalHtmlViewerFileId provides preview?.openId,
                     LocalRemovedAttachmentLinks provides state.removedAttachmentLinks,
                 ) {
                     AuroraWorkspace(
@@ -245,12 +257,15 @@ internal fun AiStudioScreen(
                     .firstOrNull { row -> row.htmlVersions.any { it.id == file.openId } }?.htmlVersions.orEmpty()
                 CompositionLocalProvider(
                     LocalHtmlPreviews provides state.htmlPreviews,
+                    LocalHtmlInlineSizes provides htmlInlineSizes,
+                    LocalHtmlLivePage provides htmlLivePage,
                     LocalRemovedAttachmentLinks provides state.removedAttachmentLinks,
                 ) {
                     val markupKey = state.chat?.id to file.openId
                     val markupDraft = remember(markupKey) { htmlMarkupDrafts.getOrPut(markupKey, ::HtmlMarkupDraft) }
                     AuroraHtmlViewer(
                         file, versions, touch, markupDraft, state.chat?.id?.takeIf { state.allowsFileImport }, onAction,
+                        (attachmentViewer as? AttachmentViewerState.Preview)?.htmlPreviewSize,
                     )
                 }
                 return@let

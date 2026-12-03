@@ -4,7 +4,13 @@ import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudio
 
 public sealed interface AttachmentViewerState {
 
-    public data class Preview(val file: File, val copyError: Boolean = false) : AttachmentViewerState
+    public data class Preview(
+        val file: File,
+        val copyError: Boolean = false,
+        val htmlPreviewSize: HtmlPreviewSize? = null,
+    ) : AttachmentViewerState
+
+    public data class HtmlPreviewSize(val width: Int, val height: Int)
 
     public data class Markdown(val document: MarkdownViewerState) : AttachmentViewerState
 

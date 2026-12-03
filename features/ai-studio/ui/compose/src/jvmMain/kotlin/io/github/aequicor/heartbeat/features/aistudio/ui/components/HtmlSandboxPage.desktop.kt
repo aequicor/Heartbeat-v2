@@ -8,8 +8,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.awt.LocalAwtWindow
@@ -46,6 +46,7 @@ import javax.swing.SwingUtilities
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import org.cef.CefClient
 import org.cef.CefSettings.LogSeverity
@@ -71,47 +72,51 @@ internal actual fun AuroraHtmlBrowser(
     source: String,
     modifier: Modifier,
     initialHeight: Int?,
-    onContentHeight: ((Int) -> Unit)?,
-    onReady: () -> Unit,
-    onFailure: () -> Unit,
-    markup: HtmlMarkupBrowser?,
+    autoHeight: Boolean,
+    markup: HtmlMarkupBrowser,
+    runtime: HtmlBrowserRuntime,
     restoredHeight: Int?,
 ) {
-    val ready = rememberUpdatedState(onReady)
-    val failed = rememberUpdatedState(onFailure)
-    val heightChanged = rememberUpdatedState(onContentHeight)
-    val inline = onContentHeight != null
-    var session by remember { mutableStateOf<HtmlBrowserSession?>(null) }
-    LaunchedEffect(source) {
+    LaunchedEffect(source, runtime) {
+        if (runtime.nativePage != null) return@LaunchedEffect
         try {
             val application = withContext(Dispatchers.IO) { JetBrainsDiagramBrowser.start() }
+            if (runtime.nativePage != null) return@LaunchedEffect
             val page = htmlSandboxPage(
-                source, initialHeight, markProbeFrames = inline, markup = markup != null, restoredHeight = restoredHeight,
+                source, initialHeight, markProbeFrames = initialHeight != null,
+                markup = true, restoredHeight = restoredHeight,
             )
-            session = HtmlBrowserSession(application.createClient(), page,
-                if (inline) ({ height: Int -> heightChanged.value?.invoke(height) }) else null,
-                { ready.value() }, { failed.value() }, markup)
+            val session = HtmlBrowserSession(
+                application.createClient(), page,
+                if (initialHeight != null) ({ height: Int -> runtime.onContentHeight?.invoke(height) }) else null,
+                { runtime.onFailure() }, markup,
+            )
+            runtime.closePage = {
+                markup.disconnect()
+                session.close()
+            }
+            markup.execute = { code -> session.browser.executeJavaScript(code, HtmlSandboxEntry, 0) }
+            markup.capture = { session.surface.currentPageFrame }
+            runtime.nativePage = session
+            session.browser.createImmediately()
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: LinkageError) {
-            failed.value()
+            runtime.onFailure()
         } catch (_: Exception) {
-            failed.value()
+            runtime.onFailure()
         }
     }
-    val open = session ?: return
-    DisposableEffect(open) {
-        open.browser.createImmediately()
-        markup?.run {
-            execute = { code -> open.browser.executeJavaScript(code, HtmlSandboxEntry, 0) }
-            capture = { open.surface.pageFrame }
-        }
-        onDispose {
-            markup?.disconnect()
-            open.close()
-        }
+    val open = runtime.nativePage as? HtmlBrowserSession ?: return
+    LaunchedEffect(open) {
+        snapshotFlow { open.surface.pageFrame }.first { it != null }
+        runtime.ready = true
     }
-    HtmlBrowserCanvas(open, modifier, inline)
+    LaunchedEffect(open, autoHeight) {
+        snapshotFlow { open.documentReady }.first { it }
+        open.setAutoHeight(autoHeight)
+    }
+    HtmlBrowserCanvas(open, modifier, autoHeight)
 }
 
 @OptIn(ExperimentalComposeUiApi::class)
@@ -250,7 +255,6 @@ private class HtmlBrowserSession(
     private val client: CefClient,
     page: String,
     onContentHeight: ((Int) -> Unit)?,
-    onReady: () -> Unit,
     onFailure: () -> Unit,
     private val markup: HtmlMarkupBrowser?,
 ) {
@@ -258,6 +262,13 @@ private class HtmlBrowserSession(
     private val payload = page.encodeToByteArray()
     val surface = HtmlBrowserSurface(inline = onContentHeight != null)
     val browser: CefBrowser
+    var documentReady by mutableStateOf(false)
+        private set
+
+    fun setAutoHeight(enabled: Boolean) {
+        surface.setAutoHeight(browser, enabled)
+        browser.executeJavaScript("window.heartbeatSetAutoHeight?.($enabled)", HtmlSandboxEntry, 0)
+    }
 
     init {
         try {
@@ -271,7 +282,7 @@ private class HtmlBrowserSession(
                             EventQueue.invokeLater { markup.receive(message) }
                             return true
                         }
-                        if (onContentHeight == null) return false
+                        if (onContentHeight == null || !surface.autoHeight) return false
                         if (message == HtmlHeightProbeStarted) {
                             surface.startMeasurement()
                             return true
@@ -296,7 +307,12 @@ private class HtmlBrowserSession(
             client.addLoadHandler(object : CefLoadHandlerAdapter() {
                 override fun onLoadEnd(browser: CefBrowser, frame: CefFrame, httpStatusCode: Int) {
                     if (frame.isMain && frame.url == HtmlSandboxEntry) {
-                        EventQueue.invokeLater(if (httpStatusCode == 200) onReady else onFailure)
+                        EventQueue.invokeLater {
+                            if (httpStatusCode == 200) {
+                                surface.documentLoaded(browser)
+                                documentReady = true
+                            } else onFailure()
+                        }
                     }
                 }
 

@@ -135,23 +135,46 @@ private fun htmlHeightRelay(initialHeight: Int, markProbeFrames: Boolean, restor
     let overflowCheckQueued = false;
     let restoreHeight = ${restoredHeight ?: 0};
     let restoreTimer = 0;
+    let automaticHeight = true;
+    let cancelReveal = () => {};
     const stageGrowth = $markProbeFrames;
     function checkOverflow() {
-        if (overflowCheckQueued || probe) return;
+        if (!automaticHeight || overflowCheckQueued || probe) return;
         overflowCheckQueued = true;
         requestAnimationFrame(() => requestAnimationFrame(() => {
             overflowCheckQueued = false;
-            if (!probe) document.querySelector('iframe')?.contentWindow.postMessage('heartbeat-check-overflow', '*');
+            if (automaticHeight && !probe) document.querySelector('iframe')?.contentWindow.postMessage('heartbeat-check-overflow', '*');
         }));
     }
+    window.heartbeatSetAutoHeight = enabled => {
+        if (automaticHeight === enabled) return;
+        automaticHeight = enabled;
+        const frame = document.querySelector('iframe');
+        if (!frame) return;
+        if (enabled) {
+            frame.setAttribute('scrolling', 'no');
+            checkOverflow();
+        } else {
+            cancelReveal();
+            clearTimeout(probe);
+            clearTimeout(restoreTimer);
+            probe = 0;
+            probeQueued = false;
+            restoreTimer = 0;
+            restoreHeight = 0;
+            frame.removeAttribute('scrolling');
+            frame.style.removeProperty('height');
+            document.documentElement.classList.remove('height-probe');
+        }
+    };
     addEventListener('resize', checkOverflow);
     addEventListener('message', event => {
         const frame = document.querySelector('iframe');
-        if (event.source !== frame?.contentWindow || event.origin !== 'null') return;
+        if (!automaticHeight || event.source !== frame?.contentWindow || event.origin !== 'null') return;
         function resume() {
             document.documentElement.classList.remove('height-probe');
             probe = 0;
-            if (probeQueued) requestAnimationFrame(() => { if (!probe) start(); });
+            if (probeQueued) requestAnimationFrame(() => { if (automaticHeight && !probe) start(); });
             else checkOverflow();
         }
         function publish(height) {
@@ -166,10 +189,11 @@ private fun htmlHeightRelay(initialHeight: Int, markProbeFrames: Boolean, restor
                 frame.style.height = Math.min(height, $MaxInlineHtmlHeight) + 'px';
                 const previousHeight = innerHeight;
                 function reveal() {
-                    clearTimeout(fallback);
-                    removeEventListener('resize', viewportGrew);
+                    cancelReveal();
                     frame.style.removeProperty('height');
-                    requestAnimationFrame(() => requestAnimationFrame(resume));
+                    requestAnimationFrame(() => requestAnimationFrame(() => {
+                        if (automaticHeight && probe === -1) resume();
+                    }));
                 }
                 function viewportGrew() {
                     if (innerHeight > previousHeight) reveal();
@@ -177,11 +201,17 @@ private fun htmlHeightRelay(initialHeight: Int, markProbeFrames: Boolean, restor
                 addEventListener('resize', viewportGrew);
                 // A native surface limit can keep the outer viewport at its current size.
                 const fallback = setTimeout(reveal, 250);
+                cancelReveal = () => {
+                    clearTimeout(fallback);
+                    removeEventListener('resize', viewportGrew);
+                    cancelReveal = () => {};
+                };
                 publish(height);
             } else {
                 frame.style.removeProperty('height');
                 document.documentElement.classList.remove('height-probe');
                 requestAnimationFrame(() => {
+                    if (!automaticHeight || probe !== -1) return;
                     publish(height);
                     resume();
                 });
@@ -276,9 +306,8 @@ internal expect fun AuroraHtmlBrowser(
     source: String,
     modifier: Modifier,
     initialHeight: Int?,
-    onContentHeight: ((Int) -> Unit)?,
-    onReady: () -> Unit,
-    onFailure: () -> Unit,
-    markup: HtmlMarkupBrowser? = null,
+    autoHeight: Boolean,
+    markup: HtmlMarkupBrowser,
+    runtime: HtmlBrowserRuntime,
     restoredHeight: Int? = null,
 )

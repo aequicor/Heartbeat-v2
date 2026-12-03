@@ -3,20 +3,30 @@ package io.github.aequicor.heartbeat.features.aistudio.ui.components
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.unit.IntSize
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.imageeditor.ImageEditAnnotation
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.imageeditor.ImageEditorToolSettings
 
 internal class HtmlMarkupDraft {
     var marks by mutableStateOf<List<HtmlMarkupNote>>(emptyList())
         private set
-    var strokes by mutableStateOf<List<ImageEditAnnotation>>(emptyList())
-        private set
-    var undone by mutableStateOf<List<ImageEditAnnotation>>(emptyList())
-        private set
+    private val drawings = mutableMapOf<IntSize, Drawing>()
+    private var drawing by mutableStateOf(Drawing())
+    private var drawingViewport: IntSize? = null
+
+    val strokes get() = drawing.strokes
+    val undone get() = drawing.undone
+
+    fun useViewport(viewport: IntSize) {
+        if (drawingViewport == viewport) return
+        drawingViewport = viewport
+        drawing = drawings[viewport] ?: Drawing()
+    }
 
     fun add(annotation: ImageEditAnnotation) {
-        strokes += annotation
-        undone = emptyList()
+        drawingViewport?.let { drawings[it] = drawing }
+        drawing.strokes += annotation
+        drawing.undone = emptyList()
     }
 
     fun saveMark(target: HtmlMarkupTarget, comment: String) {
@@ -30,21 +40,27 @@ internal class HtmlMarkupDraft {
 
     fun undo() {
         val last = strokes.lastOrNull() ?: return
-        strokes = strokes.dropLast(1)
-        undone += last
+        drawing.strokes = strokes.dropLast(1)
+        drawing.undone += last
     }
 
     fun redo() {
         val last = undone.lastOrNull() ?: return
-        undone = undone.dropLast(1)
-        strokes += last
+        drawing.undone = undone.dropLast(1)
+        drawing.strokes += last
+    }
+
+    private class Drawing {
+        var strokes by mutableStateOf<List<ImageEditAnnotation>>(emptyList())
+        var undone by mutableStateOf<List<ImageEditAnnotation>>(emptyList())
     }
 }
 
 internal data class HtmlMarkupNote(val number: Int, val target: HtmlMarkupTarget, val comment: String)
 
-internal class HtmlMarkupEditor(val draft: HtmlMarkupDraft) {
-    val browser = HtmlMarkupBrowser()
+internal class HtmlMarkupEditor(val draft: HtmlMarkupDraft, val browser: HtmlMarkupBrowser = HtmlMarkupBrowser()) {
+    var viewport: IntSize? = null
+        private set
     var mode by mutableStateOf(HtmlMarkupMode.View)
         private set
     var choices by mutableStateOf<List<HtmlMarkupTarget>>(emptyList())
@@ -67,6 +83,16 @@ internal class HtmlMarkupEditor(val draft: HtmlMarkupDraft) {
             }
         }
         browser.onBounds = { bounds = it }
+    }
+
+    fun useViewport(size: IntSize) {
+        if (viewport == size) return
+        viewport = size
+        draft.useViewport(size)
+        browser.invalidateTargets()
+        bounds = emptyMap()
+        choices = emptyList()
+        if (editing == null) focus = null
     }
 
     fun select(mode: HtmlMarkupMode) {

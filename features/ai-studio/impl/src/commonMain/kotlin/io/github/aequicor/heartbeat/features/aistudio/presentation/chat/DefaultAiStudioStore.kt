@@ -566,7 +566,8 @@ internal class DefaultAiStudioStore(
                 workspaceFiles.removeUnavailable(screen, it, action.sessionId, action.id)
             }
             is AiStudioAction.OpenResult -> openViewer(findMessage(action.id).let { (it as? Reply)?.result })
-            is AiStudioAction.OpenArtifact -> findArtifact(action.replyId, action.fileId)?.let { openViewer(it) }
+            is AiStudioAction.OpenArtifact ->
+                findArtifact(action.replyId, action.fileId)?.let { openViewer(it, action.htmlPreviewSize) }
             is AiStudioAction.CopyFile -> if (screen.value.fileToCopy == null) {
                 val opened = loadAttachment(workspaceFiles.find(action.id)) ?: return
                 screen.update { it.copy(fileToCopy = opened) }
@@ -2513,13 +2514,13 @@ internal class DefaultAiStudioStore(
         }
     }
 
-    private suspend fun openViewer(file: File?) {
+    private suspend fun openViewer(file: File?, htmlPreviewSize: AttachmentViewerState.HtmlPreviewSize? = null) {
         val opened = if (file?.isHtml == true) workspaceFiles.storedHtml(file) ?: file else loadAttachment(file)
         markdownViewer?.dispatch(MarkdownViewerAction.AttachmentOpened(screen.value.chat?.id, opened))
         val document = markdownViewer?.state?.value
         screen.update {
             it.copy(attachmentViewer = document?.let { AttachmentViewerState.Markdown(it) }
-                ?: opened?.let { AttachmentViewerState.Preview(it) })
+                ?: opened?.let { AttachmentViewerState.Preview(it, htmlPreviewSize = htmlPreviewSize) })
         }
     }
 

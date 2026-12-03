@@ -209,7 +209,11 @@ public sealed interface AiStudioAction {
     public data class SearchPromptReferences(val draftId: String, val projectId: String?, val query: String?) : AiStudioAction
     public data class RemoveUnavailableFile(val sessionId: String, val id: String) : AiStudioAction
     public data class OpenResult(val id: String) : AiStudioAction
-    public data class OpenArtifact(val replyId: String, val fileId: String) : AiStudioAction
+    public data class OpenArtifact(
+        val replyId: String,
+        val fileId: String,
+        val htmlPreviewSize: AttachmentViewerState.HtmlPreviewSize? = null,
+    ) : AiStudioAction
     public data class CopyFile(val id: String) : AiStudioAction
     public data class SaveFile(val id: String) : AiStudioAction
     public data class SaveArtifact(val replyId: String, val fileId: String) : AiStudioAction

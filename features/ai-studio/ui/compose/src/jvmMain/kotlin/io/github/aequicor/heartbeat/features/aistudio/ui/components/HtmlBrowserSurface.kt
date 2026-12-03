@@ -31,13 +31,23 @@ import kotlin.math.roundToInt
 import kotlin.math.sign
 import kotlin.math.sqrt
 
-internal class HtmlBrowserSurface(private val inline: Boolean) : Canvas() {
+internal class HtmlBrowserSurface(inline: Boolean) : Canvas() {
+
+    @Volatile
+    var autoHeight = inline
+        private set
+
+    private var layoutSize = IntSize(1, 1)
+    private var layoutDensity = 1f
 
     @Volatile
     private var viewport = Rectangle(0, 0, 1, 1)
 
     @Volatile
     private var scale = 1.0
+
+    @Volatile
+    private var documentLoaded = false
 
     @Volatile
     private var measuringHeight = false
@@ -65,8 +75,14 @@ internal class HtmlBrowserSurface(private val inline: Boolean) : Canvas() {
     private val popupBounds = mutableStateOf(Rectangle())
 
     val pageFrame get() = page.value
+    val currentPageFrame get() = pageFrame?.takeIf { matchesViewport(it.width, it.height) }
     val popupFrame get() = popup.value
     val popupPosition get() = popupBounds.value.location
+
+    fun documentLoaded(browser: CefBrowser) {
+        documentLoaded = true
+        invalidateFrame.invoke(browser)
+    }
 
     fun startMeasurement() {
         measuringHeight = true
@@ -78,7 +94,7 @@ internal class HtmlBrowserSurface(private val inline: Boolean) : Canvas() {
         val completedMeasurement = measurement
         val handledInput = measurementInput
         EventQueue.invokeLater {
-            if (completedMeasurement != measurement) return@invokeLater
+            if (!autoHeight || completedMeasurement != measurement) return@invokeLater
             if (height != null) {
                 val maxHeight = (MaxSurfacePixels / (viewport.width * scale * scale)).toInt() - 2
                 val fitted = height.coerceAtMost(maxHeight.coerceIn(1, MaxInlineHtmlHeight))
@@ -99,6 +115,21 @@ internal class HtmlBrowserSurface(private val inline: Boolean) : Canvas() {
         }
     }
 
+    fun setAutoHeight(browser: CefBrowser, enabled: Boolean) {
+        if (autoHeight == enabled) return
+        autoHeight = enabled
+        if (!enabled) {
+            measurement++
+            measuringHeight = false
+            pendingHeight = null
+            contentEdgeDeadline = 0L
+            clearInputFrameHold()
+            edgeFallback?.stop()
+            resize(browser, layoutSize, layoutDensity)
+        }
+        invalidateFrame.invoke(browser)
+    }
+
     private fun waitForContentEdge(browser: CefBrowser) {
         contentEdgeDeadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(ContentEdgeTimeoutMillis.toLong())
         edgeFallback?.stop()
@@ -112,7 +143,7 @@ internal class HtmlBrowserSurface(private val inline: Boolean) : Canvas() {
     }
 
     private fun holdFramesForInput(browser: CefBrowser) {
-        if (!inline) return
+        if (!autoHeight) return
         // HTMLElement actions can paint at the previous viewport height before their resize report
         // reaches the wrapper. Keep the previous raster until the probe takes over or input settles.
         clearInputFrameHold()
@@ -138,6 +169,8 @@ internal class HtmlBrowserSurface(private val inline: Boolean) : Canvas() {
     }
 
     fun resize(browser: CefBrowser, size: IntSize, density: Float) {
+        layoutSize = size
+        layoutDensity = density
         val width = (size.width / density).roundToInt().coerceAtLeast(1)
         val height = pendingHeight?.height ?: (size.height / density).roundToInt().coerceAtLeast(1)
         resizeViewport(browser, width, height, density.toDouble())
@@ -218,7 +251,7 @@ internal class HtmlBrowserSurface(private val inline: Boolean) : Canvas() {
         val isPopup = args[1] as Boolean
         val width = args[5] as Int
         val height = args[6] as Int
-        if ((!isPopup && framesHeld()) || !validFrame(width, height)) return
+        if (!documentLoaded || (!isPopup && framesHeld()) || !validFrame(width, height)) return
         val memory = sharedLookup.invoke(sharedCache, args[3] as String, args[4] as Long)
         sharedLock.invoke(memory)
         try {
@@ -230,11 +263,13 @@ internal class HtmlBrowserSurface(private val inline: Boolean) : Canvas() {
     }
 
     private fun render(isPopup: Boolean, pixels: ByteBuffer, width: Int, height: Int) {
-        if ((!isPopup && framesHeld()) || !validFrame(width, height)) return
+        if (!documentLoaded || (!isPopup && framesHeld()) || !validFrame(width, height)) return
+        if (!isPopup && !matchesViewport(width, height)) return
         val frameMeasurement = measurement
         val stride = width * Int.SIZE_BYTES
-        val hasContentEdge = if (!isPopup && inline) {
-            if (!matchesViewport(width, height) || hasStamp(pixels, width, 0, HtmlProbePixels)) return
+        if (!isPopup && hasStamp(pixels, width, 0, HtmlProbePixels)) return
+        val measuringContent = autoHeight
+        val hasContentEdge = if (!isPopup && measuringContent) {
             // A height probe can invalidate the lower tiles even when the final height stays the same.
             val complete = hasStamp(pixels, width, (height - 1) * stride, HtmlContentEdgePixels)
             if (!complete && waitingForContentEdge()) return
@@ -242,19 +277,22 @@ internal class HtmlBrowserSurface(private val inline: Boolean) : Canvas() {
         } else false
         val bytes = ByteArray(stride * height)
         pixels.duplicate().get(bytes)
-        if (!isPopup && inline) roundBottomCorners(bytes, width, height, stride)
+        if (!isPopup && measuringContent) roundBottomCorners(bytes, width, height, stride)
         val info = ImageInfo(width, height, ColorType.BGRA_8888, ColorAlphaType.PREMUL)
         val frame = Image.makeRaster(info, bytes, stride).use { it.toComposeImageBitmap() }
         if (isPopup) {
             popup.value = frame
             return
         }
-        if (!inline) {
+        if (!measuringContent) {
+            if (autoHeight || !matchesViewport(width, height)) return
             page.value = frame
             return
         }
         EventQueue.invokeLater {
-            if (frameMeasurement != measurement || framesHeld() || !matchesViewport(width, height)) return@invokeLater
+            if (!autoHeight || frameMeasurement != measurement || framesHeld() ||
+                !matchesViewport(width, height)
+            ) return@invokeLater
             val pending = pendingHeight
             if (!hasContentEdge && waitingForContentEdge()) return@invokeLater
             displayedContentEdge = displayedContentEdge || hasContentEdge
