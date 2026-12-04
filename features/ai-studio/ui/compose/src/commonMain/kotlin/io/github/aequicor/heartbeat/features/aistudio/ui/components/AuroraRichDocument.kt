@@ -87,8 +87,12 @@ internal fun AuroraRichDocument(
 }
 
 @Composable
-internal fun selectedPreparedDocument(latest: PreparedDocument?, selection: SelectionState): PreparedDocument? {
-    if (replyRevealIsFinal()) return latest
+internal fun selectedPreparedDocument(
+    latest: PreparedDocument?,
+    selection: SelectionState,
+    preserveWhenFinal: Boolean = false,
+): PreparedDocument? {
+    if (!preserveWhenFinal && replyRevealIsFinal()) return latest
     val display = remember(selection) { DocumentSelectionRevision() }
     val selected = selection.selectedTexts
     val pinned = if (selected === display.selected) display.pinned else display.visible?.throughSelection(selected)

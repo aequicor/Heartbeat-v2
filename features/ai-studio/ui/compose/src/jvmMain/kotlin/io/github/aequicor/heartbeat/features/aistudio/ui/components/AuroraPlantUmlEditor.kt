@@ -111,6 +111,7 @@ internal fun AuroraPlantUmlEditor(
     val sourceLine = selectedLine ?: input.text.take(input.selection.start).count { it == '\n' }
     val scope = rememberCoroutineScope()
     val panels = rememberSaveableStateHolder()
+    val reveal = rememberAttachmentRevealAction(file)
 
     LaunchedEffect(notice) {
         if (notice != null) {
@@ -314,6 +315,7 @@ internal fun AuroraPlantUmlEditor(
                     sourceMode = sourceMode,
                     toggleDiagramMode = { onlyDiagram = !onlyDiagram },
                     onOpenForm = ::openForm,
+                    reveal = reveal,
                     onClose = ::requestClose,
                 )
                 Row(Modifier.weight(1f).fillMaxWidth()) {
@@ -379,6 +381,7 @@ internal fun AuroraPlantUmlEditor(
                     }
                 }
                 if (error != null && export == null && editDialog == null) PlantUmlMessage(error.orEmpty(), true)
+                reveal?.error?.let { PlantUmlMessage(it, true) }
                 if (notice != null) PlantUmlMessage(notice.orEmpty(), false)
                 PlantUmlFooter(
                     zoom = camera.zoom * fit,

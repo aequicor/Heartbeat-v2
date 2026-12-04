@@ -82,7 +82,8 @@ internal class MarkdownViewerUiTest {
         val parent = MarkdownViewerState.Level(
             "parent", File("parent", "parent.md", "Markdown", parentText),
             document = MarkdownViewerState.Document(
-                parentText, parentText, mode = MarkdownViewerState.Mode.Split, links = mapOf("./child.md" to child),
+                parentText, parentText, mode = MarkdownViewerState.Mode.Split,
+                links = mapOf("./child.md" to MarkdownViewerState.LinkedFile(child, previewAvailable = true)),
             ),
         )
         setContent {

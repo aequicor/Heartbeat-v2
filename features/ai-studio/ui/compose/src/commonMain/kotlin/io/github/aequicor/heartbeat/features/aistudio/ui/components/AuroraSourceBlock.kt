@@ -251,6 +251,7 @@ internal fun AuroraSourceBlock(
     previewOnly: Boolean = false, showToolbar: Boolean = true, fillViewport: Boolean = false,
     modifier: Modifier = Modifier,
     expandButtonModifier: Modifier = Modifier,
+    toolbarActions: @Composable () -> Unit = {},
     onExpand: (() -> Unit)? = null,
 ) {
     val source = BlockSource(block as? ReplyBlock.Code, block as? ReplyBlock.Diagram)
@@ -266,7 +267,7 @@ internal fun AuroraSourceBlock(
     val body: @Composable () -> Unit = {
         SourceBlockLayout(
             source, view, preview, touch, { inlineHeight = it }, showToolbar,
-            if (view.expanded) Modifier else modifier, expandButtonModifier, onExpand,
+            if (view.expanded) Modifier else modifier, expandButtonModifier, toolbarActions, onExpand,
         ) {
             when {
                 view.sourceMode || source.code != null -> prepared?.let {
@@ -370,7 +371,8 @@ private fun DiagramFillViewport(
 private fun SourceBlockLayout(
     source: BlockSource, view: BlockView, preview: Preview, touch: Boolean,
     onInlineHeight: (Int) -> Unit, showToolbar: Boolean, modifier: Modifier,
-    expandButtonModifier: Modifier, onExpand: (() -> Unit)?, content: @Composable () -> Unit,
+    expandButtonModifier: Modifier, toolbarActions: @Composable () -> Unit,
+    onExpand: (() -> Unit)?, content: @Composable () -> Unit,
 ) {
     val modal = view.expanded
     val surface = if (modal) {
@@ -385,7 +387,9 @@ private fun SourceBlockLayout(
             .clip(RoundedCornerShape(AuroraLayout.SmallRadius)).background(Colors.WorkHover)
     }
     Column(modifier.then(surface)) {
-        if (showToolbar) DisableSelection { SourceToolbar(source, view, preview, touch, expandButtonModifier, onExpand) }
+        if (showToolbar) DisableSelection {
+            SourceToolbar(source, view, preview, touch, expandButtonModifier, toolbarActions, onExpand)
+        }
         val body = if (modal) Modifier.weight(1f) else Modifier
         val inset = if (modal && !touch) AuroraLayout.PaneGap else AuroraLayout.ContentInset
         Box(body.fillMaxWidth().padding(
@@ -398,7 +402,7 @@ private fun SourceBlockLayout(
 @Composable
 private fun SourceToolbar(
     source: BlockSource, view: BlockView, preview: Preview, touch: Boolean,
-    expandButtonModifier: Modifier, onExpand: (() -> Unit)?,
+    expandButtonModifier: Modifier, toolbarActions: @Composable () -> Unit, onExpand: (() -> Unit)?,
 ) {
     val edge = if (view.expanded) remember { FocusRequester() } else view.opener
     if (view.expanded) SideEffect(edge) { edge.requestFocus() }
@@ -416,6 +420,7 @@ private fun SourceToolbar(
             DiagramControls(view, touch)
         }
         SourceControls(source, view, preview, touch)
+        toolbarActions()
         SourceAction(
             if (view.expanded) AuroraSourceAction.Close else AuroraSourceAction.Expand, touch,
             onClick = {

@@ -15,6 +15,9 @@ internal interface ChatAttachmentDataSource {
     suspend fun inspect(reference: String): AttachmentFile
 
     @Throwable(Exception::class, CancellationException::class)
+    suspend fun inspectLink(reference: String): AttachmentFile = inspect(reference)
+
+    @Throwable(Exception::class, CancellationException::class)
     suspend fun copyClipboard(reference: String, target: AttachmentCopyTarget): AttachmentFile
 
     @Throwable(Exception::class, CancellationException::class)
@@ -30,7 +33,9 @@ internal interface ChatAttachmentDataSource {
     suspend fun read(reference: String, maxBytes: Int): Pair<String, ByteArray>
 
     @Throwable(CancellationException::class)
-    suspend fun workspaceHtmlSource(reference: String, workingDirectory: String): String? = null
+    suspend fun workspaceFileReference(
+        reference: String, workingDirectory: String, includeDirectories: Boolean = false,
+    ): String? = null
 
     @Throwable(DiagramSourceSaveException::class, CancellationException::class)
     suspend fun replaceDiagramSource(

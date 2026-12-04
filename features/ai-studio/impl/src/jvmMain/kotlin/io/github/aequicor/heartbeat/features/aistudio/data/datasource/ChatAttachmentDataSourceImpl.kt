@@ -81,22 +81,37 @@ internal class ChatAttachmentDataSourceImpl(
 
     @Throwable(Exception::class, CancellationException::class)
     override suspend fun inspect(reference: String): AttachmentFile = withContext(ioDispatcher) {
-        val path = attachmentPath(reference)
-        AttachmentFile(
-            id = Uuid.random().toString(),
-            name = path.fileName.toString(),
-            location = AttachmentLocation.Original(path.toUri().toASCIIString()),
-            mimeType = Files.probeContentType(path),
-            sizeBytes = Files.size(path),
-        )
+        inspectPath(attachmentPath(reference))
     }
 
+    @Throwable(Exception::class, CancellationException::class)
+    override suspend fun inspectLink(reference: String): AttachmentFile = withContext(ioDispatcher) {
+        val path = pathOf(reference)
+        require(path.isAbsolute)
+        val canonical = path.toRealPath()
+        if (Files.isDirectory(canonical)) inspectPath(canonical, directory = true)
+        else inspectPath(attachmentPath(canonical.toString()))
+    }
+
+    private fun inspectPath(path: Path, directory: Boolean = false): AttachmentFile =
+        AttachmentFile(
+            id = Uuid.random().toString(),
+            name = path.fileName?.toString() ?: path.toString(),
+            location = AttachmentLocation.Original(path.toUri().toASCIIString()),
+            mimeType = if (directory) "inode/directory" else Files.probeContentType(path),
+            sizeBytes = if (directory) null else Files.size(path),
+        )
+
     @Throwable(CancellationException::class)
-    override suspend fun workspaceHtmlSource(reference: String, workingDirectory: String): String? = withContext(ioDispatcher) {
+    override suspend fun workspaceFileReference(
+        reference: String, workingDirectory: String, includeDirectories: Boolean,
+    ): String? = withContext(ioDispatcher) {
         try {
             val root = pathOf(workingDirectory).toRealPath()
-            val file = attachmentPath(reference).toRealPath()
-            file.takeIf { it != root && it.startsWith(root) }?.toUri()?.toASCIIString()
+            val target = pathOf(reference).takeIf(Path::isAbsolute)?.toRealPath() ?: return@withContext null
+            val eligible = Files.isRegularFile(target) || includeDirectories && Files.isDirectory(target)
+            target.takeIf { eligible && it.startsWith(root) }
+                ?.toUri()?.toASCIIString()
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {

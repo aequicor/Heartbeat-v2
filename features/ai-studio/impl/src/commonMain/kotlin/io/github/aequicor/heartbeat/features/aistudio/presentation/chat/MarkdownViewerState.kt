@@ -16,6 +16,8 @@ public data class MarkdownViewerState(
         val document: Document? = null,
     )
 
+    public data class LinkedFile(val file: File, val previewAvailable: Boolean)
+
     public data class Document(
         val text: String,
         val savedText: String,
@@ -24,7 +26,7 @@ public data class MarkdownViewerState(
         val writing: Boolean = false,
         val error: String? = null,
         val copy: CopyDialog? = null,
-        val links: Map<String, File?> = emptyMap(),
+        val links: Map<String, LinkedFile?> = emptyMap(),
     ) {
 
         public val dirty: Boolean get() = text != savedText

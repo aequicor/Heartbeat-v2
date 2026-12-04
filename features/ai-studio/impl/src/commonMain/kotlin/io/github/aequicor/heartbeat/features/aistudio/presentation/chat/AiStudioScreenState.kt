@@ -72,6 +72,7 @@ public data class AiStudioScreenState(
     val openedHistory: OpenedHistory? = null,
     val artifactToSave: File? = null,
     val fileToCopy: File? = null,
+    val fileToOpenExternally: File? = null,
     val submittingDrafts: Set<String> = emptySet(),
     val referenceJump: AuroraReferenceJump? = null,
     val referenceUnavailable: Boolean = false,

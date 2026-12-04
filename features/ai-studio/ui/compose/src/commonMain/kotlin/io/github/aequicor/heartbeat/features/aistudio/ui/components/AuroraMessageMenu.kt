@@ -163,7 +163,8 @@ internal fun AuroraMessageMenu(
                     }, enabled = text.isNotEmpty(), leadingIcon = { AuroraReferenceIcon(Res.drawable.chat_reference_copy) }))
                 }
             } else null
-            menu.showAtPointer(anchor, referenceActions ?: listOfNotNull(workMenu?.actionAt(root, onContextMenu)),
+            val disclosure = workMenu?.actionAt(root, onContextMenu)
+            menu.showAtPointer(anchor, referenceActions.orEmpty() + listOfNotNull(disclosure),
                 exclusive = referenceActions != null)
         } else null
     }

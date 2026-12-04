@@ -18,10 +18,17 @@ import androidx.compose.ui.unit.constrainHeight
 internal class AnimatedHeightElement(
     private val height: AuroraMeasuredHeight,
     private val immediate: () -> Boolean,
+    private val minimumOpeningHeight: () -> Int,
+    private val followsStage: () -> Boolean,
+    private val onStageFrame: (shown: Int, delta: Int, settled: Boolean) -> Unit,
     private val onImmediateResize: (Int) -> Unit,
 ) : ModifierNodeElement<AnimatedHeightElement.Node>() {
 
     var target by mutableIntStateOf(-1)
+        private set
+    var openingRevision by mutableIntStateOf(0)
+        private set
+    var seeded = false
         private set
     private var frame = -1
     private var node: Node? = null
@@ -46,11 +53,17 @@ internal class AnimatedHeightElement(
     class Node(private var owner: AnimatedHeightElement) : Modifier.Node(), LayoutModifierNode {
 
         private var measured = -1
+        private var measuredWidth = -1
+        private var viewportWidth = -1
+        private var followingStage = false
 
         fun bind(element: AnimatedHeightElement) {
             owner.node = null
             owner = element
             measured = -1
+            measuredWidth = -1
+            viewportWidth = -1
+            followingStage = false
             if (isAttached) owner.node = this
         }
 
@@ -69,17 +82,50 @@ internal class AnimatedHeightElement(
             val work = measurable.measure(constraints)
             val previous = measured
             measured = work.height
-            val immediate = owner.immediate()
+            val openingFrame = owner.height.openingFrame
+            val availableWidth = owner.height.viewportWidth
+            val widthReflow = openingFrame == null && viewportWidth >= 0 && availableWidth != viewportWidth &&
+                work.width != measuredWidth && measured != previous
+            viewportWidth = availableWidth
+            measuredWidth = work.width
+            val activeStage = openingFrame == null && owner.followsStage()
+            val useStageHeight = openingFrame == null && (activeStage || followingStage)
+            followingStage = activeStage
+            val immediate = owner.immediate() || useStageHeight || widthReflow
+            val previouslyShown = owner.height.displayed
+            if (useStageHeight || widthReflow) {
+                // Stage motion and width reflow both supply the visible height in this measure.
+                owner.frame = -1
+                owner.target = -1
+            }
             // Immediate (streaming) resizes must not publish a target: that would recompose the
             // motion scope and restart its coroutine on every token for nothing.
-            if (previous >= 0 && measured != previous && !immediate) owner.target = measured
+            owner.height.openingFrame = null
+            if (openingFrame != null && !immediate) {
+                owner.frame = openingFrame
+                owner.target = measured
+                owner.seeded = true
+                owner.openingRevision++
+            } else if (previous >= 0 && measured != previous && !immediate) {
+                if (previous == 0) {
+                    // A promoted result needs a visible first line before the height tween starts.
+                    owner.frame = minOf(owner.minimumOpeningHeight(), measured)
+                }
+                owner.target = measured
+                owner.seeded = false
+            }
             val displayed = constraints.constrainHeight(when {
                 immediate || owner.target < 0 -> measured
                 owner.frame >= 0 -> owner.frame
                 else -> owner.height.displayed
             })
             owner.height.displayed = displayed
-            if (immediate && previous >= 0 && previous != displayed) owner.onImmediateResize(displayed)
+            owner.height.isResizing = !immediate && owner.target >= 0 && displayed != owner.target
+            if (useStageHeight || widthReflow) {
+                owner.onStageFrame(displayed, displayed - previouslyShown, !activeStage)
+            } else if (immediate && previous >= 0 && previous != displayed) {
+                owner.onImmediateResize(displayed)
+            }
             return layout(work.width, displayed) { work.placeRelative(0, 0) }
         }
     }

@@ -206,8 +206,9 @@ public sealed interface AiStudioAction {
     public data class AttachCatalogFile(val draftId: String, val id: String) : AiStudioAction
 
     public data class OpenFile(val id: String) : AiStudioAction
-    /** Opens the previewer for a workspace-file link target (`file:`/`content:` id or a relative path). */
+    /** Opens the file denoted by a local link in the current workspace. */
     public data class OpenAttachmentLink(val target: String) : AiStudioAction
+    public data class ExternalFileOpenFinished(val failed: Boolean) : AiStudioAction
     public data class LoadHtmlPreview(val key: String, val file: AiStudioScreenState.File) : AiStudioAction
     public data class ReleaseHtmlPreview(val key: String) : AiStudioAction
     public data class UpdateHtmlWidgetTheme(val tokens: Map<String, String>) : AiStudioAction

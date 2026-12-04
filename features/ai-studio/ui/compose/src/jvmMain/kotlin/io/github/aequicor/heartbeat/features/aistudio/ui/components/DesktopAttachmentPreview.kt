@@ -73,6 +73,8 @@ internal fun AuroraDesktopAttachmentPreview(
     actionError: String? = null,
     onSaveEditedImage: ((ImageEditResult) -> Unit)? = null,
 ) {
+    val reveal = rememberAttachmentRevealAction(file)
+    val error = reveal?.error ?: actionError
     if (file.image != null) {
         ContextMenuArea(items = { listOf(ContextMenuItem("Скопировать", onCopy)) }) {
             AuroraAttachmentImageEditor(
@@ -80,8 +82,8 @@ internal fun AuroraDesktopAttachmentPreview(
                 onClose = onClose,
                 onApply = onSaveEditedImage,
                 modifier = modifier,
-                actionError = actionError,
-                actions = { AttachmentPreviewActions(onCopy, onSave) },
+                actionError = error,
+                actions = { AttachmentPreviewActions(onCopy, onSave, reveal) },
             )
         }
         return
@@ -162,13 +164,13 @@ internal fun AuroraDesktopAttachmentPreview(
                     Spacer(Modifier.width(Layout.Space))
                 }
             }
-            AttachmentPreviewActions(onCopy, onSave)
+            AttachmentPreviewActions(onCopy, onSave, reveal)
             ViewerButton(
                 "Закрыть просмотр", Res.drawable.attachment_viewer_close, onClose, Modifier.focusRequester(closeFocus),
             )
         }
-        if (actionError != null) {
-            AuroraText(actionError, Modifier.fillMaxWidth().padding(horizontal = Spacing.M, vertical = Layout.Space), color = Colors.Error)
+        if (error != null) {
+            AuroraText(error, Modifier.fillMaxWidth().padding(horizontal = Spacing.M, vertical = Layout.Space), color = Colors.Error)
         }
         if (searchVisible) {
             AttachmentSearchBar(
@@ -188,14 +190,14 @@ internal fun AuroraDesktopAttachmentPreview(
 }
 
 @Composable
-internal fun AttachmentPreviewActions(onCopy: () -> Unit, onSave: () -> Unit) {
+private fun AttachmentPreviewActions(onCopy: () -> Unit, onSave: () -> Unit, reveal: AttachmentRevealAction?) {
     var expanded by remember { mutableStateOf(false) }
     HbMenu(
         expanded = expanded,
         onDismissRequest = { expanded = false },
         alignEnd = true,
         presentation = HbMenuPresentation.AuroraFileActions,
-        actions = attachmentFileActions(onCopy, onSave),
+        actions = attachmentFileActions(onCopy, onSave) + listOfNotNull(reveal?.menuItem),
     ) { modifier ->
         AuroraHeaderButton("Действия файла", { expanded = !expanded }, modifier, verticalInset = Dp.Hairline) {
             Box(Modifier.size(Layout.DesktopTarget), contentAlignment = Alignment.Center) {

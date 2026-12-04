@@ -41,7 +41,7 @@ internal suspend fun ChatAttachmentDataSource.receiveWorkspaceHtml(
     if (directory == null) return null
     val target = if (content.uri.startsWith("file:", ignoreCase = true)) content.uri.replace(" ", "%20") else content.uri
     val reference = agentFileReference(target, directory)
-    val canonical = workspaceHtmlSource(reference, directory) ?: return null
+    val canonical = workspaceFileReference(reference, directory) ?: return null
     val file = receiveReference(content.copy(uri = canonical), directory) ?: return null
     val oldHash = change?.takeIf {
         it.scope == ToolOutput.DiffScope.File && it.newText.length <= MaxAttachmentHtmlPreviewBytes &&

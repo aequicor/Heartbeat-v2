@@ -1,0 +1,124 @@
+package io.github.aequicor.heartbeat.features.aistudio.ui.components
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.v2.runDesktopComposeUiTest
+import androidx.compose.ui.unit.dp
+import io.github.aequicor.heartbeat.designsystem.foundation.HbMotionPreference
+import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.File
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.LiveText
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.Reply
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ReplyStatus
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.Step
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.StepStatus
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+@OptIn(ExperimentalTestApi::class)
+internal class AuroraReplyPromotionMotionTest {
+
+    @Test
+    fun movesVisibleMarkdownWithoutARestart() = verify(emptyList())
+
+    @Test
+    fun movesVisibleMarkdownWhileAddingAFile() = verify(listOf(File("report", "report.txt", "Text", "Details")))
+
+    @Test
+    fun usesTheWidthFreedByTheWorkTimeline() = verify(emptyList(), wraps = true)
+
+    private fun verify(artifacts: List<File>, wraps: Boolean = false) = runDesktopComposeUiTest(920, 720) {
+        val heading = "Promotion heading"
+        val short = "The text already visible remains fully readable while its work timeline contracts."
+        val paragraph = if (wraps) "$short The available width increases after the tool timeline has closed." else short
+        val source = "# $heading\n\n$paragraph"
+        val earlier = Step("first", "Preparing", "", StepStatus.Done, result = "Earlier work result.\n\nMore work.")
+        val current = Step("last", "Finishing", "", StepStatus.Current, result = source)
+        val reply = mutableStateOf(Reply("reply", "12:59", steps = listOf(earlier, current)))
+        val expanded = mutableStateOf(false)
+        val live = MutableStateFlow(LiveText("reply"))
+        val reflow = AuroraHistoryReflow(LazyListState())
+        setContent {
+            HbTheme(motion = HbMotionPreference.Full) {
+                Box(Modifier.width(780.dp)) {
+                    AuroraAgentMessage(
+                        reply.value, expanded = expanded.value, expandedSteps = emptySet(), expandedEvents = emptySet(),
+                        touch = false, onAction = {}, liveText = live, reflow = reflow,
+                    )
+                }
+            }
+        }
+        waitUntil(timeoutMillis = 5_000) {
+            onAllNodesWithText(heading, useUnmergedTree = true).fetchSemanticsNodes().size == 1
+        }
+        mainClock.advanceTimeBy(500)
+        val node = onNodeWithText(heading, useUnmergedTree = true)
+        val paragraphNode = onNodeWithText(paragraph, useUnmergedTree = true)
+        fun inkIn(text: SemanticsNodeInteraction): Int {
+            if (text.fetchSemanticsNode().boundsInRoot.isEmpty) return 0
+            val pixels = text.captureToImage().toPixelMap()
+            var ink = 0
+            for (y in 0 until pixels.height) for (x in 0 until pixels.width) {
+                if (pixels[x, y].luminance() < .28f && pixels[x, y].alpha > .9f) ink++
+            }
+            return ink
+        }
+        fun sample(): Sample {
+            val nodes = onAllNodesWithText(heading, useUnmergedTree = true).fetchSemanticsNodes()
+            assertEquals(1, nodes.size, "Exactly one visible Markdown body")
+            return Sample(nodes.single().boundsInRoot, paragraphNode.fetchSemanticsNode().boundsInRoot,
+                inkIn(node), inkIn(paragraphNode))
+        }
+        val start = sample()
+        assertTrue(start.headingInk > 50 && start.paragraphInk > 50)
+        mainClock.autoAdvance = false
+        runOnIdle {
+            reflow.tail.newestChanged("reply", null, null, isReply = true, arrivedAfterOpening = true)
+            reflow.tail.workTextShown("reply")
+            reply.value = reply.value.copy(
+                steps = listOf(earlier, current.copy(status = StepStatus.Done, result = null)),
+                text = source, artifacts = artifacts, status = ReplyStatus.Completed,
+            )
+        }
+        val frames = List(28) {
+            mainClock.advanceTimeByFrame()
+            if (it == 0) runOnIdle {
+                reflow.tail.observeReplyHeight("reply", 900, 400, hasAnswer = true, completedAnswer = true)
+                assertFalse(reflow.tail.keepsReplyStart("reply"), "A previously visible body must not start a new sweep")
+                assertFalse(reflow.tail.revealsReply("reply"))
+            }
+            sample()
+        }
+        assertEquals(start.heading.top, frames.first().heading.top, 1f)
+        assertEquals(start.heading.left, frames.first().heading.left, 1f)
+        assertTrue(frames.all { it.headingInk >= start.headingInk * .95 }, "Heading was clipped: $frames")
+        assertTrue(frames.all { it.paragraphInk >= start.paragraphInk * .95 }, "Paragraph was clipped: $frames")
+        assertTrue((listOf(start) + frames).zipWithNext().all { (a, b) -> b.heading.top <= a.heading.top + 1f })
+        assertTrue(frames.last().heading.top < start.heading.top - 16)
+        assertTrue(frames.last().heading.left < start.heading.left)
+        if (wraps) {
+            val fullWidth = frames.last().paragraph.width
+            assertTrue(fullWidth > start.paragraph.width + 10)
+            runOnIdle { expanded.value = true }
+            mainClock.advanceTimeBy(500)
+            assertEquals(fullWidth, sample().paragraph.width)
+        }
+        if (artifacts.isNotEmpty()) onNodeWithText(artifacts.single().name, useUnmergedTree = true).assertExists()
+    }
+
+    private data class Sample(val heading: Rect, val paragraph: Rect, val headingInk: Int, val paragraphInk: Int)
+}

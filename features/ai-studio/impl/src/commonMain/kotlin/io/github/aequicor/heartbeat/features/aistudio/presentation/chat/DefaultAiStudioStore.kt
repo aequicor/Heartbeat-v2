@@ -35,6 +35,8 @@ import io.github.aequicor.heartbeat.features.aistudio.domain.model.Project
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ProjectId
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.AttachmentCopyTarget
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.AttachmentLocation
+import io.github.aequicor.heartbeat.features.aistudio.domain.model.FileLinkPath
+import io.github.aequicor.heartbeat.features.aistudio.domain.model.attachmentLinkPreviewLimit
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ProjectsSessionsChange
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.Session
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.SessionBootstrapResult
@@ -170,6 +172,7 @@ internal class DefaultAiStudioStore(
                     } else it
                 }
             },
+            onOpenExternally = ::requestExternalFileOpen,
             onCopyCreated = { sessionId ->
                 enqueue {
                     if (screen.value.chat?.id == sessionId) workspaceFiles.refreshCatalog(screen, persistence)
@@ -552,17 +555,13 @@ internal class DefaultAiStudioStore(
             is AiStudioAction.LoadHtmlPreview -> loadHtmlPreview(action)
             is AiStudioAction.ReleaseHtmlPreview -> releaseHtmlPreview(action.key)
             is AiStudioAction.OpenFile -> openViewer(workspaceFiles.find(action.id))
-            is AiStudioAction.OpenAttachmentLink -> {
-                val id = action.target.substringAfter(':', action.target)
-                val known = workspaceFiles.find(id) ?: workspaceFiles.findByPath(action.target)
-                if (known != null) {
-                    openViewer(known)
-                } else {
-                    // Referenced project files (e.g. .tmp diagrams) are not workspace attachments;
-                    // read them in place without copying into the chat.
-                    val referenced = withContext(defaultDispatcher) { importAttachment?.readForPreview(action.target) }
-                    openViewer(referenced?.getOrNull()?.display())
-                }
+            is AiStudioAction.OpenAttachmentLink -> openAttachmentLink(action.target)
+            is AiStudioAction.ExternalFileOpenFinished -> screen.update {
+                it.copy(
+                    fileToOpenExternally = null,
+                    storageError = if (action.failed) ExternalFileOpenError
+                    else it.storageError.takeUnless { error -> error == ExternalFileOpenError },
+                )
             }
             is AiStudioAction.RemoveUnavailableFile -> persistence?.let {
                 workspaceFiles.removeUnavailable(screen, it, action.sessionId, action.id)
@@ -2531,6 +2530,47 @@ internal class DefaultAiStudioStore(
         }
     }
 
+    private suspend fun openAttachmentLink(target: String) {
+        val path = FileLinkPath.withoutLocation(target)
+        if (path.isBlank()) return
+        val id = path.substringAfter(':', path)
+        val known = workspaceFiles.find(id) ?: workspaceFiles.findByPath(target)
+        if (known != null) {
+            openLinkedAttachment(known)
+            return
+        }
+
+        val projectId = screen.value.takeIf { it.sessionBootstrap == null }?.chat?.projectId
+        val referenced = withContext(defaultDispatcher) { importAttachment?.readAttachmentLink(target, projectId) }
+            ?.getOrNull()
+        if (referenced != null) {
+            val file = referenced.file.display()
+            if (referenced.previewAvailable) openViewer(file) else requestExternalFileOpen(file)
+        } else {
+            val attachment = workspaceFiles.findByName(target)
+            if (attachment == null) openViewer(null) else openLinkedAttachment(attachment)
+        }
+    }
+
+    private suspend fun openLinkedAttachment(file: File) {
+        val limit = attachmentLinkPreviewLimit(file.name, file.mimeType)
+        val oversized = file.sourceSizeBytes?.let { it > limit } == true
+        if (file.htmlVersion != null || !oversized && (file.canPreview || file.isHtml)) {
+            openViewer(file)
+        } else if (file.deferredReading && (file.originalUri != null || file.managedCopyPath != null)) {
+            requestExternalFileOpen(file)
+        } else {
+            loadAttachment(file)?.let(::requestExternalFileOpen)
+        }
+    }
+
+    private fun requestExternalFileOpen(file: File) {
+        screen.update {
+            if (it.fileToOpenExternally != null || file.openId in it.removedAttachmentLinks) it
+            else it.copy(fileToOpenExternally = file)
+        }
+    }
+
     private suspend fun openViewer(file: File?, htmlPreviewSize: AttachmentViewerState.HtmlPreviewSize? = null) {
         val opened = if (file?.isHtml == true) workspaceFiles.storedHtml(file) ?: file else loadAttachment(file)
         markdownViewer?.dispatch(MarkdownViewerAction.AttachmentOpened(screen.value.chat?.id, opened))
@@ -2866,6 +2906,7 @@ internal class DefaultAiStudioStore(
         const val RestoreError = "Не удалось восстановить диалоги. Изменения в этом сеансе не сохраняются."
         const val SaveError = "Не удалось сохранить диалог"
         const val WorkspaceSaveError = "Не удалось сохранить изменения в диалоге"
+        const val ExternalFileOpenError = "Не удалось открыть файл"
         const val SaveInterval = 150L
         const val SaveRetryInterval = 5_000L
         const val MockTime = "14:04"

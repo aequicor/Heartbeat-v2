@@ -55,6 +55,7 @@ import org.jetbrains.compose.resources.painterResource
 internal fun MarkdownViewerToolbar(level: MarkdownViewerState.Level, onAction: (Action) -> Unit) {
     val document = level.document
     val caption = HbWindowCaption.current
+    val reveal = rememberAttachmentRevealAction(level.file)
     Column {
         Row(
             Modifier.fillMaxWidth().height(39.dp).padding(start = 16.dp + caption.leftInset, end = 6.dp + caption.rightInset),
@@ -85,6 +86,7 @@ internal fun MarkdownViewerToolbar(level: MarkdownViewerState.Level, onAction: (
                 }
                 HbWindowClientArea { MarkdownSaveButton(level.id, document, it, onAction) }
             }
+            if (reveal != null) HbWindowClientArea { AttachmentRevealButton(reveal, it) }
             HbWindowClientArea { clientArea ->
                 MarkdownIconButton("Закрыть просмотр", clientArea, onClick = { onAction(Action.CloseTop(level.id)) }) {
                     HbIcon(HbIconGlyph.Close, size = 18.dp, tint = Colors.DesktopInk)
@@ -92,7 +94,7 @@ internal fun MarkdownViewerToolbar(level: MarkdownViewerState.Level, onAction: (
             }
         }
         Spacer(Modifier.fillMaxWidth().height(1.dp).background(Colors.ViewerDivider))
-        document?.error?.let {
+        (reveal?.error ?: document?.error)?.let {
             BasicText(it, Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
                 style = HbTypography.Metadata.copy(color = Colors.Error))
         }

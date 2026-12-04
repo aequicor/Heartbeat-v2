@@ -37,14 +37,21 @@ internal fun auroraCodeFontFamily(): FontFamily = HbTypography.Code.fontFamily ?
 
 @Composable
 @Suppress("InjectDispatcher") // The composition owns preparation of its styled document.
-internal fun rememberPreparedDocument(document: ReplyDocument, monospace: FontFamily): PreparedDocument? {
+internal fun rememberPreparedDocument(
+    document: ReplyDocument,
+    monospace: FontFamily,
+    requireCurrent: Boolean = false,
+): PreparedDocument? {
     val ink = LocalAuroraRichInk.current
-    var ready by remember(ink) { mutableStateOf<PreparedDocument?>(null) }
-    LaunchedEffect(DocumentRevision(document), monospace, ink) {
-        val previous = ready?.takeIf { it.monospace == monospace && it.ink == ink }?.blocks.orEmpty()
-        ready = withContext(Dispatchers.Default) { document.prepareRichDocument(monospace, previous, ink) }
+    val revision = DocumentRevision(document)
+    var ready by remember(ink) { mutableStateOf<Pair<DocumentRevision, PreparedDocument>?>(null) }
+    LaunchedEffect(revision, monospace, ink) {
+        val previous = ready?.second?.takeIf { it.monospace == monospace && it.ink == ink }?.blocks.orEmpty()
+        val prepared = withContext(Dispatchers.Default) { document.prepareRichDocument(monospace, previous, ink) }
+        ready = revision to prepared
     }
-    return ready
+    val (styledRevision, prepared) = ready ?: return null
+    return prepared.takeIf { !requireCurrent || styledRevision == revision && it.monospace == monospace }
 }
 
 private class DocumentRevision(private val document: ReplyDocument) {

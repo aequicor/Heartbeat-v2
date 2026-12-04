@@ -100,6 +100,16 @@ internal class AuroraTailFollow(private val list: LazyListState) {
         newestId = id
     }
 
+    fun workTextShown(id: String) {
+        if (incomingReplyId == id) showedAnswer = true
+    }
+
+    fun keepPromotedReplyVisible(id: String) {
+        // A large new attachment can otherwise arm the arrival sweep even after work text was shown.
+        if (incomingReplyId == id) incomingReplyId = null
+        releaseReplyStart(id)
+    }
+
     fun observeReplyHeight(id: String, height: Int, viewportHeight: Int, hasAnswer: Boolean, completedAnswer: Boolean) {
         if (viewportHeight <= 0) return
         if (id != replyStart) {

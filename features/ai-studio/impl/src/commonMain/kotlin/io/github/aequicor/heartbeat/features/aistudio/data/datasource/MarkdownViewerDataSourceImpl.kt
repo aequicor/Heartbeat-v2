@@ -8,16 +8,17 @@ import io.github.aequicor.heartbeat.features.aistudio.data.workspace.attachmentF
 import io.github.aequicor.heartbeat.features.aistudio.domain.datasource.ChatAttachmentDataSource
 import io.github.aequicor.heartbeat.features.aistudio.domain.datasource.ChatHistoryDataSource
 import io.github.aequicor.heartbeat.features.aistudio.domain.datasource.MarkdownViewerDataSource
+import io.github.aequicor.heartbeat.features.aistudio.domain.datasource.readLinkedAttachment
 import io.github.aequicor.heartbeat.features.aistudio.domain.exception.DiagramSourceSaveException
 import io.github.aequicor.heartbeat.features.aistudio.domain.exception.MarkdownViewerException
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.AttachmentCopyTarget
-import io.github.aequicor.heartbeat.features.aistudio.domain.model.AttachmentFile
+import io.github.aequicor.heartbeat.features.aistudio.domain.model.AttachmentLinkContent
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.AttachmentLocation
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatAttachment
-import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatImage
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.DiagramSourceRevision
+import io.github.aequicor.heartbeat.features.aistudio.domain.model.FileLinkPath
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ProjectId
-import io.github.aequicor.heartbeat.features.aistudio.domain.model.isMarkdownAttachment
+import io.github.aequicor.heartbeat.features.aistudio.domain.model.attachmentLinkPreviewLimit
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
@@ -31,7 +32,6 @@ import okio.Path
 import okio.Path.Companion.toPath
 import kotlin.Throws as Throwable
 import kotlin.coroutines.cancellation.CancellationException
-import kotlin.io.encoding.Base64
 import kotlin.uuid.Uuid
 
 @Inject
@@ -54,12 +54,12 @@ internal class MarkdownViewerDataSourceImpl(
         parentId: String,
         parent: AttachmentLocation?,
         target: String,
-    ): ChatAttachment? = withContext(ioDispatcher) {
+    ): AttachmentLinkContent? = withContext(ioDispatcher) {
         try {
-            val relative = target.removePrefix("./").decodePath()
+            val relative = FileLinkPath.normalizeSeparators(FileLinkPath.decode(FileLinkPath.withoutLocation(target)))
             val explicitId = relative.takeIf { it.startsWith("file:", ignoreCase = true) }
                 ?.substringAfter(':')?.takeIf(AttachmentId::matches)
-            if (explicitId == null && !relative.isLocalRelativeLink()) return@withContext null
+            if (explicitId == null && !FileLinkPath.isRelative(relative)) return@withContext null
 
             val members = dao.sessionFiles(sessionId)
             val parentRecord = members.firstOrNull { it.id == parentId }?.toDomain()
@@ -67,23 +67,31 @@ internal class MarkdownViewerDataSourceImpl(
             val parentPath = workingParent(root, parentRecord?.source?.location ?: parent)
             if (parentRecord == null && parentPath == null) return@withContext null
 
-            val candidates = members.mapNotNull { record ->
-                if (record.id == parentId) return@mapNotNull null
-                val file = record.toDomain()
-                val matches = if (explicitId != null) record.id == explicitId || file.id == explicitId
-                else '/' !in relative && file.name == relative
-                record.id.takeIf { matches }?.let { it to file }
-            }.distinctBy { (_, file) -> file.id }
-            if (candidates.isNotEmpty()) {
-                val (snapshot, file) = candidates.singleOrNull() ?: return@withContext null
-                if (!file.supportsPreview()) return@withContext null
-                return@withContext history.file(snapshot).takeIf { it.image != null || !it.base64Encoded }
-                    ?.copy(storageId = snapshot)
+            if (explicitId == null && root != null && parentPath != null) {
+                val location = checkedWorkingPath(root, checkNotNull(parentPath.parent) / relative, allowDirectory = true)
+                if (location == parentPath) return@withContext null
+                if (location != null) {
+                    val linked = attachments.readLinkedAttachment(location.toString())
+                    return@withContext linked.copy(file = linked.file.copy(id = "working-file:$location"))
+                }
             }
-            if (explicitId != null || root == null || parentPath == null) return@withContext null
-            val location = checkedWorkingPath(root, checkNotNull(parentPath.parent) / relative) ?: return@withContext null
-            if (location == parentPath || !linkedKind(location.name, null)) return@withContext null
-            readWorkingFile(location)
+
+            val candidates = members.filter { record ->
+                val file = record.toDomain()
+                record.id != parentId && if (explicitId != null) record.id == explicitId || file.id == explicitId
+                else file.name == relative
+            }.distinctBy { it.toDomain().id }
+            val record = candidates.singleOrNull() ?: return@withContext null
+            val stored = record.toDomain()
+            val source = stored.source
+            if (record.transferMode == "resource_link" && source != null && stored.htmlVersion == null) {
+                val linked = attachments.readLinkedAttachment(attachments.reference(source.location))
+                return@withContext linked.copy(file = linked.file.copy(id = stored.id, storageId = record.id, source = source))
+            }
+            val file = history.file(record.id).copy(storageId = record.id)
+            val preview = file.image != null || !file.base64Encoded || file.mimeType?.startsWith("text/") == true
+            val withinLimit = (file.size ?: 0) <= attachmentLinkPreviewLimit(file.name, file.mimeType)
+            AttachmentLinkContent(file, previewAvailable = preview && withinLimit)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
@@ -224,32 +232,11 @@ internal class MarkdownViewerDataSourceImpl(
         }
     }
 
-    private fun checkedWorkingPath(root: Path, target: Path): Path? {
+    private fun checkedWorkingPath(root: Path, target: Path, allowDirectory: Boolean = false): Path? {
         val canonical = canonicalPath(target) ?: return null
-        return canonical.takeIf {
-            it.root == root.root && it.segments.size > root.segments.size &&
-                it.segments.take(root.segments.size) == root.segments && files.metadata(it).isRegularFile
-        }
-    }
-
-    private fun readWorkingFile(path: Path): ChatAttachment? {
-        val suffix = path.name.substringAfterLast('.').lowercase()
-        val format = ChatImage.entries.firstOrNull { it.extension == suffix || it == ChatImage.Jpeg && suffix == "jpeg" }
-        val limit = if (format != null) ChatImage.MaxBytes else TextLimit
-        val bytes = files.read(path) { readAttachmentBytes(limit) }
-        if (bytes.size > limit) return null
-        val text = if (format == null) bytes.decodeToString(throwOnInvalidSequence = true) else null
-        if (text?.contains('\u0000') == true || (format != null && ChatImage.identify(bytes) != format)) return null
-        val id = "working-file:$path"
-        val markdown = isMarkdownAttachment(path.name)
-        val mime = format?.mimeType ?: if (markdown) MarkdownMime else "text/plain"
-        return ChatAttachment(
-            id, path.name, if (markdown) "Markdown" else path.name.substringAfterLast('.').uppercase(),
-            text ?: Base64.encode(bytes), null, null, bytes.size.toLong(),
-            image = format?.let { ChatAttachment.Image(it.mimeType, null) },
-            mimeType = mime, base64Encoded = format != null,
-            source = AttachmentFile(id, path.name, AttachmentLocation.Original(path.toString()), mimeType = mime),
-        )
+        if (canonical.root != root.root || canonical.segments.take(root.segments.size) != root.segments) return null
+        val metadata = files.metadata(canonical)
+        return canonical.takeIf { metadata.isRegularFile || allowDirectory && metadata.isDirectory }
     }
 
     private suspend inline fun <T> operation(block: () -> T): T = try {
@@ -264,41 +251,13 @@ internal class MarkdownViewerDataSourceImpl(
 }
 
 private const val MarkdownMime = "text/markdown"
-private const val TextLimit = 1_048_576
 private val AttachmentId = Regex("[A-Za-z0-9_-]{1,128}")
-private val PreviewExtensions = setOf("md", "markdown", "puml", "plantuml", "mmd", "mermaid", "dot", "gv", "d2", "txt", "diff", "patch", "jpeg")
-
-private fun ChatAttachment.supportsPreview(): Boolean = linkedKind(name, mimeType)
-
-private fun linkedKind(name: String, mimeType: String?): Boolean =
-    mimeType?.startsWith("text/") == true || ChatImage.forMimeType(mimeType) != null ||
-        name.substringAfterLast('.', "").lowercase().let { suffix ->
-            suffix in PreviewExtensions || ChatImage.entries.any { it.extension == suffix }
-        }
-
-private fun String.isLocalRelativeLink(): Boolean =
-    isNotBlank() && !startsWith('/') && none { it.isISOControl() || it in ":\\?#" }
 
 private fun String.localAbsolutePath(): Path? {
     if (!startsWith("file:", ignoreCase = true)) return toPath().takeIf(Path::isAbsolute)
     val uriPath = substringAfter(':')
     if (uriPath.startsWith("//") && !uriPath.startsWith("///")) return null
-    val path = uriPath.removePrefix("//").decodePath()
+    val path = FileLinkPath.decode(uriPath.removePrefix("//"))
     val local = if (path.getOrNull(2) == ':' && path.startsWith('/')) path.drop(1) else path
     return local.toPath().takeIf(Path::isAbsolute)
-}
-
-private fun String.decodePath(): String {
-    if ('%' !in this) return this
-    val result = Buffer()
-    var start = 0
-    while (start < length) {
-        val percent = indexOf('%', start).takeUnless { it < 0 } ?: length
-        result.writeUtf8(this, start, percent)
-        if (percent == length) break
-        require(percent + 2 < length)
-        result.writeByte(substring(percent + 1, percent + 3).toInt(16))
-        start = percent + 3
-    }
-    return result.readByteArray().decodeToString(throwOnInvalidSequence = true)
 }

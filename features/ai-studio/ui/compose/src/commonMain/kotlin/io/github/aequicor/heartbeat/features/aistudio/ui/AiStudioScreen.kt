@@ -71,6 +71,7 @@ import io.github.aequicor.heartbeat.features.aistudio.ui.components.AuroraPanelD
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.HtmlMarkupDraft
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.attachmentImageEditSource
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.AuroraWorkspace
+import io.github.aequicor.heartbeat.features.aistudio.ui.components.LocalAttachmentFolderOpener
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.auroraSidebarSurface
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.auroraHeldResizeCursor
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.auroraTouchFilesFrame
@@ -106,6 +107,12 @@ internal fun AiStudioScreen(
     LaunchedEffect(state.fileToCopy) {
         state.fileToCopy?.let(copyFile)
     }
+    val systemFiles = LocalAttachmentFolderOpener.current
+    LaunchedEffect(state.fileToOpenExternally) {
+        val file = state.fileToOpenExternally ?: return@LaunchedEffect
+        val result = systemFiles?.takeIf { it.canOpen(file) }?.open(file)
+        onAction(AiStudioAction.ExternalFileOpenFinished(failed = result?.isSuccess != true))
+    }
     val htmlLivePage = remember(state.chat?.id) { mutableStateOf<HtmlLivePage?>(null) }
     val htmlMarkupDrafts = remember { mutableMapOf<Pair<String?, String>, HtmlMarkupDraft>() }
     val previews = remember(state.chat?.id) { AuroraDiagramPreviews() }
@@ -137,9 +144,10 @@ internal fun AiStudioScreen(
     val fileLinkUriHandler = remember(defaultUriHandler, onAction) {
         object : UriHandler {
             override fun openUri(uri: String) {
-                val scheme = uri.substringBefore(':', "").lowercase()
-                val workspaceFile = scheme == "file" || scheme == "content" || (':' !in uri && !uri.startsWith("#"))
-                if (workspaceFile) onAction(AiStudioAction.OpenAttachmentLink(uri)) else defaultUriHandler.openUri(uri)
+                when (uri.substringBefore(':', "").lowercase()) {
+                    "https", "http", "mailto" -> defaultUriHandler.openUri(uri)
+                    else -> if (!uri.startsWith("#")) onAction(AiStudioAction.OpenAttachmentLink(uri))
+                }
             }
         }
     }

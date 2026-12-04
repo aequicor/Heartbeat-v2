@@ -415,7 +415,7 @@ internal fun List<SessionTimelineItem>.toChatTurn(
         when (item) {
             is SessionTimelineItem.ToolCall -> {
                 if (summaries.isNotEmpty()) finishToolStage(ChatHistoryEntry.StepStatus.Done)
-                events.add(item.toToolEvent(toolFiles[item.id].orEmpty(), attachedReferences))
+                events.add(item.toToolEvent(toolFiles[item.id].orEmpty(), attachedReferences, currentStatus))
             }
             is SessionTimelineItem.AgentMessage -> {
                 val text = item.content.filterNot {
@@ -461,10 +461,12 @@ private fun SessionTimelineItem.AgentMessage.toReasoningEvent(text: String, stat
     )
 
 private fun SessionTimelineItem.ToolCall.toToolEvent(
-    files: List<ChatAttachment>, attachedReferences: Set<SessionContent.Resource>,
+    files: List<ChatAttachment>,
+    attachedReferences: Set<SessionContent.Resource>,
+    turnStatus: ChatHistoryEntry.StepStatus,
 ): ChatHistoryEntry.Event {
     val state = when (status) {
-        ToolCallStatus.PENDING, ToolCallStatus.IN_PROGRESS -> ChatHistoryEntry.StepStatus.Current
+        ToolCallStatus.PENDING, ToolCallStatus.IN_PROGRESS -> turnStatus
         ToolCallStatus.COMPLETED -> ChatHistoryEntry.StepStatus.Done
         ToolCallStatus.FAILED -> ChatHistoryEntry.StepStatus.Failed
         ToolCallStatus.CANCELLED -> ChatHistoryEntry.StepStatus.Stopped
@@ -477,7 +479,7 @@ private fun SessionTimelineItem.ToolCall.toToolEvent(
             else -> false
         }
     }
-    val read = if (operation == ChatHistoryEntry.ToolOperation.READ && state == ChatHistoryEntry.StepStatus.Done) {
+    val read = if (operation == ChatHistoryEntry.ToolOperation.READ && status == ToolCallStatus.COMPLETED) {
         val content = textOutput.singleOrNull() as? ToolOutput.Content
         (content?.value as? SessionContent.Text)?.text?.let(DshReadEnvelope::matchEntire)
     } else null

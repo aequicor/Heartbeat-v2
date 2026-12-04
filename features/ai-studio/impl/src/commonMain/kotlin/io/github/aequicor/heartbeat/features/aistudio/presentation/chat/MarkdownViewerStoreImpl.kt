@@ -21,6 +21,7 @@ internal class MarkdownViewerStoreImpl(
     private val dispatcher: CoroutineDispatcher,
     private val onClose: (String, String) -> Unit,
     private val onCopyCreated: (String) -> Unit,
+    private val onOpenExternally: (File) -> Unit,
 ) : MarkdownViewerStore {
 
     private val mutableState = MutableStateFlow<MarkdownViewerState?>(null)
@@ -86,7 +87,7 @@ internal class MarkdownViewerStoreImpl(
                 if (entry.id == level.id) entry.copy(file = file)
                 else entry.copy(document = entry.document?.let { document ->
                     document.copy(links = document.links.mapValues { (_, linked) ->
-                        if (linked?.openId == file.openId) file else linked
+                        if (linked?.file?.openId == file.openId) linked.copy(file = file) else linked
                     })
                 })
             })
@@ -97,15 +98,19 @@ internal class MarkdownViewerStoreImpl(
     private suspend fun resolve(state: MarkdownViewerState, level: Level, target: String, opener: String?) {
         val document = level.document ?: return
         if (opener == null && target in document.links) return
-        val file = withContext(dispatcher) {
+        val linked = withContext(dispatcher) {
             interactor.resolveLinkedFile(state.sessionId, level.file.openId, level.file.attachmentLocation(), target)
-        }.getOrNull()?.display()
-        mutableState.update { current ->
-            if (current?.current?.id != level.id || current.current.document?.text != document.text) return@update current
-            val updated = current.replace(level.id) { it.copy(links = it.links + (target to file)) }
-            if (file == null || opener == null) updated
-            else updated.copy(levels = updated.levels + level(file, opener))
+        }.getOrNull()?.let { MarkdownViewerState.LinkedFile(it.file.display(), it.previewAvailable) }
+        fun isCurrent(viewer: MarkdownViewerState?) =
+            viewer?.current?.id == level.id && viewer.current.document?.text == document.text
+        val previous = mutableState.getAndUpdate { current ->
+            if (current == null || !isCurrent(current)) return@getAndUpdate current
+            val updated = current.replace(level.id) { it.copy(links = it.links + (target to linked)) }
+            if (linked?.previewAvailable == true && opener != null) {
+                updated.copy(levels = updated.levels + level(linked.file, opener))
+            } else updated
         }
+        if (opener != null && linked?.previewAvailable == false && isCurrent(previous)) onOpenExternally(linked.file)
     }
 
     @Throwable(CancellationException::class)

@@ -2,6 +2,7 @@ package io.github.aequicor.heartbeat.features.aistudio.presentation.chat
 
 import io.github.aequicor.heartbeat.features.aistudio.domain.exception.MarkdownViewerException
 import io.github.aequicor.heartbeat.features.aistudio.domain.interactor.MarkdownViewerInteractor
+import io.github.aequicor.heartbeat.features.aistudio.domain.model.AttachmentLinkContent
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.AttachmentLocation
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatAttachment
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.File
@@ -82,7 +83,7 @@ internal class MarkdownViewerStoreTest {
         assertEquals("updated diagram", store.current().file.content)
         store.dispatch(Action.CloseTop(diagram))
         assertEquals(child, store.current().id)
-        assertEquals("updated diagram", store.current().document?.links?.get("flow.puml")?.content)
+        assertEquals("updated diagram", store.current().document?.links?.get("flow.puml")?.file?.content)
         store.dispatch(Action.CloseTop(child))
         assertEquals(parent, store.current().id)
         assertEquals("draft", store.current().document?.text)
@@ -115,8 +116,20 @@ internal class MarkdownViewerStoreTest {
         assertTrue(document.dirty)
     }
 
-    private suspend fun TestScope.store(interactor: TestMarkdownInteractor) =
-        MarkdownViewerStoreImpl(interactor, StandardTestDispatcher(testScheduler), { _, _ -> }, {}).apply {
+    @Test
+    fun externalFileOpensOnlyOnClickAndLeavesMarkdownInPlace() = runTest {
+        val opened = mutableListOf<File>()
+        val store = store(TestMarkdownInteractor(), opened::add)
+        val parent = store.current().id
+        store.dispatch(Action.ResolvePreview(parent, "report.pdf"))
+        assertTrue(opened.isEmpty())
+        store.dispatch(Action.OpenLink(parent, "report.pdf", "link"))
+        assertEquals(listOf("report.pdf"), opened.map { it.name })
+        assertEquals(parent, store.current().id)
+    }
+
+    private suspend fun TestScope.store(interactor: TestMarkdownInteractor, onOpen: (File) -> Unit = {}) =
+        MarkdownViewerStoreImpl(interactor, StandardTestDispatcher(testScheduler), { _, _ -> }, {}, onOpen).apply {
             dispatch(Action.AttachmentOpened("session", File("id", "protocol.md", "Markdown", "original")))
         }
 
@@ -128,7 +141,7 @@ internal class MarkdownViewerStoreTest {
         val writes = mutableListOf<Pair<String, String>>()
 
         override suspend fun resolveLinkedFile(sessionId: String, parentId: String, parent: AttachmentLocation?, target: String) =
-            Result.success(testFile(target, "linked"))
+            Result.success(AttachmentLinkContent(testFile(target, "linked"), previewAvailable = !target.endsWith(".pdf")))
 
         override suspend fun saveOriginal(
             sessionId: String, parentId: String, source: AttachmentLocation?, expected: String, text: String,

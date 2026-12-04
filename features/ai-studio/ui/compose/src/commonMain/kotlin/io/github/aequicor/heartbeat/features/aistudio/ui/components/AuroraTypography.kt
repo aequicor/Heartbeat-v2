@@ -6,6 +6,7 @@ import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as AuroraColors
@@ -55,6 +56,9 @@ internal fun AuroraWorkText(
     modifier: Modifier = Modifier,
     color: Color = AuroraColors.WorkInk,
     maxLines: Int = Int.MAX_VALUE,
+    revealKey: Any? = null,
+    animateReveal: Boolean = true,
+    onTextLayout: ((TextLayoutResult) -> Unit)? = null,
 ) {
     val style = when (role) {
         AuroraWorkRole.Action -> HbTypography.Label
@@ -66,9 +70,10 @@ internal fun AuroraWorkText(
     val ink = style.copy(color = color)
     if (replyTextRevealProvided()) {
         AuroraReplyText(
-            text, modifier, ink, revealKey = remember { Any() }, maxLines = maxLines, overflow = TextOverflow.Ellipsis, cascade = false,
+            text, modifier, ink, onTextLayout = onTextLayout ?: {}, revealKey = revealKey ?: remember { Any() },
+            maxLines = maxLines, overflow = TextOverflow.Ellipsis, cascade = false, animateReveal = animateReveal,
         )
     } else {
-        BasicText(text, modifier, ink, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
+        BasicText(text, modifier, ink, onTextLayout = onTextLayout, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
     }
 }

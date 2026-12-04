@@ -68,6 +68,7 @@ internal fun AuroraInlineHtml(
     val active = hasBeenVisible && !preparing
     page.Bind(active, onAction)
     val state = LocalHtmlPreviews.current[request].withCachedPreview(page)
+    val reveal = rememberAttachmentRevealAction(file)
     val inViewer = LocalExpandedHtmlPage.current === page
     var contentHeight by rememberSaveable(request) { mutableStateOf<Int?>(null) }
     val headerHeight = if (touch) AuroraLayout.HtmlTouchToolbarHeight else AuroraLayout.HtmlDesktopToolbarHeight
@@ -83,6 +84,7 @@ internal fun AuroraInlineHtml(
             .background(AuroraColors.ViewerSurface),
     ) {
         HtmlAttachmentHeader(file, state, touch) {
+            AttachmentRevealButton(reveal)
             if (state is HtmlPreviewState.Ready && !file.htmlVersionEvicted) {
                 AuroraControl(
                     {
@@ -92,6 +94,9 @@ internal fun AuroraInlineHtml(
                     touch = touch, background = AuroraColors.Canvas, round = false,
                 ) { AuroraText("Развернуть", small = true) }
             }
+        }
+        reveal?.error?.let {
+            AuroraText(it, Modifier.padding(horizontal = AuroraLayout.ContentInset), small = true, color = AuroraColors.Error)
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (!inViewer) {
@@ -129,6 +134,7 @@ internal fun AuroraHtmlViewer(
     val deviceSizes = remember { mutableStateMapOf<HtmlViewportMode, IntSize>() }
     var availableSize by remember { mutableStateOf(IntSize(960, 640)) }
     val save = rememberHtmlMarkupSave(file, sessionId, markup, onAction)
+    val reveal = rememberAttachmentRevealAction(file)
     val close: () -> Unit = { if (!markup.saving) onAction(AiStudioAction.CloseViewer) }
     AuroraAttachmentLayer(close) {
         var history by remember(file.htmlArtifactId) { mutableStateOf(false) }
@@ -176,6 +182,7 @@ internal fun AuroraHtmlViewer(
                                 }
                             }
                         }
+                        AttachmentRevealButton(reveal)
                         AuroraControl(close, touch = touch, enabled = !markup.saving, background = AuroraColors.Canvas, round = false) {
                             AuroraText("Закрыть", small = true)
                         }
@@ -203,6 +210,9 @@ internal fun AuroraHtmlViewer(
                         }
                     }
                 }
+            }
+            reveal?.error?.let {
+                AuroraText(it, Modifier.padding(horizontal = AuroraLayout.ContentInset), small = true, color = AuroraColors.Error)
             }
             Box(Modifier.fillMaxWidth().height(AuroraLayout.Stroke).background(AuroraColors.MessageDivider))
             BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {

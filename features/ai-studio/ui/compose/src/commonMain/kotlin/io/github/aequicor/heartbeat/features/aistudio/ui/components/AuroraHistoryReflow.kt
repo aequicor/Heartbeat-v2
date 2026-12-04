@@ -105,10 +105,10 @@ internal class AuroraHistoryReflow(
 
     fun tailPixels(): Int = reservedTail.roundToInt()
 
-    fun workResized(id: String, shown: Int, target: Int, scope: CoroutineScope) {
+    fun workResized(id: String, shown: Int, scope: CoroutineScope, settled: Boolean) {
         val anchor = anchorFor(id) ?: return
         anchor.history = shown
-        anchor.historySettled = shown == target
+        anchor.historySettled = settled
         updateAnchored(anchor)
         releaseWhenSettled(anchor, scope)
     }
@@ -277,14 +277,20 @@ internal fun auroraWorkHeightMotion(
     finalResize: Boolean,
     onResizeEnd: () -> Unit,
     streaming: Boolean = false,
+    followStageHeight: () -> Boolean = { false },
+    onStageFrame: (height: Int, delta: Int, settled: Boolean) -> Unit = { _, _, _ -> },
     onFrame: (height: Int, target: Int) -> Unit,
 ): Modifier = auroraMeasuredHeightMotion(
     access.historyHeight, if (finalResize) FinalResizeMillis else HbMotions.Default.ordinaryTransitionMs,
-    onResizeEnd, streaming = streaming, onFrame = onFrame,
+    onResizeEnd, streaming = streaming, followStageHeight = followStageHeight, onStageFrame = onStageFrame,
+    onFrame = onFrame,
 )
 
 internal class AuroraMeasuredHeight {
+    var viewportWidth: Int = -1
     var displayed: Int = 0
+    var openingFrame: Int? = null
+    var isResizing: Boolean = false
 }
 
 @Composable
@@ -293,32 +299,46 @@ internal fun auroraMeasuredHeightMotion(
     duration: Int,
     onResizeEnd: () -> Unit,
     streaming: Boolean = false,
+    minimumOpeningHeight: Int = 0,
+    followStageHeight: () -> Boolean = { false },
+    onStageFrame: (height: Int, delta: Int, settled: Boolean) -> Unit = { _, _, _ -> },
     onFrame: (height: Int, target: Int) -> Unit,
 ): Modifier {
     val animated = HbTheme.motion != HbMotionPreference.Reduced && !streaming
     val resize by rememberUpdatedState(onFrame)
     val finish by rememberUpdatedState(onResizeEnd)
-    val immediate by rememberUpdatedState(streaming)
+    val immediate by rememberUpdatedState(!animated)
+    val openingHeight by rememberUpdatedState(minimumOpeningHeight)
     // Latch the spec per resize episode: a mid-flight duration change (finalResize flipping
     // off one frame after completion) must not restart the tween and reset its velocity.
     val episodeDuration by rememberUpdatedState(duration)
+    val followsStage by rememberUpdatedState(followStageHeight)
+    val stageFrame by rememberUpdatedState(onStageFrame)
     val measure = remember(height) {
-        AnimatedHeightElement(height, { immediate }) { shown -> resize(shown, shown) }
+        AnimatedHeightElement(
+            height, { immediate }, { openingHeight }, { followsStage() },
+            onStageFrame = { shown, delta, settled -> stageFrame(shown, delta, settled) },
+        ) { shown -> resize(shown, shown) }
     }
     val end = measure.target
     if (end >= 0) {
-        LaunchedEffect(end, animated, streaming) {
+        LaunchedEffect(end, animated, streaming, measure.openingRevision) {
+            if (measure.target != end) return@LaunchedEffect
             if (streaming) {
                 measure.setFrame(-1)
                 return@LaunchedEffect
             }
             val start = height.displayed
             if (animated && start != end) {
-                Animatable(start, Int.VectorConverter).animateTo(end, tween(episodeDuration)) {
-                    measure.setFrame(value)
-                    resize(value, end)
+                val duration = if (measure.seeded) FinalResizeMillis else episodeDuration
+                Animatable(start, Int.VectorConverter).animateTo(end, tween(duration)) {
+                    // A width reflow can settle the measured height before this effect is cancelled.
+                    if (measure.target == end) {
+                        measure.setFrame(value)
+                        resize(value, end)
+                    }
                 }
-                finish()
+                if (measure.target == end) finish()
             } else {
                 measure.setFrame(end)
                 resize(end, end)

@@ -3,6 +3,7 @@ package io.github.aequicor.heartbeat.features.aistudio.domain.interactor
 import dev.zacsweers.metro.Inject
 import io.github.aequicor.heartbeat.features.aistudio.domain.datasource.MarkdownViewerDataSource
 import io.github.aequicor.heartbeat.features.aistudio.domain.exception.MarkdownViewerException
+import io.github.aequicor.heartbeat.features.aistudio.domain.model.AttachmentLinkContent
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.AttachmentLocation
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatAttachment
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.isMarkdownAttachment
@@ -19,7 +20,7 @@ internal class MarkdownViewerInteractorImpl(private val data: MarkdownViewerData
         parentId: String,
         parent: AttachmentLocation?,
         target: String,
-    ): Result<ChatAttachment?> = runCatching {
+    ): Result<AttachmentLinkContent?> = runCatching {
         data.resolveLinkedFile(sessionId, parentId, parent, target)
     }.rethrowCancellation()
 

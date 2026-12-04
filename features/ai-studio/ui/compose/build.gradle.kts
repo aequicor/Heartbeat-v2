@@ -13,9 +13,11 @@ kotlin {
         compileOnly(libs.jcef.api)
         implementation(libs.filekit.dialogs.compose)
         implementation(libs.flexmark.html2md)
+        implementation(libs.windows.jna)
     }
     sourceSets.androidMain.dependencies {
         implementation(libs.androidx.activity.compose)
+        implementation(libs.androidx.core)
     }
     sourceSets.commonMain.dependencies {
         implementation(compose.components.resources)

@@ -394,8 +394,9 @@ internal fun AuroraReplyText(
     maxLines: Int = Int.MAX_VALUE,
     overflow: TextOverflow = TextOverflow.Clip,
     cascade: Boolean = true,
+    animateReveal: Boolean = true,
 ) {
-    val context = LocalReplyReveal.current
+    val context = LocalReplyReveal.current?.takeIf { animateReveal }
     val reveal = context?.reveal
     val key = RevealKey(LocalReplyRevealBlock.current, revealKey, cascade)
     val revision = reveal?.prepare(key, revealSource, context)
@@ -586,9 +587,10 @@ internal fun AuroraReplyText(
     maxLines: Int = Int.MAX_VALUE,
     overflow: TextOverflow = TextOverflow.Clip,
     cascade: Boolean = true,
+    animateReveal: Boolean = true,
 ) {
     AuroraReplyText(
         remember(text) { AnnotatedString(text) }, modifier, style, onTextLayout, softWrap,
-        revealKey, revealSource, revealOffset, maxLines, overflow, cascade,
+        revealKey, revealSource, revealOffset, maxLines, overflow, cascade, animateReveal,
     )
 }

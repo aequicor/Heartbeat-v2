@@ -36,10 +36,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -47,6 +50,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.unit.constrainWidth
+import androidx.compose.ui.unit.offset
 import io.github.aequicor.heartbeat.designsystem.components.HbIcon
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
 import io.github.aequicor.heartbeat.designsystem.foundation.HbMotionPreference
@@ -101,6 +107,7 @@ internal fun AuroraReplyAnswer(
     keepStartDuringResize: Boolean = false,
     anchoredHeight: AuroraMeasuredHeight? = null,
     anchoringWork: Boolean = false,
+    movingPromotion: Boolean = false,
     onAnchoredHeight: (Int, Int) -> Unit = { _, _ -> },
     extraWidth: Dp = Dp.Hairline,
 ) {
@@ -113,11 +120,19 @@ internal fun AuroraReplyAnswer(
     // Animating the reply separately would leave a gap below a shrinking card.
     val interactiveResize = reply.status == ReplyStatus.Completed && !finalResize && reply.artifacts.any(File::isHtml)
     val immediate = opening != null || liveText != null || keepStartDuringResize || interactiveResize
+    val openingLine = if (finalResize && reply.text.isNotBlank()) {
+        val lineHeight = auroraMessageStyle().lineHeight
+        val topInset = if (!touch && reply.hasFiles) AuroraLayout.MessageAttachmentInset else AuroraLayout.Space
+        with(LocalDensity.current) { (topInset + lineHeight.toDp()).roundToPx() }
+    } else 0
     val size = when {
         anchoredHeight != null -> auroraMeasuredHeightMotion(
             anchoredHeight,
             if (finalResize) HbMotions.Default.deliberateTransitionMs else StreamResizeMillis,
-            onResizeEnd, immediate && !anchoringWork, onAnchoredHeight,
+            // Work height and leading cards already animate their placement. A separate clipping
+            // tween would lag their measured height and hide the bottom of the moving document.
+            onResizeEnd, movingPromotion || immediate && !anchoringWork,
+            minimumOpeningHeight = openingLine, onFrame = onAnchoredHeight,
         )
         immediate -> Modifier
         else -> Modifier.auroraHeightMotion(StreamResizeMillis, finalResize, onResizeEnd)
@@ -126,7 +141,8 @@ internal fun AuroraReplyAnswer(
     LaunchedEffect(finalResize) {
         if (finalResize) withFrameNanos { finishResize() }
     }
-    AuroraReplyReveal(liveText != null, revealFinalAdditions = true) {
+    // A result promoted from the work timeline has already been revealed there.
+    AuroraReplyReveal(liveText != null, revealFinalAdditions = reply.steps.isEmpty() && reply.interim == null) {
         Box(size, propagateMinConstraints = true) {
             if (showAnswer) {
                 AuroraReplyContent(reply, touch, onAction, liveText, selection, viewportHeight, opening, extraWidth)
@@ -147,7 +163,7 @@ private fun AuroraReplyContent(
     extraWidth: Dp,
 ) {
     val current = liveText?.collectAsState()?.value?.takeIf { it.replyId == reply.id }
-    val text = if (liveText == null) reply.text else current?.text ?: reply.text
+    val text = if (liveText == null) reply.text else current?.text.orEmpty()
     val working = reply.status == ReplyStatus.Working
     if (working && text.isEmpty() && !reply.hasFiles) {
         if (reply.steps.isEmpty() && reply.interim == null) AuroraPendingReply(touch)
@@ -172,10 +188,19 @@ private fun AuroraReplyContent(
     // result, so this is the single gap above the final answer (and the only top padding when
     // the work line is collapsed/hidden).
     val topInset = if (attachmentLayout) verticalInset else AuroraLayout.Space
-    val padding = Modifier.padding(
-        start = horizontalInset, end = horizontalInset,
-        top = topInset,
-    )
+    val promoted = LocalAuroraPromotedReplyHeights.current
+    val padding = if (promoted == null) Modifier.padding(start = horizontalInset, end = horizontalInset, top = topInset)
+    else Modifier.layout { measurable, constraints ->
+        val inset = horizontalInset.roundToPx()
+        val end = promoted.endInset(inset)
+        val start = (inset + promoted.horizontalOffset).coerceAtLeast(0)
+        val top = topInset.roundToPx()
+        val horizontal = start + end
+        val body = measurable.measure(constraints.offset(horizontal = -horizontal, vertical = -top))
+        layout(constraints.constrainWidth(body.width + horizontal), constraints.constrainHeight(body.height + top)) {
+            body.placeRelative(start, top)
+        }
+    }
     AuroraMessageTimestamp(
         if (working) "" else reply.time,
         inlineAllowed = inline,
@@ -187,7 +212,7 @@ private fun AuroraReplyContent(
         val gap = if (attachmentLayout) AuroraLayout.MessageAttachmentGap else AuroraLayout.SmallGap
         Column(verticalArrangement = Arrangement.spacedBy(gap)) {
             AuroraReplyBlocks(
-                reply, touch, onAction, current, liveText != null, selection,
+                reply, touch, onAction, current, text, liveText != null, selection,
                 viewportHeight, archiveReveal, extraWidth, onTextLayout,
             )
         }
@@ -268,6 +293,7 @@ private fun AuroraReplyBlocks(
     touch: Boolean,
     onAction: (AiStudioAction) -> Unit,
     current: LiveText?,
+    text: String,
     streaming: Boolean,
     selection: SelectionState,
     viewportHeight: Dp,
@@ -277,16 +303,21 @@ private fun AuroraReplyBlocks(
 ) {
     val textWidth = if (touch) AuroraLayout.AgentText else AuroraLayout.DesktopAgentText
     val width = Modifier.widthIn(max = textWidth + extraWidth)
-    val text = if (streaming) current?.text ?: reply.text else reply.text
+    val promotion = LocalAuroraPromotedReplyHeights.current
     val history = reply.historyContent?.takeUnless { it.plain || streaming }
-    val latest = if (history == null) {
-        AnswerFrame(current?.document, text, streaming)
+    val latest = if (promotion != null) {
+        AnswerFrame(promotion.body.document, text, streaming = false)
+    } else if (history == null) {
+        val document = current?.document
+        val rich = document?.takeIf { it.plainText == null }
+        val prepared = rich?.let { rememberPreparedDocument(it, auroraCodeFontFamily(), requireCurrent = true) }
+        AnswerFrame(document, text, streaming, preparing = rich != null && prepared == null, prepared = prepared)
     } else key(history) {
         completedAnswer(history, text)
     }
     val lastReady = remember(reply.id) { DisplayedReplyRevision<AnswerFrame?>(null) }
     val previous = lastReady.value
-    // Keep the streamed body in the reverse list while the same text gets its final formatting.
+    // Keep a visible prefix until the next streamed or completed document has been styled.
     val renderable = when {
         latest.preparing -> previous?.takeIf { latest.text.startsWith(it.text) } ?: latest
         LocalAuroraReplyArrival.current?.isActive?.invoke() == true && !latest.streaming &&
@@ -320,37 +351,49 @@ private fun AuroraReplyBlocks(
     val htmlPositions = remember(frame.document, htmlFiles) { htmlPositions(frame.document, htmlFiles) }
     val placedHtml = htmlPositions.values.flatten().mapTo(mutableSetOf(), File::openId)
     val attachmentTail = reply.status == ReplyStatus.Completed && !streaming && reply.text.isEmpty()
-    if (result != null) {
-        val open = { onAction(AiStudioAction.OpenResult(reply.id)) }
-        val attachment = Modifier.trackReplyArrivalBlock().auroraFadeInOnEntry(true)
-        val measureTimestampTail = attachmentTail && reply.artifacts.isEmpty()
-        if (!touch) {
-            AuroraMessageAttachment(result, onAction, open, attachment, measureTimestampTail)
-        } else {
-            val issue = messageAttachmentSourceIssue(result)
-            if (issue?.blocksPreview(result) == true) {
-                AuroraUnavailableFileRow(result.name, issue, attachment)
+    val leadingFiles: @Composable () -> Unit = {
+        if (result != null) {
+            val open = { onAction(AiStudioAction.OpenResult(reply.id)) }
+            val attachment = Modifier.trackReplyArrivalBlock().auroraFadeInOnEntry(true)
+            val measureTimestampTail = attachmentTail && reply.artifacts.isEmpty()
+            if (!touch) {
+                AuroraMessageAttachment(result, onAction, open, attachment, measureTimestampTail)
             } else {
-                val resultModifier = if (measureTimestampTail) attachment.attachmentTimestampTail() else attachment
-                AuroraControl(open, resultModifier, touch = true, background = AuroraColors.Canvas, round = false) {
-                    AuroraFileLabel(result, Modifier.padding(vertical = AuroraLayout.SmallGap))
+                val issue = messageAttachmentSourceIssue(result)
+                if (issue?.blocksPreview(result) == true) {
+                    AuroraUnavailableFileRow(result.name, issue, attachment)
+                } else {
+                    val resultModifier = if (measureTimestampTail) attachment.attachmentTimestampTail() else attachment
+                    AuroraControl(open, resultModifier, touch = true, background = AuroraColors.Canvas, round = false) {
+                        AuroraFileLabel(result, Modifier.padding(vertical = AuroraLayout.SmallGap))
+                    }
+                }
+            }
+        }
+        if (touch) {
+            AuroraArtifactRows(regularFiles, reply.id, touch = true, onAction, width)
+        } else {
+            regularFiles.forEachIndexed { index, file ->
+                key(file.openId) {
+                    AuroraMessageAttachment(
+                        file, onAction, { onAction(AiStudioAction.OpenArtifact(reply.id, file.id)) },
+                        Modifier.trackReplyArrivalBlock().auroraFadeInOnEntry(true),
+                        measureTimestampTail = attachmentTail && index == regularFiles.lastIndex && htmlFiles.isEmpty(),
+                    )
                 }
             }
         }
     }
-    if (touch) {
-        AuroraArtifactRows(regularFiles, reply.id, touch = true, onAction, width)
-    } else {
-        regularFiles.forEachIndexed { index, file ->
-            key(file.openId) {
-                AuroraMessageAttachment(
-                    file, onAction, { onAction(AiStudioAction.OpenArtifact(reply.id, file.id)) },
-                    Modifier.trackReplyArrivalBlock().auroraFadeInOnEntry(true),
-                    measureTimestampTail = attachmentTail && index == regularFiles.lastIndex && htmlFiles.isEmpty(),
-                )
-            }
-        }
-    }
+    if (promotion != null && (result != null || regularFiles.isNotEmpty())) {
+        Column(
+            Modifier.clipToBounds().layout { measurable, constraints ->
+                val files = measurable.measure(constraints)
+                val height = promotion.leadingFilesHeight(files.height)
+                layout(files.width, height) { files.placeRelative(0, height - files.height) }
+            },
+            verticalArrangement = Arrangement.spacedBy(AuroraLayout.MessageAttachmentGap),
+        ) { leadingFiles() }
+    } else leadingFiles()
     if (frame.preparing) {
         AuroraPreparingReply(width, preparingHeight)
     } else if (frame.text.isNotEmpty()) {
@@ -362,9 +405,21 @@ private fun AuroraReplyBlocks(
                     }
                 }
             }
-            AuroraAnswerDocument(
-                frame, touch, selection, onTextLayout, width, preparingHeight, archiveReveal, embeds,
-            )
+            if (promotion == null) {
+                AuroraAnswerDocument(
+                    frame, touch, selection, onTextLayout, width, preparingHeight, archiveReveal, embeds,
+                )
+            } else {
+                val placed = if (archiveReveal == null) Modifier else Modifier.onPlaced { archiveReveal.markPlaced() }
+                ProvideRichSelectionClipboard(selection) {
+                    SelectionContainer(state = selection) {
+                        promotion.body.show(
+                            selection, auroraMessageStyle(), touch, placed,
+                            onTextLayout = onTextLayout, htmlEmbeds = embeds,
+                        )
+                    }
+                }
+            }
         }
     }
     for (file in htmlFiles) if (file.openId !in placedHtml) key(file.openId) {
@@ -461,7 +516,12 @@ private fun AuroraArtifactRow(file: File, replyId: String, touch: Boolean, onAct
 private fun completedAnswer(history: ReplyHistoryContent, text: String): AnswerFrame {
     val monospace = auroraCodeFontFamily()
     val cache = LocalAuroraCompletedDocuments.current
-    val initial = remember(history, monospace, cache) {
+    val initial = remember(history, text, monospace, cache) {
+        // Promoted interim results already have styled Markdown in this viewport.
+        val promoted = cache?.findWorkResult(text, monospace)
+        if (promoted != null) {
+            return@remember AnswerFrame(promoted.first, text, streaming = false, prepared = promoted.second)
+        }
         val available = history.available
         val prepared = available?.let { cache?.find(history, it, monospace) }
         val preparing = available?.plainText == null && prepared == null
@@ -481,6 +541,15 @@ internal val LocalAuroraCompletedDocuments = staticCompositionLocalOf<AuroraComp
 /** Keeps styled Markdown across lazy row disposal, within the lifetime of one history viewport. */
 internal class AuroraCompletedDocuments {
     private val documents = LinkedHashMap<ReplyHistoryContent, Entry>()
+    private val workResults = LinkedHashMap<String, Entry>()
+
+    fun findWorkResult(source: String, monospace: FontFamily): Pair<ReplyDocument, PreparedDocument>? =
+        workResults[source]?.takeIf { it.styled.monospace == monospace }?.let { it.document to it.styled }
+
+    fun storeWorkResult(source: String, document: ReplyDocument, styled: PreparedDocument) {
+        workResults[source] = Entry(document, styled)
+        if (workResults.size > MaxCachedReplies) workResults.remove(workResults.keys.first())
+    }
 
     fun find(history: ReplyHistoryContent, document: ReplyDocument, monospace: FontFamily): PreparedDocument? =
         documents[history]?.takeIf { it.document === document && it.styled.monospace == monospace }?.styled

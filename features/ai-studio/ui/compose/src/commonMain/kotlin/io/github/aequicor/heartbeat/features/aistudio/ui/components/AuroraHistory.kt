@@ -206,6 +206,12 @@ private fun AuroraReplyArrival(
 ) {
     val reply = newestReply?.takeIf { it.id == message.id }
     val tail = reflow.tail
+    if (reply?.status == ReplyStatus.Working &&
+        (!reply.interim.isNullOrBlank() || reply.steps.any { !it.result.isNullOrBlank() })
+    ) {
+        // The result is already visible in the work line; promotion must not start another sweep.
+        SideEffect { tail.workTextShown(reply.id) }
+    }
     val progress = if (reply != null && HbTheme.motion != HbMotionPreference.Reduced) {
         remember(reply.id) { Animatable(0f) }
     } else null
@@ -507,7 +513,7 @@ private fun AuroraTouchDeliveryError(error: String?) {
 
 @Composable
 internal fun AuroraAgentMessage(
-    reply: Reply,
+    incomingReply: Reply,
     expanded: Boolean,
     expandedSteps: Set<String>,
     expandedEvents: Set<String>,
@@ -522,6 +528,8 @@ internal fun AuroraAgentMessage(
     workMenu: AuroraWorkMenu? = null,
     extraWidth: Dp = Dp.Hairline,
 ) {
+    val workSelections = remember(incomingReply.id) { AuroraWorkResultSelections() }
+    val reply = workSelections.keepSelectedRevision(incomingReply)
     val finished = reply.status != ReplyStatus.Working
     val hasWork = reply.steps.isNotEmpty()
     val focus = remember(reply.id) { AuroraWorkAccess(liveText != null) }
@@ -585,20 +593,26 @@ internal fun AuroraAgentMessage(
             reply, expanded, touch, onAction, onToggle, liveText,
             selection, focus, reflow, expandedEvents, extraWidth,
             modifier = surface.widthIn(min = headerMinWidth),
-        ) {
-            AuroraWorkTimeline(
-                reply, expandedSteps, expandedEvents, touch,
-                onAction = { action ->
-                    if (action is AiStudioAction.ToggleWorkEvent && reflow != null) {
-                        focus.expectEventDisclosure(action, expandedEvents, reflow.tail.inputGeneration)
-                    }
-                    onAction(action)
-                },
-                onDisclosure = {
-                    reflow?.beforeToggle(reply.id, focus.displayedHistoryHeight, focus.answerHeight.displayed, null, scope)
-                },
-                workMenu = workMenu.takeUnless { touch },
-            )
+        ) { fadingPromotedWork ->
+            CompositionLocalProvider(LocalAuroraWorkResultSelections provides workSelections) {
+                AuroraWorkTimeline(
+                    reply, expandedSteps, expandedEvents, touch,
+                    onAction = { action ->
+                        if (action is AiStudioAction.ToggleWorkEvent && reflow != null) {
+                            focus.expectEventDisclosure(action, expandedEvents, reflow.tail.inputGeneration)
+                        }
+                        onAction(action)
+                    },
+                    onDisclosure = {
+                        reflow?.beforeToggle(
+                            reply.id, focus.displayedHistoryHeight, focus.answerHeight.displayed, null, scope,
+                        )
+                    },
+                    workMenu = workMenu.takeUnless { touch },
+                    stageAnimations = focus.stageAnimations,
+                    fadingPromotedWork = fadingPromotedWork,
+                )
+            }
         }
         if (reveal != null && headerSelection != null && workTitle != null) {
             Box(Modifier.matchParentSize()) {
@@ -627,13 +641,37 @@ private fun AuroraAgentMessageBody(
     expandedEvents: Set<String>,
     extraWidth: Dp,
     modifier: Modifier = Modifier,
-    work: @Composable () -> Unit,
+    work: @Composable (fadingPromotedWork: Boolean) -> Unit,
 ) {
     val finished = reply.status != ReplyStatus.Working
     val finalResize = finished && focus.continuedFromStream
+    val canPromote = !touch && reflow != null && HbTheme.motion != HbMotionPreference.Reduced
+    val promotion = remember(reply.id) { if (canPromote && !finished) AuroraReplyPromotion() else null }
+    val density = LocalDensity.current
+    val initial = remember(reply.status, promotion) {
+        with(density) {
+            val hasFiles = reply.result != null || reply.artifacts.isNotEmpty()
+            val leadingFiles = reply.result != null || reply.artifacts.any { !it.isHtml }
+            val inset = if (hasFiles) AuroraLayout.MessageAttachmentInset else AuroraLayout.DesktopMessageHorizontalInset
+            val top = if (hasFiles) AuroraLayout.MessageAttachmentInset else AuroraLayout.Space
+            val gap = if (leadingFiles) AuroraLayout.MessageAttachmentGap else Dp.Hairline
+            promotion?.takeIf { canPromote && !expanded && finalResize && reply.status == ReplyStatus.Completed }?.startingHeights(
+                reply, inset.roundToPx(), top.roundToPx() + gap.roundToPx(),
+                AuroraLayout.DesktopMessageHorizontalInset.roundToPx(),
+            )
+        }
+    }
+    var collapsingPromotion by remember(initial) { mutableStateOf(initial != null) }
+    SideEffect(initial) {
+        if (initial != null) {
+            focus.historyHeight.openingFrame = initial.work
+            focus.answerHeight.openingFrame = initial.answer
+            reflow?.tail?.keepPromotedReplyVisible(reply.id)
+        }
+    }
     // While the turn runs, a tail message with work above is an interim result inside the work
     // line, not the final answer; do not stream it into the answer bubble until stopReason.
-    val answerLive = liveText.takeUnless { !finished && (reply.steps.isNotEmpty() || reply.interim != null) }
+    val answerLive = liveText.takeUnless { finished || reply.steps.isNotEmpty() || reply.interim != null }
     val tracksHeight = answerLive != null || finalResize || reply.historyContent?.plain == false
     val reveal = rememberArchiveReveal(reply, reflow, archive = false)
     val surface = Modifier.auroraReplySurfaceArrival(touch)
@@ -642,25 +680,43 @@ private fun AuroraAgentMessageBody(
     val scope = rememberCoroutineScope()
     val onResizeEnd = { if (finalResize) focus.finishStreamResize() }
     val applyingDisclosure = reflow != null && focus.isApplyingEventDisclosure(expandedEvents, reflow.tail.inputGeneration)
-    AuroraReplyLayout(
-        history = {
-            AuroraReplyWork(reply, expanded, touch, onToggle, focus, reflow, finalResize, onResizeEnd, work)
-        },
-        answer = {
-            AuroraReplyAnswer(
-                reply, touch, onAction, answerLive, selection, finalResize, onResizeEnd,
-                viewportHeight = reflow?.viewportHeight ?: Dp.Hairline,
-                archiveReveal = reveal,
-                keepStartDuringResize = reflow?.tail?.keepsReplyStart(reply.id) == true,
-                anchoredHeight = focus.answerHeight.takeIf { reply.steps.isNotEmpty() && reflow != null },
-                anchoringWork = applyingDisclosure || reflow?.ownsWorkResize(reply.id) == true,
-                onAnchoredHeight = { height, target -> reflow?.answerResized(reply.id, height, target, scope) },
-                extraWidth = extraWidth,
-            )
-        },
-        modifier = surface,
-        expandToFitHistory = (expanded || !finished) && (reply.steps.isNotEmpty() || reply.interim != null),
-    )
+    CompositionLocalProvider(
+        LocalAuroraReplyPromotion provides promotion.takeUnless { finished },
+        LocalAuroraPromotedReplyHeights provides initial,
+    ) {
+        AuroraReplyLayout(
+            history = {
+                AuroraReplyWork(
+                    reply, expanded, touch, onToggle, focus, reflow, finalResize,
+                    onResizeEnd = {
+                        collapsingPromotion = false
+                        onResizeEnd()
+                    },
+                    promotion = initial.takeIf { collapsingPromotion },
+                    work = work,
+                )
+            },
+            answer = {
+                AuroraReplyAnswer(
+                    reply, touch, onAction, answerLive, selection, finalResize, onResizeEnd,
+                    viewportHeight = reflow?.viewportHeight ?: Dp.Hairline,
+                    archiveReveal = reveal,
+                    keepStartDuringResize = reflow?.tail?.keepsReplyStart(reply.id) == true,
+                    anchoredHeight = focus.answerHeight.takeIf { reply.steps.isNotEmpty() && reflow != null },
+                    anchoringWork = applyingDisclosure || reflow?.ownsWorkResize(reply.id) == true,
+                    movingPromotion = collapsingPromotion,
+                    onAnchoredHeight = { height, target -> reflow?.answerResized(reply.id, height, target, scope) },
+                    extraWidth = extraWidth,
+                )
+            },
+            modifier = if (promotion == null || finished) surface else surface.onGloballyPositioned(promotion::recordLayout),
+            historyHeight = focus.historyHeight.takeUnless { touch || finalResize || collapsingPromotion },
+            expandToFitHistory = (expanded || !finished) && (reply.steps.isNotEmpty() || reply.interim != null),
+            liveStageCount = if (finished) 0 else reply.steps.size,
+            promotion = initial,
+            keepAnswerLayer = initial != null || finished && expanded && reply.steps.isNotEmpty(),
+        )
+    }
 }
 
 @Composable

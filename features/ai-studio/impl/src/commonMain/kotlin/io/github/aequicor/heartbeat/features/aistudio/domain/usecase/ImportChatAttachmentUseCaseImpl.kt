@@ -1,14 +1,19 @@
 package io.github.aequicor.heartbeat.features.aistudio.domain.usecase
 
 import dev.zacsweers.metro.Inject
+import io.github.aequicor.heartbeat.features.aistudio.api.StudioLocalProjectCatalog
 import io.github.aequicor.heartbeat.features.aistudio.domain.datasource.ChatAttachmentDataSource
+import io.github.aequicor.heartbeat.features.aistudio.domain.datasource.readLinkedAttachment
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.AttachmentCopyTarget
+import io.github.aequicor.heartbeat.features.aistudio.domain.model.AttachmentLinkContent
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.AttachmentLocation
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatAttachment
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatImage
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatPng
+import io.github.aequicor.heartbeat.features.aistudio.domain.model.FileLinkPath
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.isMarkdownAttachment
 import io.github.aequicor.heartbeat.features.aistudio.domain.util.rethrowCancellation
+import okio.Path.Companion.toPath
 import kotlin.Throws as Throwable
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.io.encoding.Base64
@@ -16,6 +21,7 @@ import kotlin.io.encoding.Base64
 @Inject
 internal class ImportChatAttachmentUseCaseImpl(
     private val attachments: ChatAttachmentDataSource,
+    private val projects: StudioLocalProjectCatalog,
 ) : ImportChatAttachmentUseCase {
 
     @Throwable(CancellationException::class)
@@ -57,27 +63,27 @@ internal class ImportChatAttachmentUseCaseImpl(
     }.rethrowCancellation()
 
     @Throwable(CancellationException::class)
-    override suspend fun readForPreview(reference: String): Result<ChatAttachment> = runCatching {
-        val file = attachments.inspect(reference)
-        val (mime, bytes) = attachments.read(attachments.reference(file.location), MaxPreviewReadBytes)
-        val text = runCatching { bytes.decodeToString(throwOnInvalidSequence = true) }.getOrNull()
-        val isText = text != null || mime.startsWith("text/")
-        ChatAttachment(
-            id = file.id,
-            name = file.name,
-            kind = when {
-                isMarkdownAttachment(file.name) -> "Markdown"
-                else -> file.name.substringAfterLast('.', "").uppercase().ifEmpty { "File" }
-            },
-            content = if (isText) text ?: bytes.decodeToString() else Base64.encode(bytes),
-            date = null,
-            storageId = null,
-            size = file.sizeBytes,
-            mimeType = mime,
-            base64Encoded = !isText,
-            source = file,
-        )
+    override suspend fun readForPreview(reference: String): Result<ChatAttachment> =
+        readAttachmentLink(reference, projectId = null).map(AttachmentLinkContent::file)
+
+    @Throwable(CancellationException::class)
+    override suspend fun readAttachmentLink(reference: String, projectId: String?): Result<AttachmentLinkContent> = runCatching {
+        attachments.readLinkedAttachment(resolveLink(reference, projectId))
     }.rethrowCancellation()
+
+    private suspend fun resolveLink(reference: String, projectId: String?): String {
+        val target = FileLinkPath.withoutLocation(reference)
+        if (target.startsWith("file:", ignoreCase = true) || target.startsWith("content:", ignoreCase = true)) {
+            return target.replace(" ", "%20")
+        }
+        val path = FileLinkPath.normalizeSeparators(FileLinkPath.decode(target))
+        if (FileLinkPath.isAbsolute(target)) return path
+        require(FileLinkPath.isRelative(target) && !FileLinkPath.isAbsolute(path) &&
+            !path.startsWith('/') && path.none(Char::isISOControl))
+        val root = projects.directoryFor(requireNotNull(projectId)).getOrThrow()
+        val candidate = root.toPath().resolve(path, normalize = true)
+        return requireNotNull(attachments.workspaceFileReference(candidate.toString(), root, includeDirectories = true))
+    }
 
     @Throwable(CancellationException::class)
     override suspend fun copyToSession(location: AttachmentLocation.ManagedCopy, target: AttachmentCopyTarget) =
@@ -88,5 +94,3 @@ internal class ImportChatAttachmentUseCaseImpl(
         runCatching { attachments.discardCopy(location) }.rethrowCancellation()
 
 }
-
-private const val MaxPreviewReadBytes = 1_048_576

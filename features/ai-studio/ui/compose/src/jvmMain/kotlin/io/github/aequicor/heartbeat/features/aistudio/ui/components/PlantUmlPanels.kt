@@ -140,7 +140,7 @@ internal fun PlantUmlPanelButton(
 internal fun PlantUmlToolbar(
     name: String, dirty: Boolean, narrow: Boolean, outline: DiagramEditorOutline?, selected: DiagramEditorOutline.Item?,
     diagramOnly: Boolean, showTree: (() -> Unit)?, showSource: (() -> Unit)?, sourceMode: Boolean, toggleDiagramMode: () -> Unit,
-    onOpenForm: (PlantUmlEditForm) -> Unit, onClose: () -> Unit,
+    onOpenForm: (PlantUmlEditForm) -> Unit, reveal: AttachmentRevealAction?, onClose: () -> Unit,
 ) {
     val closeFocus = remember { FocusRequester() }
     LaunchedEffect(closeFocus) { closeFocus.requestFocus() }
@@ -195,7 +195,8 @@ internal fun PlantUmlToolbar(
                     HbMenuAction("Порядок", { onOpenForm(PlantUmlEditForm.Order) }, enabled = element != null && outline?.supportsReorder == true),
                     HbMenuAction("Цвет", { onOpenForm(PlantUmlEditForm.Color) }, enabled = element != null || relation != null),
                     HbMenuAction("Удалить", { onOpenForm(PlantUmlEditForm.Remove) }, enabled = selected != null),
-                ).take(if (sourceMode) 1 else 5), alignEnd = true, presentation = HbMenuPresentation.AuroraFileActions) { modifier ->
+                ).take(if (sourceMode) 1 else 5) + listOfNotNull(reveal?.menuItem),
+                alignEnd = true, presentation = HbMenuPresentation.AuroraFileActions) { modifier ->
                 PlantUmlTool("Дополнительные действия", modifier, glyph = HbIconGlyph.More) { more = !more }
             }
             PlantUmlTool("Закрыть просмотр", Modifier.focusRequester(closeFocus), glyph = HbIconGlyph.Close, onClick = onClose)

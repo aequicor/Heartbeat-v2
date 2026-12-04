@@ -108,14 +108,19 @@ internal class ChatAttachmentDataSourceImpl(
         return file
     }
     @Throwable(CancellationException::class)
-    override suspend fun workspaceHtmlSource(reference: String, workingDirectory: String): String? = withContext(ioDispatcher) {
+    override suspend fun workspaceFileReference(
+        reference: String, workingDirectory: String, includeDirectories: Boolean,
+    ): String? = withContext(ioDispatcher) {
         try {
             val root = File(workingDirectory).canonicalPath.toPath()
             val uri = Uri.parse(reference)
             if (uri.scheme != ContentResolver.SCHEME_FILE) return@withContext null
             val path = FileSystem.SYSTEM.canonicalize(managedPath(uri))
-            path.takeIf { it.segments.size > root.segments.size && it.segments.take(root.segments.size) == root.segments }
-                ?.let { Uri.fromFile(it.toFile()).toString() }
+            val metadata = FileSystem.SYSTEM.metadata(path)
+            val eligible = metadata.isRegularFile || includeDirectories && metadata.isDirectory
+            path.takeIf {
+                eligible && it.segments.size >= root.segments.size && it.segments.take(root.segments.size) == root.segments
+            }?.let { Uri.fromFile(it.toFile()).toString() }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {

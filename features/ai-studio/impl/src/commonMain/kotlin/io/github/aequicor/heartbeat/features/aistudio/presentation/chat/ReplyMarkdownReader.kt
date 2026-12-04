@@ -1,5 +1,6 @@
 package io.github.aequicor.heartbeat.features.aistudio.presentation.chat
 
+import io.github.aequicor.heartbeat.features.aistudio.domain.model.FileLinkPath
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ReplyBlock
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ReplyInline
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ReplyAlignment
@@ -236,7 +237,7 @@ internal class ReplyMarkdownReader(
         }
         val runs = display?.children.orEmpty().drop(1).dropLast(1).flatMap(::inline)
         val url = destination.safeLink()
-        val fileTarget = destination.takeIf { it.isAttachmentReference() || it.isRelativeFileReference() }
+        val fileTarget = destination.takeIf { url == null && FileLinkPath.isLocalReference(it) }
         if (fileTarget != null) {
             val labelText = runs.joinToString("") { it.text }
             if (labelText.isNotBlank()) return listOf(
@@ -273,13 +274,6 @@ private fun String.safeLink(): String? = takeIf {
     val scheme = substringBefore(':').lowercase()
     scheme in setOf("http", "https", "mailto") && ':' in this && none { char -> char.isISOControl() }
 }
-
-private fun String.isAttachmentReference(): Boolean =
-    (startsWith("file:", ignoreCase = true) || startsWith("content:", ignoreCase = true)) &&
-        substringAfter(':').isNotBlank() && none(Char::isISOControl)
-
-private fun String.isRelativeFileReference(): Boolean =
-    isNotBlank() && ':' !in this && !startsWith("#") && !startsWith("//") && none(Char::isISOControl)
 
 private fun List<ReplyInline>.lines(): List<List<ReplyInline>> = buildList {
     val current = mutableListOf<ReplyInline>()

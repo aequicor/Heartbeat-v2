@@ -121,7 +121,7 @@ internal fun MarkdownViewerPreview(
                             key(block.source.id, block.source::class) {
                                 val paragraph = block.source as? ReplyBlock.Paragraph
                                 val target = paragraph?.lines?.singleOrNull()?.singleOrNull()?.linkTarget
-                                val embedded = target?.let(approved::get)
+                                val embedded = target?.let(approved::get)?.takeIf { it.previewAvailable }?.file
                                 val hasLinkedBadge = paragraph?.lines?.any { line ->
                                     line.any { it.linkTarget?.let(approved::containsKey) == true }
                                 } == true
@@ -233,15 +233,21 @@ private fun MarkdownEmbeddedFile(
 ) {
     val format = file.diagramKind
     val focus = rememberMarkdownOpener(opener, restoreOpener, onRestored)
+    val reveal = rememberAttachmentRevealAction(file)
     if (format != null) {
-        AuroraSourceBlock(
-            ReplyBlock.Diagram(0, format, file.previewText().orEmpty(), closed = true),
-            touch = touch,
-            streaming = false,
-            modifier = modifier,
-            expandButtonModifier = Modifier.focusRequester(focus),
-            onExpand = { onOpen(opener) },
-        )
+        Column(modifier) {
+            AuroraSourceBlock(
+                ReplyBlock.Diagram(0, format, file.previewText().orEmpty(), closed = true),
+                touch = touch,
+                streaming = false,
+                expandButtonModifier = Modifier.focusRequester(focus),
+                toolbarActions = { AttachmentRevealButton(reveal) },
+                onExpand = { onOpen(opener) },
+            )
+            reveal?.error?.let {
+                AuroraText(it, Modifier.padding(horizontal = 12.dp), small = true, color = Colors.Error)
+            }
+        }
         return
     }
     val bitmap by produceState<ImageBitmap?>(null, file) {
@@ -266,6 +272,7 @@ private fun MarkdownEmbeddedFile(
             BasicText(file.name, Modifier.weight(1f), style = HbTypography.Label.copy(color = Colors.DesktopInk),
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             BasicText(file.kind, style = HbTypography.Metadata.copy(color = Colors.DesktopWorkMuted))
+            AttachmentRevealButton(reveal)
             MarkdownIconButton("Развернуть превью", Modifier.focusRequester(focus), onClick = { onOpen(opener) }) {
                 MarkdownViewerIcon(Res.drawable.markdown_expand, 16.dp)
             }
@@ -286,6 +293,9 @@ private fun MarkdownEmbeddedFile(
                 BasicText(file.previewText()?.lineSequence()?.take(8)?.joinToString("\n")?.take(1200) ?: file.name,
                     style = HbTypography.Code.copy(color = Colors.DesktopWorkMuted), maxLines = 8, overflow = TextOverflow.Ellipsis)
             }
+        }
+        reveal?.error?.let {
+            AuroraText(it, Modifier.padding(horizontal = 12.dp), small = true, color = Colors.Error)
         }
     }
 }

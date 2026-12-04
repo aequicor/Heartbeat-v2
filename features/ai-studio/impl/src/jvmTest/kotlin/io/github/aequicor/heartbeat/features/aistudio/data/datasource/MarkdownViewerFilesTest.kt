@@ -32,7 +32,11 @@ internal class MarkdownViewerFilesTest {
             val sources = sources(work)
             val location = AttachmentLocation.Original(parent.toUri().toString())
 
-            assertEquals("diagram.puml", sources.resolveLinkedFile("current", "protocol", location, "./diagram.puml")?.name)
+            assertEquals("diagram.puml", sources.resolveLinkedFile("current", "protocol", location, "./diagram.puml")?.file?.name)
+            Files.writeString(work.resolve("QA report.pdf"), "%PDF-1.7")
+            val pdf = sources.resolveLinkedFile("current", "protocol", location, "./QA%20report.pdf#page=2")
+            assertEquals("QA report.pdf", pdf?.file?.name)
+            assertEquals(false, pdf?.previewAvailable)
             assertNull(sources.resolveLinkedFile("current", "protocol", location, "../outside.md"))
             if (FileSystems.getDefault().supportedFileAttributeViews().contains("posix")) {
                 Files.createSymbolicLink(work.resolve("alias.md"), outside)

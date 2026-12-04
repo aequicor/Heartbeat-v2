@@ -2,6 +2,10 @@ package io.github.aequicor.heartbeat.features.aistudio.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.DeferredTargetAnimation
+import androidx.compose.animation.core.VectorConverter
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -15,6 +19,7 @@ import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.height
@@ -23,8 +28,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.text.selection.SelectionState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -34,9 +41,13 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
@@ -65,6 +76,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.offset
@@ -79,6 +91,7 @@ import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudio
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.Reply
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ReplyStatus
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.WorkEventKind
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 
 internal class AuroraWorkAccess(startedLive: Boolean) {
@@ -89,6 +102,7 @@ internal class AuroraWorkAccess(startedLive: Boolean) {
     var restoringAfterToggle = false
     var headerHeight by mutableIntStateOf(0)
     val historyHeight = AuroraMeasuredHeight()
+    val stageAnimations = mutableSetOf<() -> Boolean>()
     val answerHeight = AuroraMeasuredHeight()
     val displayedHistoryHeight get() = historyHeight.displayed
     private var pendingEvent: EventDisclosure? = null
@@ -144,16 +158,45 @@ internal fun AuroraReplyWork(
     reflow: AuroraHistoryReflow?,
     finalResize: Boolean,
     onResizeEnd: () -> Unit,
-    work: @Composable () -> Unit,
+    promotion: AuroraReplyPromotion.Heights? = null,
+    work: @Composable (fadingPromotedWork: Boolean) -> Unit,
 ) {
     val finished = reply.status != ReplyStatus.Working
     val hasWork = reply.steps.isNotEmpty()
+    val showWork = !finished || hasWork && expanded
+    val collapsingPromotion = promotion != null && !showWork
     val settled = !finalResize && focus.displayedHistoryHeight == 0
     if (finished && !hasWork && settled) return
+    val animateWork = HbTheme.motion != HbMotionPreference.Reduced
+    val disclosureTarget = if (showWork) 1f else 0f
+    val disclosure = if (finished && hasWork && promotion == null && !finalResize && animateWork) {
+        remember(reply.id) { Animatable(disclosureTarget) }
+    } else null
+    if (disclosure != null) {
+        LaunchedEffect(disclosure, disclosureTarget) {
+            if (disclosure.value != disclosureTarget) {
+                disclosure.animateTo(disclosureTarget, tween(HbMotions.Default.ordinaryTransitionMs))
+            }
+        }
+    }
     val scope = rememberCoroutineScope()
-    val resize = auroraWorkHeightMotion(focus, finalResize, onResizeEnd) { height, target ->
+    val resize = auroraWorkHeightMotion(
+        focus, finalResize, onResizeEnd,
+        followStageHeight = {
+            (disclosure != null && disclosure.value != disclosureTarget) ||
+                (showWork && promotion == null && !finalResize && focus.stageAnimations.any { it() })
+        },
+        onStageFrame = { height, delta, settled ->
+            if (reflow?.ownsWorkResize(reply.id) == true) {
+                reflow.workResized(reply.id, height, scope, settled)
+            } else {
+                reflow?.preCompensateWorkGrowth(reply.id, delta, scope)
+            }
+        },
+    ) { height, target ->
+        promotion?.followWorkHeight(height, target)
         if (reflow?.ownsWorkResize(reply.id) == true) {
-            reflow.workResized(reply.id, height, target, scope)
+            reflow.workResized(reply.id, height, scope, settled = height == target)
         } else {
             // Compensate scroll in the animator frame (pre-measure) so growth does not show a
             // one-frame jump while reading the start/middle of the reply.
@@ -164,29 +207,49 @@ internal fun AuroraReplyWork(
     // collapse while thinking streams. Pin a readable min width on the work column itself.
     val hasThinking = reply.steps.any { step -> step.events.any { it.kind == WorkEventKind.Thinking } }
     val minWidth = if (hasThinking) ExpandedThinkingMinWidth * HbTheme.textScale else 0.dp
-    Column(Modifier.trackReplyArrivalBlock().then(resize).widthIn(min = minWidth)) {
+    val dividerColor = AuroraColors.MessageDivider
+    val hasDivider = finished && hasWork
+    val divider = if (!hasDivider) Modifier else Modifier.drawWithContent {
+        drawContent()
+        // The content may already have its target height while the visible panel is still expanding.
+        val stroke = AuroraLayout.Stroke.roundToPx().toFloat().coerceAtMost(size.height)
+        drawRect(dividerColor, Offset(0f, size.height - stroke), Size(size.width, stroke))
+    }
+    Column(Modifier.trackReplyArrivalBlock().then(divider).then(resize).widthIn(min = minWidth)) {
         if (finished && hasWork && touch) {
             AuroraWorkHeader(
                 reply.steps.size, expanded, onToggle,
                 Modifier.focusRequester(focus.requester).auroraFadeInOnEntry(true),
             )
         }
-        val showWork = !finished || hasWork && expanded
-        val workContent: @Composable () -> Unit = { work() }
-        if (HbTheme.motion != HbMotionPreference.Reduced) {
+        if (disclosure != null) {
+            val visible by remember(disclosure) { derivedStateOf { disclosure.value > 0f } }
+            if (showWork || visible) {
+                // Measure both disclosures in the same frame, so a tool can begin while the history still opens.
+                Box(
+                    Modifier.clipToBounds().layout { measurable, constraints ->
+                        val timeline = measurable.measure(constraints)
+                        val shown = (timeline.height * disclosure.value).roundToInt()
+                        layout(timeline.width, constraints.constrainHeight(shown)) { timeline.placeRelative(0, 0) }
+                    }.graphicsLayer { alpha = if (showWork) 1f else disclosure.value },
+                ) { work(false) }
+            }
+        } else if (animateWork) {
             // Fade the timeline out on collapse/completion instead of an instant unmount.
             AnimatedVisibility(
                 visible = showWork,
+                modifier = if (!collapsingPromotion) Modifier else Modifier.layout { measurable, constraints ->
+                    // Keep drawing the fading work inside the collapse, but target its settled size now.
+                    val fading = measurable.measure(constraints)
+                    layout(fading.width, 0) { fading.placeRelative(0, 0) }
+                },
                 enter = EnterTransition.None,
                 exit = fadeOut(tween(HbMotions.Default.ordinaryTransitionMs)),
-            ) { workContent() }
+            ) { work(collapsingPromotion) }
         } else if (showWork) {
-            workContent()
+            work(false)
         }
-        // Divider between the work line and the final answer, present even when work collapses.
-        if (finished && hasWork) {
-            Box(Modifier.fillMaxWidth().height(AuroraLayout.Stroke).background(AuroraColors.MessageDivider))
-        }
+        if (hasDivider) Spacer(Modifier.height(AuroraLayout.Stroke))
     }
 }
 
@@ -242,24 +305,54 @@ internal fun AuroraReplyLayout(
     history: @Composable () -> Unit,
     answer: @Composable () -> Unit,
     modifier: Modifier = Modifier,
+    historyHeight: AuroraMeasuredHeight?,
     expandToFitHistory: Boolean = false,
+    liveStageCount: Int = 0,
+    promotion: AuroraReplyPromotion.Heights? = null,
+    keepAnswerLayer: Boolean = false,
 ) {
+    val measuredWidth = if (liveStageCount > 0 && HbTheme.motion != HbMotionPreference.Reduced) {
+        remember { DeferredTargetAnimation(Int.VectorConverter) }
+    } else null
+    val scope = rememberCoroutineScope()
+    val widthSpec = if (liveStageCount > 1) tween<Int>(HbMotions.Default.ordinaryTransitionMs) else snap()
+    val widthFraction = if (promotion == null) null else remember(promotion) { Animatable(1f) }
+    if (widthFraction != null) {
+        LaunchedEffect(widthFraction) {
+            val fadeDuration = HbMotions.Default.ordinaryTransitionMs
+            val widthDuration = HbMotions.Default.deliberateTransitionMs - fadeDuration
+            widthFraction.animateTo(0f, tween(widthDuration, delayMillis = fadeDuration))
+        }
+    }
     Layout(contents = listOf(history, answer), modifier = modifier) { (historySlot, answerSlot), constraints ->
         val workContent = historySlot.singleOrNull()
         val withoutMinimumHeight = constraints.copy(minHeight = 0)
-        val minimumWidth = if (expandToFitHistory && workContent != null) {
+        val historyWidth = if (expandToFitHistory && workContent != null) {
             constraints.constrainWidth(workContent.maxIntrinsicWidth(Constraints.Infinity))
         } else {
             constraints.minWidth
         }
-        val reply = answerSlot.single().measure(withoutMinimumHeight.copy(minWidth = minimumWidth))
+        // A later stage can introduce a wider tool while the preceding stage is still visible.
+        val liveWidth = measuredWidth?.updateTarget(historyWidth, scope, widthSpec) ?: historyWidth
+        val minimumWidth = if (liveStageCount > 1) constraints.constrainWidth(liveWidth) else historyWidth
+        val answerMaxWidth = promotion?.answerMaxWidth(constraints.maxWidth) ?: constraints.maxWidth
+        val reply = answerSlot.single().measure(
+            withoutMinimumHeight.copy(minWidth = minimumWidth.coerceAtMost(answerMaxWidth), maxWidth = answerMaxWidth),
+        )
+        // Keep outgoing work at its original width until it fades; shrinking it would rewrap visible text.
+        val width = if (promotion != null && widthFraction != null) {
+            constraints.constrainWidth(promotion.surfaceWidth(reply.width, widthFraction.value))
+        } else reply.width
+        historyHeight?.viewportWidth = constraints.maxWidth
         val work = workContent?.measure(
-            withoutMinimumHeight.copy(minWidth = reply.width, maxWidth = reply.width),
+            withoutMinimumHeight.copy(minWidth = width, maxWidth = width),
         )
         val workHeight = work?.height ?: 0
-        layout(reply.width, workHeight + reply.height) {
+        layout(width, workHeight + reply.height) {
             work?.placeRelative(0, 0)
-            reply.placeRelative(0, workHeight)
+            // A recorded answer should follow the work height through placement, including when an ancestor is clipped.
+            if (keepAnswerLayer) reply.placeRelativeWithLayer(0, workHeight)
+            else reply.placeRelative(0, workHeight)
         }
     }
 }
