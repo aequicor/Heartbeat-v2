@@ -11,6 +11,8 @@ import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 
 internal class AuroraWorkEventEntrance(private val progress: () -> Float) {
 
+    val heightProgress: Float get() = progress()
+
     val previousProgress: Float get() = segmentProgress(0)
 
     val gapProgress: Float get() = segmentProgress(1)
@@ -23,14 +25,14 @@ internal class AuroraWorkEventEntrance(private val progress: () -> Float) {
 }
 
 @Composable
-internal fun rememberWorkEventEntrance(animateOnEntry: Boolean): AuroraWorkEventEntrance? {
+internal fun rememberWorkEventEntrance(animateOnEntry: Boolean, onFrame: () -> Unit): AuroraWorkEventEntrance? {
     val animate = remember { animateOnEntry }
     if (!animate || HbTheme.motion == HbMotionPreference.Reduced) return null
     val line = remember { Animatable(0f) }
     // Animate immediately: serializing entrances on a shared queue left burst rows invisible
     // (blank height) while they waited. Concurrency keeps every row appearing smoothly.
     LaunchedEffect(line) {
-        line.animateTo(1f, tween(WorkLineMillis, easing = LinearEasing))
+        line.animateTo(1f, tween(WorkLineMillis, easing = LinearEasing)) { onFrame() }
     }
     return remember(line) { AuroraWorkEventEntrance { line.value } }
 }

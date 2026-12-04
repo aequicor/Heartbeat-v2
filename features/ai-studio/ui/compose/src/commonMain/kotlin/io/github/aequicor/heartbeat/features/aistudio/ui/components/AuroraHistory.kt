@@ -77,6 +77,7 @@ import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudio
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.Reply
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ReplyStatus
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.User
+import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.StateFlow
 
 @Composable
@@ -662,6 +663,16 @@ private fun AuroraAgentMessageBody(
         }
     }
     var collapsingPromotion by remember(initial) { mutableStateOf(initial != null) }
+    val scope = rememberCoroutineScope()
+    val dividerHeight = with(density) { AuroraLayout.Stroke.roundToPx() }
+    val disclosure = rememberAuroraWorkDisclosure(reply, expanded, finalResize, collapsingPromotion) { progress ->
+        if (!touch && focus.timelineHeight > 0 && reflow?.ownsWorkResize(reply.id) == true) {
+            // The lazy list reads its anchor before measuring children. Apply the matching
+            // scroll offset in the animation frame so the header stays under the pointer.
+            val height = (focus.timelineHeight * progress).roundToInt() + dividerHeight
+            reflow.workResized(reply.id, height, scope, settled = false)
+        }
+    }
     SideEffect(initial) {
         if (initial != null) {
             focus.historyHeight.openingFrame = initial.work
@@ -677,7 +688,6 @@ private fun AuroraAgentMessageBody(
     val surface = Modifier.auroraReplySurfaceArrival(touch)
         .then(modifier)
         .trackReplyHeight(reply, reflow, selection, tracksHeight, reveal)
-    val scope = rememberCoroutineScope()
     val onResizeEnd = { if (finalResize) focus.finishStreamResize() }
     val applyingDisclosure = reflow != null && focus.isApplyingEventDisclosure(expandedEvents, reflow.tail.inputGeneration)
     CompositionLocalProvider(
@@ -693,6 +703,7 @@ private fun AuroraAgentMessageBody(
                         onResizeEnd()
                     },
                     promotion = initial.takeIf { collapsingPromotion },
+                    disclosure = disclosure,
                     work = work,
                 )
             },
@@ -715,6 +726,7 @@ private fun AuroraAgentMessageBody(
             liveStageCount = if (finished) 0 else reply.steps.size,
             promotion = initial,
             keepAnswerLayer = initial != null || finished && expanded && reply.steps.isNotEmpty(),
+            workDisclosure = disclosure.takeUnless { touch },
         )
     }
 }

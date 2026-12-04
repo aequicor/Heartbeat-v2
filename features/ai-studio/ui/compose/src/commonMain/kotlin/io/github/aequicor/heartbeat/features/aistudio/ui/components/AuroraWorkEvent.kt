@@ -2,6 +2,7 @@ package io.github.aequicor.heartbeat.features.aistudio.ui.components
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -121,18 +122,20 @@ internal fun AuroraWorkEvent(
     reveal: Boolean = false,
     reference: AuroraReferenceSelection? = null,
     heightAnimations: MutableSet<() -> Boolean>? = null,
+    closingAnimation: FiniteAnimationSpec<Float>? = null,
     fileContent: @Composable () -> Unit = {},
     onClick: () -> Unit,
 ) {
     val density = LocalDensity.current
     val thinking = event.kind == WorkEventKind.Thinking
-    val transition = rememberThinkingHeaderTransition(thinking, expanded)
+    val disclosureAnimation = closingAnimation.takeUnless { expanded } ?: tween(HbMotions.Default.ordinaryTransitionMs)
+    val transition = rememberThinkingHeaderTransition(thinking, expanded, disclosureAnimation)
     val motion = transition?.takeIf { it.isActive(expanded) }
     val targetExpansion = if (expanded) 1f else 0f
     val detailsExpansion = if (thinking || HbTheme.motion == HbMotionPreference.Reduced) null else {
         val animation = remember(event.id) { Animatable(targetExpansion) }
         LaunchedEffect(targetExpansion) {
-            animation.animateTo(targetExpansion, tween(HbMotions.Default.ordinaryTransitionMs))
+            animation.animateTo(targetExpansion, disclosureAnimation)
         }
         animation
     }
@@ -288,7 +291,9 @@ private class VisibleConsoleOutput {
 }
 
 @Composable
-private fun rememberThinkingHeaderTransition(thinking: Boolean, expanded: Boolean): ThinkingHeaderTransition? {
+private fun rememberThinkingHeaderTransition(
+    thinking: Boolean, expanded: Boolean, disclosureAnimation: FiniteAnimationSpec<Float>,
+): ThinkingHeaderTransition? {
     if (!thinking || HbTheme.motion == HbMotionPreference.Reduced) return null
     val target = if (expanded) 1f else 0f
     // Already settled rows need no animation coroutine or layers until the user toggles disclosure.
@@ -296,7 +301,7 @@ private fun rememberThinkingHeaderTransition(thinking: Boolean, expanded: Boolea
     if (transition.isActive(expanded)) {
         val animation = remember { Animatable(transition.initialProgress) }
         SideEffect { transition.begin(animation.asState()) }
-        LaunchedEffect(target) { animation.animateTo(target, tween(HbMotions.Default.ordinaryTransitionMs)) }
+        LaunchedEffect(target) { animation.animateTo(target, disclosureAnimation) }
     }
     return transition
 }

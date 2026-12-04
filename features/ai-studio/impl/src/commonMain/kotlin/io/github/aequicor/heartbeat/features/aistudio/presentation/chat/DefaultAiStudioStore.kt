@@ -2282,11 +2282,10 @@ internal class DefaultAiStudioStore(
         val messages = withUncommitted(id, history(selected))
         workspaceFiles.refresh(listOfNotNull(reply) + messages)
         screen.update {
-            val next = it.copy(
+            val next = it.collapseWorkAfterInterim(reply).copy(
                 chat = selected.summary, messages = messages, live = reply, request = remoteTurns?.request(id),
                 activity = remoteTurns?.activity(id) ?: Activity.Running, attachments = selected.activeAttachments(),
                 fileGroups = workspaceFiles.groups(it.fileSearch),
-                expandedSteps = it.stepsExpandedAfterInterim(reply),
             )
             if (navigationChanged) withProjectsSessions(next) else next
         }
@@ -2696,10 +2695,9 @@ internal class DefaultAiStudioStore(
             val messages = if (structural) withUncommitted(chatId, history(selected)) else screen.value.messages
             if (structural) workspaceFiles.refresh(messages)
             screen.update {
-                val next = it.copy(
+                val next = it.collapseWorkAfterInterim(turn.reply).copy(
                     chat = selected.summary,
                     messages = messages, live = turn.reply, request = turn.request, activity = turn.activity,
-                    expandedSteps = it.stepsExpandedAfterInterim(turn.reply),
                     fileGroups = if (structural) workspaceFiles.groups(it.fileSearch) else it.fileGroups,
                     attachments = selected.activeAttachments(),
                 )
@@ -2879,10 +2877,10 @@ internal class DefaultAiStudioStore(
         snapshots.emptyWorkspace()
     }
 
-    private fun AiStudioScreenState.stepsExpandedAfterInterim(reply: Reply?): Set<String> {
-        if (reply?.status != ReplyStatus.Working) return expandedSteps
+    private fun AiStudioScreenState.collapseWorkAfterInterim(reply: Reply?): AiStudioScreenState {
+        if (reply?.status != ReplyStatus.Working) return this
         val completed = reply.steps.filter { it.status != StepStatus.Current && it.result != null && it.events.isNotEmpty() }
-        if (completed.isEmpty()) return expandedSteps
+        if (completed.isEmpty()) return this
 
         val previous = live?.takeIf { it.id == reply.id }?.steps.orEmpty().associateBy { it.id }
         // Completed stages auto-collapse; a later manual re-expand is respected because the step
@@ -2891,7 +2889,12 @@ internal class DefaultAiStudioStore(
             val prior = previous[step.id]
             prior?.result == null || prior.status == StepStatus.Current
         }
-        return if (newlyCompleted.isEmpty()) expandedSteps else expandedSteps - newlyCompleted.map { "${reply.id}/${it.id}" }.toSet()
+        if (newlyCompleted.isEmpty()) return this
+        val stages = newlyCompleted.map { "${reply.id}/${it.id}" }
+        val standaloneEvents = newlyCompleted.mapNotNull { step ->
+            step.events.singleOrNull()?.let { event -> "${reply.id}/${step.id}/${event.id}" }
+        }
+        return copy(expandedSteps = expandedSteps - stages, expandedEvents = expandedEvents - standaloneEvents)
     }
 
     private fun Set<String>.toggle(id: String) = if (id in this) this - id else this + id

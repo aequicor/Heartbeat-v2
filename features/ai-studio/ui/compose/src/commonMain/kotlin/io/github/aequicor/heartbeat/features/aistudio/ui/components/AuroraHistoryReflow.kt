@@ -7,6 +7,7 @@ import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.LazyListLayoutInfo
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ReadOnlyComposable
@@ -56,6 +57,7 @@ internal class AuroraHistoryReflow(
     val viewportHeight: Dp get() = currentViewportHeight()
     private var reservedTail by mutableFloatStateOf(0f)
     private var anchored: AnchoredResize? = null
+    private var streamingStage: StreamingStageResize? = null
     private val preCompensated = mutableSetOf<String>()
     private val htmlCompensated = mutableSetOf<String>()
     private var openingAnchor = restoredAnchor?.takeIf { it.offset > 0 && it.messageId != null }
@@ -87,27 +89,73 @@ internal class AuroraHistoryReflow(
         if (clearance != null && (shortHistory || id in shortHistoryClearances)) {
             shortHistoryClearances[id] = clearance
         }
-        val toTail = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == 0 }
-            ?.let { (-it.offset).coerceAtLeast(0) } ?: historyHeight
-        val anchorKey = list.layoutInfo.visibleItemsInfo
-            .firstOrNull { it.index == list.firstVisibleItemIndex }?.key
-        val anchor = AnchoredResize(
-            id, historyHeight, answerHeight, reservedTail, list.firstVisibleItemIndex, anchorKey,
-            list.firstVisibleItemScrollOffset, toTail, tail.inputGeneration,
-        )
+        // A previous animation frame may already have requested a scroll offset that has not
+        // been measured. Keep the original geometry and pending corrections on a reversal.
+        val anchor = anchorFor(id) ?: run {
+            val streaming = streamingStageFor(id)
+            streamingStage = null
+            val toTail = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == 0 }
+                ?.let { (-it.offset).coerceAtLeast(0) } ?: historyHeight
+            val anchorKey = list.layoutInfo.visibleItemsInfo
+                .firstOrNull { it.index == list.firstVisibleItemIndex }?.key
+            AnchoredResize(
+                id, historyHeight, answerHeight, reservedTail, list.firstVisibleItemIndex, anchorKey,
+                streaming?.before?.offset ?: list.firstVisibleItemScrollOffset, toTail, tail.inputGeneration,
+            ).apply {
+                if (streaming != null) {
+                    stageDelta = streaming.delta
+                    appliedOffset = offset + stageDelta
+                }
+            }
+        }
         anchored = anchor
+        anchor.historySettled = false
+        anchor.resized = false
+        anchor.releasePending = false
+        val revision = ++anchor.disclosureRevision
         scope.launch {
             // Some disclosures leave both sizes unchanged.
             delay(DisclosureStartWaitMillis)
-            if (anchored === anchor && !anchor.resized) anchored = null
+            if (anchored === anchor && anchor.disclosureRevision == revision && !anchor.resized) anchored = null
         }
     }
 
     fun tailPixels(): Int = reservedTail.roundToInt()
 
+    fun stageResizingBeforeMeasure(replyId: String, delta: Int) {
+        val anchor = anchorFor(replyId) ?: run {
+            projectStreamingStage(replyId, delta)
+            return
+        }
+        if (anchor.stageDelta == delta) return
+
+        // The stage reports its next laid-out height from the animator, before the lazy list
+        // reads the first visible item. A newer frame replaces any unmeasured prediction.
+        anchor.stageDelta = delta
+        anchor.historySettled = false
+        updateAnchored(anchor)
+    }
+
+    private fun projectStreamingStage(id: String, delta: Int) {
+        if (tail.following || tail.keepsReplyStart(id) || list.isScrollInProgress) return
+        val previous = streamingStageFor(id)
+        if ((previous?.delta ?: 0) == delta) return
+        // requestScrollToItem updates the position immediately. Reuse the baseline for all
+        // animators publishing against this layout so their forecasts replace one another.
+        val before = previous?.before ?: tail.beforeResize()
+        if (before.key != id) return
+        streamingStage = StreamingStageResize(list.layoutInfo, before, delta)
+        list.requestScrollToItem(before.index, before.offset + delta)
+    }
+
+    private fun streamingStageFor(id: String): StreamingStageResize? = streamingStage?.takeIf {
+        it.before.key == id && it.before.input == tail.inputGeneration && it.layout === list.layoutInfo
+    }
+
     fun workResized(id: String, shown: Int, scope: CoroutineScope, settled: Boolean) {
         val anchor = anchorFor(id) ?: return
         anchor.history = shown
+        anchor.stageDelta = 0
         anchor.historySettled = settled
         updateAnchored(anchor)
         releaseWhenSettled(anchor, scope)
@@ -123,12 +171,13 @@ internal class AuroraHistoryReflow(
 
     private fun updateAnchored(anchor: AnchoredResize) {
         anchor.resized = true
-        val growth = anchor.history + anchor.answer - anchor.originalHeight
+        val growth = anchor.history + anchor.answer - anchor.originalHeight + anchor.stageDelta
         val tailChange = if (growth < 0) (-growth - anchor.toTail).coerceAtLeast(0).toFloat() else {
             -minOf(anchor.tail, growth.toFloat())
         }
         reservedTail = anchor.tail + tailChange
-        val offset = anchor.offset + growth + tailChange.roundToInt()
+        val tailPixelsDelta = tailPixels() - anchor.tail.roundToInt()
+        val offset = anchor.offset + growth + tailPixelsDelta
         // live→history completion shifts older indices (prepend 1→0); re-resolve by key.
         val index = list.layoutInfo.visibleItemsInfo.firstOrNull { it.key == anchor.key }?.index ?: anchor.index
         if (offset != anchor.appliedOffset && !list.isScrollInProgress) {
@@ -140,9 +189,11 @@ internal class AuroraHistoryReflow(
     private fun releaseWhenSettled(anchor: AnchoredResize, scope: CoroutineScope) {
         if (!anchor.settled || anchor.releasePending) return
         anchor.releasePending = true
+        val revision = anchor.disclosureRevision
         scope.launch {
             // Let both height animations publish the current frame before releasing its anchor.
             withFrameNanos {}
+            if (anchor.disclosureRevision != revision) return@launch
             anchor.releasePending = false
             if (anchored === anchor && anchor.settled) anchored = null
         }
@@ -189,7 +240,15 @@ internal class AuroraHistoryReflow(
      * delta is suppressed via [preCompensated].
      */
     fun preCompensateWorkGrowth(id: String, delta: Int, scope: CoroutineScope) {
-        if (delta == 0 || ownsWorkResize(id)) return
+        if (ownsWorkResize(id)) return
+        val projected = streamingStageFor(id)
+        if (projected != null) {
+            streamingStage = null
+            if (delta != 0) preCompensated += id
+            if (delta != projected.delta) tail.resized(id, delta, projected.before, scope, selected = false)
+            return
+        }
+        if (delta == 0) return
         preCompensated += id
         tail.resized(id, delta, tail.beforeResize(), scope, selected = false)
     }
@@ -198,6 +257,7 @@ internal class AuroraHistoryReflow(
         if (source == NestedScrollSource.UserInput && available.y != 0f) {
             tail.userScroll()
             anchored = null
+            streamingStage = null
             openingAnchor = null
         }
         if (source != NestedScrollSource.UserInput || available.y <= 0f || reservedTail <= 0f) return Offset.Zero
@@ -223,9 +283,17 @@ internal class AuroraHistoryReflow(
         var answerSettled = true
         var resized = false
         var releasePending = false
+        var disclosureRevision = 0
+        var stageDelta = 0
         val settled get() = historySettled && answerSettled
         var appliedOffset = offset
     }
+
+    private class StreamingStageResize(
+        val layout: LazyListLayoutInfo,
+        val before: AuroraTailFollow.BeforeResize,
+        val delta: Int,
+    )
 }
 
 private const val DisclosureStartWaitMillis = 1000L

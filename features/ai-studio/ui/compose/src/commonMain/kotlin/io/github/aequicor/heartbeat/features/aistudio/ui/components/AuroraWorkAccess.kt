@@ -104,6 +104,7 @@ internal class AuroraWorkAccess(startedLive: Boolean) {
     val historyHeight = AuroraMeasuredHeight()
     val stageAnimations = mutableSetOf<() -> Boolean>()
     val answerHeight = AuroraMeasuredHeight()
+    var timelineHeight = 0
     val displayedHistoryHeight get() = historyHeight.displayed
     private var pendingEvent: EventDisclosure? = null
     var continuedFromStream by mutableStateOf(startedLive)
@@ -159,6 +160,7 @@ internal fun AuroraReplyWork(
     finalResize: Boolean,
     onResizeEnd: () -> Unit,
     promotion: AuroraReplyPromotion.Heights? = null,
+    disclosure: State<Float>? = rememberAuroraWorkDisclosure(reply, expanded, finalResize, promotion != null),
     work: @Composable (fadingPromotedWork: Boolean) -> Unit,
 ) {
     val finished = reply.status != ReplyStatus.Working
@@ -169,16 +171,6 @@ internal fun AuroraReplyWork(
     if (finished && !hasWork && settled) return
     val animateWork = HbTheme.motion != HbMotionPreference.Reduced
     val disclosureTarget = if (showWork) 1f else 0f
-    val disclosure = if (finished && hasWork && promotion == null && !finalResize && animateWork) {
-        remember(reply.id) { Animatable(disclosureTarget) }
-    } else null
-    if (disclosure != null) {
-        LaunchedEffect(disclosure, disclosureTarget) {
-            if (disclosure.value != disclosureTarget) {
-                disclosure.animateTo(disclosureTarget, tween(HbMotions.Default.ordinaryTransitionMs))
-            }
-        }
-    }
     val scope = rememberCoroutineScope()
     val resize = auroraWorkHeightMotion(
         focus, finalResize, onResizeEnd,
@@ -229,6 +221,7 @@ internal fun AuroraReplyWork(
                 Box(
                     Modifier.clipToBounds().layout { measurable, constraints ->
                         val timeline = measurable.measure(constraints)
+                        focus.timelineHeight = timeline.height
                         val shown = (timeline.height * disclosure.value).roundToInt()
                         layout(timeline.width, constraints.constrainHeight(shown)) { timeline.placeRelative(0, 0) }
                     }.graphicsLayer { alpha = if (showWork) 1f else disclosure.value },
@@ -251,6 +244,30 @@ internal fun AuroraReplyWork(
         }
         if (hasDivider) Spacer(Modifier.height(AuroraLayout.Stroke))
     }
+}
+
+@Composable
+internal fun rememberAuroraWorkDisclosure(
+    reply: Reply,
+    expanded: Boolean,
+    finalResize: Boolean,
+    promoting: Boolean,
+    onFrame: (Float) -> Unit = {},
+): State<Float>? {
+    if (reply.status == ReplyStatus.Working || reply.steps.isEmpty() || finalResize || promoting ||
+        HbTheme.motion == HbMotionPreference.Reduced
+    ) return null
+    val target = if (expanded) 1f else 0f
+    val disclosure = remember(reply.id) { Animatable(target) }
+    val updateFrame by rememberUpdatedState(onFrame)
+    LaunchedEffect(disclosure, target) {
+        if (disclosure.value != target) {
+            disclosure.animateTo(target, tween(HbMotions.Default.ordinaryTransitionMs)) {
+                updateFrame(value)
+            }
+        }
+    }
+    return disclosure.asState()
 }
 
 @Composable
@@ -310,6 +327,7 @@ internal fun AuroraReplyLayout(
     liveStageCount: Int = 0,
     promotion: AuroraReplyPromotion.Heights? = null,
     keepAnswerLayer: Boolean = false,
+    workDisclosure: State<Float>? = null,
 ) {
     val measuredWidth = if (liveStageCount > 0 && HbTheme.motion != HbMotionPreference.Reduced) {
         remember { DeferredTargetAnimation(Int.VectorConverter) }
@@ -324,29 +342,50 @@ internal fun AuroraReplyLayout(
             widthFraction.animateTo(0f, tween(widthDuration, delayMillis = fadeDuration))
         }
     }
+    val widths = remember { WorkReplyWidths() }
     Layout(contents = listOf(history, answer), modifier = modifier) { (historySlot, answerSlot), constraints ->
         val workContent = historySlot.singleOrNull()
         val withoutMinimumHeight = constraints.copy(minHeight = 0)
-        val historyWidth = if (expandToFitHistory && workContent != null) {
+        val progress = workDisclosure?.value ?: 0f
+        val historyWidth = if ((expandToFitHistory || progress > 0f) && workContent != null) {
             constraints.constrainWidth(workContent.maxIntrinsicWidth(Constraints.Infinity))
         } else {
             constraints.minWidth
         }
-        // A later stage can introduce a wider tool while the preceding stage is still visible.
-        val liveWidth = measuredWidth?.updateTarget(historyWidth, scope, widthSpec) ?: historyWidth
-        val minimumWidth = if (liveStageCount > 1) constraints.constrainWidth(liveWidth) else historyWidth
+        // A later stage can expand the bubble. Keep the space that was already visible when a
+        // stage folds, so the result and the next stage do not reflow after the vertical motion.
+        val liveTargetWidth = if (liveStageCount > 0) {
+            constraints.constrainWidth(maxOf(historyWidth, widths.live)).also { widths.live = it }
+        } else {
+            widths.live = 0
+            historyWidth
+        }
+        val liveWidth = measuredWidth?.updateTarget(liveTargetWidth, scope, widthSpec) ?: liveTargetWidth
+        val minimumWidth = when {
+            workDisclosure != null && progress == 0f -> constraints.minWidth
+            workDisclosure != null -> {
+                val start = constraints.constrainWidth(widths.collapsed)
+                val end = maxOf(start, historyWidth)
+                start + ((end - start) * progress).roundToInt()
+            }
+            liveStageCount > 1 -> constraints.constrainWidth(liveWidth)
+            liveStageCount == 1 -> liveTargetWidth
+            else -> historyWidth
+        }
         val answerMaxWidth = promotion?.answerMaxWidth(constraints.maxWidth) ?: constraints.maxWidth
         val reply = answerSlot.single().measure(
             withoutMinimumHeight.copy(minWidth = minimumWidth.coerceAtMost(answerMaxWidth), maxWidth = answerMaxWidth),
         )
+        if (workDisclosure != null && progress == 0f) widths.collapsed = reply.width
         // Keep outgoing work at its original width until it fades; shrinking it would rewrap visible text.
         val width = if (promotion != null && widthFraction != null) {
             constraints.constrainWidth(promotion.surfaceWidth(reply.width, widthFraction.value))
         } else reply.width
         historyHeight?.viewportWidth = constraints.maxWidth
-        val work = workContent?.measure(
-            withoutMinimumHeight.copy(minWidth = width, maxWidth = width),
-        )
+        // The surface clips the timeline as it opens. Keep the timeline measured at its open
+        // width so its text does not wrap again on each frame of the same disclosure.
+        val workWidth = if (workDisclosure != null) maxOf(width, historyWidth) else width
+        val work = workContent?.measure(withoutMinimumHeight.copy(minWidth = workWidth, maxWidth = workWidth))
         val workHeight = work?.height ?: 0
         layout(width, workHeight + reply.height) {
             work?.placeRelative(0, 0)
@@ -355,6 +394,12 @@ internal fun AuroraReplyLayout(
             else reply.placeRelative(0, workHeight)
         }
     }
+}
+
+private class WorkReplyWidths {
+
+    var collapsed = 0
+    var live = 0
 }
 
 @Composable

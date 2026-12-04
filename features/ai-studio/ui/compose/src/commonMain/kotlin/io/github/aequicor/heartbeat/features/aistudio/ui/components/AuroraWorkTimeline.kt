@@ -1,7 +1,9 @@
 package io.github.aequicor.heartbeat.features.aistudio.ui.components
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.Transition
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
@@ -29,11 +31,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
@@ -46,6 +50,7 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -60,6 +65,7 @@ import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.constrainHeight
 import io.github.aequicor.heartbeat.designsystem.components.HbIcon
@@ -81,6 +87,8 @@ import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudio
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.StepStatus
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.WorkEventKind
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.launch
 
 @Composable
 internal fun AuroraWorkTimeline(
@@ -105,14 +113,15 @@ internal fun AuroraWorkTimeline(
     val entrance = remember(reply.id) { ShownWork(reply) }.takeIf { it.live }
     if (entrance != null) SideEffect { entrance.record(reply) }
     if (reply.steps.isEmpty() && interim == null) return
+    val reflow = LocalAuroraHistoryReflow.current
+    val timelineHeight = remember(reply.id, reflow) { WorkTimelineHeight(reply.id, reflow) }
     val region = if (!active && workMenu != null) {
         workMenu.region(AiStudioAction.ToggleWork(reply.id), "Свернуть ход работы")
     } else Modifier
     Column(
         modifier.then(region).fillMaxWidth()
             .padding(horizontal = if (touch) AuroraLayout.ContentInset else AuroraLayout.DesktopMessageHorizontalInset)
-            // The answer supplies the spacing on the other side of the divider.
-            .padding(top = inset, bottom = if (active) inset else Dp.Hairline),
+            .padding(vertical = inset),
     ) {
         if (preparation != null) {
             val lineHeight = HbTypography.Body.lineHeight
@@ -125,12 +134,27 @@ internal fun AuroraWorkTimeline(
                 reveal = entrance != null, animateOnEntry = entrance?.interim == false,
             )
         }
+        var previousHandoff: StageHandoff? = null
         reply.steps.forEachIndexed { index, step ->
             key(step.id) {
+                val stageHeight = remember { WorkStageHeight() }
+                DisposableEffect(stageHeight, timelineHeight) {
+                    timelineHeight.stages += stageHeight
+                    onDispose { timelineHeight.stages -= stageHeight }
+                }
                 val current = step.status == StepStatus.Current ||
                     fadingPromotedWork && entrance?.currentStepId == step.id
                 val newStage = entrance != null && index >= entrance.stepCount
-                val enter = stageEntrance(newStage && index > 0, stageAnimations)
+                val followsInterim = index > 0 && reply.steps[index - 1].result != null
+                val predecessor = previousHandoff
+                val handoff = rememberStageHandoff(
+                    current, step.result != null, active, timelineHeight, stageAnimations,
+                )
+                previousHandoff = handoff
+                val enter = stageEntrance(
+                    newStage && index > 0, followsInterim, predecessor, axis, stageHeight.outer,
+                    timelineHeight, stageAnimations,
+                )
                 val stage: @Composable () -> Unit = {
                     AuroraWorkStage(
                         reply.id, step, "${reply.id}/${step.id}" in expandedSteps, expandedEvents,
@@ -139,7 +163,10 @@ internal fun AuroraWorkTimeline(
                         workingReply = active, stageAnimations = stageAnimations, current = current,
                         trailingInterim = touch && index == reply.steps.lastIndex && interim != null,
                         modifier = enter,
-                        gapBefore = index > 0 && reply.steps[index - 1].result != null,
+                        gapBefore = followsInterim,
+                        handoff = handoff,
+                        stageHeight = stageHeight,
+                        timelineHeight = timelineHeight,
                     )
                 }
                 if (entrance == null) stage() else AuroraWorkReveal(animateInitial = newStage, content = stage)
@@ -282,6 +309,9 @@ private fun AuroraWorkStage(
     trailingInterim: Boolean,
     modifier: Modifier,
     gapBefore: Boolean,
+    handoff: StageHandoff?,
+    stageHeight: WorkStageHeight,
+    timelineHeight: WorkTimelineHeight,
 ) {
     // A single call is the whole stage: its own row carries the disclosure, so no group header above it.
     val standalone = !touch && !current && step.events.size == 1
@@ -307,7 +337,7 @@ private fun AuroraWorkStage(
     SideEffect { wasWorking = workingReply }
     val stageMotion = !current && (workingReply || !wasWorking)
     val visibility = if (HbTheme.motion == HbMotionPreference.Reduced) null else {
-        updateTransition(StageEventsDisclosure(showEvents, current), label = "Stage events disclosure")
+        updateTransition(StageEventsDisclosure(showEvents, current), label = "Stage disclosure")
     }
     if (visibility != null && stageAnimations != null) {
         DisposableEffect(visibility, stageAnimations) {
@@ -316,21 +346,77 @@ private fun AuroraWorkStage(
             onDispose { stageAnimations -= running }
         }
     }
-    val expansion = visibility?.animateFloat(
-        transitionSpec = { if (stageMotion) tween(HbMotions.Default.ordinaryTransitionMs) else snap() },
-        label = "Stage events height",
-    ) { disclosure -> if (disclosure.show) 1f else 0f }
-    val headerHandoff = visibility?.animateFloat(
-        transitionSpec = { if (stageMotion) tween(HbMotions.Default.ordinaryTransitionMs) else snap() },
+    val titleTransition = visibility?.animateFloat(
+        transitionSpec = { if (stageMotion) handoffTween(step.result != null) else snap() },
         label = "Stage header handoff",
     ) { disclosure -> if (disclosure.current) 0f else 1f }
-    val keepEvents = showEvents || visibility?.currentState?.show == true
+    val automaticHandoff = handoff?.takeIf { !current && step.result != null }
+    val headerHandoff = automaticHandoff?.completion?.asState() ?: titleTransition
+    val finishingStage by remember(automaticHandoff) {
+        derivedStateOf { automaticHandoff != null && automaticHandoff.completion.value < 1f }
+    }
+    val eventBounds = stageHeight.events
+    val disclosureScope = rememberCoroutineScope()
+    var heldExpansion by remember { mutableStateOf<Float?>(null) }
+    var tookOverDisclosure by remember(automaticHandoff) { mutableStateOf(false) }
+    val takesOverNow = finishingStage && !standalone && expanded
+    if (takesOverNow) SideEffect { tookOverDisclosure = true }
+    val manualTakeover = tookOverDisclosure || takesOverNow
+    val foldingGroup = finishingStage && !showEvents && !manualTakeover
+    val targetExpansion = if (showEvents) 1f else 0f
+    val expansion = if (visibility == null) null else remember(foldingGroup) {
+        Animatable(if (manualTakeover) eventBounds.visibleFraction ?: targetExpansion else targetExpansion)
+    }
+    if (manualTakeover && !finishingStage) {
+        val settled by remember(expansion, targetExpansion) {
+            derivedStateOf { expansion?.value == targetExpansion }
+        }
+        if (settled) SideEffect { tookOverDisclosure = false }
+    }
+    val fraction = remember(foldingGroup, headerHandoff, expansion) {
+        if (foldingGroup && headerHandoff != null) {
+            { 1f - headerHandoff.value }
+        } else {
+            { heldExpansion ?: expansion?.value ?: 1f }
+        }
+    }
+    SideEffect {
+        // A disclosure can take over after the automatic animator has published this frame's
+        // height. Rebind and publish from the amount still visible when the operator clicked.
+        if (eventBounds.follow(fraction)) timelineHeight.publish()
+    }
+    if (expansion != null && !foldingGroup) {
+        LaunchedEffect(expansion, showEvents, current) {
+            if (!stageMotion) {
+                expansion.snapTo(targetExpansion)
+            } else {
+                val hasExpandedOutput = step.events.any { "$replyId/${step.id}/${it.id}" in expandedEvents }
+                val animation = if (hasExpandedOutput) StageCompletionTween else tween(HbMotions.Default.ordinaryTransitionMs)
+                expansion.animateTo(targetExpansion, animation) { timelineHeight.publish() }
+            }
+        }
+        if (stageAnimations != null) {
+            DisposableEffect(expansion, stageAnimations, showEvents) {
+                val running = { expansion.value != if (showEvents) 1f else 0f }
+                stageAnimations += running
+                onDispose { stageAnimations.remove(running) }
+            }
+        }
+    }
+    val departingEvents by remember(expansion) { derivedStateOf { (expansion?.value ?: 0f) > 0f } }
+    val keepEvents = showEvents || departingEvents || foldingGroup && step.events.isNotEmpty()
+    var lastOpenEvents by remember { mutableStateOf(expandedEvents) }
+    if (!foldingGroup) SideEffect { lastOpenEvents = expandedEvents }
+    val visibleExpandedEvents = if (foldingGroup) lastOpenEvents else expandedEvents
+    val outgoingGoal = headerHandoff?.takeIf { standalone && finishingStage }?.let { state -> { 1f - state.value } }
     val showDetails = !keepEvents && expanded && step.details.isNotBlank()
     val hasFollowingContent = laterPhase || step.result != null || trailingInterim
     val connectHeader = keepEvents || showDetails || hasFollowingContent
     val header = remember { WorkStageHeaderGeometry() }
     val arrivals = if (keepEvents && entrance != null) step.events.map { event ->
-        key(event.id) { rememberWorkEventEntrance((step.id to event.id) !in entrance.events) }
+        key(event.id) {
+            rememberWorkEventEntrance((step.id to event.id) !in entrance.events) { timelineHeight.publish() }
+        }
     } else emptyList()
     val region = if (open && !current && !standalone && workMenu != null) {
         workMenu.region(AiStudioAction.SetWorkExpanded(replyId, false, step.id), "Свернуть этап")
@@ -339,20 +425,30 @@ private fun AuroraWorkStage(
         if (gapBefore) {
             Spacer(Modifier.fillMaxWidth().height(AuroraLayout.Space).timelineLine(axis))
         }
-        if (!standalone) {
+        if (!standalone || outgoingGoal != null) {
             val placement = if (headerHandoff == null) Modifier else Modifier.layout { measurable, constraints ->
                 val title = measurable.measure(constraints)
                 val baseline = title[WorkTitleBaseline]
                 if (current) header.record(title.height, baseline)
                 val remaining = 1f - headerHandoff.value
-                val height = title.height + ((header.currentHeight ?: title.height) - title.height) * remaining
+                val initialHeight = header.currentHeight ?: title.height
+                val height = if (automaticHandoff != null && !standalone) {
+                    stageHeight.title.measure(initialHeight.toFloat(), title.height.toFloat(), constraints) {
+                        headerHandoff.value
+                    }
+                } else constraints.constrainHeight(
+                    (title.height + (initialHeight - title.height) * remaining).roundToInt(),
+                )
                 val shift = header.titleShift(baseline, title.height) * remaining
-                layout(title.width, constraints.constrainHeight(height.roundToInt())) {
+                layout(title.width, height) {
                     title.placeRelative(0, shift.roundToInt())
                 }
             }
-            if (current) {
-                Box(placement) {
+            if (current || outgoingGoal != null) {
+                val goal = if (outgoingGoal == null) Modifier else {
+                    Modifier.revealWorkHeight(stageHeight.title, outgoingGoal).graphicsLayer { alpha = outgoingGoal() }
+                }
+                Box(goal.then(placement)) {
                     AuroraCurrentWorkTitle(
                         step, earlierPhase, connectHeader, axis, touch, arrivals.firstOrNull(), titleRevealKey,
                     )
@@ -366,7 +462,24 @@ private fun AuroraWorkStage(
                     onDisclosure()
                     retainFocusedEvents = false
                     previousStandaloneEvent = null
-                    if (expanded || !open) onAction(AiStudioAction.ToggleStep(replyId, step.id))
+                    if (expanded || !open) {
+                        val visible = eventBounds.visibleFraction
+                        if (!foldingGroup && expansion?.isRunning == true && visible != null) {
+                            // An animator can publish a value just before the click, while layout
+                            // still shows the prior frame. Hold that measured position on reversal.
+                            heldExpansion = visible
+                            timelineHeight.publish()
+                            disclosureScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                try {
+                                    expansion.snapTo(visible)
+                                } finally {
+                                    heldExpansion = null
+                                    timelineHeight.publish()
+                                }
+                            }
+                        }
+                        onAction(AiStudioAction.ToggleStep(replyId, step.id))
+                    }
                 }
             }
         }
@@ -375,16 +488,26 @@ private fun AuroraWorkStage(
                 eventsHaveFocus = it.hasFocus
                 if (current || standalone || !it.hasFocus) retainFocusedEvents = it.hasFocus
             }.focusGroup() else Modifier.closingWorkStageEvents()
-            val height = if (expansion == null) Modifier else Modifier.revealWorkHeight { expansion.value }
+            val fades = foldingGroup || manualTakeover
+            val track = if (fades && hasFollowingContent) Modifier.timelineLine(axis) else Modifier
+            val height = if (expansion == null) track else track.revealWorkHeight(eventBounds, fraction)
+            val presentation = if (fades) height.graphicsLayer {
+                val visible = fraction()
+                compositingStrategy = CompositingStrategy.ModulateAlpha
+                alpha = visible
+                translationY = -AuroraLayout.SmallGap.toPx() * (1f - visible)
+            } else height
             AuroraStageEvents(
-                replyId, step, expandedEvents, earlierPhase, hasFollowingContent, standalone, axis,
+                replyId, step, visibleExpandedEvents, earlierPhase, hasFollowingContent, standalone, axis,
                 interruptedSingleEvent, touch, current,
                 onAction = onAction,
-                modifier = height.then(interaction),
+                modifier = presentation.then(interaction),
+                outgoingGroupGap = outgoingGoal,
                 workMenu = workMenu,
                 arrivals = arrivals,
                 reveal = entrance != null,
                 stageAnimations = stageAnimations,
+                rowHeights = stageHeight.rows,
             )
         } else if (showDetails) {
             val selection = rememberSelectionState()
@@ -405,18 +528,106 @@ private fun AuroraWorkStage(
         AuroraStageResult(
             step.result, step.resultContent, axis, touch,
             reveal = entrance != null, animateOnEntry = entrance?.results?.contains(step.id) == false, stepId = step.id,
+            modifier = stageResultEntrance(handoff, current, stageHeight.result),
         )
     }
 }
 
 private data class StageEventsDisclosure(val show: Boolean, val current: Boolean)
 
+private val StageCompletionTween = tween<Float>(
+    HbMotions.Default.deliberateTransitionMs, easing = CubicBezierEasing(0.42f, 0f, 0.58f, 1f),
+)
+
+private fun Transition.Segment<StageEventsDisclosure>.handoffTween(hasResult: Boolean) =
+    if (initialState.current && !targetState.current && hasResult) {
+        StageCompletionTween
+    } else tween(HbMotions.Default.ordinaryTransitionMs)
+
+private class StageHandoff(current: Boolean, hasResult: Boolean) {
+
+    val completion = Animatable(if (current) 0f else 1f)
+    val result = Animatable(if (hasResult) 1f else 0f)
+    var resultReadability by mutableFloatStateOf(if (hasResult) 1f else 0f)
+}
+
 @Composable
-private fun stageEntrance(newStage: Boolean, stageAnimations: MutableSet<() -> Boolean>?): Modifier {
+private fun rememberStageHandoff(
+    current: Boolean,
+    hasResult: Boolean,
+    active: Boolean,
+    timelineHeight: WorkTimelineHeight,
+    stageAnimations: MutableSet<() -> Boolean>?,
+): StageHandoff? {
+    if (!active || HbTheme.motion == HbMotionPreference.Reduced) return null
+    val handoff = remember { StageHandoff(current, hasResult) }
+    LaunchedEffect(handoff, current, hasResult) {
+        if (current) {
+            handoff.completion.snapTo(0f)
+            if (hasResult) {
+                handoff.result.animateTo(1f, StageCompletionTween) { timelineHeight.publish() }
+            } else handoff.result.snapTo(0f)
+        } else if (hasResult) {
+            handoff.completion.animateTo(1f, StageCompletionTween) { timelineHeight.publish() }
+        } else {
+            handoff.completion.snapTo(1f)
+        }
+    }
+    if (stageAnimations != null && hasResult) {
+        DisposableEffect(handoff, current, stageAnimations) {
+            val running = {
+                if (current) handoff.result.value < 1f else handoff.completion.value < 1f
+            }
+            stageAnimations.add(running)
+            onDispose { stageAnimations.remove(running) }
+        }
+    }
+    return handoff
+}
+
+@Composable
+private fun stageResultEntrance(handoff: StageHandoff?, current: Boolean, bounds: StageHeight): Modifier {
+    if (handoff == null) return Modifier
+    // If the following stage arrives during the introduction, continue from the amount already shown.
+    val carried = remember(handoff, current) { handoff.result.value }
+    val lineHeight = auroraMessageStyle().lineHeight
+    val progress = if (current) handoff.result::value else handoff.completion::value
+    return Modifier.clipToBounds().layout { measurable, constraints ->
+        val result = measurable.measure(constraints)
+        val start = if (current) 0f else result.height * carried
+        val height = bounds.measure(start, result.height.toFloat(), constraints, progress)
+        val top = AuroraLayout.Space.roundToPx()
+        val line = minOf(lineHeight.roundToPx(), result.height - top).coerceAtLeast(1)
+        val lineEnd = minOf(top + line, result.height)
+        val readable = minOf(top + (line * 0.7f).roundToInt(), lineEnd - 1)
+        handoff.resultReadability = ((height - readable).toFloat() / (lineEnd - readable)).coerceIn(0f, 1f)
+        layout(result.width, height) { result.placeRelative(0, 0) }
+    }
+}
+
+@Composable
+private fun stageEntrance(
+    newStage: Boolean, followsInterim: Boolean, predecessor: StageHandoff?, axis: Dp,
+    bounds: StageHeight, timelineHeight: WorkTimelineHeight,
+    stageAnimations: MutableSet<() -> Boolean>?,
+): Modifier {
     if (!remember { newStage } || HbTheme.motion == HbMotionPreference.Reduced) return Modifier
+    val shared = remember { predecessor?.takeIf { followsInterim && it.completion.value < 1f } }
+    if (shared != null) {
+        // Reserve the successor's space on the same curve as the outgoing stage, then show
+        // its title once the result can be read. Keep the connector visible through that space.
+        return Modifier.drawBehind {
+            if (shared.resultReadability < 1f) {
+                val x = axis.toPx()
+                drawLine(AuroraColors.StageLine, Offset(x, 0f), Offset(x, size.height), AuroraLayout.Stroke.toPx())
+            }
+        }.revealWorkHeight(bounds) { shared.completion.value }
+            .graphicsLayer { alpha = shared.resultReadability }
+    }
     val progress = remember { Animatable(0f) }
     LaunchedEffect(progress) {
-        progress.animateTo(1f, tween(HbMotions.Default.ordinaryTransitionMs))
+        val animation = if (followsInterim) StageCompletionTween else tween(HbMotions.Default.ordinaryTransitionMs)
+        progress.animateTo(1f, animation) { timelineHeight.publish() }
     }
     if (stageAnimations != null) {
         DisposableEffect(progress, stageAnimations) {
@@ -425,13 +636,74 @@ private fun stageEntrance(newStage: Boolean, stageAnimations: MutableSet<() -> B
             onDispose { stageAnimations.remove(running) }
         }
     }
-    return Modifier.revealWorkHeight { progress.value }
+    return Modifier.revealWorkHeight(bounds) { progress.value }
 }
 
-private fun Modifier.revealWorkHeight(progress: () -> Float): Modifier =
+private class WorkTimelineHeight(
+    private val replyId: String,
+    private val reflow: AuroraHistoryReflow?,
+) {
+
+    val stages = mutableSetOf<WorkStageHeight>()
+
+    fun publish() {
+        reflow?.stageResizingBeforeMeasure(replyId, stages.sumOf { it.delta() })
+    }
+}
+
+private class WorkStageHeight {
+
+    val outer = StageHeight()
+    val title = StageHeight()
+    val result = StageHeight()
+    val events = StageHeight()
+    val rows = mutableSetOf<StageHeight>()
+
+    // Rows grow inside the group's clip, and the group can grow inside an entering stage.
+    // Round at each measured boundary so their changes contribute to the viewport only once.
+    fun delta(): Int = outer.delta(title.delta() + result.delta() + events.delta(rows.sumOf { it.delta() }))
+}
+
+private class StageHeight {
+
+    private var start = 0f
+    private var end = 0f
+    private var constraints: Constraints? = null
+    private var visibleHeight = 0
+    private var progress: () -> Float = { 1f }
+
+    var visibleFraction: Float? = null
+        private set
+
+    fun follow(progress: () -> Float): Boolean {
+        if (this.progress === progress) return false
+        this.progress = progress
+        return true
+    }
+
+    fun measure(start: Float, end: Float, constraints: Constraints, progress: () -> Float): Int {
+        this.start = start
+        this.end = end
+        this.constraints = constraints
+        this.progress = progress
+        val fraction = progress()
+        visibleFraction = fraction
+        visibleHeight = heightAt(constraints, fraction, 0)
+        return visibleHeight
+    }
+
+    fun delta(childrenDelta: Int = 0): Int =
+        constraints?.let { heightAt(it, progress(), childrenDelta) - visibleHeight } ?: childrenDelta
+
+    private fun heightAt(constraints: Constraints, fraction: Float, childrenDelta: Int): Int =
+        constraints.constrainHeight((start + (end + childrenDelta - start) * fraction).roundToInt())
+}
+
+private fun Modifier.revealWorkHeight(bounds: StageHeight? = null, progress: () -> Float): Modifier =
     clipToBounds().layout { measurable, constraints ->
         val body = measurable.measure(constraints)
-        val height = constraints.constrainHeight((body.height * progress()).roundToInt())
+        val height = bounds?.measure(0f, body.height.toFloat(), constraints, progress)
+            ?: constraints.constrainHeight((body.height * progress()).roundToInt())
         layout(body.width, height) { body.placeRelative(0, 0) }
     }
 
@@ -473,13 +745,13 @@ private fun Modifier.closingWorkStageEvents(): Modifier = focusProperties { canF
 @Composable
 private fun AuroraStageResult(
     result: String?, content: ReplyHistoryContent?, axis: Dp, touch: Boolean,
-    reveal: Boolean, animateOnEntry: Boolean, stepId: String,
+    reveal: Boolean, animateOnEntry: Boolean, stepId: String, modifier: Modifier,
 ) {
     if (result != null) {
         // Equal 8dp above and below every intermediate result (operator: «8dp оптимально»).
         AuroraWorkResult(
             result, content, touch,
-            Modifier.fillMaxWidth().timelineLine(axis).padding(
+            modifier.fillMaxWidth().timelineLine(axis).padding(
                 start = workContentInset(touch),
                 top = AuroraLayout.Space,
             ),
@@ -506,40 +778,59 @@ private fun AuroraStageEvents(
     arrivals: List<AuroraWorkEventEntrance?>,
     reveal: Boolean,
     stageAnimations: MutableSet<() -> Boolean>?,
+    rowHeights: MutableSet<StageHeight>,
+    outgoingGroupGap: (() -> Float)? = null,
 ) {
     val gap = if (touch) AuroraLayout.SmallGap else AuroraLayout.Space
     Column(modifier) {
         step.events.forEachIndexed { index, event ->
             key(event.id) {
                 val entrance = arrivals.getOrNull(index)
-                if (!standalone) {
-                    val connector = Modifier.timelineLine(axis, progress = entrance?.let { { it.gapProgress } })
-                    Spacer(connector.fillMaxWidth().height(gap))
-                }
                 val open = "$replyId/${step.id}/${event.id}" in expandedEvents
                 val after = connectedBelow || index < step.events.lastIndex
                 val region = if (open && workMenu != null) {
                     val label = if (event.kind == WorkEventKind.Thinking) "Свернуть размышления" else "Свернуть инструмент"
                     workMenu.region(AiStudioAction.SetWorkExpanded(replyId, false, step.id, event.id), label)
                 } else Modifier
-                AuroraWorkEvent(
-                    event, open, current, connectedBelow = after, touch, axis,
-                    standalone = standalone, connectedAbove = !standalone || earlierPhase,
-                    markerDiameter = if (interruptedSingleEvent) AuroraLayout.ActiveMarker else AuroraLayout.NavigationStatus,
-                    modifier = region,
-                    entrance = entrance,
-                    next = arrivals.getOrNull(index + 1),
-                    reveal = reveal,
-                    reference = AuroraReferenceSelection(replyId, Kind.ToolCall, step.id, event.id),
-                    heightAnimations = stageAnimations,
-                    fileContent = {
-                        AuroraArtifactRows(
-                            event.files, replyId, touch, onAction,
-                            Modifier.padding(top = AuroraLayout.SmallGap, end = AuroraLayout.Space),
-                        )
-                    },
-                ) {
-                    onAction(AiStudioAction.ToggleWorkEvent(replyId, step.id, event.id))
+                val row = if (entrance == null) Modifier else {
+                    val bounds = remember { StageHeight() }
+                    DisposableEffect(bounds, rowHeights, stageAnimations) {
+                        val running = { !entrance.ready }
+                        rowHeights += bounds
+                        stageAnimations?.add(running)
+                        onDispose {
+                            rowHeights -= bounds
+                            stageAnimations?.remove(running)
+                        }
+                    }
+                    Modifier.revealWorkHeight(bounds) { entrance.heightProgress }
+                }
+                Column(row) {
+                    if (!standalone || outgoingGroupGap != null) {
+                        val connector = Modifier.timelineLine(axis, progress = entrance?.let { { it.gapProgress } })
+                        val gapHeight = outgoingGroupGap?.let { Modifier.revealWorkHeight(progress = it) } ?: Modifier
+                        Spacer(gapHeight.then(connector).fillMaxWidth().height(gap))
+                    }
+                    AuroraWorkEvent(
+                        event, open, current, connectedBelow = after, touch, axis,
+                        standalone = standalone, connectedAbove = !standalone || earlierPhase || outgoingGroupGap != null,
+                        markerDiameter = if (interruptedSingleEvent) AuroraLayout.ActiveMarker else AuroraLayout.NavigationStatus,
+                        modifier = region,
+                        entrance = entrance,
+                        next = arrivals.getOrNull(index + 1),
+                        reveal = reveal,
+                        reference = AuroraReferenceSelection(replyId, Kind.ToolCall, step.id, event.id),
+                        heightAnimations = stageAnimations,
+                        closingAnimation = StageCompletionTween.takeIf { outgoingGroupGap != null },
+                        fileContent = {
+                            AuroraArtifactRows(
+                                event.files, replyId, touch, onAction,
+                                Modifier.padding(top = AuroraLayout.SmallGap, end = AuroraLayout.Space),
+                            )
+                        },
+                    ) {
+                        onAction(AiStudioAction.ToggleWorkEvent(replyId, step.id, event.id))
+                    }
                 }
             }
         }
@@ -617,7 +908,8 @@ private fun AuroraPastWorkHeader(
             if (calls > 0) {
                 val count = if (running > 0) "$running в работе" else auroraWorkCount(calls, "вызов", "вызова", "вызовов")
                 AuroraWorkText(
-                    count, AuroraWorkRole.Metadata, Modifier.padding(end = AuroraLayout.DesktopWorkCountEndInset),
+                    count, AuroraWorkRole.Metadata, Modifier.padding(end = AuroraLayout.DesktopWorkCountEndInset)
+                        .graphicsLayer { alpha = headerProgress() },
                     color = AuroraColors.WorkMuted, maxLines = 1,
                 )
             }
