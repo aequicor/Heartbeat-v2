@@ -1,6 +1,9 @@
 package io.github.aequicor.heartbeat.features.aistudio.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -26,6 +29,7 @@ import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.unit.IntSize
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as Colors
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
+import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import kotlin.math.ceil
 
 @Suppress("CompositionLocalAllowlist")
@@ -89,6 +93,19 @@ internal class AuroraFloatingBackdrop(private val wallpaper: GraphicsLayer) {
 @Composable
 internal fun Modifier.auroraFloatingBlur(shape: Shape): Modifier =
     LocalAuroraFloatingBackdrop.current?.let { then(it.blurBehind(shape)) } ?: this
+
+internal val AuroraFloatingTooltipLabel: @Composable (String) -> Unit = { text ->
+    val shape = RoundedCornerShape(Layout.FloatingHeaderRadius)
+    BasicText(
+        text = text,
+        modifier = Modifier
+            .background(Colors.Pearl, shape)
+            .auroraFloatingHeaderSurface(Colors.FloatingHeaderSurface)
+            .padding(horizontal = Layout.ChromeInset, vertical = Layout.ControlGap),
+        style = HbTypography.Caption,
+        color = { Colors.Ink },
+    )
+}
 
 @Composable
 internal fun Modifier.auroraMenuBackground(shape: Shape, fallback: Color): Modifier =

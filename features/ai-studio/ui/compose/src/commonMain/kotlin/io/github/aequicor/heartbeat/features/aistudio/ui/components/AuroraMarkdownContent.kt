@@ -103,7 +103,24 @@ internal fun AuroraMarkdownContent(
     }
 }
 
-private class MarkdownRevision(val source: String, val text: String?, val document: PreparedDocument? = null)
+private class MarkdownRevision(val source: String, plain: String?, val document: PreparedDocument? = null) {
+
+    val text = plain?.withoutTrailingBlankLines()
+}
+
+// The Markdown parser excludes trailing paragraph separators from its blocks. Give literal paragraphs
+// the same bounds, retaining internal breaks and the source used for copying and reference offsets.
+internal fun String.withoutTrailingBlankLines(): String {
+    var end = length
+    for (index in indices.reversed()) {
+        when (this[index]) {
+            '\r', '\n' -> end = index
+            ' ', '\t' -> Unit
+            else -> break
+        }
+    }
+    return substring(0, end)
+}
 
 private fun TextMeasurer.workResultWidth(
     blocks: List<PreparedBlock>,

@@ -44,7 +44,9 @@ import java.awt.KeyboardFocusManager
 import java.awt.event.InputEvent
 import java.awt.event.KeyEvent
 import java.awt.event.MouseEvent
+import java.util.UUID
 import javax.swing.SwingUtilities
+import kotlin.math.ln
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -71,6 +73,8 @@ import org.cef.misc.StringRef
 import org.cef.network.CefRequest
 import org.cef.network.CefResponse
 
+internal actual val supportsNativeHtmlZoom: Boolean = true
+
 @Composable
 internal actual fun AuroraHtmlBrowser(
     source: String,
@@ -86,12 +90,15 @@ internal actual fun AuroraHtmlBrowser(
         try {
             val application = withContext(Dispatchers.IO) { JetBrainsDiagramBrowser.start() }
             if (runtime.nativePage != null) return@LaunchedEffect
+            // Chromium stores zoom by host. Each live page needs its own synthetic origin.
+            val origin = "https://${UUID.randomUUID()}.$HtmlSandboxHost"
+            val entry = "$origin$HtmlSandboxPath"
             val page = htmlSandboxPage(
                 source, initialHeight, markProbeFrames = initialHeight != null,
-                markup = true, restoredHeight = restoredHeight,
+                markup = true, restoredHeight = restoredHeight, origin = origin,
             )
             val session = HtmlBrowserSession(
-                application.createClient(), page,
+                application.createClient(), entry, page,
                 if (initialHeight != null) ({ height: Int -> runtime.onContentHeight?.invoke(height) }) else null,
                 { runtime.onFailure() }, markup,
             )
@@ -99,7 +106,7 @@ internal actual fun AuroraHtmlBrowser(
                 markup.disconnect()
                 session.close()
             }
-            markup.execute = { code -> session.browser.executeJavaScript(code, HtmlSandboxEntry, 0) }
+            markup.execute = { code -> session.browser.executeJavaScript(code, entry, 0) }
             markup.capture = { session.surface.currentPageFrame }
             runtime.nativePage = session
             session.browser.createImmediately()
@@ -125,22 +132,25 @@ private fun HtmlBrowserCanvas(open: HtmlBrowserSession, modifier: Modifier, inli
     val focus = remember { FocusRequester() }
     val density = LocalDensity.current.density
     val rasterScale = LocalHtmlRasterScale.current
+    val pageZoom = LocalHtmlPageZoom.current
     val surface = open.surface
     val browser = open.browser
     var canvasSize by remember { mutableStateOf(IntSize.Zero) }
     val requestedDensity by rememberUpdatedState(density)
     val requestedRasterScale by rememberUpdatedState(rasterScale)
+    val requestedPageZoom by rememberUpdatedState(pageZoom)
     val documentReady = open.documentReady
     LaunchedEffect(open, inline, documentReady) {
-        snapshotFlow { Triple(canvasSize, requestedDensity, requestedRasterScale) }
+        snapshotFlow { HtmlBrowserLayout(canvasSize, requestedDensity, requestedRasterScale, requestedPageZoom) }
             .conflate()
-            .collect { (size, pixelDensity, raster) ->
+            .collect { (size, pixelDensity, raster, zoom) ->
                 if (size == IntSize.Zero) return@collect
                 if (documentReady && !inline) open.setAutoHeight(false)
+                if (documentReady) open.setPageZoom(zoom)
                 surface.resize(browser, size, pixelDensity, raster)
-                if (documentReady && inline) open.setAutoHeight(true)
+                if (documentReady && inline) open.setAutoHeight(true, (size.width / pixelDensity).roundToInt())
                 // Send updates throughout a pinch and keep only the newest viewport between renders.
-                if (documentReady && !inline) delay(HtmlViewerResizeIntervalMillis)
+                if (documentReady && !inline) delay(HtmlViewerUpdateIntervalMillis)
             }
     }
     val window = LocalAwtWindow.current
@@ -196,7 +206,7 @@ private fun HtmlBrowserCanvas(open: HtmlBrowserSession, modifier: Modifier, inli
                                     pointer.scrollDelta * HtmlWheelPixelsPerUnit
                                 }
                                 if (delta != Offset.Zero) {
-                                    open.scrollAt(pointer.position / density, delta)
+                                    open.scrollAt(pointer.position / (density * requestedPageZoom), delta)
                                     pointer.consume()
                                 }
                             }
@@ -215,11 +225,9 @@ private fun HtmlBrowserCanvas(open: HtmlBrowserSession, modifier: Modifier, inli
         surface.frameForDisplay(inline)?.let { frame ->
             val width = frame.logicalSize.width * density
             val height = frame.logicalSize.height * density
-            val fit = if (inline) minOf(1f, size.width / width, size.height / height) else 1f
-            val target = if (inline) IntSize(
-                (width * fit).roundToInt(),
-                (height * fit).roundToInt(),
-            ) else IntSize(size.width.roundToInt(), size.height.roundToInt())
+            // The shared browser can still show a frame from the other viewport during the handover.
+            val fit = minOf(size.width / width, size.height / height).let { if (inline) minOf(it, 1f) else it }
+            val target = IntSize((width * fit).roundToInt(), (height * fit).roundToInt())
             if (target.width > 0 && target.height > 0) drawImage(frame.bitmap, dstSize = target)
         }
         surface.popupFrame?.let {
@@ -285,6 +293,7 @@ private val HtmlEditKeys = listOf(
 
 private class HtmlBrowserSession(
     private val client: CefClient,
+    private val entry: String,
     page: String,
     onContentHeight: ((Int) -> Unit)?,
     onFailure: () -> Unit,
@@ -292,6 +301,7 @@ private class HtmlBrowserSession(
 ) {
 
     private val payload = page.encodeToByteArray()
+    private var pageZoom = 1f
     val surface = HtmlBrowserSurface(inline = onContentHeight != null)
     val browser: CefBrowser
     var documentReady by mutableStateOf(false)
@@ -301,10 +311,16 @@ private class HtmlBrowserSession(
         markup?.scrollAt(position, delta)
     }
 
-    fun setAutoHeight(enabled: Boolean) {
+    fun setPageZoom(zoom: Float) {
+        if (zoom == pageZoom) return
+        pageZoom = zoom
+        browser.setZoomLevel(ln(zoom.toDouble()) / ln(ChromiumZoomStep))
+    }
+
+    fun setAutoHeight(enabled: Boolean, expectedWidth: Int = 0) {
         if (surface.autoHeight == enabled) return
         surface.setAutoHeight(browser, enabled)
-        browser.executeJavaScript("window.heartbeatSetAutoHeight?.($enabled)", HtmlSandboxEntry, 0)
+        browser.executeJavaScript("window.heartbeatSetAutoHeight?.($enabled, $expectedWidth)", entry, 0)
     }
 
     init {
@@ -314,7 +330,7 @@ private class HtmlBrowserSession(
                     override fun onConsoleMessage(
                         browser: CefBrowser, level: LogSeverity, message: String, source: String, line: Int,
                     ): Boolean {
-                        if (source != HtmlSandboxEntry) return false
+                        if (source != entry) return false
                         if (markup != null && message.startsWith(HtmlMarkupReportPrefix)) {
                             EventQueue.invokeLater { markup.receive(message) }
                             return true
@@ -324,14 +340,14 @@ private class HtmlBrowserSession(
                             surface.startMeasurement()
                             return true
                         }
-                        val height = htmlReportedHeight(source, message)
+                        val height = htmlReportedHeight(source, message, entry)
                         if (height == null && message != HtmlHeightProbeEnded) return false
                         surface.finishMeasurement(browser, height, onContentHeight)
                         return true
                     }
                 })
             }
-            client.addRequestHandler(HtmlBrowserRequests(payload, onFailure))
+            client.addRequestHandler(HtmlBrowserRequests(entry, payload, onFailure))
             client.addLifeSpanHandler(object : CefLifeSpanHandlerAdapter() {
                 override fun onAfterCreated(browser: CefBrowser) {
                     browser.setWindowlessFrameRate(HtmlBrowserFrameRate)
@@ -343,7 +359,7 @@ private class HtmlBrowserSession(
             })
             client.addLoadHandler(object : CefLoadHandlerAdapter() {
                 override fun onLoadEnd(browser: CefBrowser, frame: CefFrame, httpStatusCode: Int) {
-                    if (frame.isMain && frame.url == HtmlSandboxEntry) {
+                    if (frame.isMain && frame.url == entry) {
                         EventQueue.invokeLater {
                             if (httpStatusCode == 200) {
                                 surface.documentLoaded(browser)
@@ -356,10 +372,10 @@ private class HtmlBrowserSession(
                 override fun onLoadError(
                     browser: CefBrowser, frame: CefFrame, errorCode: ErrorCode, errorText: String, failedUrl: String,
                 ) {
-                    if (frame.isMain && failedUrl == HtmlSandboxEntry) EventQueue.invokeLater(onFailure)
+                    if (frame.isMain && failedUrl == entry) EventQueue.invokeLater(onFailure)
                 }
             })
-            browser = JetBrainsDiagramBrowser.create(client, HtmlSandboxEntry, surface.handler(), surface)
+            browser = JetBrainsDiagramBrowser.create(client, entry, surface.handler(), surface)
         } catch (failure: Throwable) {
             client.dispose()
             throw failure
@@ -373,18 +389,22 @@ private class HtmlBrowserSession(
     }
 }
 
+private data class HtmlBrowserLayout(val size: IntSize, val density: Float, val raster: Float, val zoom: Float)
+
+private const val ChromiumZoomStep = 1.2
 private const val HtmlBrowserFrameRate = 60
-private const val HtmlViewerResizeIntervalMillis = 60L
+private const val HtmlViewerUpdateIntervalMillis = 16L
 private const val HtmlWheelPixelsPerUnit = 24f
 
 private class HtmlBrowserRequests(
+    private val entry: String,
     private val page: ByteArray,
     private val onFailure: () -> Unit,
 ) : CefRequestHandlerAdapter() {
 
     override fun onBeforeBrowse(
         browser: CefBrowser, frame: CefFrame, request: CefRequest, userGesture: Boolean, isRedirect: Boolean,
-    ): Boolean = isRedirect || request.url != if (frame.isMain) HtmlSandboxEntry else "about:srcdoc"
+    ): Boolean = isRedirect || request.url != if (frame.isMain) entry else "about:srcdoc"
 
     override fun getResourceRequestHandler(
         browser: CefBrowser,
@@ -397,7 +417,7 @@ private class HtmlBrowserRequests(
     ): CefResourceRequestHandlerAdapter? {
         if (!isDownload && (request.url.startsWith("data:") || request.url.startsWith("blob:"))) return null
         disableDefaultHandling.set(true)
-        val document = request.url == HtmlSandboxEntry && request.method == "GET" && isNavigation && !isDownload
+        val document = request.url == entry && request.method == "GET" && isNavigation && !isDownload
         return object : CefResourceRequestHandlerAdapter() {
             override fun getResourceHandler(browser: CefBrowser, frame: CefFrame?, request: CefRequest) =
                 HtmlBrowserResource(page.takeIf { document })

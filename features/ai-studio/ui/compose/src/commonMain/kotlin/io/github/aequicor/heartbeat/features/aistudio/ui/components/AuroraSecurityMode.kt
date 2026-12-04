@@ -65,7 +65,8 @@ internal fun AuroraSecurityMode(
                 enabled = idle && !state.agentControlsBusy(chat.id) && !readonly, selected = option.value == securityMode.selected))
         }
     }
-    AuroraHeaderMenu(actions, touch = touch) { trigger, open ->
+    val modeTitle = "Режим агента · $label"
+    AuroraHeaderMenu(actions, touch = touch, tooltipLabel = modeTitle) { trigger, open, onTextLayout ->
         val surface = if (touch) trigger.auroraHeaderSurface(radius)
         else trigger.auroraFloatingHeaderSurface(Colors.FloatingHeaderSurface)
         AuroraHeaderButton(
@@ -76,7 +77,7 @@ internal fun AuroraSecurityMode(
             if (busy) HbProgress(Modifier.size(Layout.Glyph), label = "Применение режима")
             else HbIcon(HbIconGlyph.Shield, tint = Colors.Ink, size = Layout.Glyph)
             Spacer(Modifier.width(Layout.Space))
-            AuroraHeaderText("Режим агента · $label", Modifier.widthIn(max = Layout.ParameterMaxWidth * 2))
+            AuroraHeaderText(modeTitle, Modifier.widthIn(max = Layout.ParameterMaxWidth * 2), onTextLayout = onTextLayout)
             HbIcon(HbIconGlyph.ChevronDown, tint = Colors.Muted, size = Layout.SmallGlyph)
         }
     }

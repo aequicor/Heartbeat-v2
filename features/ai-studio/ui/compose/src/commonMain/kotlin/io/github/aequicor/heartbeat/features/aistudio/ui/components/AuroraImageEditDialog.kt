@@ -94,9 +94,20 @@ internal fun AuroraEditableImagePreview(
     modifier: Modifier = Modifier,
 ) {
     var editing by remember(file.openId) { mutableStateOf(false) }
+    var restoreFocus by remember(file.openId) { mutableStateOf(false) }
+    val focus = remember(file.openId) { FocusRequester() }
+    LaunchedEffect(editing, restoreFocus) {
+        if (!editing && restoreFocus) {
+            focus.requestFocus()
+            restoreFocus = false
+        }
+    }
     val open = { editing = true }
     val label = "Редактировать изображение"
-    Box(modifier.semantics { contentDescription = label }.clickable(role = Role.Button, onClick = open)) {
+    Box(
+        modifier.focusRequester(focus).semantics { contentDescription = label }
+            .clickable(role = Role.Button, onClick = open),
+    ) {
         AuroraImagePreview(file, Modifier.fillMaxSize(), onMarkClick = open)
         val shape = RoundedCornerShape(Layout.SmallRadius)
         Box(
@@ -108,7 +119,10 @@ internal fun AuroraEditableImagePreview(
         }
     }
     if (editing) {
-        val close = { editing = false }
+        val close = {
+            editing = false
+            restoreFocus = true
+        }
         AuroraAttachmentLayer(close) {
             AuroraAttachmentImageEditor(
                 file = file,

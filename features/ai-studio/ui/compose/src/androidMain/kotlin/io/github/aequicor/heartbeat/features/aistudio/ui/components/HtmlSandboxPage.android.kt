@@ -24,6 +24,8 @@ import java.io.ByteArrayInputStream
 import java.net.HttpURLConnection.HTTP_FORBIDDEN
 import java.net.HttpURLConnection.HTTP_OK
 
+internal actual val supportsNativeHtmlZoom: Boolean = false
+
 @Composable
 internal actual fun AuroraHtmlBrowser(
     source: String,

@@ -12,14 +12,23 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -55,27 +64,42 @@ internal fun AuroraAttachmentLayer(onClose: () -> Unit, content: @Composable () 
 }
 
 @Composable
-internal fun AuroraAttachmentModal(onDismiss: () -> Unit, content: @Composable () -> Unit) {
-    val dismiss = rememberUpdatedState(onDismiss)
+internal fun AuroraAttachmentModal(
+    onDismiss: () -> Unit,
+    onDefaultAction: (() -> Unit)? = null,
+    content: @Composable () -> Unit,
+) {
+    val dismiss by rememberUpdatedState(onDismiss)
+    val defaultAction by rememberUpdatedState(onDefaultAction)
     ComposeWindowOverlay {
         AttachmentOverlayBackHandler(onDismiss)
         val focus = remember { FocusRequester() }
+        var focused by remember { mutableStateOf(false) }
         LaunchedEffect(focus) { focus.requestFocus() }
         Box(
             Modifier.fillMaxSize().padding(top = HbWindowCaption.current.height)
                 .background(HbAuroraImageEditor.Scrim)
-                .focusRequester(focus).onPreviewKeyEvent {
-                    if (it.key != Key.Escape || it.type != KeyEventType.KeyDown) false
-                    else {
-                        dismiss.value()
-                        true
+                .focusRequester(focus).onFocusChanged { focused = it.isFocused }.onPreviewKeyEvent { event ->
+                    when {
+                        event.key == Key.Escape && event.type == KeyEventType.KeyDown -> {
+                            dismiss()
+                            true
+                        }
+                        focused && event.isAttachmentConfirmKey() && defaultAction != null -> {
+                            if (event.type == KeyEventType.KeyUp) defaultAction?.invoke()
+                            true
+                        }
+                        else -> false
                     }
                 }.focusable()
-                .pointerInput(Unit) { detectTapGestures { dismiss.value() } },
+                .pointerInput(Unit) { detectTapGestures { dismiss() } },
             contentAlignment = Alignment.Center,
         ) { content() }
     }
 }
+
+internal fun KeyEvent.isAttachmentConfirmKey(): Boolean =
+    (key == Key.Enter || key == Key.NumPadEnter) && !isAltPressed && !isCtrlPressed && !isMetaPressed && !isShiftPressed
 
 @Composable
 internal expect fun AttachmentOverlayBackHandler(onClose: () -> Unit)

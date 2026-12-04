@@ -134,7 +134,7 @@ private fun AuroraTouchChatTitle(
         BoxWithConstraints(Modifier.weight(1f).auroraHeaderSurface(radius, outline = false)) {
             val projectModifier = Modifier.widthIn(max = maxWidth * 0.52f)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                AuroraHeaderMenu(actions, Modifier.weight(1f), touch = true) { trigger, open ->
+                AuroraHeaderMenu(actions, Modifier.weight(1f), touch = true) { trigger, open, _ ->
                     AuroraHeaderButton(
                         stringResource(Res.string.session_in_project, title, bootstrap?.projectTitle ?: project),
                         open, trigger.fillMaxWidth(), height = AuroraLayout.TouchTarget, radius = radius,
@@ -163,7 +163,7 @@ private fun AuroraTouchChatTitle(
 @Composable
 private fun AuroraTouchSubagents(agents: List<Subagent>, onAction: (AiStudioAction) -> Unit) {
     val actions = agents.map { HbMenuAction(it.title, { onAction(it.open) }) }
-    AuroraHeaderMenu(actions, alignEnd = true, touch = true) { trigger, open ->
+    AuroraHeaderMenu(actions, alignEnd = true, touch = true) { trigger, open, _ ->
         AuroraTouchHeaderIcon("Субагенты · ${agents.size}", open, trigger) {
             HbIcon(HbIconGlyph.Branch, tint = AuroraColors.Muted, size = AuroraLayout.Glyph)
         }
@@ -220,7 +220,7 @@ private fun AuroraTouchParameters(
 
 @Composable
 private fun AuroraTouchParameter(value: String, label: String, actions: List<HbMenuEntry>) {
-    AuroraHeaderMenu(actions, touch = true) { trigger, open ->
+    AuroraHeaderMenu(actions, touch = true) { trigger, open, _ ->
         AuroraHeaderButton(
             "$label, $value", open, trigger, height = AuroraLayout.TouchTarget,
             radius = AuroraLayout.MessageRadius, contentPadding = PaddingValues(horizontal = AuroraLayout.Space),

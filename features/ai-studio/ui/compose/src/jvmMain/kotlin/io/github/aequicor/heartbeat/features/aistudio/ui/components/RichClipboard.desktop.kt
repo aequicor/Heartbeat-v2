@@ -41,11 +41,10 @@ internal class ClipboardTransferable(
 
 private class DesktopRichClipboard : RichClipboard {
 
-    override fun copy(plain: String, markdown: String?, html: String) {
+    override fun copy(plain: String, markdown: String?, html: String): Boolean =
         runCatching {
             Toolkit.getDefaultToolkit().systemClipboard.setContents(ClipboardTransferable(plain, markdown, html), null)
-        }
-    }
+        }.isSuccess
 }
 
 private val markdownFlavor = DataFlavor("text/markdown;class=java.lang.String")

@@ -4,14 +4,20 @@ import io.github.aequicor.heartbeat.features.aistudio.domain.interactor.DiagramE
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.diagram.DiagramDocument
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.diagram.DiagramEdit
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.diagram.DiagramKind
+import io.github.aequicor.heartbeat.features.aistudio.domain.interactor.MermaidDiagramEditor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-public class DiagramEditorOutline internal constructor(private val document: DiagramDocument) {
+public class DiagramEditorOutline internal constructor(
+    private val document: DiagramDocument,
+    private val mermaid: MermaidDiagramEditor? = null,
+) {
 
     public val source: String get() = document.source
 
-    public val supportsReorder: Boolean get() = document.kind == DiagramKind.Sequence
+    public val supportsReorder: Boolean get() = mermaid == null && document.kind == DiagramKind.Sequence
+    public val supportsColor: Boolean get() = mermaid == null
+    public val supportsNotes: Boolean get() = mermaid == null || document.kind == DiagramKind.Sequence
 
     public val elementType: String
         get() = when (document.kind) {
@@ -70,6 +76,22 @@ public class DiagramEditorOutline internal constructor(private val document: Dia
     }
 
     public suspend fun apply(edit: Edit): Result<String> = withContext(Dispatchers.Default) {
+        if (mermaid != null) return@withContext runCatching {
+            when (edit) {
+                is Edit.Add -> mermaid.addNode(edit.name)
+                is Edit.Rename -> mermaid.rename(edit.element.alias, edit.name)
+                is Edit.Remove -> when (val item = edit.item) {
+                    is Element -> mermaid.removeNode(item.alias)
+                    is Relation -> mermaid.removeRelation(item.line)
+                    is Note -> mermaid.removeNote(item.line)
+                }
+                is Edit.ChangeRelation -> mermaid.changeRelation(
+                    edit.current?.line, edit.from, edit.to, edit.label, edit.dashed,
+                )
+                is Edit.ChangeNote -> mermaid.changeNote(edit.current?.line, edit.anchor, edit.text)
+                is Edit.Color, is Edit.Reorder -> error("Эта правка доступна через исходник")
+            }
+        }
         val operation = when (edit) {
             is Edit.Add -> DiagramEdit.AddElement(elementType, edit.name)
             is Edit.Rename -> DiagramEdit.RenameElement(edit.element.line, edit.name)
@@ -98,6 +120,10 @@ public class DiagramEditorOutline internal constructor(private val document: Dia
     public companion object {
 
         private val interactor = DiagramEditorInteractorImpl()
+
+        public suspend fun readMermaid(source: String): DiagramEditorOutline? = withContext(Dispatchers.Default) {
+            MermaidDiagramEditor.read(source)?.let { DiagramEditorOutline(it.document, it) }
+        }
 
         public suspend fun read(source: String): DiagramEditorOutline? = withContext(Dispatchers.Default) {
             interactor.read(source).getOrNull()?.let(::DiagramEditorOutline)

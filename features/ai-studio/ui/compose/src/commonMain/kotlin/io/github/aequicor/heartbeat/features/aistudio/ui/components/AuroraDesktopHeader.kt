@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -25,13 +24,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.aequicor.heartbeat.designsystem.components.HbIcon
@@ -155,14 +154,14 @@ private fun AuroraMcpBadge(servers: List<AiStudioScreenState.McpServer>) {
         HbMenuAction("${server.name} · ${server.status.label()}", {})
     }
     HbWindowClientArea { clientArea ->
-        AuroraHeaderMenu(actions, clientArea) { trigger, open ->
+        AuroraHeaderMenu(actions, clientArea, tooltipLabel = label) { trigger, open, onTextLayout ->
             AuroraHeaderButton(
                 "$label, ${status.description()}", open,
                 trigger.auroraFloatingHeaderSurface(AuroraColors.FloatingHeaderSurface),
                 radius = AuroraLayout.FloatingHeaderRadius,
                 contentPadding = PaddingValues(horizontal = AuroraLayout.ChromeInset),
             ) {
-                AuroraHeaderText(label)
+                AuroraHeaderText(label, onTextLayout = onTextLayout)
                 Spacer(Modifier.width(AuroraLayout.ControlGap))
                 Box(
                     Modifier.size(McpStatusDotSize)
@@ -217,11 +216,15 @@ private fun AuroraDesktopProject(
     modifier: Modifier = Modifier,
 ) {
     if (bootstrap == null) {
-        Box(
-            modifier.height(AuroraLayout.DesktopTarget)
-                .auroraFloatingHeaderSurface(AuroraColors.FloatingHeaderSurface).padding(horizontal = AuroraLayout.Space),
-            contentAlignment = Alignment.CenterStart,
-        ) { AuroraStaticProject(chat.displayProject()) }
+        val title = chat.displayProject()
+        AuroraOverflowTooltip(title, modifier) { onTextLayout ->
+            Box(
+                Modifier.height(AuroraLayout.DesktopTarget)
+                    .auroraFloatingHeaderSurface(AuroraColors.FloatingHeaderSurface)
+                    .padding(horizontal = AuroraLayout.Space),
+                contentAlignment = Alignment.CenterStart,
+            ) { AuroraStaticProject(title, onTextLayout = onTextLayout) }
+        }
     } else {
         HbWindowClientArea { clientArea ->
             AuroraProjectSelector(bootstrap, touch = false, onAction, modifier.then(clientArea))
@@ -311,7 +314,9 @@ private fun AuroraSubagents(
         HbMenuAction(if (agent.running) "${agent.title} · в работе" else agent.title, { onAction(agent.open) })
     }
     HbWindowClientArea { clientArea ->
-        AuroraHeaderMenu(actions, clientArea, alignEnd = true) { trigger, open ->
+        AuroraHeaderMenu(
+            actions, clientArea, alignEnd = true, tooltipLabel = label.takeUnless { compact },
+        ) { trigger, open, onTextLayout ->
             AuroraHeaderButton(
                 label, open,
                 trigger.onFocusChanged { onFocusChange(it.isFocused) }
@@ -325,6 +330,7 @@ private fun AuroraSubagents(
                     AuroraHeaderText(
                         label,
                         style = HbTypography.Label.copy(fontWeight = FontWeight.Medium),
+                        onTextLayout = onTextLayout,
                     )
                 }
             }
@@ -365,9 +371,9 @@ private fun AuroraExecutionParameter(
     actions: List<HbMenuEntry>,
     displayValue: String = value,
 ) {
-    AuroraHeaderMenu(actions) { trigger, open ->
+    AuroraHeaderMenu(actions, tooltipLabel = displayValue) { trigger, open, onTextLayout ->
         AuroraHeaderButton("$label, $value", open, trigger) {
-            AuroraExecutionParameterValue(displayValue, modifier = Modifier.weight(1f, fill = false))
+            AuroraExecutionParameterValue(displayValue, Modifier.weight(1f, fill = false), onTextLayout = onTextLayout)
             Spacer(Modifier.width(AuroraLayout.ControlGap))
             HbIcon(HbIconGlyph.ChevronDown, tint = AuroraColors.MessageMuted, size = AuroraLayout.SmallGlyph)
         }
@@ -379,11 +385,9 @@ private fun AuroraExecutionParameterValue(
     value: String,
     modifier: Modifier = Modifier,
     color: Color = AuroraColors.MessageInk,
+    onTextLayout: ((TextLayoutResult) -> Unit)? = null,
 ) {
-    BasicText(
-        value, modifier,
-        style = HbTypography.Label.copy(color = color),
-    )
+    AuroraHeaderText(value, modifier, color = color, onTextLayout = onTextLayout)
 }
 
 @Composable
@@ -398,7 +402,7 @@ internal fun AuroraAccessMenu(access: Access, onAction: (AiStudioAction) -> Unit
     val actions = Access.entries.map { mode ->
         HbMenuAction(mode.label, { onAction(AiStudioAction.SetAccess(mode)) }, selected = access == mode)
     }
-    AuroraHeaderMenu(actions, touch = touch) { trigger, open ->
+    AuroraHeaderMenu(actions, touch = touch, tooltipLabel = access.label) { trigger, open, onTextLayout ->
         val radius = if (touch) AuroraLayout.MessageRadius else AuroraLayout.FloatingHeaderRadius
         val height = if (touch) AuroraLayout.TouchTarget else AuroraLayout.HeaderButton
         val surface = if (touch) {
@@ -415,7 +419,7 @@ internal fun AuroraAccessMenu(access: Access, onAction: (AiStudioAction) -> Unit
             if (touch) {
                 AuroraHeaderText(access.label, Modifier.widthIn(max = AuroraLayout.ParameterMaxWidth), color)
             } else {
-                AuroraExecutionParameterValue(access.label, Modifier.weight(1f, fill = false), color)
+                AuroraExecutionParameterValue(access.label, Modifier.weight(1f, fill = false), color, onTextLayout)
             }
             Spacer(Modifier.width(AuroraLayout.Space))
             HbIcon(

@@ -113,13 +113,21 @@ internal fun AuroraLowerControls(
     }
     val currentOnAction by rememberUpdatedState(onAction)
     var appliedMarkdown by remember(chatId, snapshot.editingMessageId) { mutableStateOf(snapshot) }
+    val pendingMarkdown = remember(markdownState) { ArrayDeque<String>() }
     SideEffect {
         if (snapshot == appliedMarkdown) return@SideEffect
         val editingChanged = snapshot.editingMessageId != appliedMarkdown.editingMessageId ||
             snapshot.replacesFailedMessage != appliedMarkdown.replacesFailedMessage
+        val textChanged = snapshot.text != appliedMarkdown.text
         appliedMarkdown = snapshot
         val sameDraft = snapshot.chatId == chatId && snapshot.references?.hasQuotes != true
-        if (sameDraft && (editingChanged || snapshot.text != markdownState.text.toString())) {
+        if (!sameDraft || editingChanged) pendingMarkdown.clear()
+        // An echoed edit can arrive after the field has already accepted more input.
+        val acknowledged = if (textChanged) pendingMarkdown.indexOf(snapshot.text) else -1
+        if (acknowledged >= 0) repeat(acknowledged + 1) { pendingMarkdown.removeFirst() }
+        if (sameDraft && (editingChanged || textChanged && acknowledged < 0)) {
+            pendingMarkdown.clear()
+            if (!editingChanged && snapshot.text == markdownState.text.toString()) return@SideEffect
             markdownState.edit {
                 replace(0, length, snapshot.text)
                 selection = TextRange(
@@ -135,7 +143,16 @@ internal fun AuroraLowerControls(
             .collect { (valueText, selection) ->
                 val current = draft.value
                 if (current.chatId != chatId || current.references?.hasQuotes == true) return@collect
-                if (valueText != current.text) currentOnAction(AiStudioAction.EditDraft(chatId, valueText))
+                if (current.editingMessageId != appliedMarkdown.editingMessageId ||
+                    current.replacesFailedMessage != appliedMarkdown.replacesFailedMessage
+                ) return@collect
+                // Give a new external draft value time to reach the field before publishing another edit.
+                val expectedModelText = current.text == appliedMarkdown.text || current.text in pendingMarkdown
+                if (current.text != valueText && !expectedModelText) return@collect
+                if (valueText != (pendingMarkdown.lastOrNull() ?: current.text)) {
+                    pendingMarkdown.addLast(valueText)
+                    currentOnAction(AiStudioAction.EditDraft(chatId, valueText))
+                }
                 if (selection.start != current.selectionStart || selection.end != current.selectionEnd) {
                     currentOnAction(AiStudioAction.SelectDraftText(chatId, selection.start, selection.end))
                 }
@@ -215,6 +232,7 @@ internal fun AuroraLowerControls(
                 },
                 activity = state.activity,
                 sendBlocked = state.isPromptBlockedBySecurityMode(chat) || chatId in state.pendingAttachments,
+                confirmingAttachment = !state.pendingAttachments[chatId].isNullOrEmpty(),
                 files = state.attachments,
                 touch = touch,
                 attachmentDraftId = chatId.takeIf { state.allowsFileImport && !submitting },
@@ -307,6 +325,7 @@ internal fun AuroraBootstrapComposer(
             Activity.Idle, bootstrap.attachments, touch, maxTextHeight,
             state = field,
             submitting = submitting,
+            retainDraftAttachments = true,
             onAction = { action ->
                 if (action == AiStudioAction.Send) {
                     onAction(AiStudioAction.SubmitSessionBootstrap(
@@ -320,6 +339,7 @@ internal fun AuroraBootstrapComposer(
                 state.isChangingAgentSetting(bootstrap.id) ||
                 bootstrap.operation != null || bootstrap.picker.confirmed == null || bootstrap.picker.step != null ||
                 bootstrap.picker.securityModeBusy || bootstrap.picker.securityModeError != null || bootstrap.picker.securityMode?.requiresUserChoice == true,
+            confirmingAttachment = !state.pendingAttachments[bootstrap.id].isNullOrEmpty(),
             attachmentDraftId = bootstrap.id.takeIf { state.allowsFileImport && bootstrap.operation == null },
             importingAttachment = bootstrap.id in state.importingAttachmentsFor,
             attachmentError = state.attachmentErrorFor == bootstrap.id,
@@ -349,7 +369,9 @@ private fun AuroraComposer(
     onAction: (AiStudioAction) -> Unit,
     modifier: Modifier = Modifier,
     sendBlocked: Boolean = false,
+    confirmingAttachment: Boolean,
     submitting: Boolean = false,
+    retainDraftAttachments: Boolean = false,
     attachmentDraftId: String?,
     importingAttachment: Boolean = false,
     attachmentError: Boolean = false,
@@ -396,6 +418,12 @@ private fun AuroraComposer(
     }
     val attachmentInput = rememberAttachmentInput(attachmentDraftId, importingAttachment, onAction)
     var editedAttachmentId by remember(referenceDraftId) { mutableStateOf<String?>(null) }
+    val attachmentDialogOpen = confirmingAttachment || files.any { it.id == editedAttachmentId }
+    var hadAttachmentDialog by remember(referenceDraftId) { mutableStateOf(false) }
+    LaunchedEffect(referenceDraftId, attachmentDialogOpen) {
+        if (hadAttachmentDialog && !attachmentDialogOpen && !touch && !submitting) requester.requestFocus()
+        hadAttachmentDialog = attachmentDialogOpen
+    }
     var focused by remember { mutableStateOf(false) }
     val surface = if (touch) {
         Modifier.background(AuroraColors.Pearl, RoundedCornerShape(AuroraLayout.ComposerRadius))
@@ -441,8 +469,11 @@ private fun AuroraComposer(
                 }
             }
         }
-        if (!submitting && files.isNotEmpty()) {
-            AuroraDraftAttachments(files, touch, { editedAttachmentId = it.id }, onAction, editableCatalog = replacesFailedMessage)
+        if (files.isNotEmpty() && (!submitting || retainDraftAttachments)) {
+            AuroraDraftAttachments(
+                files, touch, { editedAttachmentId = it.id }, onAction,
+                editableCatalog = replacesFailedMessage, enabled = !submitting,
+            )
         }
         if (attachmentError) AuroraHeaderStorageError(
             attachmentErrorMessage ?: stringResource(Res.string.chat_attachment_error),
@@ -465,7 +496,7 @@ private fun AuroraComposer(
                 AuroraReferenceEditor(
                     quoteReferences, referenceDraftId, referenceProjectId, touch, maxReferenceHeight,
                     sendEnabled && !working, onSend, onAction, references,
-                    modifier = Modifier.weight(1f), fieldModifier = attachmentInput.pasteModifier,
+                    modifier = Modifier.weight(1f), fieldModifier = Modifier.focusRequester(requester).then(attachmentInput.pasteModifier),
                     editingMessageId = editingMessageId, selectionStart = selectionStart, selectionEnd = selectionEnd,
                 )
             } else {

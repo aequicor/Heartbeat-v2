@@ -48,7 +48,7 @@ internal class MarkdownViewerStoreImpl(
             is MarkdownViewerAction.Edit -> edit(level.id) { it.copy(text = action.text) }
             is MarkdownViewerAction.ResolvePreview -> resolve(state, level, action.target, null)
             is MarkdownViewerAction.OpenLink -> resolve(state, level, action.target, action.opener)
-            is MarkdownViewerAction.DiagramSourceSaved -> if (level.file.diagramKind == AiStudioScreenState.ReplyDiagramKind.PlantUml) {
+            is MarkdownViewerAction.DiagramSourceSaved -> if (level.file.diagramKind != null) {
                 updateLinkedDiagram(level, action.text)
             }
             is MarkdownViewerAction.SaveOriginal -> write(state, level.id, copy = false)

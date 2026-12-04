@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -16,16 +17,23 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import io.github.aequicor.heartbeat.designsystem.components.HbAuroraFont
 import io.github.aequicor.heartbeat.designsystem.foundation.HbAppearance
 import io.github.aequicor.heartbeat.designsystem.foundation.HbMotionPreference
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioAction
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.Reply
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ReplyStatus
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.Step
@@ -33,6 +41,7 @@ import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudio
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ToolOperation
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.WorkEvent
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.WorkEventKind
+import kotlin.math.roundToInt
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -52,76 +61,74 @@ internal class AuroraReplyWorkDividerTest {
     fun dividerStaysAtTheAnswerEdgeWithReducedMotion() =
         verify(density = 2, motion = HbMotionPreference.Reduced)
 
+    @Test
+    fun innerStageKeepsEightDpBeforeDividerThroughDisclosure() = verifyStageGap(HbMotionPreference.Full)
+
+    @Test
+    fun innerStageKeepsEightDpBeforeDividerWithReducedMotion() = verifyStageGap(HbMotionPreference.Reduced)
+
+    private fun verifyStageGap(motion: HbMotionPreference) = runDesktopComposeUiTest(860, 980) {
+        val density = 2
+        val gap = 8 * density
+        val stageOpen = mutableStateOf(true)
+        val reply = archivedReply(includeThinking = true)
+        setContent {
+            ReplyFixture(reply, density, motion, historyOpen = true, stageOpen = stageOpen.value, toolOpen = false) {
+                if (it is AiStudioAction.ToggleStep) stageOpen.value = !stageOpen.value
+            }
+        }
+
+        val summary = onNodeWithText(ThinkingSummary, useUnmergedTree = true)
+        val header = onNode(hasText(StageTitle) and hasClickAction())
+        val openContentBottom = summary.fetchSemanticsNode().boundsInRoot.bottom.roundToInt()
+        val openDivider = assertDivider("expanded stage", density, emptyBefore = gap) - density
+        assertEquals(gap, openDivider - openContentBottom, "Gap after the last thinking summary line")
+
+        mainClock.autoAdvance = false
+        try {
+            header.performClick()
+            val closing = List(22) { frame ->
+                mainClock.advanceTimeByFrame()
+                assertDivider("stage closing frame $frame", density, emptyBefore = gap) - density
+            }
+            summary.assertDoesNotExist()
+            val closedContentBottom = header.fetchSemanticsNode().boundsInRoot.bottom.roundToInt()
+            assertEquals(gap, closing.last() - closedContentBottom, "Gap after the collapsed stage header")
+            assertTrue((listOf(openDivider) + closing).zipWithNext().all { (a, b) -> a >= b })
+
+            header.performClick()
+            val opening = List(22) { frame ->
+                mainClock.advanceTimeByFrame()
+                assertDivider("stage opening frame $frame", density, emptyBefore = gap) - density
+            }
+            val reopenedContentBottom = summary.fetchSemanticsNode().boundsInRoot.bottom.roundToInt()
+            assertEquals(gap, opening.last() - reopenedContentBottom, "Gap after reopening the stage")
+            assertEquals(openDivider, opening.last())
+            assertTrue((listOf(closing.last()) + opening).zipWithNext().all { (a, b) -> a <= b })
+
+            if (motion == HbMotionPreference.Full) {
+                assertTrue(closing.distinct().size > 3)
+                assertTrue(opening.distinct().size > 3)
+            }
+        } finally {
+            mainClock.autoAdvance = true
+        }
+    }
+
     private fun verify(density: Int, motion: HbMotionPreference) = runDesktopComposeUiTest(860, 980) {
         val historyOpen = mutableStateOf(false)
         val toolOpen = mutableStateOf(false)
         val reply = archivedReply()
-        val stageKey = "reply/archive"
-        val toolKey = "$stageKey/command"
-        val answerBackground = Color(0xFFEECCAA)
         setContent {
-            CompositionLocalProvider(LocalDensity provides Density(density.toFloat())) {
-                HbTheme(appearance = HbAppearance.Light, motion = motion) {
-                    Box(Modifier.fillMaxSize().background(Color.White).testTag("reply scene")) {
-                        val focus = remember { AuroraWorkAccess(startedLive = false) }
-                        AuroraReplyLayout(
-                            history = {
-                                AuroraReplyWork(
-                                    reply = reply, expanded = historyOpen.value, touch = false, onToggle = {},
-                                    focus = focus, reflow = null, finalResize = false, onResizeEnd = {},
-                                ) { fading ->
-                                    AuroraWorkTimeline(
-                                        reply = reply,
-                                        expandedSteps = setOf(stageKey),
-                                        expandedEvents = if (toolOpen.value) setOf(toolKey) else emptySet(),
-                                        touch = false,
-                                        onAction = {},
-                                        stageAnimations = focus.stageAnimations,
-                                        fadingPromotedWork = fading,
-                                    )
-                                }
-                            },
-                            answer = {
-                                Box(
-                                    Modifier.fillMaxWidth().height(36.dp).background(answerBackground)
-                                        .testTag("final answer"),
-                                ) {
-                                    BasicText("Final answer")
-                                }
-                            },
-                            modifier = Modifier.width(396.dp),
-                            historyHeight = focus.historyHeight,
-                        )
-                    }
-                }
-            }
-        }
-
-        val scene = onNodeWithTag("reply scene")
-        val answer = onNodeWithTag("final answer")
-        val dividerColor = HbAuroraColors.MessageDivider.toArgb()
-        fun assertDivider(frame: String): Int {
-            val bounds = answer.fetchSemanticsNode().boundsInRoot
-            val answerTop = bounds.top.toInt()
-            val pixels = scene.captureToImage().toPixelMap()
-            val scan = 32 until bounds.right.toInt() - 32
-            val painted = (0 until answerTop + 8).filter { y ->
-                scan.all { x -> pixels[x, y].toArgb() == dividerColor }
-            }
-            assertEquals((answerTop - density until answerTop).toList(), painted, frame)
-            assertTrue(
-                scan.all { pixels[it, answerTop + 26 * density].toArgb() == answerBackground.toArgb() },
-                "The answer stays painted during $frame",
-            )
-            return answerTop
+            ReplyFixture(reply, density, motion, historyOpen.value, stageOpen = true, toolOpen = toolOpen.value)
         }
 
         fun frames(phase: String, count: Int): List<Int> = List(count) { index ->
             mainClock.advanceTimeByFrame()
-            assertDivider("$phase frame ${index + 1}")
+            assertDivider("$phase frame ${index + 1}", density)
         }
 
-        val collapsed = assertDivider("collapsed history")
+        val collapsed = assertDivider("collapsed history", density)
         mainClock.autoAdvance = false
         try {
             runOnIdle { historyOpen.value = true }
@@ -164,13 +171,98 @@ internal class AuroraReplyWorkDividerTest {
         }
     }
 
-    private fun archivedReply(): Reply {
+    private fun ComposeUiTest.assertDivider(frame: String, density: Int, emptyBefore: Int = 0): Int {
+        val bounds = onNodeWithTag(AnswerTag).fetchSemanticsNode().boundsInRoot
+        val answerTop = bounds.top.roundToInt()
+        val dividerTop = answerTop - density
+        val pixels = onNodeWithTag(SceneTag).captureToImage().toPixelMap()
+        val scan = 32 until bounds.right.roundToInt() - 32
+        val dividerColor = HbAuroraColors.MessageDivider.toArgb()
+        val painted = (0 until answerTop + 8).filter { y ->
+            scan.all { x -> pixels[x, y].toArgb() == dividerColor }
+        }
+        assertEquals((dividerTop until answerTop).toList(), painted, frame)
+        val background = Color.White.toArgb()
+        for (y in dividerTop - emptyBefore until dividerTop) {
+            assertTrue(
+                scan.all { x -> pixels[x, y].toArgb() == background },
+                "Work spills into the gap at y=$y in $frame",
+            )
+        }
+        assertTrue(
+            scan.all { pixels[it, answerTop + 26 * density].toArgb() == AnswerBackground.toArgb() },
+            "The answer stays painted during $frame",
+        )
+        return answerTop
+    }
+
+    @Composable
+    private fun ReplyFixture(
+        reply: Reply,
+        density: Int,
+        motion: HbMotionPreference,
+        historyOpen: Boolean,
+        stageOpen: Boolean,
+        toolOpen: Boolean,
+        onAction: (AiStudioAction) -> Unit = {},
+    ) {
+        val stageKey = "${reply.id}/${reply.steps.single().id}"
+        CompositionLocalProvider(LocalDensity provides Density(density.toFloat())) {
+            HbTheme(appearance = HbAppearance.Light, motion = motion, fontFamily = HbAuroraFont()) {
+                Box(Modifier.fillMaxSize().background(Color.White).testTag(SceneTag)) {
+                    val focus = remember { AuroraWorkAccess(startedLive = false) }
+                    AuroraReplyLayout(
+                        history = {
+                            AuroraReplyWork(
+                                reply = reply, expanded = historyOpen, touch = false, onToggle = {},
+                                focus = focus, reflow = null, finalResize = false, onResizeEnd = {},
+                            ) { fading ->
+                                AuroraWorkTimeline(
+                                    reply = reply,
+                                    expandedSteps = if (stageOpen) setOf(stageKey) else emptySet(),
+                                    expandedEvents = if (toolOpen) setOf("$stageKey/command") else emptySet(),
+                                    touch = false, onAction = onAction,
+                                    stageAnimations = focus.stageAnimations, fadingPromotedWork = fading,
+                                )
+                            }
+                        },
+                        answer = {
+                            Box(Modifier.fillMaxWidth().height(36.dp).background(AnswerBackground).testTag(AnswerTag)) {
+                                BasicText("Final answer")
+                            }
+                        },
+                        modifier = Modifier.width(396.dp),
+                        historyHeight = focus.historyHeight,
+                    )
+                }
+            }
+        }
+    }
+
+    private fun archivedReply(includeThinking: Boolean = false): Reply {
         val tool = WorkEvent(
             "command", "Run fixture command", "Read-only fixture",
             (1..12).joinToString("\n") { "Console row $it" },
             WorkEventKind.Check, StepStatus.Done, operation = ToolOperation.EXECUTE, command = "printf fixture",
         )
-        val step = Step("archive", "Previous work", "", StepStatus.Done, listOf(tool))
+        val events = if (includeThinking) {
+            listOf(
+                tool,
+                WorkEvent(
+                    "thinking", "Размышления", ThinkingSummary, "Сверяю отчёт.",
+                    WorkEventKind.Thinking, StepStatus.Done,
+                ),
+            )
+        } else listOf(tool)
+        val step = Step("archive", StageTitle, "", StepStatus.Done, events)
         return Reply("reply", "12:00", text = "Final result", status = ReplyStatus.Completed, steps = listOf(step))
+    }
+
+    private companion object {
+        const val SceneTag = "reply scene"
+        const val AnswerTag = "final answer"
+        const val StageTitle = "Previous work"
+        const val ThinkingSummary = "Проверяю отчёт.\nЗаканчиваю сверку."
+        val AnswerBackground = Color(0xFFEECCAA)
     }
 }

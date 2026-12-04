@@ -5,12 +5,14 @@ package io.github.aequicor.heartbeat.features.aistudio.ui.components
 import androidx.compose.foundation.text.input.OutputTransformation
 import androidx.compose.foundation.text.input.TextFieldBuffer
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.sp
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as AuroraColors
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.LocalPromptLink
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ReplyBlock
@@ -31,46 +33,67 @@ internal data class MarkdownDecoration(
     val styleRange: IntRange? = null,
     val reveal: IntRange = construct,
     val link: Boolean = false,
+    val codeSurface: IntRange? = null,
+    val highlights: List<AnnotatedString.Range<SpanStyle>> = emptyList(),
+    val rawOnly: Boolean = false,
+    val inline: Boolean = false,
 )
 
 internal fun ReplyDocument.markdownDecorations(
     source: String,
     headingStyle: (Int) -> SpanStyle = { SpanStyle(fontWeight = FontWeight.SemiBold) },
-    codeFont: FontFamily = FontFamily.Monospace,
+    codeStyle: TextStyle = TextStyle(fontFamily = FontFamily.Monospace),
+    codeHeaderStyle: TextStyle = TextStyle(),
+    chipStyle: SpanStyle = SpanStyle(fontWeight = FontWeight.Medium, color = AuroraColors.DesktopPrimaryAction),
+    ink: AuroraRichInk = MessageRichInk,
 ): List<MarkdownDecoration> {
     val grouped = linkedMapOf<IntRange, MutableList<ReplyInline>>()
-    val snippets = LocalPromptLink.findInComposer(source).filter(LocalPromptLink::snippet)
-        .associateBy(LocalPromptLink::range)
+    val snippets = if ("](" in source) {
+        LocalPromptLink.findInComposer(source).filter(LocalPromptLink::snippet).associateBy(LocalPromptLink::range)
+    } else emptyMap()
     collectInlines(blocks).forEach { inline ->
         val construct = inline.constructRange ?: return@forEach
+        // GFM may parse a footnote reference as a relative attachment link.
+        if (source.startsWith("[^", construct.first)) return@forEach
         grouped.getOrPut(construct) { mutableListOf() } += inline
     }
     val inlineDecorations = grouped.mapNotNull { (construct, inlines) ->
-        snippets[construct]?.let { return@mapNotNull it.promptLinkDecoration() }
+        snippets[construct]?.let { return@mapNotNull it.promptLinkDecoration(chipStyle) }
         val text = inlines.joinToString("") { it.text }
         text.takeIf(String::isNotEmpty)?.let {
-            val link = inlines.any { inline -> inline.url != null || inline.attachmentReference }
+            val link = inlines.any(ReplyInline::attachmentReference)
+            val inlineCode = inlines.singleOrNull()?.code == true && source.getOrNull(construct.last) == '`'
             MarkdownDecoration(
                 construct = construct,
-                text = if (link) "$LinkChipLead$text" else text,
-                style = inlines.combinedStyle(codeFont),
+                text = if (link) "$LinkChipLead$text\u00A0" else text,
+                style = chipStyle.takeIf { link },
+                // Keep the closing tick editable until the caret moves past its boundary.
+                reveal = if (inlineCode) construct.first..(construct.last + 1) else construct,
                 link = link,
+                inline = !link,
+                highlights = if (link) emptyList() else inlines.inlineStyles(
+                    codeStyle.fontFamily ?: FontFamily.Monospace, ink,
+                ),
             )
         }
     }
     val blockDecorations = mutableListOf<MarkdownDecoration>()
-    collectBlockDecorations(blocks, source, headingStyle, codeFont, blockDecorations)
+    collectBlockDecorations(blocks, source, headingStyle, blockDecorations) { block ->
+        codeDecorations(block, source, codeStyle, codeHeaderStyle, blockDecorations)
+    }
     return (inlineDecorations + blockDecorations).sortedBy { it.construct.first }
 }
 
 /** Prompt-link chips available without a parsed preview, so they survive typing and bootstrap. */
 internal fun promptLinkDecorations(source: String): List<MarkdownDecoration> =
-    LocalPromptLink.findInComposer(source).map(LocalPromptLink::promptLinkDecoration).toList()
+    LocalPromptLink.findInComposer(source).map { it.promptLinkDecoration() }.toList()
 
-private fun LocalPromptLink.promptLinkDecoration() = MarkdownDecoration(
+private fun LocalPromptLink.promptLinkDecoration(
+    style: SpanStyle = SpanStyle(fontWeight = FontWeight.Medium, color = AuroraColors.DesktopPrimaryAction),
+) = MarkdownDecoration(
     construct = range,
-    text = "$LinkChipLead$label",
-    style = SpanStyle(fontWeight = FontWeight.Medium, color = AuroraColors.DesktopPrimaryAction),
+    text = "$LinkChipLead$label\u00A0",
+    style = style,
     link = true,
 )
 
@@ -89,19 +112,30 @@ private fun collectBlockDecorations(
     blocks: List<ReplyBlock>,
     source: String,
     headingStyle: (Int) -> SpanStyle,
-    codeFont: FontFamily,
     out: MutableList<MarkdownDecoration>,
+    code: (ReplyBlock.Code) -> Unit,
 ) {
     blocks.forEach { block ->
         when (block) {
-            is ReplyBlock.Heading -> headingDecoration(block, source, headingStyle)?.let(out::add)
+            is ReplyBlock.Heading -> headingDecoration(block, source, headingStyle)?.let { heading ->
+                out += heading
+                // The heading keeps the same font metrics when its source markers are visible.
+                val textRange = checkNotNull(heading.styleRange)
+                val start = minOf(textRange.first, heading.construct.first)
+                out += heading.copy(
+                    construct = start until start,
+                    text = "",
+                    styleRange = start..textRange.last,
+                    rawOnly = true,
+                )
+            }
             is ReplyBlock.ListBlock -> {
                 listDecorations(block, source, out)
-                block.items.forEach { collectBlockDecorations(it, source, headingStyle, codeFont, out) }
+                block.items.forEach { collectBlockDecorations(it, source, headingStyle, out, code) }
             }
-            is ReplyBlock.Quote -> collectBlockDecorations(block.blocks, source, headingStyle, codeFont, out)
-            is ReplyBlock.Code -> codeDecorations(block, codeFont, out)
-            is ReplyBlock.Table -> tableDecoration(block, codeFont)?.let(out::add)
+            is ReplyBlock.Quote -> collectBlockDecorations(block.blocks, source, headingStyle, out, code)
+            is ReplyBlock.Code -> code(block)
+            is ReplyBlock.Table -> tableDecoration(block, FontFamily.Monospace)?.let(out::add)
             is ReplyBlock.Paragraph, is ReplyBlock.Diagram, is ReplyBlock.Rule -> Unit
         }
     }
@@ -119,12 +153,14 @@ private fun headingDecoration(
     val first = block.text.firstOrNull()?.originalRange?.first ?: return null
     val last = block.text.lastOrNull()?.originalRange?.last ?: return null
     if (first > last || last !in source.indices) return null
+    val atx = marker.first == reveal.first
+    val activeLineEnd = source.indexOf('\n', last + 1).let { if (it < 0) source.length else it }
     return MarkdownDecoration(
         construct = marker,
-        text = "",
+        text = if (atx) "" else "\n",
         style = headingStyle(block.level),
         styleRange = first..last,
-        reveal = reveal,
+        reveal = reveal.first..(if (atx) activeLineEnd else reveal.last + 1),
     )
 }
 
@@ -164,24 +200,110 @@ private fun isListMarker(marker: String): Boolean =
         marker.firstOrNull()?.isDigit() == true
 
 @Suppress("ReturnCount")
-private fun codeDecorations(block: ReplyBlock.Code, codeFont: FontFamily, out: MutableList<MarkdownDecoration>) {
+private fun codeDecorations(
+    block: ReplyBlock.Code,
+    source: String,
+    codeStyle: TextStyle,
+    headerStyle: TextStyle,
+    out: MutableList<MarkdownDecoration>,
+) {
     val opening = block.openingFence ?: return
-    val reveal = block.revealRange ?: return
-    val content = block.contentRange
-    val style = SpanStyle(fontFamily = codeFont)
-    out += MarkdownDecoration(
-        construct = opening,
-        text = " ".repeat(opening.last - opening.first + 1),
-        style = style.takeIf { content != null && !content.isEmpty() },
-        styleRange = content?.takeIf { !it.isEmpty() },
-        reveal = reveal,
-    )
+    val content = block.contentRange ?: return
+    // An unfinished fence can consume subsequent prose in the parser. Keep its source
+    // unstyled until a closing fence identifies which lines really belong to the code.
     val closing = block.closingFence ?: return
+    val codeSpanStyle = codeStyle.toSpanStyle()
+    val headerSpanStyle = headerStyle.toSpanStyle()
+    val openEnd = content.first
+    val closeEnd = closing.last + 1
+    val labelStart = source.fenceLabelStart(opening)
+    val closeLine = source.substring(closing.first, closeEnd)
+    val closeMarkerEnd = closing.first + closeLine.trimEnd(' ', '\t').length
+    val reveal = opening.first..closeMarkerEnd
+    val bodyEnd = if (content.isEmpty()) content.first else {
+        var end = content.last + 1
+        if (source.getOrNull(end - 1) == '\n') end--
+        if (source.getOrNull(end - 1) == '\r') end--
+        end
+    }
+    val codeRange = content.first until bodyEnd
+    val bodyOnOpeningLine = block.openingLineCodeRange(source)
+    // The break immediately before the closing fence belongs to its Markdown syntax.
+    // Any earlier blank lines belong to the author. The break after the fence belongs to the next paragraph.
+    val closingRowStart = if (content.isEmpty()) opening.last + 1 else bodyEnd
     out += MarkdownDecoration(
-        construct = closing,
-        text = " ".repeat(closing.last - closing.first + 1),
+        // Preserve the entire info string and its source offsets when the markers are hidden.
+        construct = opening.first until (labelStart ?: opening.last + 1),
+        text = when {
+            bodyOnOpeningLine != null -> ComposerCodeInset + "Код\n"
+            labelStart == null -> ComposerCodeInset + "Код"
+            else -> ComposerCodeInset
+        },
+        style = headerSpanStyle,
+        styleRange = if (bodyOnOpeningLine == null) opening.first until openEnd else null,
+        reveal = reveal,
+        codeSurface = opening.first until closingRowStart,
+    )
+    if (bodyOnOpeningLine != null) {
+        out += MarkdownDecoration(
+            construct = bodyOnOpeningLine.first until bodyOnOpeningLine.first,
+            text = ComposerCodeInset,
+            style = codeSpanStyle,
+            styleRange = bodyOnOpeningLine,
+            reveal = reveal,
+        )
+    } else {
+        out += block.codeLineDecorations(source, codeRange, codeSpanStyle, reveal)
+        out += block.codeLineDecorations(source, codeRange, codeSpanStyle, reveal, rawOnly = true)
+    }
+    out += MarkdownDecoration(
+        construct = closingRowStart until closeMarkerEnd,
+        text = "",
         reveal = reveal,
     )
+}
+
+private fun ReplyBlock.Code.codeLineDecorations(
+    source: String,
+    range: IntRange,
+    style: SpanStyle,
+    reveal: IntRange,
+    rawOnly: Boolean = false,
+): List<MarkdownDecoration> = buildList {
+    // The editable source retains its metrics when the final backtick makes the syntax valid.
+    val inset = if (rawOnly) "" else ComposerCodeInset
+    var start = range.first
+    var lineIndex = 0
+    while (start <= range.last) {
+        val next = source.indexOf('\n', start).let { if (it < 0) source.length else it }
+        val end = minOf(next, range.last + 1)
+        val textEnd = if (end > start && source[end - 1] == '\r') end - 1 else end
+        if (start < textEnd) {
+            val line = lines.getOrNull(lineIndex)
+            val syntaxStart = textEnd - (line?.text?.length ?: 0)
+            val highlights = if (line != null && syntaxStart >= start && source.startsWith(line.text, syntaxStart)) {
+                val offset = inset.length + syntaxStart - start
+                line.highlights.map {
+                    val highlight = it.kind.codeHighlightStyle
+                    val span = if (rawOnly) SpanStyle(color = highlight.color) else highlight
+                    AnnotatedString.Range(span, offset + it.start, offset + it.end)
+                }
+            } else emptyList()
+            if (!rawOnly || highlights.isNotEmpty()) {
+                add(MarkdownDecoration(
+                    construct = start until start,
+                    text = inset,
+                    style = style.takeUnless { rawOnly },
+                    styleRange = start until textEnd,
+                    reveal = reveal,
+                    highlights = highlights,
+                    rawOnly = rawOnly,
+                ))
+            }
+        }
+        lineIndex++
+        start = next + 1
+    }
 }
 
 private fun tableDecoration(block: ReplyBlock.Table, codeFont: FontFamily): MarkdownDecoration? {
@@ -195,74 +317,93 @@ private fun tableDecoration(block: ReplyBlock.Table, codeFont: FontFamily): Mark
     )
 }
 
-private fun List<ReplyInline>.combinedStyle(codeFont: FontFamily): SpanStyle? {
-    val bold = any { it.bold }
-    val italic = any { it.italic }
-    val strike = any { it.strike }
-    val code = any { it.code }
-    val link = any { it.url != null || it.attachmentReference }
-    if (listOf(bold, italic, strike, code, link).none { it }) return null
-    val decorations = buildList {
-        if (link) add(TextDecoration.Underline)
-        if (strike) add(TextDecoration.LineThrough)
+private fun List<ReplyInline>.inlineStyles(
+    codeFont: FontFamily,
+    ink: AuroraRichInk,
+): List<AnnotatedString.Range<SpanStyle>> = buildList {
+    var offset = 0
+    for (inline in this@inlineStyles) {
+        val end = offset + inline.text.length
+        if (end > offset && (inline.bold || inline.italic || inline.strike || inline.code || inline.url != null)) {
+            val base = inline.replyInlineSpanStyle(codeFont)
+            val decoration = when {
+                inline.url == null -> base.textDecoration
+                inline.strike -> TextDecoration.Underline + TextDecoration.LineThrough
+                else -> TextDecoration.Underline
+            }
+            add(AnnotatedString.Range(base.copy(
+                textDecoration = decoration,
+                color = if (inline.url == null) Color.Unspecified else ink.link,
+                background = if (inline.code) ink.codeBackground else Color.Unspecified,
+            ), offset, end))
+        }
+        offset = end
     }
-    return SpanStyle(
-        fontWeight = if (bold) FontWeight.SemiBold else null,
-        fontStyle = if (italic) FontStyle.Italic else null,
-        fontFamily = if (code) codeFont else null,
-        textDecoration = if (decorations.isEmpty()) null else TextDecoration.combine(decorations),
-        color = if (link) AuroraColors.DesktopPrimaryAction else Color.Unspecified,
-    )
 }
 
 /**
  * Applies [decorations] to the field output, hiding every construct the caret has left.
  *
- * The visible set, the source-to-display offset table and the displayed text are rebuilt only
- * when the caret moves to a different position, so a keystroke costs one linear pass.
+ * The visible set, offset table and displayed text are rebuilt when the selection changes.
  */
 internal class MarkdownOutputTransformation(
     private val decorations: List<MarkdownDecoration>,
     private val source: String,
+    private val composition: TextRange? = null,
+    private val pressedSelection: () -> TextRange? = { null },
 ) : OutputTransformation {
 
-    private var preparedCursor = -1
+    private var preparedSelection: TextRange? = null
     private var visible: List<MarkdownDecoration> = listOf()
     private var constructStarts = IntArray(0)
     private var shifts = IntArray(1)
-    private var display: String = source
+    private var display: String? = null
 
     override fun TextFieldBuffer.transformOutput() {
         if (!asCharSequence().contentEquals(source)) return
-        prepare(selection.end)
-        for (index in visible.indices.reversed()) {
-            val decoration = visible[index]
+        applyMarkdown(selection)
+    }
+
+    fun TextFieldBuffer.applyMarkdown(sourceSelection: TextRange) {
+        prepare(sourceSelection)
+        for (decoration in visible.asReversed()) {
+            if (decoration.construct.isEmpty() && decoration.text.isEmpty()) continue
             replace(decoration.construct.first, decoration.construct.last + 1, decoration.text)
-            val style = decoration.style ?: continue
-            val styleRange = decoration.styleRange
-            if (styleRange != null) {
-                val start = displayOffset(styleRange.first, selection.end)
-                val end = displayOffset(styleRange.last + 1, selection.end).coerceAtMost(length)
-                if (start < end) addStyle(style, start, end)
-            } else if (decoration.text.isNotEmpty()) {
-                addStyle(style, decoration.construct.first, decoration.construct.first + decoration.text.length)
+        }
+        for (decoration in visible) {
+            val range = decoration.styleRange
+            val start = displayOffset(range?.first ?: decoration.construct.first)
+            val end = if (range == null) start + decoration.text.length else displayOffset(range.last + 1)
+            if (start < end) decoration.style?.let { addStyle(it, start, end) }
+            for (highlight in decoration.highlights) {
+                addStyle(highlight.item, start + highlight.start, start + highlight.end)
             }
         }
     }
 
-    /** The text this transformation produces for [cursor], used to reject a stale layout. */
-    fun displayText(cursor: Int): String {
-        prepare(cursor)
-        return display
+    /** The text this transformation produces for [selection], used to reject a stale layout. */
+    fun displayText(selection: TextRange): String {
+        prepare(selection)
+        return display ?: buildDisplayText().also { display = it }
     }
 
     /** Display ranges of prompt-link chips, used by the field decoration. */
-    fun displayLinks(cursor: Int): List<TextRange> {
-        prepare(cursor)
+    fun displayLinks(selection: TextRange): List<TextRange> {
+        prepare(selection)
         return visible.filter { it.link && it.text.isNotEmpty() }.mapNotNull { decoration ->
-            val start = displayOffset(decoration.construct.first, cursor)
-            val end = (start + decoration.text.length).coerceAtMost(display.length)
+            val start = displayOffset(decoration.construct.first)
+            val end = (start + decoration.text.length).coerceAtMost(source.length - shifts.last())
             if (start < end) TextRange(start, end) else null
+        }
+    }
+
+    fun displayCodeSurfaces(selection: TextRange): List<TextRange> {
+        prepare(selection)
+        return visible.mapNotNull { decoration ->
+            val surface = decoration.codeSurface ?: return@mapNotNull null
+            val start = displayOffset(surface.first)
+            val end = displayOffset(surface.last + 1)
+            TextRange(start, end).takeUnless(TextRange::collapsed)
         }
     }
 
@@ -275,8 +416,23 @@ internal class MarkdownOutputTransformation(
         decorations.firstOrNull { it.link && it.construct.last + 1 == offset }?.construct
 
     /** Maps a source offset to the transformed text, matching the reveal rule of [transformOutput]. */
-    fun displayOffset(sourceOffset: Int, cursor: Int): Int {
-        prepare(cursor)
+    fun displayOffset(sourceOffset: Int, selection: TextRange): Int {
+        prepare(selection)
+        return displayOffset(sourceOffset)
+    }
+
+    fun sourceOffset(displayOffset: Int, selection: TextRange): Int {
+        prepare(selection)
+        for ((index, decoration) in visible.withIndex()) {
+            val start = decoration.construct.first - shifts[index]
+            if (displayOffset < start + decoration.text.length) {
+                return if (displayOffset < start) displayOffset + shifts[index] else decoration.construct.first
+            }
+        }
+        return (displayOffset + shifts.last()).coerceIn(0, source.length)
+    }
+
+    private fun displayOffset(sourceOffset: Int): Int {
         var low = 0
         var high = visible.size
         while (low < high) {
@@ -286,34 +442,62 @@ internal class MarkdownOutputTransformation(
         val index = low - 1
         if (index < 0) return sourceOffset
         val decoration = visible[index]
-        return if (sourceOffset <= decoration.construct.last + 1) {
+        return if (sourceOffset <= decoration.construct.last) {
             decoration.construct.first - shifts[index]
         } else {
             sourceOffset - shifts[index + 1]
         }
     }
 
-    private fun prepare(cursor: Int) {
-        if (cursor == preparedCursor) return
-        preparedCursor = cursor
-        visible = hidden(cursor)
+    private fun prepare(selection: TextRange) {
+        val active = if (selection.collapsed) pressedSelection() ?: selection else selection
+        if (active == preparedSelection) return
+        preparedSelection = active
+        visible = hidden(active)
         constructStarts = IntArray(visible.size) { visible[it].construct.first }
         shifts = IntArray(visible.size + 1)
         visible.forEachIndexed { index, decoration ->
             shifts[index + 1] = shifts[index] + decoration.construct.length - decoration.text.length
         }
-        var result = source
-        for (decoration in visible.asReversed()) {
-            result = result.replaceRange(decoration.construct.first, decoration.construct.last + 1, decoration.text)
-        }
-        display = result
+        display = null
     }
 
-    private fun hidden(cursor: Int): List<MarkdownDecoration> {
+    private fun buildDisplayText(): String = if (shifts.size == 1) source else {
+        buildString(source.length - shifts.last()) {
+            var from = 0
+            for (decoration in visible) {
+                val construct = decoration.construct
+                if (construct.isEmpty() && decoration.text.isEmpty()) continue
+                append(source, from, construct.first)
+                append(decoration.text)
+                from = construct.last + 1
+            }
+            append(source, from, source.length)
+        }
+    }
+
+    private fun hidden(selection: TextRange): List<MarkdownDecoration> {
         val selected = mutableListOf<MarkdownDecoration>()
+        var lastReplacement: MarkdownDecoration? = null
+        val selectedLines = if (selection.collapsed) selection else {
+            val start = if (selection.min == 0) 0 else source.lastIndexOf('\n', selection.min - 1) + 1
+            val end = source.indexOf('\n', selection.max - 1).let { if (it < 0) source.length else it }
+            TextRange(start, end)
+        }
         for (decoration in decorations) {
-            val revealed = cursor in decoration.reveal
-            if (!revealed && selected.none { it.overlaps(decoration) }) selected += decoration
+            val reveal = decoration.reveal
+            val active = if (decoration.inline) selectedLines else selection
+            val revealedBySelection = if (selection.collapsed) active.end in reveal else reveal.intersects(active)
+            // The IME owns this range until it commits; its text must stay at the source offsets.
+            val revealed = revealedBySelection || composition?.let(reveal::intersects) == true
+            if (revealed != decoration.rawOnly || lastReplacement?.overlaps(decoration) == true) continue
+            // A source-only style has no replacement. Insertions at the same source
+            // offset, if any, must precede the replacement that consumes that offset.
+            if (decoration.construct.isEmpty() && decoration.text.isNotEmpty() &&
+                lastReplacement?.construct?.first == decoration.construct.first
+            ) continue
+            selected += decoration
+            if (!decoration.construct.isEmpty()) lastReplacement = decoration
         }
         return selected
     }
@@ -321,7 +505,11 @@ internal class MarkdownOutputTransformation(
 
 private val IntRange.length: Int get() = last - first + 1
 
+private fun IntRange.intersects(range: TextRange): Boolean =
+    !isEmpty() && range.min <= last && range.max > first
+
 private fun MarkdownDecoration.overlaps(other: MarkdownDecoration): Boolean =
     construct.first <= other.construct.last && other.construct.first <= construct.last
 
 private const val LinkChipLead = "\u2003\u2003"
+private const val ComposerCodeInset = "\u2003"

@@ -25,6 +25,10 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.job
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -45,6 +49,7 @@ internal class ChatTurnInteractorImpl(
     private val lock = Mutex()
     private val active = mutableMapOf<String, ActiveTurn>()
     private val background = mutableMapOf<String, ChatEngineConversationDataSource>()
+    private val enginePreparationRevision = MutableStateFlow(0L)
 
     @Throwable(CancellationException::class)
     override suspend fun send(
@@ -90,6 +95,7 @@ internal class ChatTurnInteractorImpl(
             val preparation = coroutineContext.job
             send(
                 { engine ->
+                    enginePreparationRevision.update { it + 1L }
                     lock.withLock {
                         turn.preparation = null
                         turn.engine = engine
@@ -156,7 +162,9 @@ internal class ChatTurnInteractorImpl(
         sessionId: String,
         update: suspend (BackgroundChatTurn) -> Unit,
     ): Result<Unit> = runCatching {
-        val chat = conversations.find(sessionId) ?: return@runCatching
+        // Opening a new chat starts observation before the first prompt binds its engine session.
+        val chat = enginePreparationRevision.map { conversations.find(sessionId) }
+            .first { it?.configuration == null || it.engineSessionId != null } ?: return@runCatching
         val engineId = chat.configuration?.engineId ?: return@runCatching
         val engineSessionId = chat.engineSessionId ?: return@runCatching
         val engine = engines.resume(sessionId, engineId, engineSessionId, chatDirectory(sessionId, sessions, projects))

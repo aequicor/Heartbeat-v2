@@ -25,6 +25,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -76,6 +77,8 @@ internal enum class HtmlViewportMode(val label: String, val preset: IntSize? = n
 }
 
 internal val LocalHtmlRasterScale = compositionLocalOf { 1f }
+internal val LocalHtmlPageZoom = compositionLocalOf { 1f }
+internal expect val supportsNativeHtmlZoom: Boolean
 
 internal fun htmlInlinePlaceholderHeight(touch: Boolean) = if (touch) {
     AuroraLayout.HtmlInlineTouchHeight - AuroraLayout.HtmlTouchToolbarHeight
@@ -242,34 +245,39 @@ internal fun FittedHtmlViewport(
     desktop: Boolean = false,
     zoom: Float = HtmlZoomDefault.toFloat(),
     touch: Boolean = false,
+    nativePageZoom: Boolean = false,
     onZoom: (Float, Offset) -> Unit = { _, _ -> },
     content: @Composable () -> Unit,
 ) {
     val vertical = rememberScrollState()
     val horizontal = rememberScrollState()
     var zoomScroll by remember(viewport.takeUnless { desktop }) { mutableStateOf<Offset?>(null) }
+    var gestureZoom by remember(zoom) { mutableFloatStateOf(zoom) }
     BoxWithConstraints(
         modifier.clipToBounds().background(if (desktop) Colors.Canvas else HbAuroraImageEditor.Canvas)
             .padding(if (desktop) 0.dp else 12.dp),
     ) {
         val density = LocalDensity.current
         val available = with(density) { IntSize(maxWidth.roundToPx(), maxHeight.roundToPx()) }
-        val logicalSize = with(density) {
+        val logicalSize = if (nativePageZoom) available else with(density) {
             IntSize(viewport.width.dp.roundToPx().coerceAtLeast(1), viewport.height.dp.roundToPx().coerceAtLeast(1))
         }
         val fit = if (desktop) 1f else minOf(
             1f, available.width.coerceAtLeast(1).toFloat() / logicalSize.width,
             available.height.coerceAtLeast(1).toFloat() / logicalSize.height,
         )
-        val scale = fit * zoom / HtmlZoomDefault
+        val scale = if (nativePageZoom) 1f else fit * zoom / HtmlZoomDefault
         val frame = Size(logicalSize.width * scale, logicalSize.height * scale)
         val overflow = !desktop && zoom > HtmlZoomDefault
 
         fun zoomAt(factor: Float, point: Offset) {
-            val nextZoom = (zoom * factor).coerceIn(HtmlZoomMin.toFloat(), HtmlZoomMax.toFloat())
-            if (nextZoom == zoom) return
+            val previousZoom = if (nativePageZoom) gestureZoom else zoom
+            val nextZoom = (previousZoom * factor).coerceIn(HtmlZoomMin.toFloat(), HtmlZoomMax.toFloat())
+            if (nextZoom == previousZoom) return
             if (desktop) {
-                onZoom(nextZoom, point / density.density * (HtmlZoomDefault / zoom - HtmlZoomDefault / nextZoom))
+                gestureZoom = nextZoom
+                val delta = point / density.density * (HtmlZoomDefault / previousZoom - HtmlZoomDefault / nextZoom)
+                onZoom(nextZoom, delta)
             } else {
                 val ratio = nextZoom / zoom
                 zoomScroll = Offset(
@@ -321,10 +329,12 @@ internal fun FittedHtmlViewport(
             val viewportModifier = Modifier.fillMaxSize().then(
                 if (overflow) Modifier.verticalScroll(vertical).horizontalScroll(horizontal) else Modifier,
             )
-            // Desktop zoom changes the CSS viewport. Keep its raster close to the on-screen size,
-            // rounding up to reuse the same density across small changes during a pinch.
+            // Reuse similar raster densities on platforms that scale the preview surface.
             val rasterScale = if (desktop) ceil(scale * 8f) / 8f else scale.coerceAtLeast(1f)
-            CompositionLocalProvider(LocalHtmlRasterScale provides rasterScale) {
+            CompositionLocalProvider(
+                LocalHtmlRasterScale provides rasterScale,
+                LocalHtmlPageZoom provides if (nativePageZoom) zoom / HtmlZoomDefault else 1f,
+            ) {
                 Layout(content = content, modifier = viewportModifier.clipToBounds()) { children, constraints ->
                     val placeable = children.single().measure(Constraints.fixed(logicalSize.width, logicalSize.height))
                     val layoutWidth = constraints.constrainWidth(ceil(frame.width).toInt())

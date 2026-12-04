@@ -51,6 +51,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -121,7 +122,10 @@ internal fun AuroraProjectSelector(
     }
     val triggerHeight = if (touch) AuroraLayout.TouchTarget else AuroraLayout.DesktopTarget
     Box(modifier) {
-        ProjectSelectorButton(title, touch, busy, triggerFocus) {
+        ProjectSelectorButton(
+            title, touch, busy, triggerFocus,
+            tooltipEnabled = !open && bootstrap.pendingProject == null,
+        ) {
             open = true
             onAction(AiStudioAction.LoadBootstrapProjects)
         }
@@ -167,20 +171,27 @@ private fun ProjectSelectorButton(
     touch: Boolean,
     busy: Boolean,
     triggerFocus: FocusRequester,
+    tooltipEnabled: Boolean,
     onOpen: () -> Unit,
 ) {
-    AuroraHeaderButton(
-        stringResource(Res.string.select_project, title),
-        onOpen,
-        Modifier.focusRequester(triggerFocus).then(
-            if (touch) Modifier.fillMaxWidth() else Modifier.auroraFloatingHeaderSurface(AuroraColors.FloatingHeaderSurface),
-        ),
-        height = if (touch) AuroraLayout.TouchTarget else AuroraLayout.DesktopTarget,
-        enabled = !busy,
-        contentPadding = PaddingValues(horizontal = AuroraLayout.Space),
-    ) {
-        ProjectLabel(title, Modifier.weight(1f, fill = false))
-        HbIcon(HbIconGlyph.ChevronDown, tint = AuroraColors.NavigationIcon, size = AuroraLayout.ContentInset)
+    val button: @Composable (((TextLayoutResult) -> Unit)?) -> Unit = { onTextLayout ->
+        AuroraHeaderButton(
+            stringResource(Res.string.select_project, title),
+            onOpen,
+            Modifier.focusRequester(triggerFocus).then(
+                if (touch) Modifier.fillMaxWidth()
+                else Modifier.auroraFloatingHeaderSurface(AuroraColors.FloatingHeaderSurface),
+            ),
+            height = if (touch) AuroraLayout.TouchTarget else AuroraLayout.DesktopTarget,
+            enabled = !busy,
+            contentPadding = PaddingValues(horizontal = AuroraLayout.Space),
+        ) {
+            ProjectLabel(title, Modifier.weight(1f, fill = false), onTextLayout)
+            HbIcon(HbIconGlyph.ChevronDown, tint = AuroraColors.NavigationIcon, size = AuroraLayout.ContentInset)
+        }
+    }
+    if (touch) button(null) else {
+        AuroraOverflowTooltip(title, enabled = tooltipEnabled) { onTextLayout -> button(onTextLayout) }
     }
 }
 
@@ -212,13 +223,21 @@ private fun ProjectChoicesOverlay(
 }
 
 @Composable
-internal fun AuroraStaticProject(title: String, modifier: Modifier = Modifier) {
+internal fun AuroraStaticProject(
+    title: String,
+    modifier: Modifier = Modifier,
+    onTextLayout: ((TextLayoutResult) -> Unit)? = null,
+) {
     val description = stringResource(Res.string.project_label, title)
-    ProjectLabel(title, modifier.clearAndSetSemantics { contentDescription = description })
+    ProjectLabel(title, modifier.clearAndSetSemantics { contentDescription = description }, onTextLayout)
 }
 
 @Composable
-private fun ProjectLabel(title: String, modifier: Modifier = Modifier) {
+private fun ProjectLabel(
+    title: String,
+    modifier: Modifier = Modifier,
+    onTextLayout: ((TextLayoutResult) -> Unit)? = null,
+) {
     Row(
         modifier,
         verticalAlignment = Alignment.CenterVertically,
@@ -235,6 +254,7 @@ private fun ProjectLabel(title: String, modifier: Modifier = Modifier) {
             Modifier.weight(1f, fill = false),
             style = HbTypography.Label.copy(color = AuroraColors.DesktopInk),
             maxLines = 1, overflow = TextOverflow.Ellipsis,
+            onTextLayout = onTextLayout,
         )
     }
 }

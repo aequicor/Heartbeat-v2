@@ -108,7 +108,7 @@ internal class EditedImageCopyDataSourceImpl(
         val scopeId = Uuid.parseOrNull(sessionId)?.toString()
             ?: throw EditedImageCopySaveException(false, IllegalArgumentException("Invalid session ID"))
         val mime = when (content) {
-            is EditedCopyContent.PlantUml -> "text/plain"
+            is EditedCopyContent.PlantUml, is EditedCopyContent.Mermaid -> "text/plain"
             is EditedCopyContent.Png -> "image/png"
         }
         currentCoroutineContext().ensureActive()
@@ -124,7 +124,11 @@ internal class EditedImageCopyDataSourceImpl(
                 put("id", copy.id)
                 put("name", name)
                 put("description", description)
-                put("kind", if (content is EditedCopyContent.Png) "PNG" else "PlantUML")
+                put("kind", when (content) {
+                    is EditedCopyContent.Mermaid -> "Mermaid"
+                    is EditedCopyContent.PlantUml -> "PlantUML"
+                    is EditedCopyContent.Png -> "PNG"
+                })
                 put("mimeType", mime)
                 put("sourceSizeBytes", content.bytes.size)
                 if (content is EditedCopyContent.Png) putJsonObject("image") { put("mimeType", mime) }

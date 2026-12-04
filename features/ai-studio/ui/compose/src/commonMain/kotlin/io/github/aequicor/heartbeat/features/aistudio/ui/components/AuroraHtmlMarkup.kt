@@ -36,6 +36,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -162,6 +163,7 @@ internal fun HtmlMarkupFooter(editor: HtmlMarkupEditor) {
 @Composable
 internal fun BoxScope.HtmlMarkupOverlay(editor: HtmlMarkupEditor) {
     val density = LocalDensity.current
+    val pageScale = LocalHtmlPageZoom.current
     val measurer = rememberTextMeasurer()
     val accent = Colors.DesktopPrimaryAction
     val labelStyle = HbTypography.Label
@@ -178,20 +180,20 @@ internal fun BoxScope.HtmlMarkupOverlay(editor: HtmlMarkupEditor) {
     }
     val input = when (mode) {
         HtmlMarkupMode.View -> Modifier
-        HtmlMarkupMode.Markers -> Modifier.pointerInput(editor, density.density) {
-            detectTapGestures { editor.browser.pick(it / density.density) }
+        HtmlMarkupMode.Markers -> Modifier.pointerInput(editor, density.density, pageScale) {
+            detectTapGestures { editor.browser.pick(it / (density.density * pageScale)) }
         }
-        HtmlMarkupMode.Text -> Modifier.pointerInput(editor) {
-            detectTapGestures { textAt = it }
+        HtmlMarkupMode.Text -> Modifier.pointerInput(editor, pageScale) {
+            detectTapGestures { textAt = it / pageScale }
         }
-        HtmlMarkupMode.Brush, HtmlMarkupMode.Shapes -> Modifier.pointerInput(editor, mode) {
+        HtmlMarkupMode.Brush, HtmlMarkupMode.Shapes -> Modifier.pointerInput(editor, mode, pageScale) {
             val points = mutableListOf<Offset>()
             fun annotation() =
                 if (mode == HtmlMarkupMode.Brush) editor.settings.brush(points.toList())
                 else editor.settings.shape(points.first(), points.last())
 
             detectDragGestures(
-                onDragStart = { points.clear(); points += it; pending = annotation() },
+                onDragStart = { points.clear(); points += it / pageScale; pending = annotation() },
                 onDragEnd = {
                     if (points.isNotEmpty()) editor.draft.add(annotation())
                     pending = null
@@ -199,23 +201,26 @@ internal fun BoxScope.HtmlMarkupOverlay(editor: HtmlMarkupEditor) {
                 onDragCancel = { pending = null },
                 onDrag = { change, _ ->
                     change.consume()
-                    points += change.position
+                    points += change.position / pageScale
                     pending = annotation()
                 },
             )
         }
     }
     Canvas(Modifier.matchParentSize().then(input)) {
-        editor.draft.strokes.forEach { drawAnnotation(it) }
-        pending?.let { drawAnnotation(it) }
+        scale(pageScale, pageScale, Offset.Zero) {
+            editor.draft.strokes.forEach { drawAnnotation(it) }
+            pending?.let { drawAnnotation(it) }
+        }
         if (mode == HtmlMarkupMode.Markers) {
             editor.focus?.let { focus -> editor.bounds[focus.selector]?.bounds }?.let { rect ->
-                drawRect(accent, rect.topLeft * density.density, rect.size * density.density, style = Stroke(2.dp.toPx()))
+                val pixelsPerCssPixel = density.density * pageScale
+                drawRect(accent, rect.topLeft * pixelsPerCssPixel, rect.size * pixelsPerCssPixel, style = Stroke(2.dp.toPx()))
             }
             editor.draft.marks.forEach { note ->
                 val target = editor.bounds[note.target.selector] ?: return@forEach
                 val label = measurer.measure(AnnotatedString(note.number.toString()), labelStyle)
-                drawMarkupBadge(target, label, accent)
+                drawMarkupBadge(target, label, accent, pageScale)
             }
         }
     }
@@ -338,12 +343,13 @@ private fun DrawScope.drawMarkupBadge(
     target: HtmlMarkupTarget,
     label: androidx.compose.ui.text.TextLayoutResult,
     accent: Color,
+    pageScale: Float,
 ) {
     val diameter = maxOf(20.dp.toPx(), maxOf(label.size.width, label.size.height) + 6.dp.toPx())
     val radius = diameter / 2f
     val center = Offset(
-        (target.right * density + radius / 2f).coerceIn(radius, (size.width - radius).coerceAtLeast(radius)),
-        (target.top * density + radius).coerceIn(radius, (size.height - radius).coerceAtLeast(radius)),
+        (target.right * density * pageScale + radius / 2f).coerceIn(radius, (size.width - radius).coerceAtLeast(radius)),
+        (target.top * density * pageScale + radius).coerceIn(radius, (size.height - radius).coerceAtLeast(radius)),
     )
     drawCircle(accent, radius, center)
     drawText(label, color = Color.White, topLeft = center - Offset(label.size.width / 2f, label.size.height / 2f))
@@ -378,9 +384,10 @@ internal fun rememberHtmlMarkupSave(
                     val original = checkNotNull(editor.browser.capture?.invoke())
                     check(original.width > 1 && original.height > 1)
                     val size = checkNotNull(editor.viewport)
+                    val pageScale = editor.pageScale
                     val (bytes, thumbnail) = withContext(Dispatchers.Default) {
-                        val rendered = renderHtmlMarkup(original, strokes, size)
-                        val preview = renderHtmlMarkup(original, strokes, size.withLongSide(192))
+                        val rendered = renderHtmlMarkup(original, strokes, size, pageScale)
+                        val preview = renderHtmlMarkup(original, strokes, size.withLongSide(192), pageScale)
                         rendered.encodeAttachmentPng() to Base64.encode(preview.encodeAttachmentPng())
                     }
                     AiStudioAction.SaveHtmlMarkup.Png(importSource(bytes), thumbnail)

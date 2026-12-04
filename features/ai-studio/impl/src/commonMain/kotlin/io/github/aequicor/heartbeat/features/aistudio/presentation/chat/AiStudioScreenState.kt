@@ -80,6 +80,7 @@ public data class AiStudioScreenState(
     val conflictedEditText: String? = null,
     val protocolSubagents: Map<String, SubagentConversation> = emptyMap(),
     val openProtocolSubagentId: String? = null,
+    val composerFocusAfterBootstrap: String? = null,
 ) {
 
     public val viewer: File? get() = attachmentViewer?.previewFile
@@ -378,6 +379,7 @@ public data class AiStudioScreenState(
         val originalRange: IntRange? = null,
         /** Whole source construct including Markdown markers; null for plain text. */
         val constructRange: IntRange? = null,
+        val promptSnippet: Boolean = false,
     )
 
     public enum class ReplyAlignment { Left, Center, Right }
@@ -918,3 +920,7 @@ public val AiStudioScreenState.File.diagramKind: AiStudioScreenState.ReplyDiagra
         "plantuml", "puml", "uml" -> AiStudioScreenState.ReplyDiagramKind.PlantUml
         else -> null
     }
+
+/** Stored session snapshots are immutable. Their source can still be exported as a copy. */
+public val AiStudioScreenState.File.canWriteDiagramSource: Boolean
+    get() = (storedAttachmentId == null || deferredReading) && (managedCopyPath != null || originalUri != null)

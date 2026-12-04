@@ -12,10 +12,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.WindowInfo
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
@@ -23,8 +27,10 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.runComposeUiTest
 import io.github.aequicor.heartbeat.designsystem.components.HbDesktopFocusIndication
 import io.github.aequicor.heartbeat.designsystem.components.HbTooltip
+import io.github.aequicor.heartbeat.designsystem.components.LocalHbTooltipLabel
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 import kotlin.test.Test
+import kotlin.test.assertEquals
 
 /**
  * Tooltip checks (HB-DS-029): the hint appears after the hover delay and stays while the trigger
@@ -47,6 +53,44 @@ class TooltipInteractionTest {
         waitUntil(timeoutMillis = 3_000) {
             onAllNodes(hasText("Подсказка")).fetchSemanticsNodes().isNotEmpty()
         }
+    }
+
+    @Test
+    fun customLabelStaysScopedAndDoesNotMoveTheTrigger() = runComposeUiTest {
+        val customHint = "Полное название выбранного движка и его конфигурации"
+        val defaultHint = "Открыть настройки"
+        setContent {
+            HbTheme {
+                Column {
+                    CompositionLocalProvider(LocalHbTooltipLabel provides { text ->
+                        BasicText(text, Modifier.testTag("custom-tooltip-label"))
+                    }) {
+                        HbTooltip(customHint) { BasicText("Движок") }
+                    }
+                    HbTooltip(defaultHint) { BasicText("Настройки") }
+                }
+            }
+        }
+
+        val trigger = onNodeWithText("Движок")
+        val sibling = onNodeWithText("Настройки")
+        val triggerBounds = trigger.fetchSemanticsNode().boundsInRoot
+        val siblingBounds = sibling.fetchSemanticsNode().boundsInRoot
+
+        trigger.performMouseInput { enter(center) }
+        waitUntil(timeoutMillis = 3_000) { onAllNodes(hasText(customHint)).fetchSemanticsNodes().isNotEmpty() }
+        onNodeWithTag("custom-tooltip-label").assert(hasText(customHint)).assertIsDisplayed()
+        assertEquals(triggerBounds, trigger.fetchSemanticsNode().boundsInRoot)
+        assertEquals(siblingBounds, sibling.fetchSemanticsNode().boundsInRoot)
+
+        trigger.performMouseInput { exit() }
+        waitUntil(timeoutMillis = 3_000) { onAllNodes(hasText(customHint)).fetchSemanticsNodes().isEmpty() }
+        sibling.performMouseInput { enter(center) }
+        waitUntil(timeoutMillis = 3_000) { onAllNodes(hasText(defaultHint)).fetchSemanticsNodes().isNotEmpty() }
+        onNodeWithText(defaultHint).assertIsDisplayed()
+        onNodeWithTag("custom-tooltip-label").assertDoesNotExist()
+        assertEquals(triggerBounds, trigger.fetchSemanticsNode().boundsInRoot)
+        assertEquals(siblingBounds, sibling.fetchSemanticsNode().boundsInRoot)
     }
 
     @Test

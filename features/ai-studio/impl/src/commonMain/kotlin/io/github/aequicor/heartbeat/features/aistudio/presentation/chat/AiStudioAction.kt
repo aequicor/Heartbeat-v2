@@ -158,6 +158,8 @@ public sealed interface AiStudioAction {
 
                 public data class PlantUml(val text: String) : Content
 
+                public data class Mermaid(val text: String) : Content
+
                 public class Png(public val bytes: ByteArray) : Content
             }
         }
@@ -211,7 +213,7 @@ public sealed interface AiStudioAction {
     public data class ExternalFileOpenFinished(val failed: Boolean) : AiStudioAction
     public data class LoadHtmlPreview(val key: String, val file: AiStudioScreenState.File) : AiStudioAction
     public data class ReleaseHtmlPreview(val key: String) : AiStudioAction
-    public data class UpdateHtmlWidgetTheme(val tokens: Map<String, String>) : AiStudioAction
+    public data class UpdateHtmlWidgetTheme(val tokens: Map<String, String>, val widthCssPx: Int?) : AiStudioAction
 
     public data class SearchPromptReferences(
         val draftId: String,

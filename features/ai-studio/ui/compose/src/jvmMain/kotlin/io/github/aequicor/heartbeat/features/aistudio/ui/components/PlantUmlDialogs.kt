@@ -57,12 +57,12 @@ internal fun PlantUmlCloseDialog(canExport: Boolean, dismiss: () -> Unit, discar
 @Composable
 internal fun PlantUmlExportDialog(
     fileName: String, initial: PlantUmlExport, pending: Boolean, diagnostic: String?,
-    dismiss: () -> Unit, save: (PlantUmlExport, String, String) -> Unit,
+    dismiss: () -> Unit, save: (PlantUmlExport, String, String) -> Unit, sourceExtension: String,
 ) {
     var format by remember(initial) { mutableStateOf(initial) }
     val stem = fileName.substringBeforeLast('.', fileName)
     fun suggestedName(format: PlantUmlExport): String = when (format) {
-        PlantUmlExport.Source -> "$stem-copy.puml"
+        PlantUmlExport.Source -> "$stem-copy$sourceExtension"
         PlantUmlExport.Image -> "$stem.png"
     }
     var name by remember(initial) { mutableStateOf(suggestedName(initial)) }
@@ -70,7 +70,7 @@ internal fun PlantUmlExportDialog(
     PlantUmlDialog("Вложение в текущую сессию", dismiss, "Сохранить", { save(format, name, description) },
         pending = pending, confirmEnabled = name.isNotBlank()) {
         PlantUmlChoice("Формат", format, listOf(
-            PlantUmlExport.Source to "Копия .puml", PlantUmlExport.Image to "Изображение .png",
+            PlantUmlExport.Source to "Копия $sourceExtension", PlantUmlExport.Image to "Изображение .png",
         ), enabled = !pending) {
             if (name == suggestedName(format)) name = suggestedName(it)
             format = it
@@ -146,11 +146,15 @@ internal fun PlantUmlEditDialog(
                     }
                 }
                 PlantUmlField("Подпись", text, { text = it })
+                val originalStyle = if (!outline.supportsColor && relation != null) "Как в исходнике" else {
+                    if (relation?.arrow?.contains("--") == true) "Пунктирная" else "Сплошная"
+                }
                 PlantUmlChoice("Стиль стрелки", style, listOf(
-                    null to if (relation?.arrow?.contains("--") == true) "Пунктирная" else "Сплошная",
-                    false to "Сплошная", true to "Пунктирная",
+                    null to originalStyle, false to "Сплошная", true to "Пунктирная",
                 ).distinctBy { it.second }) { style = it }
-                PlantUmlField("Цвет связи", color, { color = it }, placeholder = "Как в исходнике")
+                if (outline.supportsColor) {
+                    PlantUmlField("Цвет связи", color, { color = it }, placeholder = "Как в исходнике")
+                }
             }
             PlantUmlEditForm.Note -> {
                 PlantUmlChoice("Компонент", from, aliases) { from = it }

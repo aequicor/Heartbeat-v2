@@ -184,9 +184,6 @@ private fun AuroraReplyContent(
         else -> AuroraLayout.DesktopMessageVerticalInset
     }
     val compact = !touch && !attachmentLayout && textPresent && reply.status == ReplyStatus.Completed
-    // Uniform 8dp top space; the work timeline no longer adds a trailing spacer after its last
-    // result, so this is the single gap above the final answer (and the only top padding when
-    // the work line is collapsed/hidden).
     val topInset = if (attachmentLayout) verticalInset else AuroraLayout.Space
     val promoted = LocalAuroraPromotedReplyHeights.current
     val padding = if (promoted == null) Modifier.padding(start = horizontalInset, end = horizontalInset, top = topInset)
@@ -647,11 +644,13 @@ private fun AuroraAnswerDocument(
     val document = frame.document
     val text = frame.text
     if (frame.streaming && (document == null || document.plainText != null)) {
-        AuroraStreamingPlainText(document?.plainText ?: text, selection, onTextLayout, modifier)
+        val plain = document?.plainText ?: text
+        val rendered = remember(plain) { plain.withoutTrailingBlankLines() }
+        AuroraStreamingPlainText(rendered, selection, onTextLayout, modifier)
     } else if (document == null) {
         ProvideRichSelectionClipboard(selection) {
             SelectionContainer(state = selection) {
-                val rendered = remember(text) { PromptLinkTransformation(text).rendered }
+                val rendered = remember(text) { PromptLinkTransformation(text.withoutTrailingBlankLines()).rendered }
                 AuroraTimestampParagraph(rendered, modifier, auroraMessageStyle(), onTextLayout)
             }
         }

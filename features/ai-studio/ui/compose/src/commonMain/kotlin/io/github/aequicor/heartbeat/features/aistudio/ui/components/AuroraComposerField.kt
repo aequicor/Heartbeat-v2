@@ -18,6 +18,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -79,6 +80,7 @@ internal fun AuroraComposerField(
     val focusManager = LocalFocusManager.current
     val onActionLatest by rememberUpdatedState(onAction)
     val onQuoteTextPressLatest by rememberUpdatedState(onQuoteTextPress)
+    val enterPress = remember(referenceDraftId) { ComposerEnterPress() }
     var dismissed by remember(referenceDraftId, field.text) { mutableStateOf<PromptReferenceQuery?>(null) }
     val query = field.promptReferenceQuery()?.takeIf { focused && !readOnly && it != dismissed }
     val results = references?.takeIf {
@@ -156,12 +158,15 @@ internal fun AuroraComposerField(
             .then(textPress)
             .padding(vertical = composerFieldVerticalPadding(touch))
             .semantics { contentDescription = "Сообщение" }
+            .onFocusChanged { if (!it.isFocused) enterPress.clear() }
             .onPreviewKeyEvent { event ->
-                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                val repeatedEnter = enterPress.isRepeat(event)
+                if (event.type != KeyEventType.KeyDown || field.composition != null) return@onPreviewKeyEvent false
                 val plain = !event.isShiftPressed && !event.isAltPressed && !event.isCtrlPressed && !event.isMetaPressed
-                val enter = event.key == Key.Enter || event.key == Key.NumPadEnter
+                val enter = event.isComposerEnter
+                if (plain && repeatedEnter) return@onPreviewKeyEvent true
                 if (enter && !event.isAltPressed && !event.isMetaPressed &&
-                    (event.isCtrlPressed || event.isShiftPressed) && field.composition == null
+                    (event.isCtrlPressed || event.isShiftPressed)
                 ) {
                     if (!readOnly) onLineBreak()
                     return@onPreviewKeyEvent true
@@ -188,17 +193,17 @@ internal fun AuroraComposerField(
                         }
                     }
                 }
-                if (plain && event.key == Key.Escape && field.composition == null && onCancelEdit != null) {
+                if (plain && event.key == Key.Escape && onCancelEdit != null) {
                     onCancelEdit()
                     return@onPreviewKeyEvent true
                 }
-                if (plain && quoteCaretPosition == null && field.selection.collapsed && field.composition == null &&
+                if (plain && quoteCaretPosition == null && field.selection.collapsed &&
                     ((event.key == Key.DirectionDown && field.selection.end == field.text.length) ||
                         (event.key == Key.DirectionUp && field.selection.end == 0))
                 ) {
                     return@onPreviewKeyEvent true
                 }
-                if (quoteDisplay != null && layout != null && field.composition == null &&
+                if (quoteDisplay != null && layout != null &&
                     !event.isAltPressed && !event.isCtrlPressed && !event.isMetaPressed
                 ) {
                     val step = when (event.key) {
@@ -217,7 +222,7 @@ internal fun AuroraComposerField(
                         return@onPreviewKeyEvent true
                     }
                 }
-                if (enter && plain && field.composition == null) {
+                if (enter && plain) {
                     if (canSend && !readOnly) onSend()
                     return@onPreviewKeyEvent true
                 }

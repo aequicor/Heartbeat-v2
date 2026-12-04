@@ -17,6 +17,7 @@ internal fun renderHtmlMarkup(
     page: ImageBitmap,
     strokes: List<ImageEditAnnotation>,
     target: IntSize,
+    strokeScale: Float = 1f,
 ): ImageBitmap {
     val result = ImageBitmap(target.width, target.height)
     val source = IntSize(page.width, page.height)
@@ -24,7 +25,7 @@ internal fun renderHtmlMarkup(
         Density(1f), LayoutDirection.Ltr, Canvas(result), Size(target.width.toFloat(), target.height.toFloat()),
     ) {
         drawImage(page, srcSize = source, dstSize = target, filterQuality = FilterQuality.Medium)
-        scale(target.width.toFloat() / source.width, target.height.toFloat() / source.height, Offset.Zero) {
+        scale(target.width * strokeScale / source.width, target.height * strokeScale / source.height, Offset.Zero) {
             strokes.forEach { drawAnnotation(it) }
         }
     }

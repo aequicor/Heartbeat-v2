@@ -96,6 +96,9 @@ internal fun diagramRequest(format: String, source: String, pixelScale: Float, c
 internal class DecodedDiagram(val bytes: ByteArray, val logicalSize: Size, val svg: ByteArray?)
 
 internal fun decodeDiagramResult(result: String): DecodedDiagram {
+    if (result.startsWith("mermaid-syntax:")) {
+        throw MermaidSyntaxException(result.removePrefix("mermaid-syntax:").toIntOrNull()?.takeIf { it > 0 })
+    }
     if (result.startsWith("syntax:")) {
         throw PlantUmlSyntaxException(result.removePrefix("syntax:").toIntOrNull()?.takeIf { it > 0 })
     }

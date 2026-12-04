@@ -61,6 +61,8 @@ internal data class HtmlMarkupNote(val number: Int, val target: HtmlMarkupTarget
 internal class HtmlMarkupEditor(val draft: HtmlMarkupDraft, val browser: HtmlMarkupBrowser = HtmlMarkupBrowser()) {
     var viewport: IntSize? = null
         private set
+    var pageScale = 1f
+        private set
     var mode by mutableStateOf(HtmlMarkupMode.View)
         private set
     var choices by mutableStateOf<List<HtmlMarkupTarget>>(emptyList())
@@ -85,7 +87,8 @@ internal class HtmlMarkupEditor(val draft: HtmlMarkupDraft, val browser: HtmlMar
         browser.onBounds = { bounds = it }
     }
 
-    fun useViewport(size: IntSize) {
+    fun useViewport(size: IntSize, scale: Float = 1f) {
+        pageScale = scale
         if (viewport == size) return
         viewport = size
         draft.useViewport(size)

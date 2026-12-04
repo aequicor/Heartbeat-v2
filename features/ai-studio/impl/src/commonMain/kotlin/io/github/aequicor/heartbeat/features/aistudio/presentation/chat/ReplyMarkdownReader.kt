@@ -1,6 +1,7 @@
 package io.github.aequicor.heartbeat.features.aistudio.presentation.chat
 
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.FileLinkPath
+import io.github.aequicor.heartbeat.features.aistudio.domain.model.PromptSnippet
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ReplyBlock
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ReplyInline
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ReplyAlignment
@@ -234,6 +235,13 @@ internal class ReplyMarkdownReader(
             val reference = label ?: display
             reference?.let { links.getLinkInfo(source.text(it))?.destination?.toString() }
                 ?: return listOf(ReplyInline(source.text(node)))
+        }
+        val snippet = PromptSnippet.entries.firstOrNull { it.uri == destination }
+        if (snippet != null && snippet.token == source.text(node)) {
+            val range = node.originalRange()
+            return listOf(
+                ReplyInline(snippet.label, originalRange = range, constructRange = range, promptSnippet = true),
+            )
         }
         val runs = display?.children.orEmpty().drop(1).dropLast(1).flatMap(::inline)
         val url = destination.safeLink()

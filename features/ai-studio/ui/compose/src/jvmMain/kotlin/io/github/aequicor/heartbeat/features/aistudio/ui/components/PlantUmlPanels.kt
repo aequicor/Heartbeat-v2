@@ -90,6 +90,9 @@ import java.awt.Cursor
 private val SelectionFill = Color(0xFFE5D9F5)
 private val OutlineEntryHeight = 29.dp
 private val SourceLineHeight = 24.dp
+private val MermaidSyntaxPattern = Regex(
+    """(?m)(^\h*(?:%%[^\r\n]*|flowchart\b|graph\b|sequenceDiagram\b|participant\b|actor\b|note\b|subgraph\b|end\b)|-->>|->>|-->|-\.->|==>)|("[^"\r\n]*"|\|[^|\r\n]*\|)|(#[A-Za-z0-9]+)""",
+)
 private val AliasTypo = Regex("""(^\s*\w+\s+"(?:\\.|[^"])*"\s+)(aass)(\s+\w+)""")
 private val SyntaxErrorFill = Color(0xFFF8E2EA)
 private const val DiagnosticBlankLines = "\n\n\n\n"
@@ -149,7 +152,8 @@ internal fun PlantUmlToolbar(
     val relation = selected as? DiagramEditorOutline.Relation
     val note = selected as? DiagramEditorOutline.Note
     val links = outline != null && (relation != null || outline.elements.size > 1)
-    val notes = outline != null && (element != null || note != null)
+    val notes = outline?.supportsNotes == true && (element != null || note != null)
+    val color = outline?.supportsColor == true && (element != null || relation != null)
     var more by remember { mutableStateOf(false) }
     Column {
         Row(Modifier.fillMaxWidth().height(55.dp).padding(horizontal = 16.dp),
@@ -171,7 +175,7 @@ internal fun PlantUmlToolbar(
                 }
                 PlantUmlTool("Порядок", asset = PlantUmlIcon.Order, enabled = element != null && outline?.supportsReorder == true,
                     showText = true) { onOpenForm(PlantUmlEditForm.Order) }
-                PlantUmlTool("Цвет", asset = PlantUmlIcon.Color, enabled = selected is DiagramEditorOutline.Element || relation != null,
+                PlantUmlTool("Цвет", asset = PlantUmlIcon.Color, enabled = color,
                     showText = true) { onOpenForm(PlantUmlEditForm.Color) }
                 PlantUmlTool("Удалить", asset = PlantUmlIcon.Delete, enabled = selected != null, showText = true) {
                     onOpenForm(PlantUmlEditForm.Remove)
@@ -193,7 +197,7 @@ internal fun PlantUmlToolbar(
                     ),
                     HbMenuAction("Переименовать", { onOpenForm(PlantUmlEditForm.Rename) }, enabled = element != null),
                     HbMenuAction("Порядок", { onOpenForm(PlantUmlEditForm.Order) }, enabled = element != null && outline?.supportsReorder == true),
-                    HbMenuAction("Цвет", { onOpenForm(PlantUmlEditForm.Color) }, enabled = element != null || relation != null),
+                    HbMenuAction("Цвет", { onOpenForm(PlantUmlEditForm.Color) }, enabled = color),
                     HbMenuAction("Удалить", { onOpenForm(PlantUmlEditForm.Remove) }, enabled = selected != null),
                 ).take(if (sourceMode) 1 else 5) + listOfNotNull(reveal?.menuItem),
                 alignEnd = true, presentation = HbMenuPresentation.AuroraFileActions) { modifier ->
@@ -208,7 +212,7 @@ internal fun PlantUmlToolbar(
 @Composable
 internal fun PlantUmlStructure(
     outline: DiagramEditorOutline?, selectedLine: Int?, onSelect: (DiagramEditorOutline.Item) -> Unit,
-    onHide: () -> Unit, modifier: Modifier,
+    onHide: () -> Unit, modifier: Modifier, selectedItem: DiagramEditorOutline.Item? = null,
 ) {
     var elementsOpen by rememberSaveable { mutableStateOf(true) }
     var relationsOpen by rememberSaveable { mutableStateOf(true) }
@@ -218,6 +222,7 @@ internal fun PlantUmlStructure(
             Spacer(Modifier.weight(1f))
             PlantUmlPanelButton("Скрыть структуру", left = true, active = true, onClick = onHide)
         }
+        fun isSelected(item: DiagramEditorOutline.Item) = selectedItem?.let { it == item } ?: (item.line == selectedLine)
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(8.dp)) {
             val elements = outline?.elements.orEmpty()
             val relations = outline?.relations.orEmpty()
@@ -229,14 +234,14 @@ internal fun PlantUmlStructure(
                     if (parents.any { it in collapsed }) continue
                     val children = notes.filter { it.anchor == element.alias }
                     val expandable = children.isNotEmpty() || elements.any { it.parent == element.line }
-                    PlantUmlEntry(element.label, element.alias, element.line == selectedLine, 20 + parents.size * 16,
+                    PlantUmlEntry(element.label, element.alias, isSelected(element), 20 + parents.size * 16,
                         PlantUmlIcon.Layers, { onSelect(element) },
                         onExpand = if (expandable) {
                             { collapsed = if (element.line in collapsed) collapsed - element.line else collapsed + element.line }
                         } else null, expanded = element.line !in collapsed)
                     if (element.line !in collapsed) {
                         for (note in children) {
-                            PlantUmlEntry(note.label, "", note.line == selectedLine, 42 + parents.size * 16, PlantUmlIcon.Bookmark,
+                            PlantUmlEntry(note.label, "", isSelected(note), 42 + parents.size * 16, PlantUmlIcon.Bookmark,
                                 { onSelect(note) })
                         }
                     }
@@ -246,11 +251,11 @@ internal fun PlantUmlStructure(
             if (relationsOpen) {
                 for (relation in relations) {
                     val direction = relation.from + " " + (if ("<" in relation.arrow && ">" !in relation.arrow) "←" else "→") + " " + relation.to
-                    PlantUmlEntry(relation.label.ifBlank { direction }, direction.takeIf { relation.label.isNotBlank() }.orEmpty(), relation.line == selectedLine, 22,
+                    PlantUmlEntry(relation.label.ifBlank { direction }, direction.takeIf { relation.label.isNotBlank() }.orEmpty(), isSelected(relation), 22,
                         PlantUmlIcon.Link, { onSelect(relation) })
                 }
             }
-            val selected = (elements + relations + notes).firstOrNull { it.line == selectedLine }
+            val selected = (elements + relations + notes).firstOrNull(::isSelected)
             val color = when (selected) {
                 is DiagramEditorOutline.Element -> selected.color
                 is DiagramEditorOutline.Relation -> selected.color
@@ -312,7 +317,7 @@ private fun PlantUmlEntry(
 @Composable
 internal fun PlantUmlSource(
     input: TextFieldValue, selectedLine: Int?, diagnostic: String?, diagnosticLine: Int?,
-    onEdit: (TextFieldValue) -> Unit, onHide: () -> Unit, modifier: Modifier, revealLine: Int? = null,
+    onEdit: (TextFieldValue) -> Unit, onHide: () -> Unit, modifier: Modifier, revealLine: Int? = null, revealRequest: Int = 0, mermaid: Boolean = false,
 ) {
     val clipboard = LocalClipboardManager.current
     val density = LocalDensity.current
@@ -330,14 +335,14 @@ internal fun PlantUmlSource(
     val column = cursor - lineStarts[line] + 1
     val errorLine = diagnosticLine?.takeIf { diagnostic != null && it in lineStarts.indices }
     val errorLineEnd = errorLine?.let { lineStarts.getOrNull(it + 1)?.minus(1) ?: text.length }
-    val spelling = if (errorLine != null && errorLineEnd != null) {
+    val spelling = if (!mermaid && errorLine != null && errorLineEnd != null) {
         AliasTypo.find(text.substring(lineStarts[errorLine], errorLineEnd))?.groups?.get(2)?.range?.let {
             (it.first + lineStarts[errorLine])..(it.last + lineStarts[errorLine])
         }
     } else null
     val selected = selectedLine ?: line
-    val transformation = remember(selected, errorLine, errorLineEnd) {
-        VisualTransformation { raw -> stylePlantUml(raw, selected, errorLine, errorLineEnd) }
+    val transformation = remember(selected, errorLine, errorLineEnd, mermaid) {
+        VisualTransformation { raw -> styleDiagramSource(raw, selected, errorLine, errorLineEnd, mermaid) }
     }
     var layout by remember(text, wrap, diagnosticLine) { mutableStateOf<TextLayoutResult?>(null) }
     fun offsetOf(sourceOffset: Int): Int = if (errorLineEnd != null && sourceOffset > errorLineEnd) {
@@ -349,7 +354,7 @@ internal fun PlantUmlSource(
 
     val sourceScroll = rememberScrollState()
     val revealPosition = revealLine?.let { lineStarts.getOrNull(it) }?.let(::lineTop)
-    LaunchedEffect(revealLine, revealPosition, sourceScroll.maxValue) {
+    LaunchedEffect(revealLine, revealPosition, sourceScroll.maxValue, revealRequest) {
         if (revealPosition != null) sourceScroll.scrollTo(with(density) {
             (revealPosition - SourceLineHeight * 5).roundToPx().coerceAtLeast(0)
         })
@@ -389,7 +394,7 @@ internal fun PlantUmlSource(
                     val scroller = if (wrap) Modifier else Modifier.horizontalScroll(horizontal)
                     Column(Modifier.fillMaxWidth().then(scroller)) {
                         BasicTextField(input, onEdit, Modifier.widthIn(min = sourceWidth).padding(horizontal = 8.dp)
-                            .semantics { contentDescription = "Исходник PlantUML" }.heightIn(min = SourceLineHeight),
+                            .semantics { contentDescription = if (mermaid) "Исходник Mermaid" else "Исходник PlantUML" }.heightIn(min = SourceLineHeight),
                             onTextLayout = { layout = it }, textStyle = codeStyle, cursorBrush = SolidColor(Colors.DesktopInk),
                             visualTransformation = transformation,
                         )
@@ -427,10 +432,12 @@ internal fun PlantUmlSource(
     }
 }
 
-private fun stylePlantUml(raw: AnnotatedString, selected: Int, errorLine: Int?, lineEnd: Int?): TransformedText {
+private fun styleDiagramSource(
+    raw: AnnotatedString, selected: Int, errorLine: Int?, lineEnd: Int?, mermaid: Boolean,
+): TransformedText {
     val styled = buildAnnotatedString {
         append(raw)
-        for (match in SyntaxPattern.findAll(raw.text)) {
+        for (match in (if (mermaid) MermaidSyntaxPattern else SyntaxPattern).findAll(raw.text)) {
             val color = when {
                 match.groups[1] != null -> Colors.DesktopPrimaryAction
                 match.groups[2] != null -> Color(0xFF27623B)

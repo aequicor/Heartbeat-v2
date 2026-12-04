@@ -59,12 +59,15 @@ internal fun AuroraAgentSettingsMenu(
     val surface = if (touch) Modifier.auroraHeaderSurface(radius)
     else Modifier.auroraFloatingHeaderSurface(Colors.FloatingHeaderSurface)
     Box {
-        AuroraHeaderButton(
-            "Настройки агента", { expanded = !expanded }, surface, height = height, radius = radius,
-            contentPadding = PaddingValues(horizontal = Layout.ContentInset),
-        ) {
-            AuroraHeaderText("Настройки агента")
-            HbIcon(HbIconGlyph.ChevronDown, tint = Colors.Muted, size = Layout.SmallGlyph)
+        val label = "Настройки агента"
+        AuroraOverflowTooltip(label, enabled = !touch && !expanded) { onTextLayout ->
+            AuroraHeaderButton(
+                label, { expanded = !expanded }, surface, height = height, radius = radius,
+                contentPadding = PaddingValues(horizontal = Layout.ContentInset),
+            ) {
+                AuroraHeaderText(label, onTextLayout = onTextLayout)
+                HbIcon(HbIconGlyph.ChevronDown, tint = Colors.Muted, size = Layout.SmallGlyph)
+            }
         }
         if (expanded) {
             Popup(

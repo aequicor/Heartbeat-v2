@@ -17,6 +17,7 @@ import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudio
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.Chat
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.SessionBootstrapState
+import io.github.aequicor.heartbeat.features.aistudio.ui.BindHtmlWidgetDisplay
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.Res
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.new_session
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.ungrouped_sessions
@@ -38,6 +39,7 @@ internal fun AuroraBootstrapWorkspace(
     var chat by remember(bootstrap.id) { mutableStateOf(Chat(bootstrap.id, title, "")) }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val corridor = preferredWidth.coerceAtMost(maxWidth)
+        BindHtmlWidgetDisplay(maxWidth, corridor, touch, onAction)
         val gutter = (maxWidth - corridor) / 2f
         val edgeInset = (AuroraLayout.ContentInset - gutter).coerceAtLeast(Dp.Hairline)
         AuroraHeader(

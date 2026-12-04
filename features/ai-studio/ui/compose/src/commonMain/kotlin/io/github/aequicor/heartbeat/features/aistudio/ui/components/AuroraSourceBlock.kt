@@ -134,13 +134,13 @@ private class BlockView(source: Boolean = false, wrapped: Boolean = false, full:
     }
 }
 
-private class BlockSource(val code: ReplyBlock.Code?, val diagram: ReplyBlock.Diagram?) {
+private class BlockSource(val code: ReplyBlock.Code?, val diagram: ReplyBlock.Diagram?, codeHeading: String?) {
     val text = code?.source ?: requireNotNull(diagram).source
     val hasContent = if (diagram == null) text.isNotEmpty() else text.isNotBlank()
     val format = when (diagram?.kind) {
         ReplyDiagramKind.Mermaid -> "Mermaid"
         ReplyDiagramKind.PlantUml -> "PlantUML"
-        null -> code?.language ?: "Код"
+        null -> codeHeading ?: code?.language ?: "Код"
     }
 }
 
@@ -252,9 +252,10 @@ internal fun AuroraSourceBlock(
     modifier: Modifier = Modifier,
     expandButtonModifier: Modifier = Modifier,
     toolbarActions: @Composable () -> Unit = {},
+    codeHeading: String? = null,
     onExpand: (() -> Unit)? = null,
 ) {
-    val source = BlockSource(block as? ReplyBlock.Code, block as? ReplyBlock.Diagram)
+    val source = BlockSource(block as? ReplyBlock.Code, block as? ReplyBlock.Diagram, codeHeading)
     val view = rememberSaveable(saver = BlockView.Saver) { BlockView() }
     val cache = LocalDiagramPreviews.current ?: remember { AuroraDiagramPreviews() }
     val preview = diagramPreview(source, view, previewOnly, cache)
@@ -449,6 +450,7 @@ private fun DiagramControls(view: BlockView, touch: Boolean) {
 @Composable
 private fun SourceControls(source: BlockSource, view: BlockView, preview: Preview, touch: Boolean) {
     val clipboard = LocalClipboardManager.current
+    val richClipboard = rememberRichClipboard()
     val enabled = source.hasContent
     if (view.copied > 0) LaunchedEffect(view.copied) {
         delay(HbMotions.Default.copyFeedbackMs.toLong())
@@ -462,7 +464,15 @@ private fun SourceControls(source: BlockSource, view: BlockView, preview: Previe
         AuroraSourceAction.Wrap, touch, { view.wrap = !view.wrap }, enabled = enabled, selected = view.wrap,
     )
     SourceAction(if (view.copied > 0) AuroraSourceAction.Copied else AuroraSourceAction.Copy, touch, onClick = {
-        if (runCatching { clipboard.setText(AnnotatedString(source.text)) }.isSuccess) view.copied++
+        val copied = if (source.code != null) {
+            val text = source.text.replace("\r\n", "\n").removeSuffix("\n")
+            val markdown = if ('\n' in text || text.isBlank()) text.asFencedMarkdownCode(source.code.language)
+            else text.asInlineMarkdownCode()
+            richClipboard.copy(source.text, markdown, markdownToClipboardHtml(markdown))
+        } else {
+            runCatching { clipboard.setText(AnnotatedString(source.text)) }.isSuccess
+        }
+        if (copied) view.copied++
     }, enabled = enabled)
     if (preview.failed) SourceAction(AuroraSourceAction.Retry, touch, { view.retry++ })
 }

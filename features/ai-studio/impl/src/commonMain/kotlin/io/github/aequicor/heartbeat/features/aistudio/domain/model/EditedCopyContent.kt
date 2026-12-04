@@ -6,5 +6,7 @@ internal sealed interface EditedCopyContent {
 
     class PlantUml(override val bytes: ByteArray) : EditedCopyContent
 
+    class Mermaid(override val bytes: ByteArray) : EditedCopyContent
+
     class Png(override val bytes: ByteArray) : EditedCopyContent
 }

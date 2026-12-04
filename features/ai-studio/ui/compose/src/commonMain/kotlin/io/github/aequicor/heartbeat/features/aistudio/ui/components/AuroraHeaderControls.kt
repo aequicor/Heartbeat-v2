@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -37,6 +38,7 @@ import io.github.aequicor.heartbeat.designsystem.components.HbFocusIndication
 import io.github.aequicor.heartbeat.designsystem.components.HbMenu
 import io.github.aequicor.heartbeat.designsystem.components.HbMenuEntry
 import io.github.aequicor.heartbeat.designsystem.components.HbMenuPresentation
+import io.github.aequicor.heartbeat.designsystem.components.HbTooltip
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as AuroraColors
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as AuroraLayout
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
@@ -108,7 +110,8 @@ internal fun AuroraHeaderMenu(
     modifier: Modifier = Modifier,
     alignEnd: Boolean = false,
     touch: Boolean = false,
-    trigger: @Composable (Modifier, () -> Unit) -> Unit,
+    tooltipLabel: String? = null,
+    trigger: @Composable (Modifier, () -> Unit, ((TextLayoutResult) -> Unit)?) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
     HbMenu(
@@ -119,7 +122,32 @@ internal fun AuroraHeaderMenu(
         presentation = if (touch) HbMenuPresentation.AuroraTouchMessage else HbMenuPresentation.AuroraMessage,
         alignEnd = alignEnd,
         popupBackground = auroraBlurredMenuBackground(),
-    ) { triggerModifier -> trigger(triggerModifier) { expanded = true } }
+    ) { triggerModifier ->
+        val open = { expanded = true }
+        if (touch || tooltipLabel == null) {
+            trigger(triggerModifier, open, null)
+        } else {
+            AuroraOverflowTooltip(tooltipLabel, enabled = !expanded) { onTextLayout ->
+                trigger(triggerModifier, open, onTextLayout)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun AuroraOverflowTooltip(
+    text: String,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    clippedByViewport: Boolean = false,
+    content: @Composable ((TextLayoutResult) -> Unit) -> Unit,
+) {
+    var ellipsized by remember(text) { mutableStateOf(false) }
+    HbTooltip(text, modifier, enabled = enabled && (ellipsized || clippedByViewport)) {
+        content { layout ->
+            ellipsized = layout.hasVisualOverflow || (layout.lineCount > 0 && layout.isLineEllipsized(0))
+        }
+    }
 }
 
 @Composable
@@ -129,10 +157,11 @@ internal fun AuroraHeaderText(
     color: Color = AuroraColors.Ink,
     style: TextStyle = HbTypography.Label,
     maxLines: Int = 1,
+    onTextLayout: ((TextLayoutResult) -> Unit)? = null,
 ) {
     BasicText(
         text, modifier,
         style.copy(color = color),
-        maxLines = maxLines, overflow = TextOverflow.Ellipsis,
+        maxLines = maxLines, overflow = TextOverflow.Ellipsis, onTextLayout = onTextLayout,
     )
 }

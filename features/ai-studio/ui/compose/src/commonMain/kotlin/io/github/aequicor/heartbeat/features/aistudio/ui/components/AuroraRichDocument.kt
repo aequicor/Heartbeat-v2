@@ -62,7 +62,8 @@ internal fun AuroraRichDocument(
         val body = archiveReveal?.let { reveal -> Modifier.onPlaced { reveal.markPlaced() } } ?: Modifier
         ProvideRichSelectionClipboard(selection) {
             SelectionContainer(state = selection, modifier = modifier) {
-                AuroraTimestampParagraph(remember(plain) { AnnotatedString(plain) }, body, auroraMessageStyle(), onTextLayout)
+                val rendered = remember(plain) { AnnotatedString(plain.withoutTrailingBlankLines()) }
+                AuroraTimestampParagraph(rendered, body, auroraMessageStyle(), onTextLayout)
             }
         }
         return
@@ -194,7 +195,7 @@ private fun AuroraRichBlock(
             Spacer(Modifier.fillMaxWidth().height(AuroraLayout.Stroke).background(AuroraColors.MessageDivider))
         }
         is ReplyBlock.Code, is ReplyBlock.Diagram -> AuroraReplyArrivalBlock {
-            AuroraSourceBlock(block, touch, streaming, prepared.code)
+            AuroraSourceBlock(block, touch, streaming, prepared.code, codeHeading = prepared.codeHeading)
         }
     }
 }

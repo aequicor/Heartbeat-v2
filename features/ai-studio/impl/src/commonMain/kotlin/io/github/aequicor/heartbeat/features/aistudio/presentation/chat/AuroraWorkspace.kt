@@ -59,8 +59,8 @@ internal data class AuroraChat(
     @Transient val messageBody: ChatMessageBody? = null,
     @Transient val messageEditDraft: MessageEditDraft? = null,
     @Transient val messageEditConflict: Boolean = false,
-    @Transient val draftSelectionStart: Int = 0,
-    @Transient val draftSelectionEnd: Int = 0,
+    val draftSelectionStart: Int = 0,
+    val draftSelectionEnd: Int = 0,
 ) {
 
     fun editDraft(

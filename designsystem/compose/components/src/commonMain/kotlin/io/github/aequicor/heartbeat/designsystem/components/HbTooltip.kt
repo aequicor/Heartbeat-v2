@@ -5,7 +5,6 @@ package io.github.aequicor.heartbeat.designsystem.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.BasicText
@@ -18,6 +17,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -79,11 +79,16 @@ fun HbTooltip(
 
     SideEffect(available) {
         if (!available) {
-            triggerHovered.value = false
             tooltipHovered.value = false
-            focused = false
             visible = false
             dismissed = false
+        }
+    }
+
+    SideEffect(windowFocused) {
+        if (!windowFocused) {
+            triggerHovered.value = false
+            focused = false
         }
     }
 
@@ -170,7 +175,6 @@ private fun Modifier.tooltipKeys(visible: Boolean, onDismiss: () -> Unit): Modif
 
 @Composable
 private fun TooltipPopup(text: String, hover: TooltipHover) {
-    val colors = HbTheme.colors
     val gap = with(LocalDensity.current) { TooltipGap.roundToPx() }
 
     Popup(
@@ -178,25 +182,28 @@ private fun TooltipPopup(text: String, hover: TooltipHover) {
         onDismissRequest = {},
         properties = PopupProperties(focusable = false),
     ) {
-        BoxWithConstraints {
-            val width = minOf(TOOLTIP_MAX_WIDTH, maxWidth)
-            Box(
-                modifier = Modifier
-                    .widthIn(max = width)
-                    .then(hover)
-                    .clip(HbShapes.Small)
-                    .background(colors.surface.raised)
-                    .border(TOOLTIP_BORDER, colors.border.subtle, HbShapes.Small)
-                    .padding(horizontal = HbSpacing.S, vertical = HbSpacing.Xs),
-            ) {
-                BasicText(
-                    text = text,
-                    style = HbTypography.Caption,
-                    color = { colors.text.primary },
-                )
-            }
+        Box(Modifier.widthIn(max = TOOLTIP_MAX_WIDTH).then(hover)) {
+            LocalHbTooltipLabel.current(text)
         }
     }
+}
+
+/** The surrounding surface can style its hints while HbTooltip owns positioning and interaction. */
+@Suppress("CompositionLocalAllowlist")
+val LocalHbTooltipLabel = staticCompositionLocalOf<@Composable (String) -> Unit> { { DefaultTooltipLabel(it) } }
+
+@Composable
+private fun DefaultTooltipLabel(text: String) {
+    val colors = HbTheme.colors
+    val shape = HbShapes.Small
+    BasicText(
+        text = text,
+        modifier = Modifier.clip(shape).background(colors.surface.raised)
+            .border(TOOLTIP_BORDER, colors.border.subtle, shape)
+            .padding(horizontal = HbSpacing.S, vertical = HbSpacing.Xs),
+        style = HbTypography.Caption,
+        color = { colors.text.primary },
+    )
 }
 
 private val TOOLTIP_MAX_WIDTH = 280.dp

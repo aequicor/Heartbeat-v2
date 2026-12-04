@@ -47,24 +47,30 @@ import org.jetbrains.compose.resources.painterResource
 internal fun AuroraDraftAttachments(
     files: List<File>, touch: Boolean, onEdit: (File) -> Unit, onAction: (AiStudioAction) -> Unit,
     editableCatalog: Boolean = false,
+    enabled: Boolean = true,
 ) {
     if (touch) {
         Column(verticalArrangement = Arrangement.spacedBy(Layout.SmallGap)) {
-            files.forEach { file -> key(file.id) { DraftAttachment(file, touch, { onEdit(file) }, onAction, editableCatalog) } }
+            files.forEach { file ->
+                key(file.id) { DraftAttachment(file, touch, { onEdit(file) }, onAction, editableCatalog, enabled) }
+            }
         }
     } else {
         Row(
             Modifier.padding(horizontal = Layout.FrameStroke + Layout.Stroke).horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(Layout.Space),
         ) {
-            files.forEach { file -> key(file.id) { DraftAttachment(file, touch, { onEdit(file) }, onAction, editableCatalog) } }
+            files.forEach { file ->
+                key(file.id) { DraftAttachment(file, touch, { onEdit(file) }, onAction, editableCatalog, enabled) }
+            }
         }
     }
 }
 
 @Composable
 private fun DraftAttachment(
-    file: File, touch: Boolean, onEdit: () -> Unit, onAction: (AiStudioAction) -> Unit, editableCatalog: Boolean,
+    file: File, touch: Boolean, onEdit: () -> Unit, onAction: (AiStudioAction) -> Unit,
+    editableCatalog: Boolean, enabled: Boolean,
 ) {
     val image = file.image
     val invalid = file.hasInvalidImageExtension()
@@ -80,14 +86,14 @@ private fun DraftAttachment(
     val tile = if (invalid) Colors.FileIssueTile else Colors.FilePaneTile
     val nameColor = if (invalid) Colors.FileIssueInk else Colors.DesktopInk
     val detailColor = if (invalid) Colors.FileIssueInk else Colors.Muted
+    val edit = if (file.isCatalogSelection && !editableCatalog) Modifier else {
+        val cursor = if (enabled) Modifier.pointerHoverIcon(PointerIcon.Hand) else Modifier
+        cursor.semantics { contentDescription = "Редактировать ${file.name}" }
+            .clickable(enabled = enabled, role = Role.Button, onClick = onEdit)
+    }
     Box(width.heightIn(min = Layout.DraftAttachmentHeight).background(surface, shape)) {
         Row(
-            Modifier.fillMaxWidth().heightIn(min = Layout.DraftAttachmentHeight).clip(shape)
-                .then(
-                    if (file.isCatalogSelection && !editableCatalog) Modifier else Modifier.pointerHoverIcon(PointerIcon.Hand)
-                        .semantics { contentDescription = "Редактировать ${file.name}" }
-                        .clickable(role = Role.Button, onClick = onEdit),
-                ).padding(
+            Modifier.fillMaxWidth().heightIn(min = Layout.DraftAttachmentHeight).clip(shape).then(edit).padding(
                 start = if (image != null) Layout.ControlGap else Layout.DraftAttachmentFileInset,
                 end = if (touch) target else Layout.DraftAttachmentRemoveSpace,
             ),
@@ -117,7 +123,7 @@ private fun DraftAttachment(
             { onAction(AiStudioAction.Detach(file.id)) },
             Modifier.align(Alignment.TopEnd).size(target),
             label = "Убрать ${file.name}", touch = touch, background = Color.Transparent,
-            round = false, horizontalPadding = Dp.Hairline,
+            enabled = enabled, round = false, horizontalPadding = Dp.Hairline,
             hoverBackground = Colors.PromptReferenceSelected,
         ) {
             Box(Modifier.fillMaxSize().padding(top = Layout.DraftAttachmentRemoveTop, end = Layout.ControlGap),

@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.zIndex
+import io.github.aequicor.heartbeat.designsystem.components.LocalHbTooltipLabel
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as AuroraColors
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as AuroraLayout
 import io.github.aequicor.heartbeat.designsystem.theme.HbWindowCaption
@@ -57,6 +58,7 @@ import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudio
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.Anchor
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.Draft
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.LiveText
+import io.github.aequicor.heartbeat.features.aistudio.ui.BindHtmlWidgetDisplay
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.Res
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.new_session
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.projects_sessions
@@ -84,6 +86,7 @@ internal fun AuroraWorkspace(
     val onReadingResizePointerHeldChange = remember { { held: Boolean -> readingResizePointerHeld = held } }
     // The chat key recreates the header, so the requested focus target lives in the workspace.
     var subagentFocusTarget by remember { mutableStateOf<String?>(null) }
+    var focusedBootstrapChatId by rememberSaveable { mutableStateOf<String?>(null) }
     val clearance = auroraCaptionClearance(captionOverlap)
     val frame = if (touch) {
         Modifier.auroraWindowFrame(clearance, caption.height, caption.leftInset > Dp.Hairline)
@@ -113,10 +116,12 @@ internal fun AuroraWorkspace(
         shadow.clip(shape).auroraHeldResizeCursor(readingResizePointerHeld)
     }
     val floatingBackdrop = if (touch) null else rememberAuroraFloatingBackdrop()
+    val tooltipLabel = if (touch) LocalHbTooltipLabel.current else AuroraFloatingTooltipLabel
     val surface = modifier.then(frame)
     Box(if (touch) surface.auroraBackdrop(backdrop) else surface) {
         CompositionLocalProvider(
             LocalAuroraFloatingBackdrop provides floatingBackdrop,
+            LocalHbTooltipLabel provides tooltipLabel,
             LocalAuroraReadingResizePointerHeldChange provides onReadingResizePointerHeldChange,
         ) {
             if (floatingBackdrop != null) {
@@ -146,6 +151,9 @@ internal fun AuroraWorkspace(
                     }
                     AuroraChatViewport(
                         state, draft, liveText, touch, chatAction, showNavigation, Dp(preferredWidth),
+                        focusInitialComposer = !touch && state.composerFocusAfterBootstrap == chatId &&
+                            chatId != focusedBootstrapChatId && chatId !in state.submittingDrafts && state.request == null,
+                        onInitialComposerFocusRequested = { focusedBootstrapChatId = chatId },
                         onWidthChange = { preferredWidth = it.value },
                         startPaneSplitterOverlap = startPaneSplitterOverlap,
                         captionClearance = clearance,
@@ -189,6 +197,8 @@ private fun AuroraChatViewport(
     onAction: (AiStudioAction) -> Unit,
     showNavigation: Boolean,
     preferredWidth: Dp,
+    focusInitialComposer: Boolean,
+    onInitialComposerFocusRequested: () -> Unit,
     onWidthChange: (Dp) -> Unit,
     startPaneSplitterOverlap: Dp,
     onHeaderAction: (AiStudioAction) -> Unit,
@@ -213,6 +223,12 @@ private fun AuroraChatViewport(
 
     val latestAction = rememberUpdatedState(onAction)
     val referenceInteraction = remember(chatId) { AuroraReferenceInteraction(chatId) { latestAction.value(it) } }
+    LaunchedEffect(focusInitialComposer) {
+        if (focusInitialComposer) {
+            referenceInteraction.requestFocus(AuroraReferenceInteraction.Cursor(0, draft.value.selectionEnd))
+            onInitialComposerFocusRequested()
+        }
+    }
     CompositionLocalProvider(LocalAuroraReferenceInteraction provides referenceInteraction) {
         BoxWithConstraints(Modifier.fillMaxSize().onPreviewKeyEvent {
             if (it.type == KeyEventType.KeyDown && it.key == Key.Escape && referenceInteraction.hasAnySelection()) {
@@ -221,6 +237,7 @@ private fun AuroraChatViewport(
             } else false
         }) {
             val corridor = preferredWidth.coerceAtMost(maxWidth)
+            BindHtmlWidgetDisplay(maxWidth, corridor, touch, onAction)
             val gutter = (maxWidth - corridor) / 2f
             val headerInset = (AuroraLayout.ContentInset - gutter).coerceAtLeast(Dp.Hairline)
             val viewportWidth = maxWidth

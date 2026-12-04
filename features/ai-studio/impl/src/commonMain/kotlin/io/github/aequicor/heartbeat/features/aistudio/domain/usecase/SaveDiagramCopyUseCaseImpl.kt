@@ -21,6 +21,7 @@ internal class SaveDiagramCopyUseCaseImpl(private val copies: EditedImageCopyDat
         require(label.isNotEmpty() && label.none { it.isISOControl() || it == '/' || it == '\\' })
         val suffix = when (content) {
             is EditedCopyContent.PlantUml -> ".puml"
+            is EditedCopyContent.Mermaid -> ".mmd"
             is EditedCopyContent.Png -> ".png"
         }
         val fileName = if (label.endsWith(suffix, ignoreCase = true)) label else label + suffix

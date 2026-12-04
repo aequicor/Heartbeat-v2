@@ -8,7 +8,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.key
-import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ReplyDiagramKind
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.diagramKind
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.File
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.imageeditor.ImageEditResult
@@ -23,11 +22,11 @@ internal actual fun AuroraAttachmentPreviewWindow(
     onDiagramAction: ((AiStudioAction.SaveViewedDiagram) -> Unit)?,
     onClose: () -> Unit,
 ) {
-    if (file.diagramKind == ReplyDiagramKind.PlantUml && onDiagramAction != null) {
+    if (file.diagramKind != null && onDiagramAction != null) {
         val source = remember(file) { file.previewText() }
         if (source != null) {
             key(file.openId) {
-                AuroraPlantUmlEditor(file, source, sessionId, previews, onDiagramAction, onClose)
+                AuroraDiagramEditor(file, source, sessionId, previews, onDiagramAction, onClose)
             }
             return
         }

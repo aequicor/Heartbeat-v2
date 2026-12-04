@@ -158,7 +158,7 @@ internal class DefaultAiStudioStore(
     private lateinit var workspace: AuroraWorkspace
     private val selected get() = chat(workspace.selectedId)
     private val workspaceFiles = WorkspaceFiles()
-    private var htmlWidgetTheme = HtmlWidgetTheme.Light
+    private val htmlWidgetTheme = MutableStateFlow<HtmlWidgetTheme?>(null)
     private val stagedHtmlMarkup = mutableMapOf<String, StagedHtmlMarkup>()
     private val htmlPreviewJobs = mutableMapOf<String, Job>()
     private val agentSettingsRefresh = MutableStateFlow(0L)
@@ -406,7 +406,13 @@ internal class DefaultAiStudioStore(
             }
             AiStudioAction.Send -> screen.value.chat?.id?.let(::submitChatDraft)
             is AiStudioAction.SearchPromptReferences -> promptReferenceSearch?.request(action)
+            is AiStudioAction.UpdateHtmlWidgetTheme ->
+                htmlWidgetTheme.value = HtmlWidgetTheme(action.tokens.toMap(), action.widthCssPx)
             is AiStudioAction.SendChatDraft -> submitChatDraft(action.chatId)
+            is AiStudioAction.UpdateDraftAttachment -> {
+                // An edit accepted before Send keeps its position in the command queue.
+                if (action.draftId !in state.submittingDrafts) enqueue { updateDraftAttachment(action) }
+            }
             AiStudioAction.CancelTurn -> screen.value.chat?.id?.let(::requestTurnCancellation)
             is AiStudioAction.CancelChatTurn -> requestTurnCancellation(action.chatId)
             is AiStudioAction.AnswerPermission -> (action.chatId ?: screen.value.chat?.id)?.let { id ->
@@ -436,7 +442,8 @@ internal class DefaultAiStudioStore(
                 action.completion.complete(saved)
             }
             is AiStudioAction.EditDraft, is AiStudioAction.SelectDraftText, AiStudioAction.Send, is AiStudioAction.SendChatDraft,
-            is AiStudioAction.SearchPromptReferences,
+            is AiStudioAction.UpdateDraftAttachment,
+            is AiStudioAction.SearchPromptReferences, is AiStudioAction.UpdateHtmlWidgetTheme,
             AiStudioAction.CancelTurn, is AiStudioAction.CancelChatTurn, is AiStudioAction.AnswerPermission,
             -> Unit
             is AiStudioAction.MessageReference -> handleMessageReference(action)
@@ -511,7 +518,6 @@ internal class DefaultAiStudioStore(
             is AiStudioAction.ConfirmAttachment -> confirmAttachment(action)
             is AiStudioAction.CancelAttachment ->
                 consumePendingAttachment(action.draftId, action.fileId)?.let(::discardAttachmentCopy)
-            is AiStudioAction.UpdateDraftAttachment -> updateDraftAttachment(action)
             is AiStudioAction.SaveHtmlMarkup -> saveHtmlMarkup(action)
             is AiStudioAction.SaveViewedImageCopy -> saveViewedImageCopy(action)
             is AiStudioAction.SaveViewedDiagram -> saveViewedDiagram(action)
@@ -567,7 +573,6 @@ internal class DefaultAiStudioStore(
                 workspaceFiles.removeUnavailable(screen, it, action.sessionId, action.id)
             }
             is AiStudioAction.OpenResult -> openViewer(findMessage(action.id).let { (it as? Reply)?.result })
-            is AiStudioAction.UpdateHtmlWidgetTheme -> htmlWidgetTheme = HtmlWidgetTheme(action.tokens.toMap())
             is AiStudioAction.OpenArtifact ->
                 findArtifact(action.replyId, action.fileId)?.let { openViewer(it, action.htmlPreviewSize) }
             is AiStudioAction.CopyFile -> if (screen.value.fileToCopy == null) {
@@ -700,7 +705,7 @@ internal class DefaultAiStudioStore(
         workspaceFiles.refreshCatalog(screen, persistence)
     }
 
-    private suspend fun showChat(target: AuroraChat) {
+    private suspend fun showChat(target: AuroraChat, fromBootstrap: Boolean = false) {
         val id = target.summary.id
         val savedEdit = target.messageEditDraft
         val source = if (savedEdit != null && persistence != null) {
@@ -769,6 +774,7 @@ internal class DefaultAiStudioStore(
                 subagents = workspace.subagents(id),
                 protocolSubagents = if (differentChat) emptyMap() else it.protocolSubagents,
                 openProtocolSubagentId = null,
+                composerFocusAfterBootstrap = id.takeIf { fromBootstrap },
             )
             withProjectsSessions(next)
         }
@@ -859,7 +865,7 @@ internal class DefaultAiStudioStore(
             } else bootstrap
             withProjectsSessions(next.copy(
                 loading = false, sessionBootstrap = updatedBootstrap, filesVisible = false, attachmentViewer = null, referenceJump = null,
-                openProtocolSubagentId = null,
+                openProtocolSubagentId = null, composerFocusAfterBootstrap = null,
             ))
         }
     }
@@ -926,7 +932,7 @@ internal class DefaultAiStudioStore(
             screen.update { it.copy(submittingDrafts = it.submittingDrafts + id) }
         }
         // Show the created chat and its prompt before attachment copies and the navigation round-trip.
-        showChat(chat(id))
+        showChat(chat(id), fromBootstrap = pending != null)
         observeBackground(id)
         observeSubagentHistory(id)
         try {
@@ -948,7 +954,7 @@ internal class DefaultAiStudioStore(
                     moved.forEach { (before, _) -> discardAttachmentCopy(before) }
                 }
             }
-            if (remote != null && placedPending != null) send(editor.value, placedPending.id)
+            if (remote != null && placedPending != null) send(editor.value, placedPending.id, fromBootstrap = true)
         } catch (cancelled: CancellationException) {
             pending?.let { rejectUncommitted(id, it.id, "Отправка отменена") }
             throw cancelled
@@ -1259,7 +1265,7 @@ internal class DefaultAiStudioStore(
         val state = screen.value
         val bootstrap = state.sessionBootstrap
         val draftId = bootstrap?.id ?: state.chat?.id
-        if (draftId != action.draftId || draftId in state.submittingDrafts || bootstrap?.operation != null) return
+        if (draftId != action.draftId || bootstrap?.operation != null) return
         if (!hasAttachmentDraft(action.draftId)) return
         val files = bootstrap?.attachments ?: state.attachments
         val file = files.firstOrNull { it.id == action.fileId } ?: return
@@ -1322,7 +1328,7 @@ internal class DefaultAiStudioStore(
         val nested = (opened as? AttachmentViewerState.Markdown)?.document?.current
         val file = opened?.previewFile?.takeIf {
             state.chat?.id == action.sessionId && it.openId == action.fileId &&
-                it.diagramKind == AiStudioScreenState.ReplyDiagramKind.PlantUml
+                it.diagramKind != null
         }
         if (file == null) {
             action.completion.complete("Исходник недоступен")
@@ -1348,7 +1354,7 @@ internal class DefaultAiStudioStore(
     ): String? {
         val save = saveDiagramSource ?: return "Запись в исходник недоступна"
         val result = withContext(defaultDispatcher) {
-            val location = file.attachmentLocation().takeIf { file.storedAttachmentId == null || file.deferredReading }
+            val location = file.attachmentLocation().takeIf { file.canWriteDiagramSource }
             save(location, DiagramSourceRevision(action.expectedText), DiagramSourceRevision(action.text))
         }
         val saved = result.getOrElse { failure ->
@@ -1375,7 +1381,10 @@ internal class DefaultAiStudioStore(
         val save = saveDiagramCopy ?: return "Сохранение копии недоступно"
         val result = withContext(defaultDispatcher) {
             val content = when (val input = action.content) {
-                is AiStudioAction.SaveViewedDiagram.Copy.Content.PlantUml -> EditedCopyContent.PlantUml(input.text.encodeToByteArray())
+                is AiStudioAction.SaveViewedDiagram.Copy.Content.PlantUml ->
+                    EditedCopyContent.PlantUml(input.text.encodeToByteArray())
+                is AiStudioAction.SaveViewedDiagram.Copy.Content.Mermaid ->
+                    EditedCopyContent.Mermaid(input.text.encodeToByteArray())
                 is AiStudioAction.SaveViewedDiagram.Copy.Content.Png -> EditedCopyContent.Png(input.bytes)
             }
             save(action.sessionId, action.name, action.description, content)
@@ -1933,10 +1942,10 @@ internal class DefaultAiStudioStore(
         }
     }
 
-    private suspend fun send(draft: Draft, messageId: String) {
+    private suspend fun send(draft: Draft, messageId: String, fromBootstrap: Boolean = false) {
         val chatId = draft.chatId ?: return
         try {
-            sendSubmission(draft, messageId, chatId)
+            sendSubmission(draft, messageId, chatId, fromBootstrap)
         } catch (cancelled: CancellationException) {
             rejectUncommitted(chatId, messageId, "Отправка отменена")
             throw cancelled
@@ -1949,7 +1958,7 @@ internal class DefaultAiStudioStore(
         }
     }
 
-    private suspend fun sendSubmission(draft: Draft, messageId: String, chatId: String) {
+    private suspend fun sendSubmission(draft: Draft, messageId: String, chatId: String, fromBootstrap: Boolean) {
         val chat = workspace.chats.firstOrNull { it.summary.id == chatId }
         if (chat == null || workspace.selectedId != chatId) {
             rejectUncommitted(chatId, messageId, "Чат закрыт до отправки")
@@ -1980,7 +1989,7 @@ internal class DefaultAiStudioStore(
         }
         val remote = remoteTurns
         if (remote != null && chat.summary.scenario != AiStudioScreenState.Scenario.Subagents) {
-            sendToEngine(remote, draft, messageId, text, chat)
+            sendToEngine(remote, draft, messageId, text, chat, fromBootstrap)
             return
         }
         val titleSource = text.ifBlank { draft.references?.nodes.orEmpty()
@@ -1996,7 +2005,7 @@ internal class DefaultAiStudioStore(
         val submitted = pending.copy(files = chat.attachments, scenario = summary.scenario, access = summary.access)
         newTurn(submitted).sendPrompt()
         dropUncommitted(chatId, messageId)
-        finishDraftSubmission(chatId)
+        finishDraftSubmission(chatId, focusComposer = fromBootstrap)
     }
 
     private suspend fun sendToEngine(
@@ -2005,6 +2014,7 @@ internal class DefaultAiStudioStore(
         messageId: String,
         text: String,
         chat: AuroraChat,
+        fromBootstrap: Boolean,
     ) {
         val id = chat.summary.id
         if (editor.value != draft) {
@@ -2024,8 +2034,9 @@ internal class DefaultAiStudioStore(
         rememberDraft(draft)
         if (referencedImages.isNotEmpty()) {
             updateChat(id) { it.editDraft(files = it.attachments + referencedImages) }
-            updateUncommitted(id, pending.copy(files = this.chat(id).attachments))
         }
+        val sendingFiles = this.chat(id).attachments
+        if (pending.files != sendingFiles) updateUncommitted(id, pending.copy(files = sendingFiles))
         if (this.chat(id).draftRevision == null) {
             updateChat(id) { it.copy(draftRevision = nextId()) }
         }
@@ -2037,7 +2048,7 @@ internal class DefaultAiStudioStore(
         }
         val submission = RemoteChatTurns.Submission.New(
             messageId, text, submitted.attachments, checkNotNull(submitted.draftRevision), draft.references?.body,
-        ) { consumeSubmittedDraft(draft, submitted) }
+        ) { consumeSubmittedDraft(draft, submitted, fromBootstrap) }
         startEngineTurn(remote, id, submission)
     }
 
@@ -2096,7 +2107,7 @@ internal class DefaultAiStudioStore(
         if (screen.value.chat?.id == id) observeSubagentHistory(id)
         if (remote.isRunning(id)) return
         remote.start(
-            id, submission, htmlWidgetTheme,
+            id, submission, htmlWidgetTheme.value,
             render = { update ->
                 if (workspace.chats.any { it.summary.id == id }) renderRemoteTurn(id, update)
             },
@@ -2111,7 +2122,7 @@ internal class DefaultAiStudioStore(
                 if (submission is RemoteChatTurns.Submission.Edited &&
                     workspace.chats.firstOrNull { it.summary.id == id }?.messageEditDraft != null
                 ) {
-                    outcome?.exceptionOrNull()?.let { error ->
+                    outcome?.exceptionOrNull()?.takeUnless { it is CancellationException }?.let { error ->
                         if (screen.value.chat?.id == id) screen.update {
                             it.copy(storageError = error.message ?: "Не удалось применить изменения")
                         }
@@ -2178,7 +2189,7 @@ internal class DefaultAiStudioStore(
         }
     }
 
-    private fun consumeSubmittedDraft(draft: Draft, submittedChat: AuroraChat) {
+    private fun consumeSubmittedDraft(draft: Draft, submittedChat: AuroraChat, fromBootstrap: Boolean) {
         val id = submittedChat.summary.id
         if (workspace.chats.none { it.summary.id == id }) return
         rememberDraft(editor.value)
@@ -2200,16 +2211,23 @@ internal class DefaultAiStudioStore(
             }
             remaining.copy(persistedThroughDomain = true)
         }
-        editor.compareAndSet(draft, Draft(id))
-        finishDraftSubmission(id)
+        editor.update { current ->
+            // Selection changes from focusing the newly created editor do not edit the submitted text.
+            val submittedSelection = current.copy(selectionStart = draft.selectionStart, selectionEnd = draft.selectionEnd)
+            if (submittedSelection == draft) Draft(id) else current
+        }
+        finishDraftSubmission(id, focusComposer = fromBootstrap)
         save()
     }
 
-    private fun finishDraftSubmission(id: String) {
+    private fun finishDraftSubmission(id: String, focusComposer: Boolean = false) {
         screen.update { state ->
             if (id !in state.submittingDrafts) state
             else state.copy(
                 submittingDrafts = state.submittingDrafts - id,
+                composerFocusAfterBootstrap = state.composerFocusAfterBootstrap.takeUnless {
+                    it == id && (!focusComposer || state.subagentConversation != null)
+                },
                 attachments = workspace.chats.firstOrNull { it.summary.id == id && state.chat?.id == id }?.let { chat ->
                     chat.activeAttachments()
                 } ?: state.attachments,

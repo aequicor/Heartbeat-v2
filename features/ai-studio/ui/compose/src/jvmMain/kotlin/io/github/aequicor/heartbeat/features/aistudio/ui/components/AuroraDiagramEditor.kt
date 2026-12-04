@@ -51,6 +51,9 @@ import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as Colors
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioAction.SaveViewedDiagram
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.File
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ReplyDiagramKind
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.canWriteDiagramSource
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.diagramKind
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.DiagramEditorOutline
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.PlantUmlNavigation
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.imageeditor.ImageEditorViewport
@@ -64,10 +67,9 @@ import kotlin.math.roundToInt
 
 private val NarrowEditorWidth = 1100.dp
 private const val HistoryLimit = 100
-private const val SourceFormat = "plantuml"
 
 @Composable
-internal fun AuroraPlantUmlEditor(
+internal fun AuroraDiagramEditor(
     file: File,
     initialSource: String,
     sessionId: String?,
@@ -75,6 +77,10 @@ internal fun AuroraPlantUmlEditor(
     onAction: (SaveViewedDiagram) -> Unit,
     onClose: () -> Unit,
 ) {
+    val mermaid = file.diagramKind == ReplyDiagramKind.Mermaid
+    val sourceFormat = if (mermaid) "mermaid" else "plantuml"
+    val sourceExtension = if (mermaid) ".mmd" else ".puml"
+    val canWrite = file.canWriteDiagramSource
     var input by remember { mutableStateOf(TextFieldValue(initialSource)) }
     var saved by remember { mutableStateOf(initialSource) }
     val undo = remember { mutableStateListOf<TextFieldValue>() }
@@ -88,6 +94,7 @@ internal fun AuroraPlantUmlEditor(
     var focusRequest by remember { mutableStateOf(0) }
     var fit by remember { mutableStateOf(1f) }
     var cameraMoved by remember { mutableStateOf(false) }
+    var selectedItem by remember { mutableStateOf<DiagramEditorOutline.Item?>(null) }
     var selectedLine by remember { mutableStateOf<Int?>(null) }
     var rendered by remember { mutableStateOf<RenderedDiagram?>(null) }
     var diagnostic by remember { mutableStateOf<String?>(null) }
@@ -122,11 +129,15 @@ internal fun AuroraPlantUmlEditor(
 
     LaunchedEffect(input.text) {
         val requested = input.text
-        val mixed = withContext(Dispatchers.Default) { PlantUmlNavigation.isSourceMode(requested) }
+        val mixed = !mermaid && withContext(Dispatchers.Default) { PlantUmlNavigation.isSourceMode(requested) }
         val structure = if (mixed) withContext(Dispatchers.Default) { PlantUmlNavigation.read(requested) } else null
-        val parsedOutline = if (mixed) null else DiagramEditorOutline.read(requested)
+        val parsedOutline = when {
+            mermaid -> DiagramEditorOutline.readMermaid(requested)
+            mixed -> null
+            else -> DiagramEditorOutline.read(requested)
+        }
         if (requested != input.text) return@LaunchedEffect
-        sourceMode = mixed || parsedOutline?.elements.isNullOrEmpty()
+        sourceMode = mixed || parsedOutline == null || (!mermaid && parsedOutline.elements.isEmpty())
         navigation = structure?.takeIf { it.roots.isNotEmpty() }
         focusedRow = focusedRow?.takeIf { structure?.byId?.containsKey(it) == true }
         parsedSource = requested
@@ -141,7 +152,8 @@ internal fun AuroraPlantUmlEditor(
         diagnosticLine = null
         if (rendered != null) delay(250)
         try {
-            val result = previews.preview(SourceFormat, requested, pixelScale = 1f, clearBackground = true)
+            val result = if (mermaid) previews.preview(sourceFormat, requested)
+            else previews.preview(sourceFormat, requested, pixelScale = 1f, clearBackground = true)
             if (input.text == requested) {
                 rendered = result
                 renderedSource = requested
@@ -151,10 +163,12 @@ internal fun AuroraPlantUmlEditor(
         } catch (failure: Exception) {
             if (input.text != requested) return@LaunchedEffect
             val syntax = failure as? PlantUmlSyntaxException
-            diagnosticLine = syntax?.line?.minus(1)
+            val mermaidSyntax = failure as? MermaidSyntaxException
+            diagnosticLine = (syntax?.line ?: mermaidSyntax?.line)?.minus(1)
             diagnostic = when {
                 requested.isBlank() -> "Нет данных для диаграммы"
                 syntax != null -> "Ошибка синтаксиса PlantUML"
+                mermaidSyntax != null -> "Ошибка синтаксиса Mermaid"
                 else -> "Не удалось построить схему. Проверьте исходник."
             }
         }
@@ -176,6 +190,10 @@ internal fun AuroraPlantUmlEditor(
         val to = if (repeat) undo else redo
         if (from.isEmpty()) return
         to += input
+        if (mermaid) {
+            selectedItem = null
+            selectedLine = null
+        }
         input = from.removeAt(from.lastIndex)
         error = null
         notice = null
@@ -188,7 +206,7 @@ internal fun AuroraPlantUmlEditor(
     }
 
     fun saveSource() {
-        if (pending || input.text == saved) return
+        if (pending || input.text == saved || !canWrite) return
         val text = input.text
         val completion = CompletableDeferred<String?>()
         pending = true
@@ -217,14 +235,15 @@ internal fun AuroraPlantUmlEditor(
             val completion = CompletableDeferred<String?>()
             try {
                 val content = when (format) {
-                    PlantUmlExport.Source -> SaveViewedDiagram.Copy.Content.PlantUml(text)
-                    PlantUmlExport.Image -> SaveViewedDiagram.Copy.Content.Png(previews.preview(SourceFormat, text).png)
+                    PlantUmlExport.Source -> if (mermaid) SaveViewedDiagram.Copy.Content.Mermaid(text)
+                    else SaveViewedDiagram.Copy.Content.PlantUml(text)
+                    PlantUmlExport.Image -> SaveViewedDiagram.Copy.Content.Png(previews.preview(sourceFormat, text).png)
                 }
                 onAction(SaveViewedDiagram.Copy(file.openId, sessionId, name, description, content, completion))
                 error = completion.await()
                 if (error == null) {
                     export = null
-                    val suffix = if (format == PlantUmlExport.Image) ".png" else ".puml"
+                    val suffix = if (format == PlantUmlExport.Image) ".png" else sourceExtension
                     val displayName = name.trim().let { if (it.endsWith(suffix, true)) it else it + suffix }
                     notice = "Сохранено: " + displayName
                 }
@@ -262,7 +281,11 @@ internal fun AuroraPlantUmlEditor(
             val result = current.apply(edit)
             if (input.text != current.source) return@launch
             result.onSuccess { text ->
-                update(input.copy(text = text, selection = TextRange(input.selection.start.coerceAtMost(text.length))))
+                if (mermaid) {
+                    selectedItem = null
+                    selectedLine = null
+                }
+                update(TextFieldValue(text, selection = TextRange(input.selection.start.coerceAtMost(text.length))))
                 editDialog = null
             }.onFailure { error = it.message ?: "Не удалось применить правку" }
         }
@@ -288,7 +311,8 @@ internal fun AuroraPlantUmlEditor(
                 else -> listOfNotNull(focused.reference?.let(geometry.elements::get))
             }
             val selected = outline?.takeIf { it.source == input.text }?.let { current ->
-                (current.elements + current.relations + current.notes).firstOrNull { it.line == selectedLine }
+                val items = current.elements + current.relations + current.notes
+                selectedItem?.takeIf { it in items } ?: items.firstOrNull { it.line == selectedLine }
             }
             Column(Modifier.fillMaxSize().onPreviewKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
@@ -296,6 +320,10 @@ internal fun AuroraPlantUmlEditor(
                     event.key == Key.Escape -> { requestClose(); true }
                     event.key == Key.Z && (event.isCtrlPressed || event.isMetaPressed) -> {
                         moveHistory(event.isShiftPressed)
+                        true
+                    }
+                    mermaid && event.key == Key.S && (event.isCtrlPressed || event.isMetaPressed) -> {
+                        if (canWrite) saveSource() else if (sessionId != null && !pending) openExport(PlantUmlExport.Source)
                         true
                     }
                     event.key == Key.Y && (event.isCtrlPressed || event.isMetaPressed) -> { moveHistory(true); true }
@@ -339,11 +367,16 @@ internal fun AuroraPlantUmlEditor(
                             } else {
                                 PlantUmlStructure(outline, sourceLine, onSelect = { item ->
                                     if (parsedSource == input.text) {
+                                        if (mermaid) {
+                                            selectedItem = item
+                                            focusRequest++
+                                            if (!narrow) showSource = true
+                                        }
                                         selectedLine = item.line
                                         val start = input.text.lineSequence().take(item.line).sumOf { it.length + 1 }
                                         input = input.copy(selection = TextRange(start.coerceAtMost(input.text.length)))
                                     }
-                                }, onHide = hide, modifier = width)
+                                }, onHide = hide, modifier = width, selectedItem = selected.takeIf { mermaid })
                             }
                         }
                         if (narrow) PlantUmlVerticalLine() else PlantUmlDivider { delta ->
@@ -360,6 +393,7 @@ internal fun AuroraPlantUmlEditor(
                             fit = next
                         },
                         onReveal = { position -> cameraMoved = true; camera = position },
+                        updating = mermaid && renderedSource != input.text && diagnostic == null,
                     )
                     if (sourceVisible) {
                         if (narrow) PlantUmlVerticalLine() else PlantUmlDivider { delta ->
@@ -369,13 +403,16 @@ internal fun AuroraPlantUmlEditor(
                             PlantUmlSource(
                                 input, sourceLine, diagnostic, diagnosticLine, onEdit = { value ->
                                     focusedRow = null
+                                    selectedItem = null
                                     selectedLine = value.text.take(value.selection.start).count { it == '\n' }
                                     update(value)
                                 },
                                 onHide = { if (narrow) narrowPane = PlantUmlPane.Hidden else showSource = false },
                                 modifier = Modifier.width(if (narrow) 320.dp.coerceAtMost(windowWidth * .55f)
                                     else sourceWidth.coerceAtMost(windowWidth * .46f) - 7.dp).fillMaxHeight(),
-                                revealLine = focused?.line,
+                                revealLine = focused?.line ?: selectedItem?.line.takeIf { mermaid },
+                                revealRequest = if (mermaid) focusRequest else 0,
+                                mermaid = mermaid,
                             )
                         }
                     }
@@ -393,7 +430,8 @@ internal fun AuroraPlantUmlEditor(
                     redo = { moveHistory(true) },
                     canSave = dirty && !pending,
                     canExport = sessionId != null,
-                    canWrite = file.managedCopyPath != null || file.originalUri != null,
+                    canWrite = canWrite,
+                    allowExportWithoutEdits = mermaid && !pending,
                     save = ::saveSource,
                     export = ::openExport,
                 )
@@ -407,7 +445,9 @@ internal fun AuroraPlantUmlEditor(
                 )
             }
             export?.let { format ->
-                PlantUmlExportDialog(file.name, format, pending, error, { error = null; export = null }, ::saveCopy)
+                PlantUmlExportDialog(
+                    file.name, format, pending, error, { error = null; export = null }, ::saveCopy, sourceExtension,
+                )
             }
             val current = outline?.takeIf { it.source == input.text }
             editDialog?.let { form ->
@@ -433,7 +473,7 @@ internal fun PlantUmlPaneHeader(label: String, actions: @Composable androidx.com
 private fun PlantUmlFooter(
     zoom: Float, onZoom: (Float) -> Unit, onCenter: () -> Unit, canUndo: Boolean, canRedo: Boolean,
     undo: () -> Unit, redo: () -> Unit, canSave: Boolean, canExport: Boolean, canWrite: Boolean, save: () -> Unit,
-    export: (PlantUmlExport) -> Unit,
+    export: (PlantUmlExport) -> Unit, allowExportWithoutEdits: Boolean,
 ) {
     Column {
         PlantUmlHorizontalLine()
@@ -452,7 +492,7 @@ private fun PlantUmlFooter(
             PlantUmlTool("Отменить", asset = PlantUmlIcon.Undo, enabled = canUndo, onClick = undo)
             PlantUmlTool("Повторить", asset = PlantUmlIcon.Redo, enabled = canRedo, onClick = redo)
             Spacer(Modifier.width(12.dp))
-            PlantUmlSaveButton(canSave, canExport, save, export, canWrite)
+            PlantUmlSaveButton(canSave, canExport, save, export, canWrite, allowExportWithoutEdits)
         }
     }
 }
@@ -460,13 +500,15 @@ private fun PlantUmlFooter(
 @Composable
 internal fun PlantUmlSaveButton(
     enabled: Boolean, canExport: Boolean, save: () -> Unit, export: (PlantUmlExport) -> Unit, canWrite: Boolean = true,
+    allowExportWithoutEdits: Boolean = false,
 ) {
-    var expanded by remember(enabled) { mutableStateOf(false) }
+    val available = enabled || (allowExportWithoutEdits && canExport)
+    var expanded by remember(available) { mutableStateOf(false) }
     HbMenu(
-        expanded && enabled, { expanded = false },
+        expanded && available, { expanded = false },
         actions = listOf(
             HbMenuAction(if (canWrite) "Сохранить изменения" else "Нельзя записать в исходник",
-                { expanded = false; save() }, enabled = canWrite),
+                { expanded = false; save() }, enabled = canWrite && enabled),
             HbMenuAction("Сохранить копию…", { expanded = false; export(PlantUmlExport.Source) }, enabled = canExport),
             HbMenuAction("Сохранить изображение…", { expanded = false; export(PlantUmlExport.Image) }, enabled = canExport),
         ),
@@ -474,11 +516,11 @@ internal fun PlantUmlSaveButton(
         alignEnd = true,
         popupWidth = 252.dp,
     ) { modifier ->
-        val ink = if (enabled) Color.White else Color(0xFF6E6E6E)
+        val ink = if (available) Color.White else Color(0xFF6E6E6E)
         AuroraHeaderButton(
             "Сохранить", { expanded = !expanded }, modifier.width(125.dp),
-            height = 36.dp, radius = 5.dp, verticalInset = 0.dp, enabled = enabled,
-            fill = if (enabled) Color.Black else Color(0xFFE8E8E8), hoverFill = Color(0xFF242424),
+            height = 36.dp, radius = 5.dp, verticalInset = 0.dp, enabled = available,
+            fill = if (available) Color.Black else Color(0xFFE8E8E8), hoverFill = Color(0xFF242424),
             contentPadding = PaddingValues(start = 17.dp),
         ) {
             AuroraHeaderText("Сохранить", color = ink, style = HbTypography.Label.copy(fontSize = 13.sp))

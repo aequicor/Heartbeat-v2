@@ -5,6 +5,8 @@ import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ReplyDocument
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.parseReplyMarkdown
 import org.intellij.markdown.flavours.gfm.GFMFlavourDescriptor
 import org.intellij.markdown.html.HtmlGenerator
 import org.intellij.markdown.parser.MarkdownParser
@@ -66,6 +68,13 @@ internal fun markdownToClipboardHtml(markdown: String): String {
         .replace(bodyOpen, "")
         .replace(bodyClose, "")
         .trim()
+}
+
+internal fun userMarkdownToClipboardHtml(markdown: String, document: ReplyDocument?): String {
+    val htmlSource = if ("```" in markdown || "~~~" in markdown) {
+        (document ?: parseReplyMarkdown(markdown)).openingLineCodeForHtml(markdown)
+    } else markdown
+    return markdownToClipboardHtml(htmlSource)
 }
 
 private fun open(html: StringBuilder, style: ClipboardStyle) {

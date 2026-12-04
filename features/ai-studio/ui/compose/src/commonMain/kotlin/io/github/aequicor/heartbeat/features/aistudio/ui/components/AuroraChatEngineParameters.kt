@@ -116,11 +116,17 @@ internal fun AuroraChatEngineParameters(
                         val focus = remember { FocusRequester() }
                         val anchor = remember { BringIntoViewRequester() }
                         val active = step == parameter
-                        Box(
+                        var labelBounds by remember { mutableStateOf(IntRect.Zero) }
+                        val clipped = visiblePanel.width > 0 && labelBounds.width > 0 &&
+                            (labelBounds.left < visiblePanel.left || labelBounds.right > visiblePanel.right)
+                        AuroraOverflowTooltip(
+                            label,
                             Modifier.bringIntoViewRequester(anchor).onGloballyPositioned {
                                 stepBounds[parameter] = it.boundsInWindow(clipBounds = false).roundToIntRect()
                             },
-                        ) {
+                            enabled = !touch && step == null,
+                            clippedByViewport = clipped,
+                        ) { onTextLayout ->
                             AuroraHeaderButton(
                                 "${parameter.label}, $label", {
                                     opener = focus
@@ -134,8 +140,14 @@ internal fun AuroraChatEngineParameters(
                                     end = Layout.Space + if (parameter == Step.Reasoning) edgeInset else Dp.Hairline,
                                 ),
                             ) {
-                                AuroraHeaderText(label, Modifier.widthIn(max = Layout.ParameterMaxWidth),
-                                    color = if (active) Colors.Primary else Colors.Ink)
+                                AuroraHeaderText(
+                                    label,
+                                    Modifier.widthIn(max = Layout.ParameterMaxWidth).onGloballyPositioned {
+                                        labelBounds = it.boundsInWindow(clipBounds = false).roundToIntRect()
+                                    },
+                                    color = if (active) Colors.Primary else Colors.Ink,
+                                    onTextLayout = onTextLayout,
+                                )
                                 Spacer(Modifier.width(Layout.ControlGap))
                                 HbIcon(HbIconGlyph.ChevronDown, tint = Colors.Muted, size = Layout.SmallGlyph)
                             }

@@ -104,8 +104,8 @@ internal class HtmlBrowserSurface(inline: Boolean) : Canvas() {
             if (height != null) {
                 val maxHeight = (MaxSurfacePixels / (viewport.width * layoutDensity * layoutDensity)).toInt() - 2
                 val fitted = height.coerceAtMost(maxHeight.coerceIn(1, MaxInlineHtmlHeight))
-                val displayedHeight = inlinePage.value?.logicalSize?.height ?: 0
-                val growing = displayedHeight > 0 && fitted > displayedHeight
+                val displayedHeight = inlinePage.value?.logicalSize?.height ?: viewport.height
+                val growing = fitted > displayedHeight
                 val waitForEdge = displayedContentEdge || growing
                 if (fitted != viewport.height || pendingHeight != null || waitForEdge) {
                     pendingHeight = PendingHeight(fitted, applyHeight)
@@ -141,13 +141,13 @@ internal class HtmlBrowserSurface(inline: Boolean) : Canvas() {
     private fun waitForContentEdge(browser: CefBrowser) {
         contentEdgeDeadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(ContentEdgeTimeoutMillis.toLong())
         edgeFallback?.stop()
-        edgeFallback = Timer(ContentEdgeTimeoutMillis) {
-            contentEdgeDeadline = 0L
+        edgeFallback = Timer(ContentEdgeRepaintMillis) { event ->
+            if (!waitingForContentEdge()) {
+                (event.source as Timer).stop()
+                contentEdgeDeadline = 0L
+            }
             invalidateFrame.invoke(browser)
-        }.apply {
-            isRepeats = false
-            start()
-        }
+        }.apply { start() }
     }
 
     private fun holdFramesForInput(browser: CefBrowser) {
@@ -304,7 +304,11 @@ internal class HtmlBrowserSurface(inline: Boolean) : Canvas() {
             ) return@invokeLater
             val pending = pendingHeight
             if (!hasContentEdge && waitingForContentEdge()) return@invokeLater
-            displayedContentEdge = displayedContentEdge || hasContentEdge
+            if (hasContentEdge) {
+                displayedContentEdge = true
+                contentEdgeDeadline = 0L
+                edgeFallback?.stop()
+            }
             pendingHeight = null
             Snapshot.withMutableSnapshot {
                 inlinePage.value = painted
@@ -370,6 +374,7 @@ internal class HtmlBrowserSurface(inline: Boolean) : Canvas() {
         const val FrameSizeTolerance = 2.0
         const val InputFrameHoldMillis = 90
         const val ContentEdgeTimeoutMillis = 400
+        const val ContentEdgeRepaintMillis = 32
         const val ScreenDepth = 24
         const val ChannelDepth = 8
 

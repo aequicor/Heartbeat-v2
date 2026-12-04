@@ -71,7 +71,7 @@ internal fun AuroraAttachMenu(
     if (touch) {
         AuroraMenu(actions) { trigger, open -> AuroraAttachButton(touch, open, trigger) }
     } else {
-        AuroraHeaderMenu(actions) { trigger, open -> AuroraAttachButton(touch, open, trigger) }
+        AuroraHeaderMenu(actions) { trigger, open, _ -> AuroraAttachButton(touch, open, trigger) }
     }
 }
 

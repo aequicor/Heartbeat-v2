@@ -92,6 +92,7 @@ internal class PreparedBlock(
     val children: List<List<PreparedBlock>> = listOf(),
     val table: PreparedTable? = null,
     val code: AuroraPreparedCode? = null,
+    val codeHeading: String? = null,
 ) {
     val hasOwnViewport: Boolean =
         source is ReplyBlock.Code || source is ReplyBlock.Diagram || source is ReplyBlock.Table
@@ -132,13 +133,15 @@ internal suspend fun ReplyDocument.prepareRichDocument(
     monospace: FontFamily,
     previous: List<PreparedBlock> = listOf(),
     ink: AuroraRichInk = MessageRichInk,
-): PreparedDocument = PreparedDocument(monospace, ink, prepareBlocks(blocks, previous, monospace, ink))
+    userMarkdown: String? = null,
+): PreparedDocument = PreparedDocument(monospace, ink, prepareBlocks(blocks, previous, monospace, ink, userMarkdown))
 
 private suspend fun prepareBlocks(
     blocks: List<ReplyBlock>,
     previous: List<PreparedBlock>,
     monospace: FontFamily,
     ink: AuroraRichInk,
+    userMarkdown: String?,
     selectionOwner: Int? = null,
 ): List<PreparedBlock> {
     val context = currentCoroutineContext()
@@ -164,16 +167,27 @@ private suspend fun prepareBlocks(
             is ReplyBlock.Quote -> PreparedBlock(
                 block,
                 children = listOf(
-                    prepareBlocks(block.blocks, prior?.children?.firstOrNull().orEmpty(), monospace, ink, owner),
+                    prepareBlocks(
+                        block.blocks, prior?.children?.firstOrNull().orEmpty(), monospace, ink, userMarkdown, owner,
+                    ),
                 ),
             )
             is ReplyBlock.ListBlock -> PreparedBlock(block, children = block.items.mapIndexed { itemIndex, item ->
-                prepareBlocks(item, prior?.children?.getOrNull(itemIndex).orEmpty(), monospace, ink, owner)
+                prepareBlocks(
+                    item, prior?.children?.getOrNull(itemIndex).orEmpty(), monospace, ink, userMarkdown, owner,
+                )
             })
             is ReplyBlock.Table -> PreparedTable.prepare(block, monospace, owner, ink)?.let {
                 PreparedBlock(block, table = it)
             }
-            is ReplyBlock.Code -> PreparedBlock(block, code = prepareAuroraCode(block.source, block.lines, prior?.code))
+            is ReplyBlock.Code -> {
+                val shown = userMarkdown?.let(block::withOpeningLineCode) ?: block
+                PreparedBlock(
+                    shown,
+                    code = prepareAuroraCode(shown.source, shown.lines, prior?.code),
+                    codeHeading = userMarkdown?.let(shown::openingFenceInfo),
+                )
+            }
             else -> PreparedBlock(block)
         }
     }
@@ -194,7 +208,7 @@ private fun AnnotatedString.Builder.appendReplySpans(
 ) {
     for (span in spans) {
         val start = length
-        if (span.attachmentReference) {
+        if (span.attachmentReference || span.promptSnippet) {
             val target = span.linkTarget
             if (target == null) {
                 appendPromptLinkLabel(span.text)
@@ -215,7 +229,7 @@ private fun AnnotatedString.Builder.appendReplySpans(
         val url = span.url?.takeIf { candidate ->
             !candidate.any(Char::isISOControl) && safeLinkPrefixes.any { candidate.startsWith(it, ignoreCase = true) }
         }
-        withStyle(span.textStyle(monospace)) {
+        withStyle(span.replyInlineSpanStyle(monospace)) {
             if (url == null) append(span.text) else withLink(linkForSpan(url, span.strike, ink)) { append(span.text) }
         }
         span.originalRange?.let { addReferenceOffsets(it.first, it.last + 1, start, length) }
@@ -223,7 +237,7 @@ private fun AnnotatedString.Builder.appendReplySpans(
     }
 }
 
-private fun ReplyInline.textStyle(monospace: FontFamily) = SpanStyle(
+internal fun ReplyInline.replyInlineSpanStyle(monospace: FontFamily) = SpanStyle(
     fontWeight = if (bold) FontWeight.SemiBold else null,
     fontStyle = if (italic) FontStyle.Italic else null,
     fontFamily = if (code) monospace else null,

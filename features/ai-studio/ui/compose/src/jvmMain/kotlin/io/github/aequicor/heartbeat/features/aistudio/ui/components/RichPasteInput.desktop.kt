@@ -24,13 +24,13 @@ internal actual fun rememberRichPasteModifier(
     val paste = rememberUpdatedState(onPaste)
     return remember {
         Modifier.onPreviewKeyEvent { event ->
+            if (!isEnabled.value) return@onPreviewKeyEvent false
+            val plain = event.isPlainPasteShortcut()
+            if (!plain && !event.isPasteShortcut()) return@onPreviewKeyEvent false
             val value = field.value()
-            val pasted = when {
-                !isEnabled.value || value.composition != null -> null
-                event.isPlainPasteShortcut() -> clipboardText()?.let { value.replaceSelection(it) }
-                event.isPasteShortcut() -> clipboardMarkdown()?.let { value.insertPasted(it) }
-                else -> null
-            } ?: return@onPreviewKeyEvent false
+            if (value.composition != null) return@onPreviewKeyEvent false
+            val pasted = clipboard()?.let { value.pasteFromClipboard(it, plain) }
+            if (pasted == null) return@onPreviewKeyEvent false
             paste.value(pasted)
             true
         }
@@ -40,14 +40,15 @@ internal actual fun rememberRichPasteModifier(
 private fun clipboard(): Transferable? =
     runCatching { Toolkit.getDefaultToolkit().systemClipboard.getContents(null) }.getOrNull()
 
-private fun clipboardText(): String? = clipboard()?.let { transferable ->
-    runCatching { transferable.getTransferData(DataFlavor.stringFlavor) as? String }.getOrNull()
-}
+internal fun TextFieldValue.pasteFromClipboard(contents: Transferable, plain: Boolean): TextFieldValue? =
+    if (plain) contents.clipboardText()?.let(::replaceSelection)
+    else contents.clipboardMarkdown()?.let(::insertPasted)
 
-private fun clipboardMarkdown(): String? = clipboard()?.let { transferable ->
-    transferable.markdownText()?.takeIf { it.isNotBlank() && it.length <= MaxClipboardTextLength }
-        ?: transferable.htmlMarkdown()
-}
+private fun Transferable.clipboardText(): String? =
+    runCatching { getTransferData(DataFlavor.stringFlavor) as? String }.getOrNull()
+
+private fun Transferable.clipboardMarkdown(): String? =
+    markdownText()?.takeIf { it.isNotBlank() && it.length <= MaxClipboardTextLength } ?: htmlMarkdown()
 
 private fun Transferable.markdownText(): String? =
     transferDataFlavors
@@ -57,7 +58,11 @@ private fun Transferable.markdownText(): String? =
 private fun Transferable.htmlMarkdown(): String? =
     runCatching { readHtml() }.getOrNull()
         ?.takeIf { it.length <= MaxClipboardTextLength }
-        ?.let { raw -> runCatching { htmlToMarkdown(raw) }.getOrNull() }
+        ?.let { raw ->
+            runCatching {
+                htmlToMarkdown(raw) { clipboardText()?.takeIf { it.length <= MaxClipboardTextLength } }
+            }.getOrNull()
+        }
         ?.takeIf { it.isNotBlank() }
 
 private fun Transferable.readHtml(): String? {

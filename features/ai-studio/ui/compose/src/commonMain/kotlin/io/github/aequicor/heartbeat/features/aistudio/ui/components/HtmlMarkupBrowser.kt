@@ -118,7 +118,7 @@ internal val HtmlMarkupRelay = """
     </script>
 """.trimIndent()
 
-internal val HtmlMarkupReporter = """
+internal fun htmlMarkupReporter(origin: String) = """
     (() => {
         function describe(element, selector) {
             if (getComputedStyle(element).visibility !== 'visible') return null;
@@ -176,24 +176,40 @@ internal val HtmlMarkupReporter = """
             }
             window.scrollBy({ left: x, top: y, behavior: 'instant' });
         }
+        let zoomCorrection = null;
+        let zoomFrame = 0;
+        function applyZoomCorrection() {
+            zoomFrame = 0;
+            if (!zoomCorrection) return;
+            const { width, height, x, y } = zoomCorrection;
+            const resized = Math.abs(innerWidth - width) <= 2 && Math.abs(innerHeight - height) <= 2;
+            if (!resized && zoomCorrection.frames-- > 0) {
+                zoomFrame = requestAnimationFrame(applyZoomCorrection);
+                return;
+            }
+            zoomCorrection = null;
+            window.scrollBy({ left: x, top: y, behavior: 'instant' });
+        }
         addEventListener('message', event => {
-            if (event.source !== parent || event.origin !== 'https://heartbeat-html.invalid') return;
+            if (event.source !== parent || event.origin !== '$origin') return;
             const command = event.data?.heartbeatMarkup;
             if (!command) return;
             if ([command.wheelX, command.wheelY, command.x, command.y].every(Number.isFinite)) {
                 scrollAt(command);
                 return;
             }
+            if (command.restoreInline) {
+                zoomCorrection = null;
+                window.scrollTo({ left: 0, top: 0, behavior: 'instant' });
+                return;
+            }
             if (Number.isFinite(command.zoomScrollX) && Number.isFinite(command.zoomScrollY)) {
-                const adjustScroll = frames => {
-                    const resized = Math.abs(innerWidth - command.width) <= 1 && Math.abs(innerHeight - command.height) <= 1;
-                    if (resized || frames === 0) {
-                        window.scrollBy({ left: command.zoomScrollX, top: command.zoomScrollY, behavior: 'instant' });
-                    } else {
-                        requestAnimationFrame(() => adjustScroll(frames - 1));
-                    }
+                zoomCorrection = {
+                    width: command.width, height: command.height, frames: 12,
+                    x: (zoomCorrection?.x ?? 0) + command.zoomScrollX,
+                    y: (zoomCorrection?.y ?? 0) + command.zoomScrollY
                 };
-                requestAnimationFrame(() => adjustScroll(10));
+                if (!zoomFrame) zoomFrame = requestAnimationFrame(applyZoomCorrection);
                 return;
             }
             let targets;

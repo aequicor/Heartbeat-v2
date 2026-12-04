@@ -63,6 +63,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
@@ -158,7 +159,7 @@ internal fun AuroraMessageMenu(
                         richClipboard.copy(
                             plain = text.referencePreviewText(),
                             markdown = text,
-                            html = markdownToClipboardHtml(text),
+                            html = message.markdownClipboardHtml(text),
                         )
                     }, enabled = text.isNotEmpty(), leadingIcon = { AuroraReferenceIcon(Res.drawable.chat_reference_copy) }))
                 }
@@ -291,15 +292,8 @@ private fun AuroraMessageMenuLayout(
     Layout(contents = listOf(bodyWithTimestamp, menu, footer), modifier = modifier.fillMaxWidth()) { slots, constraints ->
         val (bodySlot, menuSlot, footerSlot) = slots
         val width = constraints.maxWidth
-        val reading = if (readingWidth.value.isFinite()) minOf(width, readingWidth.roundToPx()) else width
         val gap = AuroraLayout.SmallGap.roundToPx()
-        val wideEdge = AuroraLayout.FrameRadius.roundToPx() + gap
-        val edge = if (reading >= AuroraLayout.Transcript.roundToPx() + wideEdge * 2) wideEdge
-        else AuroraLayout.PaneGap.roundToPx()
-        val resizeInset = if (touch || width <= AuroraLayout.ReadingMinWidth.roundToPx()) 0 else {
-            (AuroraReadingScrollbarGutter + AuroraLayout.Space).roundToPx() - (width - reading) / 2
-        }
-        val column = (reading - maxOf(edge, resizeInset) * 2).coerceIn(0, maxColumnWidth.roundToPx())
+        val column = auroraMessageColumnWidth(width, readingWidth, maxColumnWidth, touch)
         val left = (width - column) / 2
         val right = left + column
         val body = bodySlot.single().measure(constraints.copy(minWidth = 0, maxWidth = column))
@@ -327,6 +321,17 @@ private fun AuroraMessageMenuLayout(
             }
         }
     }
+}
+
+internal fun Density.auroraMessageColumnWidth(width: Int, readingWidth: Dp, maxColumnWidth: Dp, touch: Boolean): Int {
+    val reading = if (readingWidth.value.isFinite()) minOf(width, readingWidth.roundToPx()) else width
+    val wideEdge = AuroraLayout.FrameRadius.roundToPx() + AuroraLayout.SmallGap.roundToPx()
+    val edge = if (reading >= AuroraLayout.Transcript.roundToPx() + wideEdge * 2) wideEdge
+    else AuroraLayout.PaneGap.roundToPx()
+    val resizeInset = if (touch || width <= AuroraLayout.ReadingMinWidth.roundToPx()) 0 else {
+        (AuroraReadingScrollbarGutter + AuroraLayout.Space).roundToPx() - (width - reading) / 2
+    }
+    return (reading - maxOf(edge, resizeInset) * 2).coerceIn(0, maxColumnWidth.roundToPx())
 }
 
 @Composable
@@ -601,7 +606,7 @@ private fun auroraMessageActions(
                     richClipboard.copy(
                         plain = copied,
                         markdown = copied,
-                        html = markdownToClipboardHtml(copied),
+                        html = message.markdownClipboardHtml(copied),
                     )
                 }, glyph = HbIconGlyph.Copy))
             }
@@ -624,6 +629,11 @@ private fun auroraMessageActions(
             }
         }
     }
+}
+
+private fun Message.markdownClipboardHtml(markdown: String): String = when (this) {
+    is User -> userMarkdownToClipboardHtml(markdown, markdownContent.available.takeIf { markdown == text })
+    is Reply -> markdownToClipboardHtml(markdown)
 }
 
 private val Message.failed: Boolean

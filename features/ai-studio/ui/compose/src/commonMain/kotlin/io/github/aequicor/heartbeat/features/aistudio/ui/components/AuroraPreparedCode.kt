@@ -37,7 +37,7 @@ internal suspend fun prepareAuroraCode(
         }
         buildAnnotatedString {
             append(line.text)
-            for (highlight in line.highlights) addStyle(highlight.kind.style, highlight.start, highlight.end)
+            for (highlight in line.highlights) addStyle(highlight.kind.codeHighlightStyle, highlight.start, highlight.end)
         }
     }
     val compact = if (lines.size <= ShortCodeLineLimit && source.length <= ShortCodeCharacterLimit) {
@@ -54,7 +54,7 @@ internal suspend fun prepareAuroraCode(
 }
 
 @Suppress("MagicNumber")
-private val ReplyCodeKind.style: SpanStyle
+internal val ReplyCodeKind.codeHighlightStyle: SpanStyle
     get() = when (this) {
         ReplyCodeKind.Keyword -> SpanStyle(color = Colors.SyntaxKeyword)
         ReplyCodeKind.String -> SpanStyle(color = Colors.SyntaxString)

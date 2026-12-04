@@ -1,22 +1,30 @@
 package io.github.aequicor.heartbeat.features.aistudio.ui.components
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import io.github.aequicor.heartbeat.designsystem.foundation.HbMotionPreference
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.File
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.LiveText
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.Reply
@@ -24,6 +32,8 @@ import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudio
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.Step
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.StepStatus
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.serialization.json.Json
+import kotlin.math.roundToInt
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -40,6 +50,119 @@ internal class AuroraReplyPromotionMotionTest {
 
     @Test
     fun usesTheWidthFreedByTheWorkTimeline() = verify(emptyList(), wraps = true)
+
+    @Test
+    fun keepsTheLastVisibleLineAndTimestampWhenPromotedAndReopened() = runDesktopComposeUiTest(920, 720) {
+        val visible = "The output remains available after the stream stops.\nResult ready."
+        val source = "$visible\n\n"
+        val time = "12:59"
+        val earlier = Step("first", "Preparing", "", StepStatus.Done, result = "Earlier work result.")
+        val current = Step("last", "Finishing", "", StepStatus.Current, result = source)
+        val working = Reply("reply", time, steps = listOf(earlier, current))
+        val completed = working.copy(
+            steps = listOf(earlier, current.copy(status = StepStatus.Done, result = null)),
+            text = source, status = ReplyStatus.Completed,
+        )
+        val restored = Json.decodeFromString(Reply.serializer(), Json.encodeToString(Reply.serializer(), completed))
+        val reply = mutableStateOf(working)
+        val reopened = mutableStateOf(false)
+        val live = MutableStateFlow(LiveText("reply"))
+        val reflow = AuroraHistoryReflow(LazyListState())
+        setContent {
+            HbTheme(motion = HbMotionPreference.Full) {
+                Box(Modifier.width(780.dp)) {
+                    if (reopened.value) {
+                        AuroraHistory(
+                            AiStudioScreenState(loading = false, messages = listOf(restored)), live,
+                            rememberLazyListState(), touch = false, onAction = {}, padding = PaddingValues(0.dp),
+                            readingWidth = 780.dp, viewportHeight = 720.dp,
+                        )
+                    } else {
+                        AuroraAgentMessage(
+                            reply.value, expanded = false, expandedSteps = emptySet(), expandedEvents = emptySet(),
+                            touch = false, onAction = {}, liveText = live, reflow = reflow,
+                        )
+                    }
+                }
+            }
+        }
+        val body = onNodeWithText(visible, substring = true, useUnmergedTree = true)
+        val timestamp = onNode(
+            hasText(time) and SemanticsMatcher("visible bounds") { !it.boundsInRoot.isEmpty },
+            useUnmergedTree = true,
+        )
+        fun bodyBounds(): Rect {
+            val layout = body.textLayout()
+            assertTrue(layout.layoutInput.text.text.startsWith(visible))
+            val lastTextLine = layout.getLineForOffset(visible.lastIndex)
+            assertEquals(1, lastTextLine)
+            val bounds = body.fetchSemanticsNode().boundsInRoot
+            assertEquals(layout.getLineBottom(lastTextLine).roundToInt(), bounds.height.roundToInt())
+            return bounds
+        }
+        fun assertTimestampOnLastLine() {
+            val bodyLayout = body.textLayout()
+            val bodyTop = body.fetchSemanticsNode().boundsInRoot.top
+            val timeBounds = timestamp.fetchSemanticsNode().boundsInRoot
+            val timeBaseline = timeBounds.top + timestamp.textLayout().firstBaseline
+            val lastTextLine = bodyLayout.getLineForOffset(visible.lastIndex)
+            assertEquals(bodyTop + bodyLayout.getLineBaseline(lastTextLine), timeBaseline, .99f)
+        }
+
+        mainClock.advanceTimeBy(500)
+        val start = bodyBounds()
+        val height = start.height.roundToInt()
+        timestamp.assertDoesNotExist()
+        mainClock.autoAdvance = false
+        try {
+            runOnIdle {
+                reflow.tail.newestChanged("reply", null, null, isReply = true, arrivedAfterOpening = true)
+                reflow.tail.workTextShown("reply")
+                reply.value = completed
+            }
+            repeat(20) { frame ->
+                mainClock.advanceTimeByFrame()
+                val bounds = bodyBounds()
+                assertEquals(height, bounds.height.roundToInt(), "Text height on promotion frame $frame")
+                if (frame == 0) assertEquals(start.top, bounds.top, 1f)
+            }
+        } finally {
+            mainClock.autoAdvance = true
+        }
+        assertTimestampOnLastLine()
+
+        runOnIdle { reopened.value = true }
+        assertEquals(source, restored.text)
+        assertEquals(height, bodyBounds().height.roundToInt())
+        assertTimestampOnLastLine()
+    }
+
+    @Test
+    fun keepsTheMeaningfulBlankLineInsideTheLastCodeBlock() = runDesktopComposeUiTest(800, 600) {
+        val code = "first()\n\nlast()"
+        val source = "Result\n\n```kotlin\n$code\n```\n\n"
+        val reply = Reply("reply", "12:59", text = source, status = ReplyStatus.Completed)
+        setContent {
+            HbTheme(motion = HbMotionPreference.Reduced) {
+                AuroraAgentMessage(
+                    reply, expanded = false, expandedSteps = emptySet(), expandedEvents = emptySet(),
+                    touch = false, onAction = {},
+                )
+            }
+        }
+        waitUntil(timeoutMillis = 5_000) {
+            onAllNodesWithText(code, useUnmergedTree = true).fetchSemanticsNodes().size == 1
+        }
+        val layout = onNodeWithText(code, useUnmergedTree = true).textLayout()
+        assertEquals(3, layout.lineCount)
+        assertEquals(2, layout.getLineForOffset(code.indexOf("last()")))
+    }
+
+    private fun SemanticsNodeInteraction.textLayout(): TextLayoutResult {
+        val layouts = mutableListOf<TextLayoutResult>()
+        performSemanticsAction(SemanticsActions.GetTextLayoutResult) { assertTrue(it(layouts)) }
+        return layouts.single()
+    }
 
     private fun verify(artifacts: List<File>, wraps: Boolean = false) = runDesktopComposeUiTest(920, 720) {
         val heading = "Promotion heading"

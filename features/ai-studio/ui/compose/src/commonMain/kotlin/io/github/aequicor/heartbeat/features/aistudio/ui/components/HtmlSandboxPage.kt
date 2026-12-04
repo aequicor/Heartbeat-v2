@@ -3,7 +3,10 @@ package io.github.aequicor.heartbeat.features.aistudio.ui.components
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 
-internal const val HtmlSandboxEntry = "https://heartbeat-html.invalid/preview"
+internal const val HtmlSandboxHost = "heartbeat-html.invalid"
+internal const val HtmlSandboxPath = "/preview"
+private const val HtmlSandboxOrigin = "https://$HtmlSandboxHost"
+internal const val HtmlSandboxEntry = "$HtmlSandboxOrigin$HtmlSandboxPath"
 internal const val HtmlSandboxPolicy = "default-src 'none'; frame-src 'self' about:; " +
     "script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; " +
     "font-src data:; media-src data: blob:; base-uri 'none'; form-action 'none'"
@@ -23,8 +26,9 @@ internal fun htmlSandboxPage(
     markProbeFrames: Boolean = false,
     markup: Boolean = false,
     restoredHeight: Int? = null,
+    origin: String = HtmlSandboxOrigin,
 ): String {
-    val heightReporter = if (initialHeight != null) HtmlHeightReporter else ""
+    val heightReporter = if (initialHeight != null) htmlHeightReporter(origin) else ""
     val heightRelay = initialHeight?.let { htmlHeightRelay(it, markProbeFrames, restoredHeight) }.orEmpty()
     val scrolling = if (initialHeight != null) " scrolling=\"no\"" else ""
     val inlineStyle = if (initialHeight != null) "<style>html{overflow-anchor:none}</style>" else ""
@@ -37,7 +41,7 @@ internal fun htmlSandboxPage(
         }
         $heightReporter
         $contentEdge
-        ${if (markup) HtmlMarkupReporter else ""}
+        ${if (markup) htmlMarkupReporter(origin) else ""}
         </script>""".trimIndent()
     val position = HtmlDoctype.find(source)?.range?.last?.plus(1) ?: 0
     val child = source.substring(0, position) + guard + source.substring(position)
@@ -53,7 +57,7 @@ internal fun htmlSandboxPage(
 }
 
 // An opaque iframe can report dimensions without giving the host access to its DOM.
-private val HtmlHeightReporter = """
+private fun htmlHeightReporter(origin: String) = """
     document.addEventListener('DOMContentLoaded', () => {
         const root = document.scrollingElement;
         const body = document.body;
@@ -72,7 +76,7 @@ private val HtmlHeightReporter = """
             });
         }
         addEventListener('message', event => {
-            if (event.source !== parent || event.origin !== 'https://heartbeat-html.invalid') return;
+            if (event.source !== parent || event.origin !== '$origin') return;
             if (event.data === 'heartbeat-request-height') {
                 requestMeasurement();
                 return;
@@ -150,15 +154,27 @@ private fun htmlHeightRelay(initialHeight: Int, markProbeFrames: Boolean, restor
             if (automaticHeight && !probe) document.querySelector('iframe')?.contentWindow.postMessage('heartbeat-check-overflow', '*');
         }));
     }
-    window.heartbeatSetAutoHeight = enabled => {
-        if (automaticHeight === enabled) return;
-        automaticHeight = enabled;
+    let heightMode = 0;
+    window.heartbeatSetAutoHeight = (enabled, expectedWidth) => {
+        const mode = ++heightMode;
         const frame = document.querySelector('iframe');
         if (!frame) return;
         if (enabled) {
-            frame.setAttribute('scrolling', 'no');
-            frame.contentWindow?.postMessage('heartbeat-request-height', '*');
+            // Measure after Chromium has restored the inline layout and removed the viewer zoom.
+            function restoreInline(frames) {
+                if (mode !== heightMode) return;
+                if (expectedWidth && Math.abs(innerWidth - expectedWidth) > 1 && frames > 0) {
+                    requestAnimationFrame(() => restoreInline(frames - 1));
+                    return;
+                }
+                automaticHeight = true;
+                frame.setAttribute('scrolling', 'no');
+                window.heartbeatMarkup?.({ restoreInline: true });
+                frame.contentWindow?.postMessage('heartbeat-request-height', '*');
+            }
+            requestAnimationFrame(() => restoreInline(12));
         } else {
+            automaticHeight = false;
             cancelReveal();
             clearTimeout(probe);
             clearTimeout(restoreTimer);
@@ -296,8 +312,8 @@ private fun List<Int>.gradientStops(): String = mapIndexed { index, rgb ->
     "#$color ${index}px ${index + 1}px"
 }.joinToString()
 
-internal fun htmlReportedHeight(source: String, message: String): Int? =
-    if (source == HtmlSandboxEntry && message.startsWith(HtmlHeightReportPrefix)) {
+internal fun htmlReportedHeight(source: String, message: String, entry: String = HtmlSandboxEntry): Int? =
+    if (source == entry && message.startsWith(HtmlHeightReportPrefix)) {
         message.removePrefix(HtmlHeightReportPrefix).toIntOrNull()?.takeIf { it > 0 }
     } else null
 

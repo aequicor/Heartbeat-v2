@@ -63,6 +63,7 @@ internal fun PlantUmlCanvas(
     focusRequest: Int = 0,
     onFitChanged: (Float) -> Unit = {},
     onReveal: (ImageEditorViewport) -> Unit = {},
+    updating: Boolean = false,
 ) {
     Box(modifier.background(Colors.ViewerToolbar).clipToBounds()) {
         if (rendered == null) {
@@ -73,9 +74,12 @@ internal fun PlantUmlCanvas(
             )
         } else {
             PlantUmlDrawing(rendered, camera, onPan, onZoomAt, marks, edge, focusRequest, onFitChanged, onReveal)
-            if (diagnostic != null) {
-                PlantUmlMessage("Предыдущая версия схемы", false, Modifier.align(Alignment.TopStart))
+            val status = when {
+                diagnostic != null -> "Предыдущая версия схемы"
+                updating -> "Обновляю предпросмотр…"
+                else -> null
             }
+            if (status != null) PlantUmlMessage(status, false, Modifier.align(Alignment.TopStart))
         }
     }
 }

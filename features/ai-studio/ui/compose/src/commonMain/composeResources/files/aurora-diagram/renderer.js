@@ -27,8 +27,21 @@ async function renderMermaid(source) {
         return window.mermaid;
     });
     const mermaid = await mermaidEngine;
-    const { svg } = await mermaid.render("aurora-diagram", source);
-    return svg;
+    try {
+        const { svg } = await mermaid.render("aurora-diagram", source);
+        return svg;
+    } catch (error) {
+        const location = error?.hash?.loc?.first_line;
+        const preprocessed = /^[ \t]*\r?\n/.test(source) || /^[ \t]*(?:%%|---)/m.test(source);
+        throw new MermaidSyntaxError(Number.isSafeInteger(location) && !preprocessed ? location : 0);
+    }
+}
+
+class MermaidSyntaxError extends Error {
+    constructor(line) {
+        super("Mermaid rejected the diagram");
+        this.line = line;
+    }
 }
 
 let plantumlEngine;
@@ -131,7 +144,9 @@ window.startAuroraDiagram = async (format, encodedSource, pixelScale = 2, clearB
         result = "ok:" + raster.width + ":" + raster.height + ":" + raster.data;
         if (raster.svg != null) result += ":" + raster.svg;
     } catch (error) {
-        result = error instanceof PlantUmlSyntaxError ? "syntax:" + error.line : "error";
+        if (error instanceof PlantUmlSyntaxError) result = "syntax:" + error.line;
+        else if (error instanceof MermaidSyntaxError) result = "mermaid-syntax:" + error.line;
+        else result = "error";
     }
     window.auroraDiagramResult?.({ request: result });
 };

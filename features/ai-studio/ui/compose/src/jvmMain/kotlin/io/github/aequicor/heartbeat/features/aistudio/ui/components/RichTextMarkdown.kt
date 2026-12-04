@@ -2,6 +2,8 @@ package io.github.aequicor.heartbeat.features.aistudio.ui.components
 
 import com.vladsch.flexmark.html2md.converter.ExtensionConversion
 import com.vladsch.flexmark.html2md.converter.FlexmarkHtmlConverter
+import org.jsoup.Jsoup
+import org.jsoup.nodes.Element
 import java.nio.charset.StandardCharsets
 
 private const val VersionPrefix = "Version:"
@@ -25,19 +27,78 @@ private val converter = FlexmarkHtmlConverter.builder().apply {
     set(FlexmarkHtmlConverter.ADD_TRAILING_EOL, false)
 }.build()
 
-internal fun htmlToMarkdown(rawHtml: String): String {
+internal fun htmlToMarkdown(rawHtml: String, plainText: () -> String?): String {
     val fragment = cfHtmlFragment(rawHtml)
     if (fragment.isBlank()) return ""
     val html = strikeTag.replace(imageTag.replace(fragment, "")) { match ->
         if (match.groupValues[1].isEmpty()) "<del>" else "</del>"
     }
-    return converter.convert(html)
+    val document = Jsoup.parse(html)
+    document.body().standaloneCode()?.codeMarkdown(plainText)?.let { return it }
+    // Flexmark indents classless <pre><code>; trimming the clipboard would strip the first indent.
+    document.select("pre > code, pre > tt").filter { it.className().isBlank() }.forEach { it.unwrap() }
+    return converter.convert(document)
         .replace("\r\n", "\n")
         .lineSequence()
         .filterNot { breakArtifact.matches(it.trim()) }
         .joinToString("\n")
         .trim()
 }
+
+private fun Element.standaloneCode(): Element? = generateSequence(this) { node ->
+    if (node.tagName() in clipboardWrappers && !node.hasOwnClipboardText()) {
+        node.children().filterNot { it.tagName() == "br" }.singleOrNull()
+    } else null
+}.firstOrNull { it.tagName() in codeElements || it.hasEditorWhitespace() }
+
+private fun Element.codeMarkdown(plainText: () -> String?): String? {
+    val editorHtml = hasEditorWhitespace()
+    val htmlText = if (editorHtml) (editorLines() ?: wholeText()).replace('\u00A0', ' ') else wholeText()
+    val html = htmlText.normalizeLineBreaks()
+    if (html.isBlank()) return null
+    // Some IDEs append extra HTML breaks and expand tabs for display. Recover the source only
+    // when the Unicode text and the HTML describe the same lines.
+    val plain = plainText()?.normalizeLineBreaks()?.takeIf {
+        if (editorHtml) it.editorCodeForComparison() == html.editorCodeForComparison()
+        else it.trim('\n') == html.trim('\n')
+    }
+    val code = (plain ?: html).removeSuffix("\n")
+    val inline = if (plain == null) code.lineSequence().filter(String::isNotBlank).singleOrNull()
+    else code.takeUnless { '\n' in it }
+    if (inline != null) return inline.asInlineMarkdownCode()
+    val lang = (selectFirst("code") ?: this).classNames().firstOrNull { it.startsWith("language-") }
+        ?.removePrefix("language-")?.takeIf { it.matches(codeLanguage) }
+    return code.asFencedMarkdownCode(lang)
+}
+
+// VS Code's syntax-highlighted clipboard represents source lines as divs, with br for empty lines.
+private fun Element.editorLines(): String? {
+    val lines = children()
+    if (hasOwnClipboardText() || lines.isEmpty() || lines.any { it.tagName() !in editorLineElements }) return null
+    return lines.joinToString("\n") { line ->
+        val text = line.wholeText()
+        val emptyLine = line.tagName() == "br" || (text == "\n" && line.children().singleOrNull()?.tagName() == "br")
+        if (emptyLine) "" else text
+    }
+}
+
+private fun Element.hasEditorWhitespace(): Boolean =
+    tagName() == "div" && editorWhitespace.containsMatchIn(attr("style"))
+
+private fun Element.hasOwnClipboardText(): Boolean = textNodes().any { it.wholeText.isNotBlank() }
+
+private fun String.normalizeLineBreaks(): String = replace("\r\n", "\n").replace('\r', '\n')
+
+private fun String.editorCodeForComparison(): String = lineSequence()
+    .joinToString("\n") { horizontalWhitespace.replace(it, " ").trim(' ') }
+    .trim('\n')
+
+private val codeElements = setOf("pre", "code")
+private val clipboardWrappers = setOf("body", "div", "p", "span")
+private val editorLineElements = setOf("div", "br")
+private val editorWhitespace = Regex("""(?:^|;)\s*white-space\s*:\s*pre\s*(?:;|$)""", RegexOption.IGNORE_CASE)
+private val horizontalWhitespace = Regex("[ \\t\u00A0]+")
+private val codeLanguage = Regex("""[\w+.#-]+""")
 
 /**
  * Extracts the selected fragment from the Windows `HTML Format` payload. Offsets in the

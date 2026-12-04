@@ -17,6 +17,7 @@ import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudio
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.File
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.Reply
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.Request
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
@@ -92,14 +93,14 @@ internal class RemoteChatTurns(
     fun start(
         chatId: String,
         submission: Submission,
-        htmlWidgetTheme: HtmlWidgetTheme = HtmlWidgetTheme.Light,
+        htmlWidgetTheme: HtmlWidgetTheme? = null,
         render: (ChatTurn) -> Unit,
         complete: (Result<Unit>?) -> Unit,
     ) {
         if (isRunning(chatId)) return
         val cancellationRequested = CompletableDeferred<Unit>()
         cancellations.value += chatId to cancellationRequested
-        jobs[chatId] = scope.launch(htmlWidgetTheme) {
+        jobs[chatId] = scope.launch(htmlWidgetTheme ?: EmptyCoroutineContext) {
             var terminal: ChatTurn? = null
             var outcome: Result<Unit>? = null
             try {
@@ -147,7 +148,7 @@ internal class RemoteChatTurns(
                             .flatMap { it.suppressedExceptions }
                             .filterIsInstance<StudioRepositoryException>()
                             .firstOrNull()
-                        if (storageFailure != null) outcome = Result.failure(storageFailure)
+                        outcome = Result.failure(storageFailure ?: cancelled)
                         throw cancelled
                     } finally {
                         cancelTurn.cancel()

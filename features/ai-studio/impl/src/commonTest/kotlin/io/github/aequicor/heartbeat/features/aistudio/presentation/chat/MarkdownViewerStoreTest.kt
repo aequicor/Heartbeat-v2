@@ -117,6 +117,19 @@ internal class MarkdownViewerStoreTest {
     }
 
     @Test
+    fun savingLinkedMermaidRefreshesTheParentPreview() = runTest {
+        val store = store(TestMarkdownInteractor())
+        val parent = store.current().id
+        store.dispatch(Action.OpenLink(parent, "flow.mmd", "flow-link"))
+        val diagram = store.current().id
+        val source = "flowchart LR\nA --> B"
+        store.dispatch(Action.DiagramSourceSaved(diagram, source))
+        assertEquals(source, store.current().file.previewText())
+        store.dispatch(Action.CloseTop(diagram))
+        assertEquals(source, store.current().document?.links?.get("flow.mmd")?.file?.previewText())
+    }
+
+    @Test
     fun externalFileOpensOnlyOnClickAndLeavesMarkdownInPlace() = runTest {
         val opened = mutableListOf<File>()
         val store = store(TestMarkdownInteractor(), opened::add)

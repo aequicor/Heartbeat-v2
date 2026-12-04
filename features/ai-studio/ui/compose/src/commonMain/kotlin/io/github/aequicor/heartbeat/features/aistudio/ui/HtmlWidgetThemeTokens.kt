@@ -1,15 +1,38 @@
 package io.github.aequicor.heartbeat.features.aistudio.ui
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
+import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as AuroraLayout
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioAction
+import io.github.aequicor.heartbeat.features.aistudio.ui.components.auroraMessageColumnWidth
 
 @Composable
-internal fun htmlWidgetThemeTokens(): Map<String, String> {
+internal fun BindHtmlWidgetDisplay(width: Dp, readingWidth: Dp, touch: Boolean, onAction: (AiStudioAction) -> Unit) {
+    val tokens = htmlWidgetThemeTokens()
+    val density = LocalDensity.current
+    val widthCssPx = width.takeIf { it.value.isFinite() }?.let {
+        with(density) {
+            val extraWidth = if (touch) Dp.Hairline else (readingWidth - AuroraLayout.Header).coerceAtLeast(Dp.Hairline)
+            val column = auroraMessageColumnWidth(
+                width.roundToPx(), readingWidth, AuroraLayout.Transcript + extraWidth, touch,
+            )
+            val bubble = minOf(column, (AuroraLayout.AgentBubble + extraWidth).roundToPx())
+            val inset = if (touch) AuroraLayout.ContentInset else AuroraLayout.MessageAttachmentInset
+            (bubble - inset.roundToPx() * 2).toDp().value.toInt().takeIf { it > 0 }
+        }
+    }
+    LaunchedEffect(tokens, widthCssPx) { onAction(AiStudioAction.UpdateHtmlWidgetTheme(tokens, widthCssPx)) }
+}
+
+@Composable
+private fun htmlWidgetThemeTokens(): Map<String, String> {
     val colors = HbTheme.colors
     val density = LocalDensity.current
     val body = HbTypography.Body

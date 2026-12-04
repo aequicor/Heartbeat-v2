@@ -27,7 +27,9 @@ internal fun AuroraUserMarkdown(
         LaunchedEffect(markdown, monospace) {
             blocks = withContext(Dispatchers.Default) {
                 val document = markdown.document()
-                if (document.plainText == null) document.prepareRichDocument(monospace).blocks else emptyList()
+                if (document.plainText == null) {
+                    document.prepareRichDocument(monospace, userMarkdown = text).blocks
+                } else emptyList()
             }
         }
         val ready = blocks ?: return

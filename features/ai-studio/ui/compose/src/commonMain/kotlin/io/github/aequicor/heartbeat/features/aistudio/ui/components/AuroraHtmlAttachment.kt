@@ -29,6 +29,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
@@ -137,9 +144,19 @@ internal fun AuroraHtmlViewer(
     val reveal = rememberAttachmentRevealAction(file)
     val close: () -> Unit = { if (!markup.saving) onAction(AiStudioAction.CloseViewer) }
     AuroraAttachmentLayer(close) {
+        val closeFocus = remember { FocusRequester() }
+        LaunchedEffect(closeFocus) {
+            if (!touch) closeFocus.requestFocus()
+        }
         var history by remember(file.htmlArtifactId) { mutableStateOf(false) }
         val request = page.request
-        Column(Modifier.fillMaxSize().background(AuroraColors.ViewerSurface)) {
+        Column(
+            Modifier.fillMaxSize().background(AuroraColors.ViewerSurface).onKeyEvent { event ->
+                if (event.type != KeyEventType.KeyDown || event.key != Key.Escape) return@onKeyEvent false
+                close()
+                true
+            },
+        ) {
             val viewportTools: @Composable () -> Unit = {
                 HtmlViewportMenu(viewportMode, !markup.saving, touch) {
                     if (it != viewportMode) {
@@ -183,7 +200,10 @@ internal fun AuroraHtmlViewer(
                             }
                         }
                         AttachmentRevealButton(reveal)
-                        AuroraControl(close, touch = touch, enabled = !markup.saving, background = AuroraColors.Canvas, round = false) {
+                        AuroraControl(
+                            close, Modifier.focusRequester(closeFocus), touch = touch, enabled = !markup.saving,
+                            background = AuroraColors.Canvas, round = false,
+                        ) {
                             AuroraText("Закрыть", small = true)
                         }
                     }
@@ -221,13 +241,15 @@ internal fun AuroraHtmlViewer(
                     maxHeight.value.roundToInt().coerceAtLeast(1),
                 )
                 val desktop = viewportMode == HtmlViewportMode.Desktop
+                val nativePageZoom = desktop && supportsNativeHtmlZoom
                 val viewport = htmlViewportSize(viewportMode, deviceSizes[viewportMode], available, zoom)
                 SideEffect {
                     availableSize = available
-                    markup.useViewport(viewport)
+                    markup.useViewport(viewport, if (nativePageZoom) zoom / HtmlZoomDefault else 1f)
                 }
                 FittedHtmlViewport(
                     viewport, Modifier.fillMaxSize(), desktop = desktop, zoom = zoom, touch = touch,
+                    nativePageZoom = nativePageZoom,
                     onZoom = { nextZoom, scroll ->
                         if (!markup.saving) {
                             val newViewport = htmlViewportSize(viewportMode, deviceSizes[viewportMode], available, nextZoom)

@@ -17,6 +17,7 @@ import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudio
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.Delivery
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.File
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.User
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.emptyFlow
@@ -138,6 +139,54 @@ internal class MessageEditStoreTest {
     }
 
     @Test
+    fun attachmentEditAcceptedBeforeSendIsUsedForThePrompt() = runTest {
+        val turn = FailingTurn(waitForCancellation = true)
+        val store = DefaultAiStudioStore(
+            Preferences, backgroundScope, persistence = Storage(),
+            defaultDispatcher = StandardTestDispatcher(testScheduler), turnInteractor = turn,
+        )
+        runCurrent()
+        store.dispatch(AiStudioAction.Attach("brief"))
+        runCurrent()
+        store.dispatch(AiStudioAction.UpdateDraftAttachment("chat", "brief", "confirmed.md", "chosen", false))
+        store.dispatch(AiStudioAction.Send)
+        store.dispatch(AiStudioAction.UpdateDraftAttachment("chat", "brief", "too-late.md", null, false))
+        runCurrent()
+
+        val sent = turn.files.single()
+        assertEquals("confirmed.md", sent.name)
+        val optimistic = store.screenState.value.messages.filterIsInstance<User>().first()
+        assertEquals("confirmed.md", optimistic.files.single().name)
+        assertEquals("chosen", optimistic.files.single().description)
+    }
+
+    @Test
+    fun cancellationBeforeCommitPreservesTheDraftWithoutReportingAnError() = runTest {
+        val turn = FailingTurn(waitForCancellation = true)
+        val store = DefaultAiStudioStore(
+            Preferences, backgroundScope, persistence = Storage(),
+            defaultDispatcher = StandardTestDispatcher(testScheduler), turnInteractor = turn,
+        )
+        runCurrent()
+        store.dispatch(AiStudioAction.Attach("brief"))
+        store.dispatch(AiStudioAction.EditDraft("chat", "keep draft"))
+        store.dispatch(AiStudioAction.SelectDraftText("chat", 1, 4))
+        runCurrent()
+        store.dispatch(AiStudioAction.Send)
+        runCurrent()
+        store.dispatch(AiStudioAction.CancelTurn)
+        runCurrent()
+
+        assertEquals("keep draft", store.draft.value.text)
+        assertEquals(1, store.draft.value.selectionStart)
+        assertEquals(4, store.draft.value.selectionEnd)
+        assertEquals(listOf("brief"), store.screenState.value.attachments.map(File::id))
+        assertEquals(setOf("first", "second"), store.screenState.value.messages.map { it.id }.toSet())
+        assertTrue(store.screenState.value.submittingDrafts.isEmpty())
+        assertNull(store.screenState.value.attachmentErrorMessage)
+    }
+
+    @Test
     fun failedAutosaveRetriesLatestEditAfterStorageRecovers() = runTest {
         val storage = Storage()
         val store = DefaultAiStudioStore(Preferences, backgroundScope, persistence = storage, defaultDispatcher = StandardTestDispatcher(testScheduler))
@@ -245,13 +294,25 @@ internal class MessageEditStoreTest {
         assertEquals("flushed before restore", store.draft.value.text)
     }
 
-    private class FailingTurn : ChatTurnInteractor {
+    private class FailingTurn(private val waitForCancellation: Boolean = false) : ChatTurnInteractor {
+
+        private val cancelRequested = CompletableDeferred<Unit>()
+        var files = emptyList<ChatAttachment>()
+            private set
 
         override suspend fun send(
             sessionId: String, messageId: String, text: String, attachments: List<ChatAttachment>,
             expectedDraftRevision: String, messageBody: ChatMessageBody?, cancellationRequested: () -> Boolean,
             update: suspend (ChatTurn) -> Unit,
-        ): Result<Unit> = Result.failure(AttachmentTransferException("Не удалось подготовить вложение"))
+        ): Result<Unit> {
+            files = attachments
+            if (waitForCancellation) {
+                cancelRequested.await()
+                assertTrue(cancellationRequested())
+                throw CancellationException()
+            }
+            return Result.failure(AttachmentTransferException("Не удалось подготовить вложение"))
+        }
 
         override suspend fun retry(
             sessionId: String, messageId: String, expectedFailedRevisionId: Long,
@@ -266,7 +327,10 @@ internal class MessageEditStoreTest {
 
         override suspend fun observeBackground(sessionId: String, update: suspend (BackgroundChatTurn) -> Unit): Result<Unit> = Result.success(Unit)
 
-        override suspend fun cancel(sessionId: String): Result<Unit> = Result.success(Unit)
+        override suspend fun cancel(sessionId: String): Result<Unit> {
+            cancelRequested.complete(Unit)
+            return Result.success(Unit)
+        }
 
         override suspend fun applyConfiguration(sessionId: String, configuration: ChatConfiguration): Result<Unit> = Result.success(Unit)
 

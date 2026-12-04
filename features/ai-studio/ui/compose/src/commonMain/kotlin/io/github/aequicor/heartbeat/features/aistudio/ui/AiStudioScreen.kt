@@ -97,8 +97,6 @@ internal fun AiStudioScreen(
     modifier: Modifier = Modifier,
 ) {
     BindAuroraDiagramContext()
-    val widgetTheme = htmlWidgetThemeTokens()
-    LaunchedEffect(widgetTheme) { onAction(AiStudioAction.UpdateHtmlWidgetTheme(widgetTheme)) }
     val saveArtifact = rememberArtifactSaveLauncher { failed -> onAction(AiStudioAction.ArtifactSaveFinished(failed)) }
     LaunchedEffect(state.artifactToSave) {
         state.artifactToSave?.let(saveArtifact)

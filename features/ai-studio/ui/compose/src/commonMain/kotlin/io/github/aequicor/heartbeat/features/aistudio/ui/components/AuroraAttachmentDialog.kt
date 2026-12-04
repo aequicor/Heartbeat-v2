@@ -10,6 +10,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -26,6 +27,8 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -44,12 +47,16 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.shadow.Shadow
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
@@ -74,26 +81,24 @@ internal val LocalDraftAttachmentImageLoader = staticCompositionLocalOf<DraftAtt
 @Composable
 internal fun AuroraAttachmentDialog(draftId: String, file: File, onAction: (AiStudioAction) -> Unit, error: String? = null) {
     val dismiss = { onAction(AiStudioAction.CancelAttachment(draftId, file.id)) }
-    AttachmentDetailsDialog(dismiss) {
-        val loaded = rememberDraftAttachmentOriginal(file, LocalDraftAttachmentImageLoader.current)
-        var edited by remember(file.id) { mutableStateOf<ImageEditResult?>(null) }
-        val preview = remember(edited, loaded) { edited?.preview(file) ?: loaded?.getOrNull() }
-        val editSource = attachmentImageEditSource()
-        AuroraAttachmentDetails(
-            file = if (edited == null) file else checkNotNull(preview),
-            onDismiss = dismiss,
-            editedImageRequiresLink = edited != null && preview?.exceedsInlineImageLimit == true,
-            onConfirm = { name, description, deferred ->
-                onAction(AiStudioAction.ConfirmAttachment(
-                    draftId, file.id, name, description, deferred, edited?.png?.let(editSource), edited?.thumbnail,
-                ))
-            },
-        ) {
-            AttachmentDetailsPreview(if (edited == null) file else checkNotNull(preview), preview, onImageEdited = { edited = it })
-            if (error != null) AuroraText(error, small = true, color = AuroraColors.Error)
-            if (loaded?.isFailure == true) {
-                BasicText("Не удалось загрузить оригинал", style = fieldLabelStyle(12))
-            }
+    val loaded = rememberDraftAttachmentOriginal(file, LocalDraftAttachmentImageLoader.current)
+    var edited by remember(file.id) { mutableStateOf<ImageEditResult?>(null) }
+    val preview = remember(edited, loaded) { edited?.preview(file) ?: loaded?.getOrNull() }
+    val editSource = attachmentImageEditSource()
+    AuroraAttachmentDetails(
+        file = if (edited == null) file else checkNotNull(preview),
+        onDismiss = dismiss,
+        editedImageRequiresLink = edited != null && preview?.exceedsInlineImageLimit == true,
+        onConfirm = { name, description, deferred ->
+            onAction(AiStudioAction.ConfirmAttachment(
+                draftId, file.id, name, description, deferred, edited?.png?.let(editSource), edited?.thumbnail,
+            ))
+        },
+    ) {
+        AttachmentDetailsPreview(if (edited == null) file else checkNotNull(preview), preview, onImageEdited = { edited = it })
+        if (error != null) AuroraText(error, small = true, color = AuroraColors.Error)
+        if (loaded?.isFailure == true) {
+            BasicText("Не удалось загрузить оригинал", style = fieldLabelStyle(12))
         }
     }
 }
@@ -104,31 +109,29 @@ internal fun AuroraDraftAttachmentEditor(
     onDismiss: () -> Unit,
     onSave: (String, String?, Boolean, AttachmentImportSource?, String?) -> Unit,
 ) {
-    AttachmentDetailsDialog(onDismiss) {
-        val loader = LocalDraftAttachmentImageLoader.current
-        val canLoadImage = file.image != null && loader != null
-        val loaded = rememberDraftAttachmentOriginal(file, loader)
-        val original = loaded?.getOrNull()
-        var edited by remember(file.id) { mutableStateOf<ImageEditResult?>(null) }
-        val preview = remember(edited, original) { edited?.preview(file) ?: original }
-        val editSource = attachmentImageEditSource()
-        val currentFile = if (edited == null) file else checkNotNull(preview)
-        AuroraAttachmentDetails(
-            currentFile,
-            onDismiss,
-            { name, description, deferred -> onSave(name, description, deferred, edited?.png?.let(editSource), edited?.thumbnail) },
-            title = "Редактирование вложения",
-            confirmLabel = "Сохранить",
-            maxWidth = if (file.image != null) 560.dp else 400.dp,
-            editedImageRequiresLink = edited != null && preview?.exceedsInlineImageLimit == true,
-        ) {
-            AttachmentDetailsPreview(
-                currentFile, preview, height = 240.dp, onImageEdited = { edited = it },
-            )
-            if (preview == null && canLoadImage) {
-                val label = if (loaded == null) "Загружаем оригинал…" else "Не удалось загрузить оригинал"
-                BasicText(label, style = fieldLabelStyle(12))
-            }
+    val loader = LocalDraftAttachmentImageLoader.current
+    val canLoadImage = file.image != null && loader != null
+    val loaded = rememberDraftAttachmentOriginal(file, loader)
+    val original = loaded?.getOrNull()
+    var edited by remember(file.id) { mutableStateOf<ImageEditResult?>(null) }
+    val preview = remember(edited, original) { edited?.preview(file) ?: original }
+    val editSource = attachmentImageEditSource()
+    val currentFile = if (edited == null) file else checkNotNull(preview)
+    AuroraAttachmentDetails(
+        currentFile,
+        onDismiss,
+        { name, description, deferred -> onSave(name, description, deferred, edited?.png?.let(editSource), edited?.thumbnail) },
+        title = "Редактирование вложения",
+        confirmLabel = "Сохранить",
+        maxWidth = if (file.image != null) 560.dp else 400.dp,
+        editedImageRequiresLink = edited != null && preview?.exceedsInlineImageLimit == true,
+    ) {
+        AttachmentDetailsPreview(
+            currentFile, preview, height = 240.dp, onImageEdited = { edited = it },
+        )
+        if (preview == null && canLoadImage) {
+            val label = if (loaded == null) "Загружаем оригинал…" else "Не удалось загрузить оригинал"
+            BasicText(label, style = fieldLabelStyle(12))
         }
     }
 }
@@ -145,14 +148,7 @@ private fun rememberDraftAttachmentOriginal(file: File, loader: DraftAttachmentI
 }
 
 @Composable
-private fun AttachmentDetailsDialog(onDismiss: () -> Unit, content: @Composable () -> Unit) {
-    AuroraAttachmentModal(onDismiss) {
-        Box(Modifier.padding(AuroraLayout.Space).pointerInput(Unit) { detectTapGestures { } }) { content() }
-    }
-}
-
-@Composable
-internal fun AuroraAttachmentDetails(
+private fun AuroraAttachmentDetails(
     file: File,
     onDismiss: () -> Unit,
     onConfirm: (String, String?, Boolean) -> Unit,
@@ -172,73 +168,92 @@ internal fun AuroraAttachmentDetails(
     var deferred by key(file.id, file.deferredReading) {
         rememberSaveable { mutableStateOf(file.deferredReading) }
     }
-    val shape = RoundedCornerShape(12.dp)
+    val canSubmit = name.isNotBlank() && name.none(Char::isISOControl)
+    val submit = {
+        if (canSubmit) {
+            onConfirm(
+                name.trim(),
+                imageDescription.copy(text = description).description(),
+                (deferred || editedImageRequiresLink) && file.canDeferReading,
+            )
+        }
+    }
     val background = AuroraColors.DesktopCanvas
-    Column(
-        modifier.widthIn(max = maxWidth).fillMaxWidth(1f)
-            .dropShadow(shape, Shadow(14.dp, Color(0x30140F1F), offset = DpOffset(0.dp, 8.dp)))
-            .clip(shape).background(background).border(AuroraLayout.Stroke, AuroraColors.Line, shape)
-            .verticalScroll(rememberScrollState())
-            .padding(start = 20.dp, top = 14.dp, end = 20.dp, bottom = 16.dp),
-    ) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 26.dp), verticalAlignment = Alignment.CenterVertically) {
-            BasicText(
-                title,
-                Modifier.weight(1f).semantics { heading() },
-                HbTypography.Label.copy(fontSize = 18.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold, color = AuroraColors.Ink),
-            )
-            AuroraControl(
-                onDismiss, Modifier.size(24.dp),
-                label = "Закрыть", round = false, horizontalPadding = 0.dp, minimumTarget = 24.dp,
-                background = background, hoverBackground = AuroraColors.WorkHover,
-            ) {
-                Image(painterResource(Res.drawable.attachment_dialog_close), null, Modifier.size(24.dp))
-            }
-        }
-        Spacer(Modifier.height(10.dp))
-        preview()
-        Spacer(Modifier.height(12.dp))
-        AttachmentNameField(name, { name = it })
-        if (file.hasInvalidImageExtension(name)) {
-            BasicText(
-                "Расширение должно соответствовать формату изображения",
-                style = detailTextStyle(AuroraColors.FileIssueInk),
-            )
-        }
-        Spacer(Modifier.height(12.dp))
-        AttachmentDescriptionField(description, { description = it })
-        ImageEditorFooterDescription(imageDescription.footer())
-        Spacer(Modifier.height(12.dp))
-        AttachmentDeferCheckbox(deferred || editedImageRequiresLink, file.canDeferReading && !editedImageRequiresLink) {
-            deferred = it
-        }
-        if (editedImageRequiresLink) {
-            AuroraText("Копия больше 1 МиБ и будет отправлена ссылкой", small = true, color = AuroraColors.Muted)
-        }
-        Spacer(Modifier.height(25.dp))
-        Row(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(AuroraLayout.Space)) {
-            val border = RoundedCornerShape(AuroraLayout.SmallRadius)
-            AuroraControl(
-                onDismiss, Modifier.width(92.dp).height(36.dp).border(AuroraLayout.Stroke, AuroraColors.HeaderAccessOutline, border),
-                round = false, horizontalPadding = 0.dp, background = background, hoverBackground = AuroraColors.WorkHover,
-            ) {
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    BasicText("Отмена", style = detailTextStyle(AuroraColors.DesktopPrimaryAction, FontWeight.Medium))
+    AuroraAttachmentModal(onDismiss, onDefaultAction = submit) {
+        AttachmentDetailsCard(modifier, maxWidth) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 26.dp), verticalAlignment = Alignment.CenterVertically) {
+                BasicText(
+                    title,
+                    Modifier.weight(1f).semantics { heading() },
+                    HbTypography.Label.copy(fontSize = 18.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold, color = AuroraColors.Ink),
+                )
+                AuroraControl(
+                    onDismiss, Modifier.size(24.dp),
+                    label = "Закрыть", round = false, horizontalPadding = 0.dp, minimumTarget = 24.dp,
+                    background = background, hoverBackground = AuroraColors.WorkHover,
+                ) {
+                    Image(painterResource(Res.drawable.attachment_dialog_close), null, Modifier.size(24.dp))
                 }
             }
-            val canSubmit = name.isNotBlank() && name.none(Char::isISOControl)
-            AuroraControl(
-                { onConfirm(name.trim(), imageDescription.copy(text = description).description(), (deferred || editedImageRequiresLink) && file.canDeferReading) },
-                Modifier.width(96.dp).height(36.dp), enabled = canSubmit, round = false, horizontalPadding = 0.dp,
-                background = if (canSubmit) AuroraColors.DesktopPrimaryAction else AuroraColors.Lavender,
-            ) {
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    BasicText(confirmLabel, style = detailTextStyle(
-                        if (canSubmit) AuroraColors.DesktopOnPrimaryAction else AuroraColors.Muted, FontWeight.Medium,
-                    ))
+            Spacer(Modifier.height(10.dp))
+            preview()
+            Spacer(Modifier.height(12.dp))
+            AttachmentNameField(name, { name = it }, submit)
+            if (file.hasInvalidImageExtension(name)) {
+                BasicText(
+                    "Расширение должно соответствовать формату изображения",
+                    style = detailTextStyle(AuroraColors.FileIssueInk),
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+            AttachmentDescriptionField(description, { description = it })
+            ImageEditorFooterDescription(imageDescription.footer())
+            Spacer(Modifier.height(12.dp))
+            AttachmentDeferCheckbox(deferred || editedImageRequiresLink, file.canDeferReading && !editedImageRequiresLink) {
+                deferred = it
+            }
+            if (editedImageRequiresLink) {
+                AuroraText("Копия больше 1 МиБ и будет отправлена ссылкой", small = true, color = AuroraColors.Muted)
+            }
+            Spacer(Modifier.height(25.dp))
+            Row(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(AuroraLayout.Space)) {
+                val border = RoundedCornerShape(AuroraLayout.SmallRadius)
+                AuroraControl(
+                    onDismiss, Modifier.width(92.dp).height(36.dp).border(AuroraLayout.Stroke, AuroraColors.HeaderAccessOutline, border),
+                    round = false, horizontalPadding = 0.dp, background = background, hoverBackground = AuroraColors.WorkHover,
+                ) {
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        BasicText("Отмена", style = detailTextStyle(AuroraColors.DesktopPrimaryAction, FontWeight.Medium))
+                    }
+                }
+                AuroraControl(
+                    submit,
+                    Modifier.width(96.dp).height(36.dp), enabled = canSubmit, round = false, horizontalPadding = 0.dp,
+                    background = if (canSubmit) AuroraColors.DesktopPrimaryAction else AuroraColors.Lavender,
+                ) {
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        BasicText(confirmLabel, style = detailTextStyle(
+                            if (canSubmit) AuroraColors.DesktopOnPrimaryAction else AuroraColors.Muted, FontWeight.Medium,
+                        ))
+                    }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun AttachmentDetailsCard(modifier: Modifier, maxWidth: Dp, content: @Composable ColumnScope.() -> Unit) {
+    val shape = RoundedCornerShape(12.dp)
+    Box(Modifier.padding(AuroraLayout.Space).pointerInput(Unit) { detectTapGestures { } }) {
+        Column(
+            modifier.widthIn(max = maxWidth).fillMaxWidth()
+                .dropShadow(shape, Shadow(14.dp, Color(0x30140F1F), offset = DpOffset(0.dp, 8.dp)))
+                .clip(shape).background(AuroraColors.DesktopCanvas).border(AuroraLayout.Stroke, AuroraColors.Line, shape)
+                .verticalScroll(rememberScrollState())
+                .padding(start = 20.dp, top = 14.dp, end = 20.dp, bottom = 16.dp),
+            content = content,
+        )
     }
 }
 
@@ -282,7 +297,7 @@ private fun AttachmentDetailsPreview(
 }
 
 @Composable
-private fun AttachmentNameField(value: String, onValueChange: (String) -> Unit) {
+private fun AttachmentNameField(value: String, onValueChange: (String) -> Unit, onSubmit: () -> Unit) {
     val label = "Имя файла"
     var focused by remember { mutableStateOf(false) }
     val border = if (focused) AuroraColors.DesktopPrimaryAction else AuroraColors.Muted
@@ -291,8 +306,17 @@ private fun AttachmentNameField(value: String, onValueChange: (String) -> Unit) 
         BasicTextField(
             value, onValueChange,
             Modifier.fillMaxWidth().heightIn(min = 23.dp).onFocusChanged { focused = it.isFocused }
+                .onPreviewKeyEvent { event ->
+                    if (!event.isAttachmentConfirmKey()) false
+                    else {
+                        if (event.type == KeyEventType.KeyUp) onSubmit()
+                        true
+                    }
+                }
                 .semantics { contentDescription = label },
             singleLine = true, textStyle = detailTextStyle(), cursorBrush = SolidColor(AuroraColors.DesktopPrimaryAction),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { onSubmit() }),
         )
         Box(Modifier.fillMaxWidth().height(1.dp).background(border))
     }

@@ -18,7 +18,15 @@ internal fun markdownFragment(source: String, selection: IntRange): String {
     if (start0 >= end0) return ""
     val constructs = mutableListOf<IntRange>()
     val markers = mutableListOf<MarkerSpan>()
-    collectSpans(parseReplyMarkdown(source).blocks, constructs, markers)
+    val blocks = parseReplyMarkdown(source).blocks
+    blocks.codeContaining(start0, end0)?.let { block ->
+        val selected = source.substring(start0, end0).replace("\r\n", "\n").removeSuffix("\n")
+        if (selected.isNotBlank()) {
+            return if ('\n' in selected) selected.asFencedMarkdownCode(block.language)
+            else selected.asInlineMarkdownCode()
+        }
+    }
+    collectSpans(blocks, constructs, markers)
     var start = start0
     var end = end0
     for (construct in constructs) {
@@ -37,6 +45,17 @@ internal fun markdownFragment(source: String, selection: IntRange): String {
 }
 
 private data class MarkerSpan(val content: IntRange, val full: IntRange)
+
+internal fun List<ReplyBlock>.codeContaining(start: Int, end: Int): ReplyBlock.Code? = firstNotNullOfOrNull { block ->
+    when (block) {
+        is ReplyBlock.Code -> block.takeIf { code ->
+            code.contentRange?.let { start >= it.first && end <= it.last + 1 } == true
+        }
+        is ReplyBlock.Quote -> block.blocks.codeContaining(start, end)
+        is ReplyBlock.ListBlock -> block.items.firstNotNullOfOrNull { it.codeContaining(start, end) }
+        else -> null
+    }
+}
 
 @Suppress("CyclomaticComplexMethod")
 private fun collectSpans(
