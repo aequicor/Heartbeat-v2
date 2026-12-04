@@ -85,7 +85,7 @@ internal fun AuroraSessionList(
             }
         } else {
             items(chats, key = Chat::id) { chat ->
-                AuroraChatRow(chat, selected = state.chat?.id == chat.id, touch = touch, onAction = onAction)
+                AuroraChatRow(chat, selected = state.activeSessionId == chat.id, touch = touch, onAction = onAction)
             }
         }
     }

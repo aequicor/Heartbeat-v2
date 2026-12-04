@@ -83,6 +83,21 @@ public data class AiStudioScreenState(
 
     public val viewer: File? get() = attachmentViewer?.previewFile
 
+    public val activeSessionId: String? get() = if (sessionBootstrap == null) chat?.id else null
+
+    public val activeProjectId: String?
+        get() = when (val project = sessionBootstrap?.project) {
+            is SessionBootstrapState.Project.Existing -> project.id
+            SessionBootstrapState.Project.Ungrouped -> ProjectId.Ungrouped.value.toString()
+            null -> when {
+                chat == null -> null
+                chat.projectId != null -> chat.projectId
+                chat.isUngrouped -> ProjectId.Ungrouped.value.toString()
+                // Older workspace snapshots identify the project by name.
+                else -> navigation.firstOrNull { it.kind == NavigationKind.Project && it.title == chat.project }?.project
+            }
+        }
+
     public data class McpServer(val name: String, val status: Status) {
 
         public enum class Status {

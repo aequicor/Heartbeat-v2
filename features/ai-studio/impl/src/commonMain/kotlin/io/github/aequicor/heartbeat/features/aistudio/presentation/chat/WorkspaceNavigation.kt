@@ -11,12 +11,12 @@ internal fun AuroraWorkspace.withProjectsSessions(
     val next = navigation.applyTo(screen, activeChats())
     val chatsById = chats.associate { it.summary.id to it.summary }
     val rows = next.navigation.map { row ->
+        if (row.kind != NavigationKind.Chat) return@map row
         val chat = chatsById[row.id]
-        if (row.kind != NavigationKind.Chat || chat == null) row
-        else row.copy(
-            title = if (navigation.query.isNotBlank()) row.title else chat.title,
-            status = chat.navigationStatus,
-            selected = row.id == screen.chat?.id || row.id == screen.sessionBootstrap?.id,
+        row.copy(
+            title = if (navigation.query.isBlank() && chat != null) chat.title else row.title,
+            status = if (chat != null) chat.navigationStatus else row.status,
+            selected = row.id == screen.activeSessionId,
         )
     }
     return next.copy(navigation = rows)

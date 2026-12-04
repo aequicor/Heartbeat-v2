@@ -93,7 +93,7 @@ internal fun AuroraDesktopSidebar(
     modifier: Modifier = Modifier,
 ) {
     val list = rememberLazyListState()
-    val activeProject = state.navigation.firstOrNull { it.selected }?.project
+    val activeProject = state.activeProjectId
     val selectedSessionFocus = rememberSelectedSessionFocus(list, state.navigation)
     Column(modifier.fillMaxHeight()) {
         SidebarHeader(state.chatSearchVisible, state.chatSearch, onAction)
@@ -272,8 +272,13 @@ private fun SidebarTitle(
 
 @Composable
 private fun RowScope.SidebarProjectTitle(row: NavigationRow, selected: Boolean) {
+    val ink = if (selected) AuroraColors.NavigationFolderActive else AuroraColors.DesktopInk
     if (row.kind == NavigationKind.Section) {
-        HbIcon(HbIconGlyph.Message, tint = AuroraColors.NavigationIcon, size = AuroraLayout.NavigationSymbol)
+        HbIcon(
+            HbIconGlyph.Message,
+            tint = if (selected) ink else AuroraColors.NavigationIcon,
+            size = AuroraLayout.NavigationSymbol,
+        )
     } else {
         val folder = if (row.expanded == false) {
             Res.drawable.aurora_project_closed_icon
@@ -282,13 +287,13 @@ private fun RowScope.SidebarProjectTitle(row: NavigationRow, selected: Boolean) 
         }
         Image(
             painterResource(folder), null, Modifier.size(AuroraLayout.NavigationSymbol),
-            colorFilter = ColorFilter.tint(if (selected) AuroraColors.NavigationFolderActive else AuroraColors.DesktopInk),
+            colorFilter = ColorFilter.tint(ink),
         )
     }
     Spacer(Modifier.width(AuroraLayout.Space))
     AuroraFadingText(
         row.displayTitle(),
-        HbTypography.Label.copy(color = AuroraColors.DesktopInk, fontWeight = FontWeight.SemiBold),
+        HbTypography.Label.copy(color = ink, fontWeight = FontWeight.SemiBold),
         AuroraLayout.NavigationTitleFade,
         Modifier.weight(1f, fill = false),
     )

@@ -40,7 +40,7 @@ internal class BootstrapEnginePicker(
     private var lifetime: Job? = null
     private var requests: Job? = null
     private var lastRequest: Job? = null
-    private var queue = Channel<Job>(Channel.UNLIMITED)
+    private var queue: Channel<Job>? = null
     private var draft: ChatCreationDraft? = null
     private var step: Step? = null
     private var dismissed = false
@@ -113,7 +113,8 @@ internal class BootstrapEnginePicker(
     fun close() {
         requests?.cancel()
         lastRequest = null
-        queue.close()
+        queue?.close()
+        queue = null
         lifetime?.cancel()
         draft = null
         step = null
@@ -255,7 +256,7 @@ internal class BootstrapEnginePicker(
         if (attempt != null) command.invokeOnCompletion { failure ->
             if (failure != null) enqueue { finishApply(attempt, target, Result.failure(failure)) }
         }
-        if (queue.trySend(command).isSuccess) lastRequest = command else command.cancel()
+        if (queue?.trySend(command)?.isSuccess == true) lastRequest = command else command.cancel()
         if (attempt != null) render(target.state.value)
     }
 
