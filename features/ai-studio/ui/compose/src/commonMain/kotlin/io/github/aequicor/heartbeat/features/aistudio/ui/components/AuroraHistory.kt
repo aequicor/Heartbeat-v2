@@ -662,7 +662,9 @@ private fun AuroraAgentMessageBody(
             )
         }
     }
-    var collapsingPromotion by remember(initial) { mutableStateOf(initial != null) }
+    val standalonePromotion = initial?.work == 0
+    if (initial?.animatesStandalone == true) LaunchedEffect(initial) { initial.settleStandalone() }
+    var collapsingPromotion by remember(initial) { mutableStateOf(initial != null && !standalonePromotion) }
     val scope = rememberCoroutineScope()
     val dividerHeight = with(density) { AuroraLayout.Stroke.roundToPx() }
     val disclosure = rememberAuroraWorkDisclosure(reply, expanded, finalResize, collapsingPromotion) { progress ->
@@ -675,15 +677,18 @@ private fun AuroraAgentMessageBody(
     }
     SideEffect(initial) {
         if (initial != null) {
-            focus.historyHeight.openingFrame = initial.work
-            focus.answerHeight.openingFrame = initial.answer
+            if (!standalonePromotion) {
+                focus.historyHeight.openingFrame = initial.work
+                focus.answerHeight.openingFrame = initial.answer
+            }
             reflow?.tail?.keepPromotedReplyVisible(reply.id)
         }
     }
     // While the turn runs, a tail message with work above is an interim result inside the work
     // line, not the final answer; do not stream it into the answer bubble until stopReason.
     val answerLive = liveText.takeUnless { finished || reply.steps.isNotEmpty() || reply.interim != null }
-    val tracksHeight = answerLive != null || finalResize || reply.historyContent?.plain == false
+    val tracksHeight = answerLive != null || finalResize || initial?.animatesStandalone == true ||
+        reply.historyContent?.plain == false
     val reveal = rememberArchiveReveal(reply, reflow, archive = false)
     val surface = Modifier.auroraReplySurfaceArrival(touch)
         .then(modifier)
@@ -696,7 +701,7 @@ private fun AuroraAgentMessageBody(
     ) {
         AuroraReplyLayout(
             history = {
-                AuroraReplyWork(
+                if (!standalonePromotion) AuroraReplyWork(
                     reply, expanded, touch, onToggle, focus, reflow, finalResize,
                     onResizeEnd = {
                         collapsingPromotion = false
@@ -715,7 +720,7 @@ private fun AuroraAgentMessageBody(
                     keepStartDuringResize = reflow?.tail?.keepsReplyStart(reply.id) == true,
                     anchoredHeight = focus.answerHeight.takeIf { reply.steps.isNotEmpty() && reflow != null },
                     anchoringWork = applyingDisclosure || reflow?.ownsWorkResize(reply.id) == true,
-                    movingPromotion = collapsingPromotion,
+                    movingPromotion = collapsingPromotion || standalonePromotion,
                     onAnchoredHeight = { height, target -> reflow?.answerResized(reply.id, height, target, scope) },
                     extraWidth = extraWidth,
                 )

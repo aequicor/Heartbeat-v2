@@ -34,6 +34,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.lerp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -123,6 +124,8 @@ internal fun AuroraRichBlocks(
     bodyStyle: TextStyle = auroraMessageStyle(),
     measureTimestampTail: Boolean = false,
     htmlEmbeds: Map<Int, @Composable () -> Unit> = mapOf(),
+    thinkingDisclosure: ThinkingMarkdownDisclosure? = null,
+    thinkingExpansion: Float = 1f,
 ) {
     Column(modifier) {
         blocks.forEachIndexed { index, prepared ->
@@ -134,7 +137,7 @@ internal fun AuroraRichBlocks(
                     (if (index == 0) followsHeading else blocks[index - 1].source is ReplyBlock.Heading) ->
                         AuroraLayout.Space
                     else -> AuroraLayout.ContentInset
-                }
+                } * thinkingExpansion
                 // Text applies its own gap so long documents do not create a layout node per separator.
                 val textBlock = block is ReplyBlock.Heading || block is ReplyBlock.Paragraph
                 if (!textBlock && gap > Dp.Hairline) Spacer(Modifier.height(gap))
@@ -149,6 +152,7 @@ internal fun AuroraRichBlocks(
                         AuroraRichBlock(
                             prepared, touch, if (textBlock) gap else Dp.Hairline, streaming, bodyStyle,
                             measureTimestampTail && index == blocks.lastIndex && embeddedHtml == null,
+                            thinkingDisclosure, thinkingExpansion,
                         )
                         if (embeddedHtml != null) {
                             Spacer(Modifier.height(AuroraLayout.ContentInset))
@@ -169,15 +173,24 @@ private fun AuroraRichBlock(
     streaming: Boolean,
     bodyStyle: TextStyle,
     measureTimestampTail: Boolean,
+    thinkingDisclosure: ThinkingMarkdownDisclosure?,
+    thinkingExpansion: Float,
 ) {
     val textPadding = if (textGap > Dp.Hairline) Modifier.padding(top = textGap) else Modifier
+    val lines = thinkingDisclosure?.lines(prepared.source.id)
+    val textBounds = textPadding.then(lines?.modifier ?: Modifier)
     when (val block = prepared.source) {
         is ReplyBlock.Paragraph -> if (measureTimestampTail) {
             AuroraTimestampParagraph(prepared.text, textPadding, bodyStyle)
         } else {
-            AuroraReplyText(prepared.text, textPadding, style = bodyStyle)
+            AuroraReplyText(
+                prepared.text, textBounds, style = bodyStyle, onTextLayout = { lines?.update(it) },
+                animateReveal = thinkingDisclosure == null,
+            )
         }
-        is ReplyBlock.Heading -> AuroraRichHeading(prepared.text, block.level, touch, bodyStyle, textPadding, measureTimestampTail)
+        is ReplyBlock.Heading -> AuroraRichHeading(
+            prepared.text, block.level, touch, bodyStyle, textBounds, measureTimestampTail, lines, thinkingExpansion,
+        )
         is ReplyBlock.Quote -> Box(
             Modifier.drawBehind {
                 val stroke = AuroraLayout.FrameStroke.toPx()
@@ -186,10 +199,15 @@ private fun AuroraRichBlock(
             }.padding(start = AuroraLayout.ContentInset),
         ) {
             AuroraRichBlocks(
-                prepared.children.single(), touch, streaming, bodyStyle = bodyStyle, measureTimestampTail = measureTimestampTail,
+                prepared.children.single(), touch, streaming, bodyStyle = bodyStyle,
+                measureTimestampTail = measureTimestampTail,
+                thinkingDisclosure = thinkingDisclosure, thinkingExpansion = thinkingExpansion,
             )
         }
-        is ReplyBlock.ListBlock -> AuroraRichList(block, prepared.children, touch, streaming, bodyStyle, measureTimestampTail)
+        is ReplyBlock.ListBlock -> AuroraRichList(
+            block, prepared.children, touch, streaming, bodyStyle, measureTimestampTail,
+            thinkingDisclosure, thinkingExpansion,
+        )
         is ReplyBlock.Table -> AuroraReplyArrivalBlock { AuroraRichTable(requireNotNull(prepared.table), touch) }
         is ReplyBlock.Rule -> AuroraReplyArrivalBlock {
             Spacer(Modifier.fillMaxWidth().height(AuroraLayout.Stroke).background(AuroraColors.MessageDivider))
@@ -202,13 +220,15 @@ private fun AuroraRichBlock(
 
 @Composable
 private fun AuroraRichHeading(
-    text: AnnotatedString, level: Int, touch: Boolean, body: TextStyle, modifier: Modifier, measureTimestampTail: Boolean,
+    text: AnnotatedString, level: Int, touch: Boolean, body: TextStyle, modifier: Modifier,
+    measureTimestampTail: Boolean, lines: ThinkingMarkdownDisclosure.LineBounds?, thinkingExpansion: Float,
 ) {
     val (size, line) = auroraHeadingSize(level, body.fontSize.value, touch)
-    val style = body.copy(fontSize = size.sp, lineHeight = line.sp, fontWeight = FontWeight.SemiBold)
+    val compact = body.copy(fontWeight = FontWeight.SemiBold)
+    val style = lerp(compact, compact.copy(fontSize = size.sp, lineHeight = line.sp), thinkingExpansion)
     val heading = modifier.semantics { heading() }
     if (measureTimestampTail) AuroraTimestampParagraph(text, heading, style)
-    else AuroraReplyText(text, heading, style)
+    else AuroraReplyText(text, heading, style, onTextLayout = { lines?.update(it) }, animateReveal = lines == null)
 }
 
 @Composable
@@ -219,13 +239,15 @@ private fun AuroraRichList(
     streaming: Boolean,
     bodyStyle: TextStyle,
     measureTimestampTail: Boolean,
+    thinkingDisclosure: ThinkingMarkdownDisclosure?,
+    thinkingExpansion: Float,
 ) {
     val markerWidth = if (block.ordered) {
         maxOf(24, ((block.start.toLong() + block.items.lastIndex).toString().length + 1) * 9).dp
     } else {
         AuroraLayout.DocumentListIndent
     }
-    Column(verticalArrangement = Arrangement.spacedBy(AuroraLayout.ControlGap)) {
+    Column(verticalArrangement = Arrangement.spacedBy(AuroraLayout.ControlGap * thinkingExpansion)) {
         items.forEachIndexed { index, item ->
             val checked = block.checked.getOrNull(index)
             val marker = when {
@@ -247,6 +269,7 @@ private fun AuroraRichList(
                     AuroraRichBlocks(
                         item, touch, streaming, bodyStyle = bodyStyle,
                         measureTimestampTail = measureTimestampTail && index == items.lastIndex,
+                        thinkingDisclosure = thinkingDisclosure, thinkingExpansion = thinkingExpansion,
                     )
                 }
             }

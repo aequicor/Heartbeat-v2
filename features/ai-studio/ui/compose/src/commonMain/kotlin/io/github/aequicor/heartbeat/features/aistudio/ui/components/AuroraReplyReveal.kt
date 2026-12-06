@@ -1,5 +1,6 @@
 package io.github.aequicor.heartbeat.features.aistudio.ui.components
 
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
@@ -182,10 +183,12 @@ internal fun AuroraWorkReveal(
     animateInitial: Boolean,
     ready: Boolean = true,
     streaming: Boolean = false,
+    answerWords: Boolean = false,
+    settled: Boolean = false,
     content: @Composable () -> Unit,
 ) {
-    val active = HbTheme.motion != HbMotionPreference.Reduced
-    val reveal = remember { ReplyReveal() }
+    val active = !settled && HbTheme.motion != HbMotionPreference.Reduced
+    val reveal = remember(answerWords) { ReplyReveal(answerWords) }
     val animate = remember { animateInitial }
     SideEffect { reveal.composed = true }
     AuroraRevealClock(reveal, active && ready, continuous = false)
@@ -203,13 +206,11 @@ internal fun replyRevealIsFinal(): Boolean = LocalReplyReveal.current?.streaming
 @Composable
 internal fun AuroraReplyReveal(
     streaming: Boolean,
-    revealFinalAdditions: Boolean = false,
+    answerWords: Boolean = false,
     content: @Composable () -> Unit,
 ) {
-    var startedLive by remember { mutableStateOf(streaming) }
-    if (streaming && !startedLive) SideEffect { startedLive = true }
-    val active = (streaming || startedLive && revealFinalAdditions) && HbTheme.motion != HbMotionPreference.Reduced
-    val reveal = remember { ReplyReveal() }
+    val active = streaming && HbTheme.motion != HbMotionPreference.Reduced
+    val reveal = remember(answerWords) { ReplyReveal(answerWords) }
     AuroraRevealClock(reveal, active, streaming)
     val context = remember(reveal, streaming, active) { ReplyRevealContext(reveal, streaming, active) }
     CompositionLocalProvider(LocalReplyReveal provides context, content = content)
@@ -235,7 +236,7 @@ private const val NanosPerMillisecond = 1_000_000L
 private const val InitialTextOpacity = .15f
 
 private data class RevealKey(val block: Int, val part: Any, val cascade: Boolean = true)
-private class RevealRange(val start: Int, val end: Int, var time: Long)
+private class RevealRange(val start: Int, val end: Int, var time: Long, val continuesAt: Long? = null)
 private class RevealMask(val range: RevealRange, val path: Path)
 private class RevealRevision(
     val text: String,
@@ -246,13 +247,14 @@ private class RevealRevision(
     var finished = false
 }
 
-private class ReplyReveal {
+private class ReplyReveal(private val answerWords: Boolean) {
+    val duration = if (answerWords) AnswerWordFadeMillis else HbMotions.Default.smallStateChangeMs
     var time by mutableLongStateOf(0L)
     private var currentTime = 0L
     private var origin: Long? = null
     private val seen = mutableMapOf<RevealKey, RevealRevision>()
     private val drafts = mutableMapOf<RevealKey, RevealRevision>()
-    private val timeline = RevealTimeline()
+    private val timeline = RevealTimeline(duration, answerWords)
     private var labelDeadline = 0L
     var composed = false
     var animating by mutableStateOf(false)
@@ -260,6 +262,14 @@ private class ReplyReveal {
 
     fun resumeClock() {
         origin = null
+    }
+
+    fun opacity(elapsed: Long): Float {
+        if (elapsed < 0) return 0f
+        val progress = elapsed.toFloat() / duration
+        return if (answerWords) {
+            AnswerWordInitialOpacity + (1f - AnswerWordInitialOpacity) * FastOutSlowInEasing.transform(progress)
+        } else InitialTextOpacity + (1f - InitialTextOpacity) * progress
     }
 
     fun frame(now: Long) {
@@ -284,7 +294,7 @@ private class ReplyReveal {
             reformatted -> RevealRevision(
                 text,
                 // A one-time format swap (plain→rich at completion) fades in instead of popping.
-                if (finalized) listOf(RevealRange(0, text.length, currentTime)) else listOf(),
+                if (finalized && !answerWords) listOf(RevealRange(0, text.length, currentTime)) else listOf(),
                 final = finalized,
             )
             previous == null && !context.animateInitial && !composed -> RevealRevision(text, listOf(), final = finalized)
@@ -293,11 +303,15 @@ private class ReplyReveal {
             else -> {
                 val start = previous?.text?.commonPrefixWith(text)?.length ?: 0
                 val ranges = previous?.ranges.orEmpty().filter {
-                    !completing && it.end <= start && currentTime - it.time < HbMotions.Default.smallStateChangeMs
+                    (answerWords || !completing) && it.end <= start && currentTime - it.time < duration
                 }
-                val appended = if (start < text.length && (!key.cascade || text.length - start > MaximumAnimatedCharacters)) {
-                    listOf(RevealRange(start, text.length, currentTime))
-                } else revealWords(text, start, currentTime)
+                val appended = when {
+                    start == text.length -> emptyList()
+                    !key.cascade || !answerWords && text.length - start > MaximumAnimatedCharacters ->
+                        listOf(RevealRange(start, text.length, currentTime))
+                    answerWords -> answerWordRanges(text, start, ranges)
+                    else -> revealWords(text, start, currentTime)
+                }
                 RevealRevision(text, ranges + appended, appended, final = finalized)
             }
         }
@@ -305,12 +319,23 @@ private class ReplyReveal {
         return revision
     }
 
+    private fun answerWordRanges(text: String, start: Int, existing: List<RevealRange>): List<RevealRange> {
+        val words = revealWords(text, start, currentTime)
+        val first = words.firstOrNull()?.takeIf { it.start == start } ?: return words
+        if (start == 0 || text[start - 1].isWhitespace() || text[start].isWhitespace()) return words
+        // ACP can split a word or its punctuation across fragments. Keep that part on the
+        // same fade as the already received letters. A settled word stays settled.
+        val previousPart = existing.lastOrNull { it.end == start }
+        val continuation = previousPart?.let { RevealRange(first.start, first.end, it.time, continuesAt = it.time) }
+        return listOfNotNull(continuation) + words.drop(1)
+    }
+
     fun commit(key: RevealKey, revision: RevealRevision) {
         if (seen[key] === revision) return
         if (key.cascade) {
             timeline.replace(seen[key]?.ranges.orEmpty(), revision, currentTime)
         } else if (revision.appended.isNotEmpty()) {
-            labelDeadline = currentTime + HbMotions.Default.smallStateChangeMs
+            labelDeadline = currentTime + duration
         }
         animating = currentTime < labelDeadline || timeline.hasPending(currentTime)
         seen[key] = revision
@@ -318,28 +343,43 @@ private class ReplyReveal {
     }
 }
 
-private class RevealTimeline {
+private class RevealTimeline(private val duration: Int, private val answerWords: Boolean) {
     private val ranges = mutableListOf<RevealRange>()
 
     fun hasPending(now: Long): Boolean =
-        ranges.any { now - it.time < HbMotions.Default.smallStateChangeMs }
+        ranges.any { now - it.time < duration }
 
     fun replace(previous: List<RevealRange>, revision: RevealRevision, now: Long) {
         val removed = previous.toSet() - revision.ranges.toSet()
-        val duration = HbMotions.Default.smallStateChangeMs
         ranges.removeAll { it in removed || now - it.time >= duration }
-        val step = duration - duration / CascadeOverlapDivisor
-        for (range in revision.appended) {
-            range.time = maxOf(now, ranges.lastOrNull()?.time?.plus(step) ?: now)
-            ranges += range
+        if (answerWords) {
+            scheduleWords(revision.appended, now)
+        } else {
+            val step = duration - duration / CascadeOverlapDivisor
+            for (range in revision.appended) {
+                range.time = maxOf(now, ranges.lastOrNull()?.time?.plus(step) ?: now)
+                ranges += range
+            }
         }
         finishOlderRanges(now)
-        compressPending(now)
+        if (!answerWords) compressPending(now)
+    }
+
+    private fun scheduleWords(appended: List<RevealRange>, now: Long) {
+        val cutoff = now + AnswerWordMaximumDelayMillis
+        var next = maxOf(now, ranges.maxOfOrNull { it.time }?.plus(AnswerWordStaggerMillis) ?: now)
+            .coerceAtMost(cutoff)
+        val gaps = (appended.count { it.continuesAt == null } - 1).coerceAtLeast(1)
+        val step = minOf(AnswerWordStaggerMillis, (cutoff - next) / gaps)
+        // Fit only the new words into the remaining window. Existing fades never move backward.
+        for (range in appended) {
+            range.time = range.continuesAt ?: next.also { next += step }
+            ranges += range
+        }
     }
 
     private fun finishOlderRanges(now: Long) {
         var characters = 0
-        val duration = HbMotions.Default.smallStateChangeMs
         for ((index, range) in ranges.asReversed().withIndex()) {
             characters += range.end - range.start
             if (index > 0 && characters > MaximumAnimatedCharacters) range.time = now - duration
@@ -360,6 +400,10 @@ private class RevealTimeline {
 private const val CascadeOverlapDivisor = 4
 private const val MaximumAnimatedCharacters = 80
 private const val MaximumCascadeDelayMs = 32L
+private const val AnswerWordFadeMillis = 112
+private const val AnswerWordStaggerMillis = 28L
+private const val AnswerWordMaximumDelayMillis = 90L
+private const val AnswerWordInitialOpacity = .08f
 
 private fun revealWords(text: String, appendedStart: Int, now: Long): List<RevealRange> {
     // Full layout is immediate. Catch up a large burst without masking a viewport of text.
@@ -540,7 +584,7 @@ private fun Modifier.drawReplyReveal(
         blendMode = BlendMode.DstOut
         isAntiAlias = false
     }
-    val duration = HbMotions.Default.smallStateChangeMs
+    val duration = reveal.duration
     onDrawWithContent {
         if (bounds == null || revision.finished) {
             drawContent()
@@ -565,7 +609,7 @@ private fun Modifier.drawReplyReveal(
                     for (mask in masks) {
                         val elapsed = now - mask.range.time
                         if (elapsed >= duration) continue
-                        eraser.alpha = if (elapsed < 0) 1f else (1f - InitialTextOpacity) * (1f - elapsed.toFloat() / duration)
+                        eraser.alpha = 1f - reveal.opacity(elapsed)
                         canvas.drawPath(mask.path, eraser)
                     }
                 }

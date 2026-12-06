@@ -116,7 +116,7 @@ internal class AuroraTailFollow(private val list: LazyListState) {
             if (id != incomingReplyId) return
             val growth = height - incomingReplyHeight
             incomingReplyHeight = height
-            if (!hasAnswer) return
+            if (!hasAnswer || completedAnswer && showedAnswer) return
             val preview = previewHeight(viewportHeight)
             if (!showedAnswer && (completedAnswer || growth > preview / 4) && following && !list.isScrollInProgress) {
                 replyArrival = id
@@ -154,6 +154,7 @@ internal class AuroraTailFollow(private val list: LazyListState) {
     fun waitsForReplyArrival(id: String, rowHeight: Int, animate: Boolean, completedAnswer: Boolean): Boolean {
         if (replyArrival == id) return replyStart == id && list.layoutInfo === beforeStartPlacement
         if (incomingReplyId != id || !following || list.isScrollInProgress) return false
+        if (completedAnswer && showedAnswer) return false
         val layout = list.layoutInfo
         val height = layout.viewportSize.height - layout.beforeContentPadding - layout.afterContentPadding
         val preview = previewHeight(height)

@@ -45,20 +45,26 @@ internal fun AuroraWorkResult(
     val source = LocalAuroraReferenceRow.current?.source?.copy(kind = Kind.InterimResult, stepId = stepId)
     AuroraReferenceRegion(source, text, selection, modifier) {
         SelectionContainer(state = selection) {
-            val body: @Composable () -> Unit = {
-                val bounds = if (promotion == null || movable == null) Modifier else Modifier.onGloballyPositioned {
-                    promotion.recordBody(stepId, movable, it)
-                }
-                Column(bounds) {
-                    val style = auroraMessageStyle().copy(color = color)
-                    if (movable == null) {
-                        AuroraMarkdownContent(text, markdown, selection, style, touch, sizeWorkResult = markdown != null)
-                    } else {
-                        movable.show(selection, style, touch, interim = true, source = text, history = markdown)
+            val bounds = if (promotion == null || movable == null) Modifier else Modifier.onGloballyPositioned {
+                promotion.recordBody(stepId, movable, it)
+            }
+            Column(bounds) {
+                val style = auroraMessageStyle().copy(color = color)
+                if (movable == null) {
+                    val markdownBody: @Composable () -> Unit = {
+                        AuroraMarkdownContent(
+                            text, markdown, selection, style, touch, sizeWorkResult = markdown != null,
+                        )
                     }
+                    if (reveal) AuroraWorkReveal(animateOnEntry, answerWords = true, content = markdownBody)
+                    else markdownBody()
+                } else {
+                    movable.show(
+                        selection, style, touch, interim = true,
+                        source = text, history = markdown, revealOnEntry = animateOnEntry.takeIf { reveal },
+                    )
                 }
             }
-            if (reveal) AuroraWorkReveal(animateOnEntry, content = body) else body()
         }
     }
 }

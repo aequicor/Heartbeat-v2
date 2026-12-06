@@ -1,10 +1,13 @@
 package io.github.aequicor.heartbeat.features.aistudio.ui.components
 
 import androidx.compose.foundation.text.selection.SelectionState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
@@ -15,6 +18,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.Reply
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ReplyHistoryContent
+import io.github.aequicor.heartbeat.designsystem.foundation.HbMotions
 import kotlin.math.roundToInt
 
 internal val LocalAuroraReplyPromotion = staticCompositionLocalOf<AuroraReplyPromotion?> { null }
@@ -42,18 +46,24 @@ internal class AuroraReplyPromotion {
     }
 
     fun startingHeights(reply: Reply, horizontalInset: Int, topInset: Int, originalEndInset: Int): Heights? {
-        if (reply.steps.isEmpty() || reply.text.isEmpty()) return null
+        if (reply.text.isEmpty()) return null
+        val standalone = reply.steps.isEmpty()
         val body = bodies.entries.singleOrNull { (step, body) ->
             val remaining = if (step == null) reply.interim else reply.steps.firstOrNull { it.id == step }?.result
-            body.content.source == reply.text && remaining != reply.text
+            val source = body.content.source
+            val sameAnswer = source == reply.text || standalone && body.content.isPlain &&
+                reply.historyContent?.plain != false && source.isNotEmpty() && reply.text.startsWith(source)
+            sameAnswer && remaining != source
         }?.value ?: return null
         val bodyOffset = body.position - origin
         // Split the previous row at the final text's origin, including its normal top inset.
         // This keeps both the text baseline and the total height stable on the first frame.
-        val work = bodyOffset.y.roundToInt() - topInset
-        if (work !in 1 until height) return null
+        val work = if (standalone) 0 else bodyOffset.y.roundToInt() - topInset
+        if (work !in 0 until height || !standalone && work == 0) return null
+        val previousBodyHeight = (height - topInset).takeIf { standalone && reply.result == null && reply.artifacts.isEmpty() }
         return Heights(
             work, height - work, bodyOffset.x.roundToInt() - horizontalInset, originalEndInset, width, body.content,
+            previousBodyHeight,
         )
     }
 
@@ -66,21 +76,42 @@ internal class AuroraReplyPromotion {
         private val originalEndInset: Int,
         private val initialWidth: Int,
         val body: MovableBody,
+        private val previousBodyHeight: Int?,
     ) {
 
-        private var remaining by mutableFloatStateOf(1f)
+        val animatesStandalone get() = previousBodyHeight != null
+        private var remaining by mutableFloatStateOf(if (work == 0 && !animatesStandalone) 0f else 1f)
+
+        val markerOpacity get() = ((remaining - .5f) * 2f).coerceIn(0f, 1f)
+        val timestampOpacity get() = ((1f - remaining) * 3f - 2f).coerceIn(0f, 1f)
 
         val horizontalOffset get() = (initialOffsetX * remaining).roundToInt()
 
         fun endInset(target: Int): Int = target + ((originalEndInset - target) * remaining).roundToInt()
 
         fun answerMaxWidth(maxWidth: Int): Int =
-            maxWidth - ((maxWidth - initialWidth).coerceAtLeast(0) * remaining).roundToInt()
+            if (work == 0) maxWidth else
+                maxWidth - ((maxWidth - initialWidth).coerceAtLeast(0) * remaining).roundToInt()
 
         fun leadingFilesHeight(height: Int): Int = (height * (1f - remaining)).roundToInt()
 
-        fun surfaceWidth(answerWidth: Int, fraction: Float): Int =
-            answerWidth + ((initialWidth - answerWidth).coerceAtLeast(0) * fraction).roundToInt()
+        fun surfaceWidth(answerWidth: Int): Int =
+            if (work == 0) answerWidth else answerWidth +
+                ((initialWidth - answerWidth).coerceAtLeast(0) * remaining).roundToInt()
+
+        fun footerHeight(bodyHeight: Int, target: Int): Int {
+            val start = (checkNotNull(previousBodyHeight) - bodyHeight).coerceAtLeast(0)
+            return target + ((start - target) * remaining).roundToInt()
+        }
+
+        suspend fun settleStandalone() {
+            Animatable(remaining).animateTo(0f, tween(HbMotions.Default.ordinaryTransitionMs)) {
+                remaining = value
+            }
+        }
+
+        // Keep outgoing rows measured at their original width until the collapse finishes.
+        fun workWidth(surfaceWidth: Int): Int = if (remaining > 0f) maxOf(initialWidth, surfaceWidth) else surfaceWidth
 
         fun followWorkHeight(height: Int, target: Int) {
             val span = work - target
@@ -101,12 +132,20 @@ internal class AuroraReplyPromotion {
         }
 
         val document get() = history?.available
+        val isPlain get() = history == null
 
         private val text = movableContentOf<Presentation> { frame ->
-            AuroraMarkdownContent(
-                frame.source, frame.history, frame.selection, frame.style, frame.touch, frame.modifier,
-                sizeWorkResult = frame.interim, onTextLayout = frame.onTextLayout, htmlEmbeds = frame.htmlEmbeds,
-            )
+            // Reuse the paragraph at completion and settle any remaining word fades in place.
+            val revealOnEntry = remember { frame.revealOnEntry }
+            val body: @Composable () -> Unit = {
+                AuroraMarkdownContent(
+                    frame.source, frame.history, frame.selection, frame.style, frame.touch, frame.modifier,
+                    sizeWorkResult = frame.interim, onTextLayout = frame.onTextLayout, htmlEmbeds = frame.htmlEmbeds,
+                )
+            }
+            if (revealOnEntry != null) {
+                AuroraWorkReveal(revealOnEntry, answerWords = true, settled = !frame.interim, content = body)
+            } else body()
         }
 
         @Composable
@@ -120,8 +159,11 @@ internal class AuroraReplyPromotion {
             htmlEmbeds: Map<Int, @Composable () -> Unit> = emptyMap(),
             source: String = this.source,
             history: ReplyHistoryContent? = this.history,
+            revealOnEntry: Boolean? = null,
         ) {
-            text(Presentation(source, history, selection, style, touch, modifier, interim, onTextLayout, htmlEmbeds))
+            text(Presentation(
+                source, history, selection, style, touch, modifier, interim, onTextLayout, htmlEmbeds, revealOnEntry,
+            ))
         }
 
         private data class Presentation(
@@ -134,6 +176,7 @@ internal class AuroraReplyPromotion {
             val interim: Boolean,
             val onTextLayout: (TextLayoutResult) -> Unit,
             val htmlEmbeds: Map<Int, @Composable () -> Unit>,
+            val revealOnEntry: Boolean?,
         )
     }
 }

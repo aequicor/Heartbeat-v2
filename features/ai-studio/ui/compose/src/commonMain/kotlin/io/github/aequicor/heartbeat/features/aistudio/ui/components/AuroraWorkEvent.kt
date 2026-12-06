@@ -131,6 +131,7 @@ internal fun AuroraWorkEvent(
     val disclosureAnimation = closingAnimation.takeUnless { expanded } ?: tween(HbMotions.Default.ordinaryTransitionMs)
     val transition = rememberThinkingHeaderTransition(thinking, expanded, disclosureAnimation)
     val motion = transition?.takeIf { it.isActive(expanded) }
+    val sharedCaption = if (!touch && thinking) rememberSharedThinkingCaption(event) else null
     val targetExpansion = if (expanded) 1f else 0f
     val detailsExpansion = if (thinking || HbTheme.motion == HbMotionPreference.Reduced) null else {
         val animation = remember(event.id) { Animatable(targetExpansion) }
@@ -169,7 +170,9 @@ internal fun AuroraWorkEvent(
         offsetY = { if (thinking) titleCenter else headerHeight / 2f },
         entrance = entrance,
         next = next,
-        headerHeight = { headerHeight },
+        headerHeight = {
+            if (expanded || keepExpandingDetails || motion?.drawDetails == true) headerHeight else Int.MAX_VALUE
+        },
     ).padding(start = if (touch) AuroraLayout.DesktopTarget else AuroraLayout.DesktopWorkContentInset)
     val ready = entrance?.ready != false
     val opacity = if (entrance == null) null else animateFloatAsState(
@@ -194,7 +197,8 @@ internal fun AuroraWorkEvent(
         val header: @Composable () -> Unit = {
             AuroraReferenceRegion(reference?.takeUnless { thinking }, event.summary, objectSelectable = true) {
                 AuroraWorkEventHeader(
-                    event, expanded, current, touch, motion, titleInset, titleCenter, ready, onClick,
+                    event, expanded, current, touch, motion, sharedCaption != null, titleInset, titleCenter,
+                    ready, onClick,
                     admission.then(arrival).zIndex(1f)
                         .then(if (touch) Modifier.heightIn(min = target) else Modifier)
                         .onSizeChanged {
@@ -206,6 +210,13 @@ internal fun AuroraWorkEvent(
         }
         if (reveal) AuroraWorkReveal(animateInitial = entrance != null, ready = ready, content = header)
         else header()
+        if (sharedCaption != null) {
+            AuroraSharedThinkingCaption(
+                sharedCaption, event, reference, transition?.progress ?: { targetExpansion },
+                expanded, ready, admission.then(arrival), onClick,
+            )
+            return@Column
+        }
         val fade = if (motion == null) Modifier.auroraFadeInOnEntry(!wasExpanded) else Modifier
             .layout { measurable, constraints ->
                 val details = measurable.measure(constraints)
@@ -353,6 +364,7 @@ private fun AuroraWorkEventHeader(
     current: Boolean,
     touch: Boolean,
     transition: ThinkingHeaderTransition?,
+    sharedCaption: Boolean,
     inset: Dp,
     titleCenter: Float,
     ready: Boolean,
@@ -376,16 +388,22 @@ private fun AuroraWorkEventHeader(
         else -> AuroraColors.Primary
     }
     val hoverColor = if (touch && hovered.value && !thinking) AuroraColors.WorkHover else Color.Transparent
+    val labelTransition = transition.takeUnless { sharedCaption }
     AuroraControl(
         onClick,
-        modifier.fillMaxWidth().then(thinkingHeaderClip(transition, expanded))
+        modifier.fillMaxWidth().then(thinkingHeaderClip(labelTransition, expanded))
             .onFocusChanged { focused = it.isFocused }.hoverable(interaction).semantics {
                 val disclosure = if (expanded) "Развёрнуто" else "Свёрнуто"
                 stateDescription = if (compactTool) disclosure else "${event.status.label} · $disclosure"
             },
         touch = touch, background = hoverColor, round = false,
         horizontalPadding = if (touch) AuroraLayout.Space else Dp.Hairline,
-        clipContent = transition == null, enabled = ready,
+        minimumTarget = when {
+            sharedCaption -> AuroraLayout.WorkTitleLine
+            touch -> AuroraLayout.TouchTarget
+            else -> AuroraLayout.DesktopTarget
+        },
+        clipContent = labelTransition == null, enabled = ready,
     ) {
         val glyph = event.glyph()
         val icon = if (thinking) Modifier.alignBy { it.measuredHeight / 2 } else Modifier
@@ -403,9 +421,9 @@ private fun AuroraWorkEventHeader(
             )
         } else {
             val text = Modifier.weight(1f).padding(horizontal = AuroraLayout.Space, vertical = inset)
-            val showPreview = !thinking || !expanded
+            val showPreview = !sharedCaption && (!thinking || !expanded)
             val labels = if (thinking) text.alignBy { titleCenter.toInt() } else text
-            AuroraWorkStackedLabels(event, touch, showPreview, transition, labels)
+            AuroraWorkStackedLabels(event, touch, showPreview, labelTransition, labels)
             val chevron = if (touch) icon else icon.padding(end = AuroraLayout.Space).then(controls)
             AuroraWorkChevron(
                 expanded, chevron,

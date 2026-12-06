@@ -334,14 +334,6 @@ internal fun AuroraReplyLayout(
     } else null
     val scope = rememberCoroutineScope()
     val widthSpec = if (liveStageCount > 1) tween<Int>(HbMotions.Default.ordinaryTransitionMs) else snap()
-    val widthFraction = if (promotion == null) null else remember(promotion) { Animatable(1f) }
-    if (widthFraction != null) {
-        LaunchedEffect(widthFraction) {
-            val fadeDuration = HbMotions.Default.ordinaryTransitionMs
-            val widthDuration = HbMotions.Default.deliberateTransitionMs - fadeDuration
-            widthFraction.animateTo(0f, tween(widthDuration, delayMillis = fadeDuration))
-        }
-    }
     val widths = remember { WorkReplyWidths() }
     Layout(contents = listOf(history, answer), modifier = modifier) { (historySlot, answerSlot), constraints ->
         val workContent = historySlot.singleOrNull()
@@ -377,14 +369,15 @@ internal fun AuroraReplyLayout(
             withoutMinimumHeight.copy(minWidth = minimumWidth.coerceAtMost(answerMaxWidth), maxWidth = answerMaxWidth),
         )
         if (workDisclosure != null && progress == 0f) widths.collapsed = reply.width
-        // Keep outgoing work at its original width until it fades; shrinking it would rewrap visible text.
-        val width = if (promotion != null && widthFraction != null) {
-            constraints.constrainWidth(promotion.surfaceWidth(reply.width, widthFraction.value))
-        } else reply.width
+        val width = constraints.constrainWidth(promotion?.surfaceWidth(reply.width) ?: reply.width)
         historyHeight?.viewportWidth = constraints.maxWidth
         // The surface clips the timeline as it opens. Keep the timeline measured at its open
         // width so its text does not wrap again on each frame of the same disclosure.
-        val workWidth = if (workDisclosure != null) maxOf(width, historyWidth) else width
+        val workWidth = when {
+            workDisclosure != null -> maxOf(width, historyWidth)
+            promotion != null -> constraints.constrainWidth(promotion.workWidth(width))
+            else -> width
+        }
         val work = workContent?.measure(withoutMinimumHeight.copy(minWidth = workWidth, maxWidth = workWidth))
         val workHeight = work?.height ?: 0
         layout(width, workHeight + reply.height) {

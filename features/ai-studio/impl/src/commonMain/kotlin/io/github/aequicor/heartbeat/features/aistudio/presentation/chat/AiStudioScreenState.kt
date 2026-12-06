@@ -667,6 +667,8 @@ public data class AiStudioScreenState(
         public val preview: String
             get() = if (kind == WorkEventKind.Thinking) summary.ifBlank { emptyThinking } else summary
 
+        public val hasUnloadedDetails: Boolean get() = storedBodyId != null
+
         public val detailText: String get() = details.ifBlank {
             if (kind == WorkEventKind.Thinking) emptyThinking else "Ожидаю данные…"
         }

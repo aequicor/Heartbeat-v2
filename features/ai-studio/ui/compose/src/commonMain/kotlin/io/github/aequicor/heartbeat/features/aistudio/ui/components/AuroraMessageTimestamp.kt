@@ -51,6 +51,7 @@ internal fun AuroraMessageTimestamp(
     textSetsWidth: Boolean,
     modifier: Modifier = Modifier,
     bottomPadding: Dp? = null,
+    footerTransition: AuroraReplyPromotion.Heights? = null,
     status: @Composable () -> Unit = {},
     content: @Composable ((TextLayoutResult) -> Unit) -> Unit,
 ) {
@@ -85,7 +86,7 @@ internal fun AuroraMessageTimestamp(
         externalTimestamp?.value = stamp != null && fittingStamp == null
         placeMessageContent(
             width, body, delivery, fittingStamp, inlineAllowed, textLayout.takeIf { textSetsWidth },
-            bottomPadding?.roundToPx(), paragraph.layout, correction,
+            bottomPadding?.roundToPx(), paragraph.layout, correction, footerTransition,
         )
     }
 }
@@ -100,6 +101,7 @@ private fun MeasureScope.placeMessageContent(
     bottomPadding: Int?,
     paragraph: TextLayoutResult?,
     correction: MutableState<FooterCorrection?>,
+    footerTransition: AuroraReplyPromotion.Heights?,
 ): MeasureResult {
     val gap = AuroraLayout.Space.roundToPx()
     val rowGap = AuroraLayout.SmallGap.roundToPx()
@@ -117,7 +119,8 @@ private fun MeasureScope.placeMessageContent(
         estimatedInline || stamp == null && delivery == null -> bottomPadding ?: gap
         else -> (bottomPadding ?: rowGap) + rowGap + maxOf(stamp?.height ?: 0, delivery?.height ?: 0)
     }
-    val footer = correction.value?.takeIf { it.estimated == estimated }?.actual ?: estimated
+    val fullFooter = correction.value?.takeIf { it.estimated == estimated }?.actual ?: estimated
+    val footer = footerTransition?.footerHeight(body.height, fullFooter) ?: fullFooter
     return layout(width, body.height + footer) {
         body.place(0, 0)
         val stampInline = if (stamp != null && inlineAllowed) {
@@ -146,7 +149,10 @@ private fun MeasureScope.placeMessageContent(
         val actual = maxOf(0, footerBottom - body.height) + bottom
         correction.value = if (actual == estimated) null else FooterCorrection(estimated, actual)
         delivery?.place(0, statusY)
-        stamp?.place(stampX, stampY)
+        if (footerTransition == null) stamp?.place(stampX, stampY)
+        else if (stamp != null && stampY + stamp.height <= body.height + footer) {
+            stamp.placeWithLayer(stampX, stampY) { alpha = footerTransition.timestampOpacity }
+        }
     }
 }
 

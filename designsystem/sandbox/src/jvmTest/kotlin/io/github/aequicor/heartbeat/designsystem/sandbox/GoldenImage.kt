@@ -23,10 +23,10 @@ import kotlin.test.fail
  * image. Run the tests with `HB_UPDATE_GOLDENS=1` to rewrite the references deliberately.
  *
  * Pixel comparison is the CI gate: the `sandbox-goldens` job runs it on the Windows image that
- * produced the references, so a visual regression fails the build instead of being skipped. A host
- * with a different font stack or Skia build passes `HB_GOLDEN_MODE=render` to render every scene and
- * run the interaction assertions without comparing pixels; the gate never disables itself just
- * because it runs in CI.
+ * produced the references, so a visual regression fails the build. With no explicit mode, other
+ * hosts render every scene and run the interaction and layout assertions. Their font stack and
+ * Skia build can differ from the reference host. `HB_GOLDEN_MODE=compare` and `HB_GOLDEN_MODE=render`
+ * explicitly select either mode.
  */
 internal object GoldenImage {
 
@@ -42,7 +42,7 @@ internal object GoldenImage {
         if (!goldenFile.exists()) {
             fail("Golden image $name is missing. Run the tests with $UpdateVariable=1 to create it.")
         }
-        if (System.getenv(ModeVariable) == RenderOnlyMode) {
+        if (!comparesPixels(System.getenv(ModeVariable), System.getProperty("os.name", ""))) {
             return
         }
 
@@ -61,6 +61,12 @@ internal object GoldenImage {
         )
 
         verifyRegions(expected, actual, name)
+    }
+
+    fun comparesPixels(mode: String?, hostOs: String): Boolean = when (mode.orEmpty().trim()) {
+        "" -> hostOs.startsWith("Windows", ignoreCase = true)
+        RenderOnlyMode -> false
+        else -> true
     }
 
     /**

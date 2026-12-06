@@ -21,8 +21,9 @@ kotlin {
 }
 
 tasks.named<Test>("jvmTest") {
-    // The render-only job and the pixel comparison must have separate Gradle task inputs.
-    inputs.property("goldenMode", providers.environmentVariable("HB_GOLDEN_MODE").orElse("compare"))
+    // An unset mode follows the host OS rather than behaving like an explicit compare override.
+    inputs.property("goldenMode", providers.environmentVariable("HB_GOLDEN_MODE").orElse(""))
+    inputs.property("goldenHostOs", providers.systemProperty("os.name").orElse(""))
     inputs.property("updateGoldens", providers.environmentVariable("HB_UPDATE_GOLDENS").orElse("0"))
 }
 

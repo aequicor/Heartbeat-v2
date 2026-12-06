@@ -60,6 +60,7 @@ import io.github.aequicor.heartbeat.designsystem.foundation.HbMotions
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as AuroraColors
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as AuroraLayout
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
+import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioAction
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AuroraReferenceSelection
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AuroraReferenceSelection.Kind
@@ -71,6 +72,7 @@ import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudio
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ReplyBlock
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ReplyDocument
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ReplyHistoryContent
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.StepStatus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.StateFlow
@@ -134,15 +136,14 @@ internal fun AuroraReplyAnswer(
             onResizeEnd, movingPromotion || immediate && !anchoringWork,
             minimumOpeningHeight = openingLine, onFrame = onAnchoredHeight,
         )
-        immediate -> Modifier
+        immediate || movingPromotion -> Modifier
         else -> Modifier.auroraHeightMotion(StreamResizeMillis, finalResize, onResizeEnd)
     }
     val finishResize by rememberUpdatedState(onResizeEnd)
     LaunchedEffect(finalResize) {
         if (finalResize) withFrameNanos { finishResize() }
     }
-    // A result promoted from the work timeline has already been revealed there.
-    AuroraReplyReveal(liveText != null, revealFinalAdditions = reply.steps.isEmpty() && reply.interim == null) {
+    AuroraReplyReveal(liveText != null, answerWords = true) {
         Box(size, propagateMinConstraints = true) {
             if (showAnswer) {
                 AuroraReplyContent(reply, touch, onAction, liveText, selection, viewportHeight, opening, extraWidth)
@@ -186,6 +187,14 @@ private fun AuroraReplyContent(
     val compact = !touch && !attachmentLayout && textPresent && reply.status == ReplyStatus.Completed
     val topInset = if (attachmentLayout) verticalInset else AuroraLayout.Space
     val promoted = LocalAuroraPromotedReplyHeights.current
+    val standalone = promoted?.takeIf { it.animatesStandalone }
+    val marker = if (standalone == null) Modifier else Modifier.timelineMarker(
+        StepStatus.Done,
+        AuroraLayout.DesktopMessageHorizontalInset + AuroraLayout.DesktopWorkAxis - AuroraLayout.Space,
+        AuroraLayout.Space + with(LocalDensity.current) { HbTypography.Body.lineHeight.toDp() / 2 },
+        before = false, after = false, touch = false,
+        markerOpacity = { standalone.markerOpacity },
+    )
     val padding = if (promoted == null) Modifier.padding(start = horizontalInset, end = horizontalInset, top = topInset)
     else Modifier.layout { measurable, constraints ->
         val inset = horizontalInset.roundToPx()
@@ -202,8 +211,9 @@ private fun AuroraReplyContent(
         if (working) "" else reply.time,
         inlineAllowed = inline,
         textSetsWidth = simple && textPresent && !reply.hasFiles && liveText == null,
-        modifier = padding,
+        modifier = marker.then(padding),
         bottomPadding = if (compact) AuroraLayout.DesktopCompactMessageBottomInset else verticalInset,
+        footerTransition = standalone,
         status = { AuroraReplyStatus(reply, touch) },
     ) { onTextLayout ->
         val gap = if (attachmentLayout) AuroraLayout.MessageAttachmentGap else AuroraLayout.SmallGap
@@ -412,7 +422,7 @@ private fun AuroraReplyBlocks(
                     SelectionContainer(state = selection) {
                         promotion.body.show(
                             selection, auroraMessageStyle(), touch, placed,
-                            onTextLayout = onTextLayout, htmlEmbeds = embeds,
+                            onTextLayout = onTextLayout, htmlEmbeds = embeds, source = frame.text,
                         )
                     }
                 }

@@ -1,6 +1,13 @@
 package io.github.aequicor.heartbeat.features.aistudio.ui.components
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.text.selection.SelectionState
+import androidx.compose.foundation.text.selection.rememberSelectionState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
@@ -11,21 +18,41 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.layout.IntrinsicMeasurable
 import androidx.compose.ui.layout.IntrinsicMeasureScope
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutModifier
 import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.MeasureScope
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.lerp
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.unit.constrainWidth
+import androidx.compose.ui.unit.lerp
 import kotlin.math.ceil
+import kotlin.math.roundToInt
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as AuroraColors
+import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as AuroraLayout
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.DetailFormat
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ReplyBlock
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ReplyDocument
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ReplyInline
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.WorkEvent
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.StepStatus
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AuroraReferenceSelection
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.parseReplyMarkdown
 
 private const val ThinkingLinesPerBlock = 32
+private const val ThinkingPreviewMaxLines = 2
+private val ThinkingParagraphBreak = Regex("\n[ \t]*\n(?:[ \t]*\n)*")
 
 @Composable
 internal fun AuroraThinkingBody(
@@ -53,17 +80,178 @@ internal fun AuroraThinkingBody(
 
 @Composable
 internal fun AuroraThinkingPreview(event: WorkEvent, color: Color, modifier: Modifier = Modifier) {
+    // Leading separators belong to the full document. In the preview they can consume both lines.
+    val source = event.preview.trimStart()
     if (event.summary.isBlank()) {
-        AuroraWorkText(event.preview, AuroraWorkRole.Summary, modifier, color, maxLines = 2)
+        AuroraWorkText(source, AuroraWorkRole.Summary, modifier, color, maxLines = ThinkingPreviewMaxLines)
         return
     }
+    val monospace = auroraCodeFontFamily()
+    val preview = remember(source, monospace) { thinkingPreviewText(source, monospace) }
     key(event.id) {
         AuroraReplyReveal(streaming = event.status == StepStatus.Current) {
-            AuroraReplyText(event.preview, modifier, HbTypography.Caption.copy(color = color),
-                maxLines = 2, overflow = TextOverflow.Ellipsis)
+            AuroraReplyText(preview, modifier, HbTypography.Caption.copy(color = color),
+                maxLines = ThinkingPreviewMaxLines, overflow = TextOverflow.Ellipsis)
         }
     }
 }
+
+@Composable
+internal fun rememberSharedThinkingCaption(event: WorkEvent): ReplyDocument? {
+    if (event.status == StepStatus.Current || event.detailsFormat != DetailFormat.Markdown ||
+        event.detailLabel != null || event.command != null || event.files.isNotEmpty()
+    ) return null
+
+    val source = event.summary.trim()
+    if (source.isEmpty() || !event.hasUnloadedDetails && source != event.details.trim()) return null
+    return remember(source) {
+        val document = parseReplyMarkdown(source)
+        document.takeIf { it.plainText != null || it.blocks.hasThinkingTextPrefix() }
+    }
+}
+
+@Composable
+internal fun AuroraSharedThinkingCaption(
+    document: ReplyDocument,
+    event: WorkEvent,
+    reference: AuroraReferenceSelection?,
+    expansion: () -> Float,
+    expanded: Boolean,
+    ready: Boolean,
+    modifier: Modifier,
+    onClick: () -> Unit,
+) {
+    val progress = expansion()
+    val space = AuroraLayout.Space
+    val compactStart = AuroraLayout.DesktopWorkIconColumn + space
+    val padding = space * progress
+    val style = lerp(
+        HbTypography.Caption.copy(color = AuroraColors.DesktopWorkMuted),
+        HbTypography.Detail.copy(color = AuroraColors.DesktopInk),
+        progress,
+    )
+    val selection = rememberSelectionState()
+    val source = reference?.copy(kind = AuroraReferenceSelection.Kind.Reasoning)
+    val rawText = if (event.hasUnloadedDetails) event.summary else event.details
+    val click = if (expanded) Modifier else Modifier.clickable(
+        interactionSource = null, indication = null, enabled = ready, onClick = onClick,
+    )
+    AuroraReferenceRegion(
+        source, rawText, selection,
+        modifier.then(WorkMarkdownIntrinsicSize).fillMaxWidth().then(click).padding(end = space)
+            .background(AuroraColors.WorkAccess.copy(alpha = progress), RoundedCornerShape(AuroraLayout.SmallRadius))
+            .padding(start = lerp(compactStart, space, progress), end = padding, top = padding, bottom = padding),
+    ) {
+        ProvideRichSelectionClipboard(selection) {
+            SelectionContainer(state = selection) {
+                val plain = document.plainText
+                if (plain != null) {
+                    val paragraphs = remember(plain) { plain.split(ThinkingParagraphBreak).map(::AnnotatedString) }
+                    ThinkingCaptionViewport(paragraphs, style, progress)
+                } else {
+                    ThinkingMarkdownViewport(document, selection, style, progress)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ThinkingMarkdownViewport(
+    document: ReplyDocument,
+    selection: SelectionState,
+    style: TextStyle,
+    progress: Float,
+) {
+    val prepared = rememberPreparedDocument(document, auroraCodeFontFamily(), requireCurrent = true)
+    val blocks = selectedPreparedDocument(prepared, selection, preserveWhenFinal = true)?.blocks ?: return
+    val disclosure = remember(blocks) { ThinkingMarkdownDisclosure(blocks) }
+    val viewport = Modifier.clipToBounds().layout { measurable, constraints ->
+        val body = measurable.measure(constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity))
+        val preview = disclosure.previewHeight(body)
+        val height = (preview + (body.height - preview) * progress).roundToInt()
+        layout(body.width, constraints.constrainHeight(height)) { body.placeRelative(0, 0) }
+    }
+    AuroraRichBlocks(
+        blocks, touch = false, streaming = false, modifier = viewport, bodyStyle = style,
+        thinkingDisclosure = disclosure, thinkingExpansion = progress,
+    )
+}
+
+@Composable
+private fun ThinkingCaptionViewport(paragraphs: List<AnnotatedString>, style: TextStyle, progress: Float) {
+    val textLayouts = remember(paragraphs) { arrayOfNulls<TextLayoutResult>(paragraphs.size) }
+    val paragraphGap = AuroraLayout.ContentInset * progress
+    Layout(
+        modifier = Modifier.clipToBounds(),
+        content = {
+            paragraphs.forEachIndexed { index, paragraph ->
+                AuroraReplyText(
+                    paragraph, style = style, onTextLayout = { textLayouts[index] = it }, animateReveal = false,
+                )
+            }
+        },
+    ) { measurables, constraints ->
+        val gap = paragraphGap.roundToPx()
+        val paragraphConstraints = constraints.copy(minWidth = 0, minHeight = 0, maxHeight = Constraints.Infinity)
+        val measured = measurables.map { it.measure(paragraphConstraints) }
+        var remainingLines = ThinkingPreviewMaxLines
+        var previewHeight = 0
+        var fullHeight = 0
+        measured.forEachIndexed { index, paragraph ->
+            if (index > 0) fullHeight += gap
+            val textLayout = textLayouts[index]
+            if (remainingLines > 0 && textLayout != null && textLayout.lineCount > 0) {
+                val included = minOf(remainingLines, textLayout.lineCount)
+                previewHeight = fullHeight + ceil(textLayout.getLineBottom(included - 1)).toInt()
+                remainingLines -= included
+            }
+            fullHeight += paragraph.height
+        }
+        val height = (previewHeight + (fullHeight - previewHeight) * progress).roundToInt()
+        val width = measured.maxOfOrNull { it.width } ?: 0
+        layout(constraints.constrainWidth(width), constraints.constrainHeight(height)) {
+            // The prefix stays in place while the continuation is clipped from the bottom.
+            var y = 0
+            measured.forEach { paragraph ->
+                paragraph.placeRelative(0, y)
+                y += paragraph.height + gap
+            }
+        }
+    }
+}
+
+private fun thinkingPreviewText(source: String, monospace: FontFamily): AnnotatedString {
+    val document = parseReplyMarkdown(source)
+    document.plainText?.let { return AnnotatedString(it) }
+    val lines = document.blocks.flatMap(ReplyBlock::thinkingPreviewLines)
+    return thinkingPreviewText(lines, monospace).takeUnless { it.isEmpty() } ?: AnnotatedString(source)
+}
+
+private fun thinkingPreviewText(lines: List<List<ReplyInline>>, monospace: FontFamily): AnnotatedString =
+    buildAnnotatedString {
+        lines.forEachIndexed { index, line ->
+            if (index > 0) append('\n')
+            for (span in line) {
+                val start = length
+                withStyle(span.replyInlineSpanStyle(monospace)) { append(span.text) }
+                if (span.code && length > start) addStringAnnotation(InlineCodeAnnotation, "", start, length)
+            }
+        }
+    }
+
+// A subtitle keeps inline formatting in a single two-line text node.
+private fun ReplyBlock.thinkingPreviewLines(): List<List<ReplyInline>> = when (this) {
+    is ReplyBlock.Paragraph -> lines
+    is ReplyBlock.Heading -> listOf(text.map { it.copy(bold = true) })
+    is ReplyBlock.Quote -> blocks.flatMap(ReplyBlock::thinkingPreviewLines)
+    is ReplyBlock.ListBlock -> items.flatten().flatMap(ReplyBlock::thinkingPreviewLines)
+    is ReplyBlock.Table -> listOf(header.flatten())
+    is ReplyBlock.Code -> source.lines().map { listOf(ReplyInline(it, code = true)) }
+    is ReplyBlock.Diagram -> source.lines().map { listOf(ReplyInline(it, code = true)) }
+    is ReplyBlock.Rule -> emptyList()
+}
+
 private class ThinkingViewport(var displayed: ThinkingText)
 
 private class ThinkingText(
