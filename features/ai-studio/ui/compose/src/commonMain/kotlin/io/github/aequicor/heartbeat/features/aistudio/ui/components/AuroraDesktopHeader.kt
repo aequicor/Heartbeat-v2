@@ -1,5 +1,6 @@
 package io.github.aequicor.heartbeat.features.aistudio.ui.components
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
@@ -78,11 +80,13 @@ internal fun AuroraDesktopHeader(
         if (restoreTitleFocus) titleFocus.requestFocus()
     }
     BoxWithConstraints(modifier.fillMaxWidth()) {
-        val compact = maxWidth - edgeInset * 2 < AuroraLayout.HeaderMetricsCompactAt
+        val contentWidth = maxWidth - edgeInset * 2
+        val compact = contentWidth < AuroraLayout.HeaderMetricsCompactAt
         val inset = Modifier.padding(horizontal = edgeInset)
         val projectWidth = minOf(maxWidth / 3, AuroraLayout.NavigationWidth)
         val mcpServers = if (state.sessionBootstrap == null) state.mcpServers else state.bootstrapMcpServers
         val hasMetrics = chat.contextPercent != null || chat.quota != null
+        val settingsBusy = state.agentControlsBusy(chat.id)
         Column(
             Modifier.fillMaxWidth().padding(top = AuroraLayout.HeaderTop),
             verticalArrangement = Arrangement.spacedBy(AuroraLayout.HeaderRowGap),
@@ -121,23 +125,49 @@ internal fun AuroraDesktopHeader(
                     if (!compact) HeaderAccessControl(state, chat, onAction)
                 }
             }
-            FlowRow(
-                Modifier.fillMaxWidth().then(inset),
-                horizontalArrangement = Arrangement.spacedBy(AuroraLayout.HeaderClusterGap),
-                verticalArrangement = Arrangement.spacedBy(AuroraLayout.Space),
-            ) {
-                if (state.sessionBootstrap != null || chat.configuration != null) {
+            val bootstrap = state.sessionBootstrap
+            if (bootstrap != null) {
+                // The agent controls keep their slot while the draft resolves its engine labels
+                // and learns which parameters the provider exposes.
+                val engineWidth = minOf(BootstrapEngineParametersWidth, contentWidth * 0.6f)
+                Row(
+                    Modifier.fillMaxWidth().then(inset),
+                    horizontalArrangement = Arrangement.spacedBy(AuroraLayout.HeaderClusterGap),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     AuroraChatEngineParameters(
-                        state.sessionBootstrap?.picker ?: state.chatEnginePicker, chat.configuration, false, onAction,
-                        agentSettings = settings, settingsBusy = state.agentControlsBusy(chat.id),
+                        bootstrap.picker, chat.configuration, false, onAction, Modifier.width(engineWidth),
+                        agentSettings = settings, settingsBusy = settingsBusy,
                     )
-                } else AuroraExecutionParameters(chat, onAction)
-                if (compact) HeaderAccessControl(state, chat, onAction)
-                AuroraAgentSettingsMenu(settings, state.agentControlsBusy(chat.id), touch = false, onAction)
-                if (hasMetrics || mcpServers.isNotEmpty()) {
-                    Spacer(Modifier.weight(1f))
-                    if (mcpServers.isNotEmpty()) AuroraMcpBadge(mcpServers)
-                    if (hasMetrics) AuroraHeaderMetrics(chat, compact)
+                    Row(
+                        Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(AuroraLayout.HeaderClusterGap),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        AuroraAgentSettingsMenu(settings, settingsBusy, touch = false, onAction)
+                        if (compact) HeaderAccessControl(state, chat, onAction)
+                        if (mcpServers.isNotEmpty()) AuroraMcpBadge(mcpServers)
+                    }
+                }
+            } else {
+                FlowRow(
+                    Modifier.fillMaxWidth().then(inset),
+                    horizontalArrangement = Arrangement.spacedBy(AuroraLayout.HeaderClusterGap),
+                    verticalArrangement = Arrangement.spacedBy(AuroraLayout.Space),
+                ) {
+                    if (chat.configuration != null) {
+                        AuroraChatEngineParameters(
+                            state.chatEnginePicker, chat.configuration, false, onAction,
+                            agentSettings = settings, settingsBusy = settingsBusy,
+                        )
+                    } else AuroraExecutionParameters(chat, onAction)
+                    if (compact) HeaderAccessControl(state, chat, onAction)
+                    AuroraAgentSettingsMenu(settings, settingsBusy, touch = false, onAction)
+                    if (hasMetrics || mcpServers.isNotEmpty()) {
+                        Spacer(Modifier.weight(1f))
+                        if (mcpServers.isNotEmpty()) AuroraMcpBadge(mcpServers)
+                        if (hasMetrics) AuroraHeaderMetrics(chat, compact)
+                    }
                 }
             }
             AuroraAgentSettingsWarnings(settings, onAction, inset)
@@ -145,6 +175,8 @@ internal fun AuroraDesktopHeader(
         }
     }
 }
+
+private val BootstrapEngineParametersWidth = 394.dp
 
 @Composable
 private fun AuroraMcpBadge(servers: List<AiStudioScreenState.McpServer>) {

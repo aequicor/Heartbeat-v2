@@ -124,6 +124,7 @@ internal fun AuroraWorkEvent(
     reveal: Boolean = false,
     reference: AuroraReferenceSelection? = null,
     heightAnimations: MutableSet<() -> Boolean>? = null,
+    foldingStage: Boolean = false,
     closingAnimation: FiniteAnimationSpec<Float>? = null,
     fileContent: @Composable () -> Unit = {},
     onClick: () -> Unit,
@@ -193,7 +194,32 @@ internal fun AuroraWorkEvent(
     SideEffect { wasExpanded = expanded }
     val thinkingWidth = if (thinking) Modifier.widthIn(min = ExpandedThinkingMinWidth * HbTheme.textScale)
     else Modifier
-    Column(modifier.then(marker).then(thinkingWidth).fillMaxWidth().clip(shape).then(background)) {
+    val streamingThought = thinking && event.status == StepStatus.Current
+    var streamedThought by remember(event.id) { mutableStateOf(streamingThought) }
+    if (streamingThought && !streamedThought) SideEffect { streamedThought = true }
+    // Keep the measured row through the handoff. Dropping its height animation when
+    // the thought finishes would expose the unanimated Markdown height in a single frame.
+    val rowSize = if (!touch && (streamingThought || streamedThought) &&
+        HbTheme.motion != HbMotionPreference.Reduced) {
+        val height = remember(event.id) { ThinkingRowHeight() }
+        val outgoingHeight = remember(height, foldingStage) {
+            height.visible.takeIf { foldingStage && it > 0 }
+        }
+        DisposableEffect(height, outgoingHeight, heightAnimations) {
+            val resizing = { outgoingHeight == null && height.visible != height.content }
+            heightAnimations?.add(resizing)
+            onDispose { heightAnimations?.remove(resizing) }
+        }
+        Modifier.onSizeChanged { height.visible = it.height }
+            .clipToBounds().layout { measurable, constraints ->
+                val content = measurable.measure(constraints)
+                val shown = outgoingHeight?.let(constraints::constrainHeight) ?: content.height
+                layout(content.width, shown) { content.placeRelative(0, 0) }
+            }
+            .auroraHeightMotion(HbMotions.Default.smallStateChangeMs, finalResize = false) {}
+            .onSizeChanged { height.content = it.height }
+    } else Modifier
+    Column(modifier.then(marker).then(thinkingWidth).fillMaxWidth().then(rowSize).clip(shape).then(background)) {
         val admission = if (ready) Modifier else Modifier.clearAndSetSemantics {}
         val arrival = if (opacity == null) Modifier else Modifier.graphicsLayer { alpha = opacity.value }
         val header: @Composable () -> Unit = {
@@ -268,6 +294,12 @@ internal fun AuroraWorkEvent(
             }
         }
     }
+}
+
+private class ThinkingRowHeight {
+
+    var visible = 0
+    var content = 0
 }
 
 @Composable

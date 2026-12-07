@@ -88,8 +88,9 @@ internal class AnimatedHeightElement(
                 work.width != measuredWidth && measured != previous
             viewportWidth = availableWidth
             measuredWidth = work.width
-            val activeStage = openingFrame == null && owner.followsStage()
-            val useStageHeight = openingFrame == null && (activeStage || followingStage)
+            val workBatch = owner.height.applyingWorkBatch
+            val activeStage = !workBatch && openingFrame == null && owner.followsStage()
+            val useStageHeight = !workBatch && openingFrame == null && (activeStage || followingStage)
             followingStage = activeStage
             val immediate = owner.immediate() || useStageHeight || widthReflow
             val previouslyShown = owner.height.displayed
@@ -106,7 +107,7 @@ internal class AnimatedHeightElement(
                 owner.target = measured
                 owner.seeded = true
                 owner.openingRevision++
-            } else if (previous >= 0 && measured != previous && !immediate) {
+            } else if (previous >= 0 && (measured != previous || workBatch && owner.target < 0) && !immediate) {
                 if (previous == 0) {
                     // A promoted result needs a visible first line before the height tween starts.
                     owner.frame = minOf(owner.minimumOpeningHeight(), measured)

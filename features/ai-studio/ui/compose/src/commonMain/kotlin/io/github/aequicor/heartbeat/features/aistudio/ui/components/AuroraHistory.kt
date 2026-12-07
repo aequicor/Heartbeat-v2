@@ -56,6 +56,8 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.zIndex
@@ -76,7 +78,9 @@ import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudio
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.Message
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.Reply
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ReplyStatus
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ToolOperation
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.User
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.WorkEventKind
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.StateFlow
 
@@ -109,9 +113,14 @@ internal fun AuroraHistory(
     }
     val newestReply = newest as? Reply
     val incomingReply = newestReply?.takeUnless { it.id == initialNewestId }
+    var startedLive by remember(list, newest?.id) { mutableStateOf(live != null) }
+    val committedReply = rememberUpdatedState(newestReply?.id.takeIf { !touch && (startedLive || live != null) })
+    SideEffect { if (live != null) startedLive = true }
     val reflow = remember(list, newest?.id, tail) {
         val openingAnchor = state.restoreAnchor.takeIf { newest?.id == initialNewestId }
-        AuroraHistoryReflow(list, tail, openingAnchor, incomingReply?.id) { currentHeight.value }
+        AuroraHistoryReflow(
+            list, tail, openingAnchor, incomingReply?.id, committedReplyId = { committedReply.value },
+        ) { currentHeight.value }
     }
     SideEffect(newest?.id, tail) {
         val preceding = if (live == null) history.getOrNull(1) else history.firstOrNull()
@@ -161,10 +170,10 @@ internal fun AuroraHistory(
         LocalAuroraHistoryReflow provides reflow,
     ) {
         LazyColumn(
-            modifier = modifier.nestedScroll(reflow).onGloballyPositioned {
+            modifier = modifier.clipToBounds().nestedScroll(reflow).onGloballyPositioned {
                 readingBottom.floatValue =
                     it.positionInRoot().y + it.size.height - with(density) { insets.calculateBottomPadding().toPx() }
-            },
+            }.graphicsLayer { translationY = reflow.activeWorkViewportOffset() },
             state = list,
             reverseLayout = true,
             verticalArrangement = Arrangement.spacedBy(
@@ -321,12 +330,15 @@ private fun AuroraMessageRow(
         is User -> message.references?.originalText ?: message.text
         is Reply -> message.text
     }
+    val geometry = if (reflow.commitsReplyHeight(message.id)) {
+        Modifier.auroraCommitReplyHeight(message.id, reflow) { selection.selectedTexts.isNotEmpty() }
+    } else Modifier
     val row = remember(referenceSource, selection) { AuroraReferenceRow(referenceSource, selection) }
     val interactive = LocalAuroraReferenceInteraction.current != null && !touch
     CompositionLocalProvider(LocalAuroraReferenceRow provides row.takeIf { interactive }) {
         AuroraMessageMenu(
             message, touch, onMenuAction, readingWidth, AuroraLayout.Transcript + extraWidth,
-            selection, modifier.zIndex(if (workAccessVisible) 1f else 0f), liveText,
+            selection, modifier.then(geometry).zIndex(if (workAccessVisible) 1f else 0f), liveText,
             workMenu = workMenu, workAction = workAction,
         ) { hoverOverMenu ->
             AuroraReferenceRegion(referenceSource, rawText, selection) {
@@ -542,6 +554,9 @@ internal fun AuroraAgentMessage(
     val clearance = if (desktopHistory && reflow != null) {
         rememberAuroraWorkHeaderClearance(focus.headerHeight, expanded)
     } else null
+    val lowerWork = remember(reply.id) { AuroraLowerWorkBuffer(reply.id) }
+    val latestReply by rememberUpdatedState(reply)
+    val canHoldLowerWork = !finished && !touch && HbTheme.motion != HbMotionPreference.Reduced
     val onToggle = {
         focus.beforeToggle(reply.id, clearance, reflow, scope)
         onAction(AiStudioAction.ToggleWork(reply.id))
@@ -580,7 +595,7 @@ internal fun AuroraAgentMessage(
             }
         }
         onWorkAccessVisibility(accessVisible)
-        focus.restoreEventAnchor(expandedEvents, reply.id, reflow, scope)
+        focus.restoreEventAnchor(expandedEvents, reply.id, reflow, scope, keepVisualTop = !finished)
     }
     Box(focus.group(modifier.widthIn(max = AuroraLayout.AgentBubble + extraWidth).then(roomAbove)).then(hoverTarget)) {
         if (workTitle != null) {
@@ -596,12 +611,41 @@ internal fun AuroraAgentMessage(
             modifier = surface.widthIn(min = headerMinWidth),
         ) { fadingPromotedWork ->
             CompositionLocalProvider(LocalAuroraWorkResultSelections provides workSelections) {
+                val visibleSteps = if (canHoldLowerWork) lowerWork.visibleSteps(reply.steps) else reply.steps
+                val timelineReply = if (visibleSteps === reply.steps) reply else reply.copy(steps = visibleSteps)
+                val timelineExpandedSteps = if (canHoldLowerWork) lowerWork.visibleExpandedSteps(expandedSteps)
+                else expandedSteps
+                val timelineExpandedEvents = if (canHoldLowerWork) lowerWork.visibleExpandedEvents(expandedEvents)
+                else expandedEvents
                 AuroraWorkTimeline(
-                    reply, expandedSteps, expandedEvents, touch,
+                    timelineReply, timelineExpandedSteps, timelineExpandedEvents, touch,
                     onAction = { action ->
                         if (action is AiStudioAction.ToggleWorkEvent && reflow != null) {
-                            focus.expectEventDisclosure(action, expandedEvents, reflow.tail.inputGeneration)
+                            lowerWork.flushForLowerDisclosure(action.stepId)
+                            val input = reflow.tail.inputGeneration
+                            focus.expectEventDisclosure(action, expandedEvents, input)
+                            if (canHoldLowerWork && reply.steps.any { step ->
+                                    step.id == action.stepId && step.events.any { event ->
+                                        event.id == action.eventId &&
+                                            (event.kind == WorkEventKind.Search || event.operation == ToolOperation.READ)
+                                    }
+                                }
+                            ) {
+                                lowerWork.hold(reply.steps, action.stepId, expandedSteps, expandedEvents, scope) {
+                                    val latest = latestReply
+                                    if (latest.status == ReplyStatus.Working &&
+                                        lowerWork.visibleSteps(latest.steps) != latest.steps
+                                    ) {
+                                        focus.historyHeight.applyingWorkBatch = true
+                                        reflow.beforeWorkBatch(
+                                            reply.id, focus.displayedHistoryHeight, focus.answerHeight.displayed,
+                                            scope, input,
+                                        )
+                                    }
+                                }
+                            }
                         }
+                        if (action is AiStudioAction.ToggleStep) lowerWork.flushForLowerDisclosure(action.stepId)
                         onAction(action)
                     },
                     onDisclosure = {
@@ -753,6 +797,7 @@ private fun Modifier.trackReplyHeight(
     tracksHeight: Boolean,
     reveal: ArchiveReveal?,
 ): Modifier {
+    if (reflow?.commitsReplyHeight(reply.id) == true) return this
     val scope = rememberCoroutineScope()
     val tracker = remember(reply.id) { ReplyHeightTracker() }
     return layout { measurable, constraints ->

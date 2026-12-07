@@ -63,9 +63,15 @@ internal class AuroraReplyPromotion {
         val work = if (standalone) 0 else bodyOffset.y.roundToInt() - topInset
         if (work !in 0 until height || !standalone && work == 0) return null
         val previousBodyHeight = (height - topInset).takeIf { standalone && reply.result == null && reply.artifacts.isEmpty() }
+        val paragraph = body.content.interimParagraph?.takeIf {
+            previousBodyHeight != null && horizontalInset < bodyOffset.x && body.content.isPlain &&
+                it.lineCount > 1 && '\n' !in it.layoutInput.text.text && it.layoutInput.text.spanStyles.isEmpty() &&
+                reply.text.withoutTrailingBlankLines().startsWith(it.layoutInput.text.text)
+        }
         return Heights(
             work, height - work, bodyOffset.x.roundToInt() - horizontalInset, originalEndInset, width, body.content,
             previousBodyHeight, if (interimLineEnd > 0) topInset + interimLineEnd else 0,
+            paragraph,
         )
     }
 
@@ -80,6 +86,7 @@ internal class AuroraReplyPromotion {
         val body: MovableBody,
         private val previousBodyHeight: Int?,
         val markerTailEnd: Int,
+        val previousParagraph: TextLayoutResult?,
     ) {
 
         val animatesStandalone get() = previousBodyHeight != null
@@ -87,6 +94,18 @@ internal class AuroraReplyPromotion {
 
         val markerOpacity get() = remaining
         val timestampOpacity get() = 1f - remaining
+        var finalParagraph: TextLayoutResult? = null
+
+        fun interpolate(start: Int, end: Int): Int = end + ((start - end) * remaining).roundToInt()
+
+        fun paragraphStartWidth(): Int = initialWidth - 2 * originalEndInset - initialOffsetX
+
+        fun paragraphHeight(target: Int, current: Int): Int =
+            maxOf(current, interpolate(checkNotNull(previousParagraph).size.height, target))
+
+        fun tailEnd(top: Float): Float = finalParagraph?.let {
+            interpolate(markerTailEnd, (top + it.lastBaseline).roundToInt()).toFloat()
+        } ?: markerTailEnd.toFloat()
 
         val horizontalOffset get() = (initialOffsetX * remaining).roundToInt()
 
@@ -103,13 +122,15 @@ internal class AuroraReplyPromotion {
                 ((initialWidth - answerWidth).coerceAtLeast(0) * remaining).roundToInt()
 
         fun footerHeight(bodyHeight: Int, target: Int): Int {
-            val start = (checkNotNull(previousBodyHeight) - bodyHeight).coerceAtLeast(0)
+            val initialHeight = previousParagraph?.size?.height ?: bodyHeight
+            val start = (checkNotNull(previousBodyHeight) - initialHeight).coerceAtLeast(0)
             return target + ((start - target) * remaining).roundToInt()
         }
 
         suspend fun settleStandalone() {
+            val duration = HbMotions.Default.deliberateTransitionMs
             Animatable(remaining).animateTo(
-                0f, tween(HbMotions.Default.deliberateTransitionMs, easing = CubicBezierEasing(0.42f, 0f, 0.58f, 1f)),
+                0f, tween(duration, easing = CubicBezierEasing(0.42f, 0f, 0.58f, 1f)),
             ) {
                 remaining = value
             }
@@ -129,6 +150,8 @@ internal class AuroraReplyPromotion {
 
         var source = ""
             private set
+        var interimParagraph: TextLayoutResult? = null
+            private set
         private var history: ReplyHistoryContent? = null
 
         fun update(source: String, history: ReplyHistoryContent?) {
@@ -145,7 +168,10 @@ internal class AuroraReplyPromotion {
             val body: @Composable () -> Unit = {
                 AuroraMarkdownContent(
                     frame.source, frame.history, frame.selection, frame.style, frame.touch, frame.modifier,
-                    sizeWorkResult = frame.interim, onTextLayout = frame.onTextLayout, htmlEmbeds = frame.htmlEmbeds,
+                    sizeWorkResult = frame.interim, onTextLayout = { layout ->
+                        if (frame.interim) interimParagraph = layout
+                        frame.onTextLayout(layout)
+                    }, htmlEmbeds = frame.htmlEmbeds,
                 )
             }
             if (revealOnEntry != null) {

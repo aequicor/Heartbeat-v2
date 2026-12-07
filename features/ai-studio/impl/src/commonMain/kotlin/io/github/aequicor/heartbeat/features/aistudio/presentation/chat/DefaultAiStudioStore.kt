@@ -63,6 +63,7 @@ import io.github.aequicor.heartbeat.features.aistudio.presentation.contract.Proj
 import io.github.aequicor.heartbeat.features.aistudio.presentation.projectssessions.ProjectsSessionsStoreImpl
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatPrompt
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.HtmlWidgetTheme
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ChatEnginePickerState
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ChatEnginePickerState.Selection
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -819,6 +820,7 @@ internal class DefaultAiStudioStore(
         val saved = loadProjectDraft(project)
         val bootstrap = SessionBootstrapState(
             project, projectTitle = title, id = nextId(), attachments = saved.attachments, text = saved.text,
+            picker = ChatEnginePickerState(loading = enginePicker != null),
         )
         publishBootstrap(bootstrap)
         enginePicker?.start(bootstrap) { publishBootstrap(bootstrap.copy(picker = it)) }

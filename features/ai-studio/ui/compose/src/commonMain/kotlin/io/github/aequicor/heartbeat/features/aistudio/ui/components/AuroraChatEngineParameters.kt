@@ -62,6 +62,10 @@ internal fun AuroraChatEngineParameters(
 ) {
     val current = picker?.confirmed ?: configuration
     val step = picker?.step
+    if (picker?.loading == true && current == null && step == null) {
+        Spacer(modifier.height(if (touch) Layout.TouchTarget else Layout.DesktopTarget))
+        return
+    }
     var opener by remember { mutableStateOf<FocusRequester?>(null) }
     var panelLeft by remember { mutableIntStateOf(0) }
     var visiblePanel by remember { mutableStateOf(IntRect.Zero) }

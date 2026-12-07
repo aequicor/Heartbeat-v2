@@ -188,6 +188,7 @@ private fun AuroraReplyContent(
     val topInset = if (attachmentLayout) verticalInset else AuroraLayout.Space
     val promoted = LocalAuroraPromotedReplyHeights.current
     val standalone = promoted?.takeIf { it.animatesStandalone }
+    val markerTop = with(LocalDensity.current) { topInset.toPx() }
     val marker = if (standalone == null) Modifier else Modifier.timelineMarker(
         StepStatus.Done,
         AuroraLayout.DesktopMessageHorizontalInset + AuroraLayout.DesktopWorkAxis - AuroraLayout.Space,
@@ -195,7 +196,7 @@ private fun AuroraReplyContent(
         before = false, after = false, touch = false,
         hasFollowingLines = { standalone.markerTailEnd > 0 },
         markerOpacity = { standalone.markerOpacity },
-        tailEnd = { standalone.markerTailEnd.toFloat() },
+        tailEnd = { standalone.tailEnd(markerTop) },
     )
     val padding = if (promoted == null) Modifier.padding(start = horizontalInset, end = horizontalInset, top = topInset)
     else Modifier.layout { measurable, constraints ->

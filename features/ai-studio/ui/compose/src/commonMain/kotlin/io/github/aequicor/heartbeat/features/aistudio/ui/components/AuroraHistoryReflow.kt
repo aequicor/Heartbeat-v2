@@ -42,6 +42,7 @@ import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudio
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 internal val LocalAuroraHistoryReflow = compositionLocalOf<AuroraHistoryReflow?> { null }
@@ -52,12 +53,15 @@ internal class AuroraHistoryReflow(
     val tail: AuroraTailFollow = AuroraTailFollow(list),
     restoredAnchor: Anchor? = null,
     private val incomingReplyId: String? = null,
+    private val committedReplyId: () -> String? = { null },
     private val currentViewportHeight: () -> Dp = { Dp.Hairline },
 ) : NestedScrollConnection {
     val viewportHeight: Dp get() = currentViewportHeight()
     private var reservedTail by mutableFloatStateOf(0f)
     private var anchored: AnchoredResize? = null
+    private var visualAnchor by mutableStateOf<VisualWorkAnchor?>(null)
     private var streamingStage: StreamingStageResize? = null
+    private var workBatchReplyId: String? = null
     private val preCompensated = mutableSetOf<String>()
     private val htmlCompensated = mutableSetOf<String>()
     private var openingAnchor = restoredAnchor?.takeIf { it.offset > 0 && it.messageId != null }
@@ -76,6 +80,8 @@ internal class AuroraHistoryReflow(
 
     fun isIncomingReply(id: String): Boolean = id == incomingReplyId
 
+    fun commitsReplyHeight(id: String): Boolean = id == committedReplyId()
+
     fun isPreparingIncomingAnswer(id: String): Boolean = isIncomingReply(id) && !incomingAnswerPlaced
 
     fun finishOpening(id: String) {
@@ -83,7 +89,10 @@ internal class AuroraHistoryReflow(
         if (openingAnchor?.messageId == id) openingAnchor = null
     }
 
-    fun beforeToggle(id: String, historyHeight: Int, answerHeight: Int, clearance: State<Int>?, scope: CoroutineScope) {
+    fun beforeToggle(
+        id: String, historyHeight: Int, answerHeight: Int, clearance: State<Int>?, scope: CoroutineScope,
+        keepVisualTop: Boolean = false,
+    ) {
         tail.releaseReplyStart(id)
         val shortHistory = !list.canScrollForward && !list.canScrollBackward
         if (clearance != null && (shortHistory || id in shortHistoryClearances)) {
@@ -109,6 +118,12 @@ internal class AuroraHistoryReflow(
             }
         }
         anchored = anchor
+        if (visualAnchor?.owner !== anchor) {
+            visualAnchor = if (keepVisualTop && !shortHistory && !commitsReplyHeight(id)) {
+                val layout = list.layoutInfo
+                layout.replyTop(id)?.let { VisualWorkAnchor(anchor, it, layout.viewportSize.height) }
+            } else null
+        }
         anchor.historySettled = false
         anchor.resized = false
         anchor.releasePending = false
@@ -116,13 +131,33 @@ internal class AuroraHistoryReflow(
         scope.launch {
             // Some disclosures leave both sizes unchanged.
             delay(DisclosureStartWaitMillis)
-            if (anchored === anchor && anchor.disclosureRevision == revision && !anchor.resized) anchored = null
+            if (anchored === anchor && anchor.disclosureRevision == revision && !anchor.resized) clearAnchor(anchor)
         }
+    }
+
+    fun activeWorkViewportOffset(): Float {
+        val visual = visualAnchor ?: return 0f
+        val layout = list.layoutInfo
+        if (visual.owner.input != tail.inputGeneration || layout.viewportSize.height != visual.viewportHeight) return 0f
+        // A measured height can differ from a forecast when a token wraps in this
+        // frame. Hold the whole chat in place until the lazy list consumes the correction.
+        return layout.replyTop(visual.owner.id)?.let { (visual.top - it).toFloat() } ?: 0f
+    }
+
+    private fun LazyListLayoutInfo.replyTop(id: String): Int? = visibleItemsInfo.firstOrNull { it.key == id }?.let {
+        viewportSize.height - beforeContentPadding - it.offset - it.size
+    }
+
+    private fun clearAnchor(anchor: AnchoredResize) {
+        anchored = null
+        if (visualAnchor?.owner === anchor) visualAnchor = null
     }
 
     fun tailPixels(): Int = reservedTail.roundToInt()
 
     fun stageResizingBeforeMeasure(replyId: String, delta: Int) {
+        // The outer height animator publishes the scroll correction while a batch is applying.
+        if (commitsReplyHeight(replyId) || workBatchReplyId == replyId) return
         val anchor = anchorFor(replyId) ?: run {
             projectStreamingStage(replyId, delta)
             return
@@ -161,6 +196,24 @@ internal class AuroraHistoryReflow(
         releaseWhenSettled(anchor, scope)
     }
 
+    fun beforeWorkBatch(
+        id: String, historyHeight: Int, answerHeight: Int, scope: CoroutineScope, scrollInput: Int,
+    ) {
+        workBatchReplyId = id
+        if (scrollInput != tail.inputGeneration) return
+        beforeToggle(id, historyHeight, answerHeight, null, scope, keepVisualTop = true)
+        anchorFor(id)?.apply {
+            stageDelta = 0
+            updateAnchored(this)
+        }
+    }
+
+    fun finishWorkBatch(id: String, scope: CoroutineScope) {
+        if (workBatchReplyId != id) return
+        workBatchReplyId = null
+        anchorFor(id)?.let { releaseWhenSettled(it, scope) }
+    }
+
     fun answerResized(id: String, shown: Int, target: Int, scope: CoroutineScope) {
         val anchor = anchorFor(id) ?: return
         anchor.answer = shown
@@ -171,6 +224,7 @@ internal class AuroraHistoryReflow(
 
     private fun updateAnchored(anchor: AnchoredResize) {
         anchor.resized = true
+        if (commitsReplyHeight(anchor.id)) return
         val growth = anchor.history + anchor.answer - anchor.originalHeight + anchor.stageDelta
         val tailChange = if (growth < 0) (-growth - anchor.toTail).coerceAtLeast(0).toFloat() else {
             -minOf(anchor.tail, growth.toFloat())
@@ -187,15 +241,25 @@ internal class AuroraHistoryReflow(
     }
 
     private fun releaseWhenSettled(anchor: AnchoredResize, scope: CoroutineScope) {
-        if (!anchor.settled || anchor.releasePending) return
+        if (!anchor.settled || anchor.releasePending || workBatchReplyId == anchor.id) return
         anchor.releasePending = true
         val revision = anchor.disclosureRevision
         scope.launch {
             // Let both height animations publish the current frame before releasing its anchor.
             withFrameNanos {}
             if (anchor.disclosureRevision != revision) return@launch
-            anchor.releasePending = false
-            if (anchored === anchor && anchor.settled) anchored = null
+            if (anchored === anchor && anchor.settled) {
+                val remaining = activeWorkViewportOffset().roundToInt()
+                if (remaining != 0 && !list.isScrollInProgress) {
+                    // Commit the measured residual to the list before dropping the visual pin.
+                    list.requestScrollToItem(list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset + remaining)
+                    withFrameNanos {}
+                }
+                if (anchored === anchor && anchor.disclosureRevision == revision &&
+                    anchor.settled && activeWorkViewportOffset() == 0f
+                ) clearAnchor(anchor)
+            }
+            if (anchor.disclosureRevision == revision) anchor.releasePending = false
         }
     }
 
@@ -214,6 +278,7 @@ internal class AuroraHistoryReflow(
     }
 
     fun beforeHtmlResize(id: String, delta: Int) {
+        if (commitsReplyHeight(id)) return
         if (delta == 0 || list.isScrollInProgress || anchored != null) return
         val first = list.firstVisibleItemIndex
         val layout = list.layoutInfo
@@ -240,7 +305,7 @@ internal class AuroraHistoryReflow(
      * delta is suppressed via [preCompensated].
      */
     fun preCompensateWorkGrowth(id: String, delta: Int, scope: CoroutineScope) {
-        if (ownsWorkResize(id)) return
+        if (commitsReplyHeight(id) || ownsWorkResize(id)) return
         val projected = streamingStageFor(id)
         if (projected != null) {
             streamingStage = null
@@ -253,10 +318,36 @@ internal class AuroraHistoryReflow(
         tail.resized(id, delta, tail.beforeResize(), scope, selected = false)
     }
 
+    fun commitReplyHeight(id: String, delta: Int, selected: Boolean) {
+        val hold = ownsWorkResize(id)
+        if (tail.keepsReplyStart(id) || tail.following && !hold && !selected) return
+        if (!list.canScrollBackward && !list.canScrollForward) return
+        val before = tail.beforeResize()
+        if (before.key != id) return
+        val previousTail = tailPixels()
+        if (hold && !list.isScrollInProgress) {
+            val paddingChange = if (delta < 0) {
+                // Only reserve space when shrinking would cross the tail.
+                (-before.offset - delta).coerceAtLeast(0)
+            } else {
+                -minOf(previousTail, delta)
+            }
+            reservedTail += paddingChange
+        }
+        val correction = delta + tailPixels() - previousTail
+        if (correction == 0) return
+        if (list.isScrollInProgress) {
+            list.dispatchRawDelta(correction.toFloat())
+        } else {
+            list.requestScrollToItem(before.index, before.offset + correction)
+        }
+    }
+
     override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
         if (source == NestedScrollSource.UserInput && available.y != 0f) {
             tail.userScroll()
             anchored = null
+            visualAnchor = null
             streamingStage = null
             openingAnchor = null
         }
@@ -288,6 +379,8 @@ internal class AuroraHistoryReflow(
         val settled get() = historySettled && answerSettled
         var appliedOffset = offset
     }
+
+    private class VisualWorkAnchor(val owner: AnchoredResize, val top: Int, val viewportHeight: Int)
 
     private class StreamingStageResize(
         val layout: LazyListLayoutInfo,
@@ -359,6 +452,7 @@ internal class AuroraMeasuredHeight {
     var displayed: Int = 0
     var openingFrame: Int? = null
     var isResizing: Boolean = false
+    var applyingWorkBatch by mutableStateOf(false)
 }
 
 @Composable
@@ -389,7 +483,31 @@ internal fun auroraMeasuredHeightMotion(
         ) { shown -> resize(shown, shown) }
     }
     val end = measure.target
-    if (end >= 0) {
+    if (height.applyingWorkBatch) {
+        LaunchedEffect(measure) {
+            var previousFrame = withFrameNanos { it }
+            while (true) {
+                val nextFrame = withFrameNanos { it }
+                val elapsed = (nextFrame - previousFrame) / 1_000_000f
+                previousFrame = nextFrame
+                val target = measure.target
+                if (target < 0) continue
+                val shown = height.displayed
+                if (shown == target) {
+                    resize(shown, target)
+                    finish()
+                    break
+                }
+                // Follow the latest measured height without restarting a tween for each token.
+                val fraction = (elapsed / HbMotions.Default.smallStateChangeMs).coerceIn(0f, 1f)
+                val delta = target - shown
+                val step = (abs(delta) * fraction).roundToInt().coerceAtLeast(1)
+                val next = shown + if (delta > 0) step else -step
+                measure.setFrame(next)
+                resize(next, target)
+            }
+        }
+    } else if (end >= 0) {
         LaunchedEffect(end, animated, streaming, measure.openingRevision) {
             if (measure.target != end) return@LaunchedEffect
             if (streaming) {

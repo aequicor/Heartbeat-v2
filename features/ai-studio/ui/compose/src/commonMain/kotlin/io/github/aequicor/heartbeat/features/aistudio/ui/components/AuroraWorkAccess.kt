@@ -5,7 +5,6 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.DeferredTargetAnimation
 import androidx.compose.animation.core.VectorConverter
-import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -137,12 +136,15 @@ internal class AuroraWorkAccess(startedLive: Boolean) {
     fun isApplyingEventDisclosure(expanded: Set<String>, scrollInput: Int): Boolean =
         pendingEvent?.let { it.open == (it.key in expanded) && it.scrollInput == scrollInput } == true
 
-    fun restoreEventAnchor(expanded: Set<String>, id: String, reflow: AuroraHistoryReflow?, scope: CoroutineScope) {
+    fun restoreEventAnchor(
+        expanded: Set<String>, id: String, reflow: AuroraHistoryReflow?, scope: CoroutineScope,
+        keepVisualTop: Boolean,
+    ) {
         val request = pendingEvent ?: return
         if (request.open != (request.key in expanded)) return
         pendingEvent = null
         if (reflow != null && request.scrollInput == reflow.tail.inputGeneration) {
-            reflow.beforeToggle(id, displayedHistoryHeight, answerHeight.displayed, null, scope)
+            reflow.beforeToggle(id, displayedHistoryHeight, answerHeight.displayed, null, scope, keepVisualTop)
         }
     }
 
@@ -172,8 +174,19 @@ internal fun AuroraReplyWork(
     val animateWork = HbTheme.motion != HbMotionPreference.Reduced
     val disclosureTarget = if (showWork) 1f else 0f
     val scope = rememberCoroutineScope()
+    fun completeBatch() {
+        if (!focus.historyHeight.applyingWorkBatch) return
+        focus.historyHeight.applyingWorkBatch = false
+        reflow?.finishWorkBatch(reply.id, scope)
+    }
+    LaunchedEffect(finished) {
+        if (finished) completeBatch()
+    }
     val resize = auroraWorkHeightMotion(
-        focus, finalResize, onResizeEnd,
+        focus, finalResize, {
+            completeBatch()
+            onResizeEnd()
+        },
         followStageHeight = {
             (disclosure != null && disclosure.value != disclosureTarget) ||
                 (showWork && promotion == null && !finalResize && focus.stageAnimations.any { it() })
@@ -333,7 +346,7 @@ internal fun AuroraReplyLayout(
         remember { DeferredTargetAnimation(Int.VectorConverter) }
     } else null
     val scope = rememberCoroutineScope()
-    val widthSpec = if (liveStageCount > 1) tween<Int>(HbMotions.Default.ordinaryTransitionMs) else snap()
+    val widthSpec = tween<Int>(HbMotions.Default.ordinaryTransitionMs)
     val widths = remember { WorkReplyWidths() }
     Layout(contents = listOf(history, answer), modifier = modifier) { (historySlot, answerSlot), constraints ->
         val workContent = historySlot.singleOrNull()
@@ -360,8 +373,7 @@ internal fun AuroraReplyLayout(
                 val end = maxOf(start, historyWidth)
                 start + ((end - start) * progress).roundToInt()
             }
-            liveStageCount > 1 -> constraints.constrainWidth(liveWidth)
-            liveStageCount == 1 -> liveTargetWidth
+            liveStageCount > 0 -> constraints.constrainWidth(liveWidth)
             else -> historyWidth
         }
         val answerMaxWidth = promotion?.answerMaxWidth(constraints.maxWidth) ?: constraints.maxWidth

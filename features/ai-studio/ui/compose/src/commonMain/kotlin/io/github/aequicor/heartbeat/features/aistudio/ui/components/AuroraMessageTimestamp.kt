@@ -25,7 +25,9 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.ResolvedTextDirection
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.constrainWidth
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as AuroraLayout
@@ -84,17 +86,20 @@ internal fun AuroraMessageTimestamp(
             delivery.width + AuroraLayout.Space.roundToPx() + stamp.width
         } else delivery?.width ?: 0
         val width = constraints.constrainWidth(maxOf(bodyWidth, footerWidth))
+        val finalParagraph = footerTransition?.finalParagraph
+        val targetWidth = finalParagraph?.occupiedWidth()?.let { maxOf(it, footerWidth) } ?: width
         val fittingStamp = stamp?.takeIf { it.width <= width }
         externalTimestamp?.value = stamp != null && fittingStamp == null
         placeMessageContent(
-            width, body, delivery, fittingStamp, inlineAllowed, textLayout.takeIf { textSetsWidth },
-            bottomPadding?.roundToPx(), paragraph.layout, correction, footerTransition,
+            width, targetWidth, body, delivery, fittingStamp, inlineAllowed, textLayout.takeIf { textSetsWidth },
+            bottomPadding?.roundToPx(), finalParagraph ?: paragraph.layout, correction, footerTransition,
         )
     }
 }
 
 private fun MeasureScope.placeMessageContent(
     width: Int,
+    targetWidth: Int,
     body: Placeable,
     delivery: Placeable?,
     stamp: Placeable?,
@@ -108,14 +113,17 @@ private fun MeasureScope.placeMessageContent(
     val gap = AuroraLayout.Space.roundToPx()
     val rowGap = AuroraLayout.SmallGap.roundToPx()
     val stampX = width - (stamp?.width ?: 0)
+    val targetStampX = targetWidth - (stamp?.width ?: 0)
+    val previousParagraph = footerTransition?.previousParagraph
+    val targetBodyHeight = if (previousParagraph != null && paragraph != null) paragraph.size.height else body.height
     // Inherited alignment lines can traverse the entire message, including nested lazy layouts.
     // Read the body's lines after placement to avoid Compose issue 549552303.
     // The final paragraph usually ends at the bottom of the body. Its measured text can
     // reserve the correct height on the first frame, before inherited offsets are available.
     val inlineGap = ceil(AuroraLayout.Space.toPx()).toInt()
     val estimatedInline = if (inlineAllowed && paragraph != null && stamp != null && delivery == null) {
-        val baseline = body.height - paragraph.size.height + paragraph.lastBaseline.roundToInt()
-        paragraph.timestampTail(baseline)?.stampTop(stamp, stampX, inlineGap, body.height) != null
+        val baseline = targetBodyHeight - paragraph.size.height + paragraph.lastBaseline.roundToInt()
+        paragraph.timestampTail(baseline)?.stampTop(stamp, targetStampX, inlineGap, targetBodyHeight) != null
     } else false
     val estimated = when {
         estimatedInline || stamp == null && delivery == null -> bottomPadding ?: gap
@@ -125,14 +133,17 @@ private fun MeasureScope.placeMessageContent(
     val footer = footerTransition?.footerHeight(body.height, fullFooter) ?: fullFooter
     return layout(width, body.height + footer) {
         body.place(0, 0)
-        val stampInline = if (stamp != null && inlineAllowed) {
+        val stampInline = if (stamp != null && inlineAllowed && previousParagraph != null && paragraph != null) {
+            paragraph.timestampTail(paragraph.lastBaseline.roundToInt())
+                ?.stampTop(stamp, targetStampX, inlineGap, targetBodyHeight)
+        } else if (stamp != null && inlineAllowed) {
             val tail = body.timestampTail() ?: inlineText?.timestampTail(body[LastBaseline])
             if (tail != null) tail.stampTop(stamp, stampX, inlineGap, body.height)
             else body.attachmentStampTop(stamp, stampX, inlineGap, rowGap)
         } else {
             null
         }
-        val footerY = body.height + rowGap
+        val footerY = targetBodyHeight + rowGap
         val splitFooter = delivery != null && delivery.width + gap > stampX
         val baselineShift = if (!splitFooter && stampInline == null && delivery != null && stamp != null) {
             val statusBaseline = delivery[FirstBaseline]
@@ -148,15 +159,23 @@ private fun MeasureScope.placeMessageContent(
         }
         val footerBottom = maxOf(stamp?.let { stampY + it.height } ?: 0, delivery?.let { statusY + it.height } ?: 0)
         val bottom = bottomPadding ?: if (stampInline != null || footerBottom == 0) gap else rowGap
-        val actual = maxOf(0, footerBottom - body.height) + bottom
+        val actual = maxOf(0, footerBottom - targetBodyHeight) + bottom
         correction.value = if (actual == estimated) null else FooterCorrection(estimated, actual)
         delivery?.place(0, statusY)
         if (footerTransition == null) stamp?.place(stampX, stampY)
         else if (stamp != null) {
             // Let a separate timestamp move into the available footer as it fades in.
             val availableY = body.height + footer - stamp.height
-            val visibleY = minOf(stampY, availableY)
-            val covered = if (stampInline == null) (body.height - visibleY).coerceAtLeast(0) else 0
+            val visibleY = if (previousParagraph != null) {
+                val firstX = footerTransition.paragraphStartWidth() - stamp.width
+                val firstY = previousParagraph.timestampTail(previousParagraph.lastBaseline.roundToInt())
+                    ?.stampTop(stamp, firstX, inlineGap, previousParagraph.size.height)
+                    ?: (previousParagraph.size.height + rowGap)
+                minOf(footerTransition.interpolate(firstY, stampY), availableY)
+            } else minOf(stampY, availableY)
+            val covered = if (stampInline == null && previousParagraph == null) {
+                (body.height - visibleY).coerceAtLeast(0)
+            } else 0
             stamp.placeWithLayer(stampX, visibleY) {
                 alpha = footerTransition.timestampOpacity
                 if (covered > 0) {
@@ -198,6 +217,8 @@ internal fun AuroraTimestampParagraph(
 ) {
     val geometry = remember { MessageTextGeometry() }
     val messageParagraph = LocalTimestampParagraph.current
+    val reflow = LocalAuroraPromotedReplyHeights.current?.takeIf { it.previousParagraph != null }
+    val measurer = if (reflow == null) null else rememberTextMeasurer()
     DisposableEffect(messageParagraph, geometry) {
         onDispose { messageParagraph?.clear(geometry.layout) }
     }
@@ -210,7 +231,14 @@ internal fun AuroraTimestampParagraph(
             TimestampTailTop to tail.top,
             TimestampTailRight to tail.right,
         )
-        layout(paragraph.width, paragraph.height, alignmentLines = lines) {
+        val height = if (reflow != null && measurer != null && constraints.hasBoundedWidth) {
+            // Measure the settled footer position independently of the word wraps shown during the slide.
+            val targetWidth = constraints.maxWidth + reflow.horizontalOffset
+            val target = measurer.measure(text, style, constraints = Constraints(maxWidth = targetWidth))
+            reflow.finalParagraph = target
+            reflow.paragraphHeight(target.size.height, paragraph.height)
+        } else paragraph.height
+        layout(paragraph.width, height, alignmentLines = lines) {
             paragraph.place(0, 0)
         }
     }

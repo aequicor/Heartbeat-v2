@@ -513,6 +513,8 @@ private fun AuroraWorkStage(
                 onAction = onAction,
                 modifier = presentation.then(interaction),
                 outgoingGroupGap = outgoingGoal,
+                followedByStage = laterPhase && step.result == null,
+                foldingStage = foldingGroup,
                 workMenu = workMenu,
                 arrivals = arrivals,
                 reveal = entrance != null,
@@ -657,7 +659,9 @@ private class WorkTimelineHeight(
     val stages = mutableSetOf<WorkStageHeight>()
 
     fun publish() {
-        reflow?.stageResizingBeforeMeasure(replyId, stages.sumOf { it.delta() })
+        if (reflow != null && !reflow.commitsReplyHeight(replyId)) {
+            reflow.stageResizingBeforeMeasure(replyId, stages.sumOf { it.delta() })
+        }
     }
 }
 
@@ -790,8 +794,9 @@ private fun AuroraStageEvents(
     stageAnimations: MutableSet<() -> Boolean>?,
     rowHeights: MutableSet<StageHeight>,
     outgoingGroupGap: (() -> Float)? = null,
+    followedByStage: Boolean = false,
+    foldingStage: Boolean = false,
 ) {
-    val gap = if (touch) AuroraLayout.SmallGap else AuroraLayout.Space
     Column(modifier) {
         step.events.forEachIndexed { index, event ->
             key(event.id) {
@@ -816,10 +821,12 @@ private fun AuroraStageEvents(
                     Modifier.revealWorkHeight(bounds) { entrance.heightProgress }
                 }
                 Column(row) {
-                    if (!standalone || outgoingGroupGap != null) {
+                    // Desktop tool rows already include their vertical spacing in the 32 dp target.
+                    // The shorter stage header needs a half-gap at the boundary of the group.
+                    if ((!standalone || outgoingGroupGap != null) && (touch || index == 0)) {
                         val connector = Modifier.timelineLine(axis, progress = entrance?.let { { it.gapProgress } })
                         val gapHeight = outgoingGroupGap?.let { Modifier.revealWorkHeight(progress = it) } ?: Modifier
-                        Spacer(gapHeight.then(connector).fillMaxWidth().height(gap))
+                        Spacer(gapHeight.then(connector).fillMaxWidth().height(AuroraLayout.SmallGap))
                     }
                     AuroraWorkEvent(
                         event, open, current, connectedBelow = after, touch, axis,
@@ -831,6 +838,7 @@ private fun AuroraStageEvents(
                         reveal = reveal,
                         reference = AuroraReferenceSelection(replyId, Kind.ToolCall, step.id, event.id),
                         heightAnimations = stageAnimations,
+                        foldingStage = foldingStage || outgoingGroupGap != null,
                         closingAnimation = StageCompletionTween.takeIf { outgoingGroupGap != null },
                         fileContent = {
                             AuroraArtifactRows(
@@ -843,6 +851,9 @@ private fun AuroraStageEvents(
                     }
                 }
             }
+        }
+        if (!touch && followedByStage) {
+            Spacer(Modifier.fillMaxWidth().height(AuroraLayout.SmallGap).timelineLine(axis))
         }
     }
 }
