@@ -62,9 +62,10 @@ internal class AuroraReplyPromotion {
         // This keeps both the text baseline and the total height stable on the first frame.
         val work = if (standalone) 0 else bodyOffset.y.roundToInt() - topInset
         if (work !in 0 until height || !standalone && work == 0) return null
-        val previousBodyHeight = (height - topInset).takeIf { standalone && reply.result == null && reply.artifacts.isEmpty() }
+        val previousBodyHeight = (height - work - topInset)
+            .takeIf { !standalone || reply.result == null && reply.artifacts.isEmpty() }
         val paragraph = body.content.interimParagraph?.takeIf {
-            previousBodyHeight != null && horizontalInset < bodyOffset.x && body.content.isPlain &&
+            standalone && previousBodyHeight != null && horizontalInset < bodyOffset.x && body.content.isPlain &&
                 it.lineCount > 1 && '\n' !in it.layoutInput.text.text && it.layoutInput.text.spanStyles.isEmpty() &&
                 reply.text.withoutTrailingBlankLines().startsWith(it.layoutInput.text.text)
         }
@@ -89,7 +90,8 @@ internal class AuroraReplyPromotion {
         val previousParagraph: TextLayoutResult?,
     ) {
 
-        val animatesStandalone get() = previousBodyHeight != null
+        val animatesFooter get() = previousBodyHeight != null
+        val animatesStandalone get() = work == 0 && animatesFooter
         private var remaining by mutableFloatStateOf(if (work == 0 && !animatesStandalone) 0f else 1f)
 
         val markerOpacity get() = remaining

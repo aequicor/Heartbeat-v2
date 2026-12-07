@@ -68,6 +68,7 @@ import io.github.aequicor.heartbeat.designsystem.components.HbFocusIndication
 import io.github.aequicor.heartbeat.designsystem.components.HbAuroraOutline
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
 import io.github.aequicor.heartbeat.designsystem.foundation.HbMotionPreference
+import io.github.aequicor.heartbeat.designsystem.foundation.HbMotions
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as AuroraColors
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as AuroraLayout
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
@@ -392,6 +393,14 @@ private fun AuroraArchivedAnswer(
 internal fun AuroraUserBubble(
     user: User, touch: Boolean, onAction: (AiStudioAction) -> Unit, selection: SelectionState, extraWidth: Dp = Dp.Hairline,
 ) {
+    val sending = user.delivery == Delivery.Sending
+    var resizeDelivery by remember(user.id) { mutableStateOf(sending) }
+    if (sending && !resizeDelivery) SideEffect { resizeDelivery = true }
+    val deliveryMotion = if (resizeDelivery || sending) {
+        Modifier.auroraHeightMotion(HbMotions.Default.ordinaryTransitionMs, finalResize = false) {
+            if (!sending) resizeDelivery = false
+        }
+    } else Modifier
     val surface = if (user.delivery == Delivery.Failed) {
         HbAuroraOutline(AuroraColors.User, AuroraColors.Error, AuroraLayout.MessageRadius)
     } else {
@@ -401,7 +410,8 @@ internal fun AuroraUserBubble(
     val referenceInteraction = LocalAuroraReferenceInteraction.current
     val textPresent = user.text.isNotEmpty() || references?.hasQuotes == true
     val attachmentLayout = !touch && user.files.isNotEmpty()
-    val inlineTime = user.delivery == Delivery.Sent && (textPresent || user.files.isNotEmpty())
+    val measureTimestampTail = textPresent || user.files.isNotEmpty()
+    val inlineTime = user.delivery == Delivery.Sent && measureTimestampTail
     val width = if (!touch && user.files.isEmpty()) AuroraLayout.DesktopMessageBubble else AuroraLayout.UserBubble
     val horizontalInset = when {
         touch -> AuroraLayout.ContentInset
@@ -425,7 +435,7 @@ internal fun AuroraUserBubble(
         user.time,
         inlineAllowed = inlineTime,
         textSetsWidth = user.files.isEmpty() && textPresent && references == null && user.markdownContent.plain,
-        modifier = Modifier.widthIn(max = width + extraWidth).then(surface).padding(
+        modifier = Modifier.widthIn(max = width + extraWidth).then(surface).then(deliveryMotion).padding(
             start = horizontalInset, end = horizontalInset, top = top,
         ),
         bottomPadding = bottom,
@@ -435,16 +445,16 @@ internal fun AuroraUserBubble(
         Column(verticalArrangement = Arrangement.spacedBy(gap)) {
             user.files.forEachIndexed { index, file ->
                 val open = { onAction(AiStudioAction.OpenFile(file.openId)) }
-                val measureTimestampTail = inlineTime && !textPresent && index == user.files.lastIndex
+                val attachmentTail = measureTimestampTail && !textPresent && index == user.files.lastIndex
                 if (attachmentLayout) {
-                    AuroraMessageAttachment(file, onAction, open, measureTimestampTail = measureTimestampTail)
+                    AuroraMessageAttachment(file, onAction, open, measureTimestampTail = attachmentTail)
                 } else {
                     val issue = messageAttachmentSourceIssue(file)
                     if (issue?.blocksPreview(file) == true) {
                         AuroraUnavailableFileRow(file.name, issue)
                     } else {
                         AuroraControl(
-                            open, modifier = if (measureTimestampTail) Modifier.attachmentTimestampTail() else Modifier,
+                            open, modifier = if (attachmentTail) Modifier.attachmentTimestampTail() else Modifier,
                             touch = touch, background = Color.Transparent, round = false,
                         ) {
                             AuroraFileLabel(file, Modifier.padding(vertical = AuroraLayout.SmallGap))
@@ -464,7 +474,7 @@ internal fun AuroraUserBubble(
                                 CompositionLocalProvider(LocalAuroraReferenceSourceOffset provides part.sourceOffset) {
                                     AuroraUserMarkdown(
                                         part.value, part.markdownContent, touch,
-                                        measureTimestampTail = inlineTime && index == lastVisiblePart,
+                                        measureTimestampTail = measureTimestampTail && index == lastVisiblePart,
                                     )
                                 }
                             }
@@ -476,7 +486,8 @@ internal fun AuroraUserBubble(
                 }
             } else if (textPresent) SelectionContainer(state = selection) {
                 AuroraUserMarkdown(
-                    user.text, user.markdownContent, touch, measureTimestampTail = inlineTime, onTextLayout = onTextLayout,
+                    user.text, user.markdownContent, touch,
+                    measureTimestampTail = measureTimestampTail, onTextLayout = onTextLayout,
                 )
             }
         }
@@ -708,10 +719,20 @@ private fun AuroraAgentMessageBody(
     }
     val standalonePromotion = initial?.work == 0
     if (initial?.animatesStandalone == true) LaunchedEffect(initial) { initial.settleStandalone() }
-    var collapsingPromotion by remember(initial) { mutableStateOf(initial != null && !standalonePromotion) }
+    val animateWork = !touch && HbTheme.motion != HbMotionPreference.Reduced
+    var showedLiveWork by remember(reply.id) { mutableStateOf(false) }
+    if (!finished && reply.steps.isNotEmpty() && !showedLiveWork) SideEffect { showedLiveWork = true }
+    val collapseStart = remember(reply.id, reply.status) {
+        (initial?.work ?: focus.displayedHistoryHeight)
+            .takeIf { animateWork && showedLiveWork && finished && !expanded && reply.steps.isNotEmpty() && it > 0 }
+    }
+    val collapseProgress = remember(collapseStart) { mutableFloatStateOf(1f) }
+    var collapsingWork by remember(collapseStart) { mutableStateOf(collapseStart != null) }
+    val collapse = collapseProgress.takeIf { collapsingWork }
+    val collapsingPromotion = initial != null && !standalonePromotion && collapsingWork
     val scope = rememberCoroutineScope()
     val dividerHeight = with(density) { AuroraLayout.Stroke.roundToPx() }
-    val disclosure = rememberAuroraWorkDisclosure(reply, expanded, finalResize, collapsingPromotion) { progress ->
+    val disclosure = rememberAuroraWorkDisclosure(reply, expanded, finalResize, collapsingWork) { progress ->
         if (!touch && focus.timelineHeight > 0 && reflow?.ownsWorkResize(reply.id) == true) {
             // The lazy list reads its anchor before measuring children. Apply the matching
             // scroll offset in the animation frame so the header stays under the pointer.
@@ -748,11 +769,12 @@ private fun AuroraAgentMessageBody(
                 if (!standalonePromotion) AuroraReplyWork(
                     reply, expanded, touch, onToggle, focus, reflow, finalResize,
                     onResizeEnd = {
-                        collapsingPromotion = false
+                        collapsingWork = false
                         onResizeEnd()
                     },
                     promotion = initial.takeIf { collapsingPromotion },
                     disclosure = disclosure,
+                    finishCollapse = collapse,
                     work = work,
                 )
             },
@@ -770,12 +792,13 @@ private fun AuroraAgentMessageBody(
                 )
             },
             modifier = if (promotion == null || finished) surface else surface.onGloballyPositioned(promotion::recordLayout),
-            historyHeight = focus.historyHeight.takeUnless { touch || finalResize || collapsingPromotion },
+            historyHeight = focus.historyHeight.takeUnless { touch || finalResize || collapsingWork },
             expandToFitHistory = (expanded || !finished) && (reply.steps.isNotEmpty() || reply.interim != null),
             liveStageCount = if (finished) 0 else reply.steps.size,
             promotion = initial,
             keepAnswerLayer = initial != null || finished && expanded && reply.steps.isNotEmpty(),
             workDisclosure = disclosure.takeUnless { touch },
+            finishCollapse = collapse.takeIf { initial == null },
         )
     }
 }

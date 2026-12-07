@@ -10,7 +10,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.layout.IntrinsicMeasurable
 import androidx.compose.ui.layout.IntrinsicMeasureScope
 import androidx.compose.ui.layout.LayoutModifier
@@ -19,6 +20,7 @@ import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.constrainHeight
+import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as AuroraLayout
 
 @Composable
 internal fun Modifier.auroraCommitReplyHeight(
@@ -42,7 +44,14 @@ internal fun Modifier.auroraCommitReplyHeight(
             }
         }
     }
-    return clipToBounds().then(height)
+    return drawWithContent {
+        if (height.measured > height.committed) {
+            // Hide content below the committed height while allowing the work header above the reply.
+            clipRect(top = -size.height - AuroraLayout.DesktopTarget.toPx()) { this@drawWithContent.drawContent() }
+        } else {
+            drawContent()
+        }
+    }.then(height)
 }
 
 private class AuroraReplyHeight : LayoutModifier {

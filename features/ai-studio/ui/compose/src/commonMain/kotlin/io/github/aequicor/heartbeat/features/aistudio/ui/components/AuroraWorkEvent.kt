@@ -153,12 +153,7 @@ internal fun AuroraWorkEvent(
             onDispose { heightAnimations.remove(resizing) }
         }
     }
-    // Thinking is a tool call row: same desktop target and insets as every other event.
-    val target = if (touch) {
-        AuroraLayout.WorkEventTarget
-    } else {
-        AuroraLayout.DesktopTarget
-    }
+    val target = if (touch) AuroraLayout.WorkEventTarget else AuroraLayout.WorkTitleLine
     var headerHeight by remember { mutableIntStateOf(with(density) { target.roundToPx() }) }
     // Desktop rows hug their content; the 8dp rhythm comes from the inter-row gap, not padding.
     val inset = if (touch) AuroraLayout.ControlGap else Dp.Hairline
@@ -434,9 +429,8 @@ private fun AuroraWorkEventHeader(
         touch = touch, background = hoverColor, round = false,
         horizontalPadding = if (touch) AuroraLayout.Space else Dp.Hairline,
         minimumTarget = when {
-            sharedCaption -> AuroraLayout.WorkTitleLine
             touch -> AuroraLayout.TouchTarget
-            else -> AuroraLayout.DesktopTarget
+            else -> AuroraLayout.WorkTitleLine
         },
         clipContent = labelTransition == null, enabled = ready,
     ) {

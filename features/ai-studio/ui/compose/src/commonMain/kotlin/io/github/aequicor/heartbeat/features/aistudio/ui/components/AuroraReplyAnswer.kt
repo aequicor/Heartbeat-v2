@@ -216,7 +216,7 @@ private fun AuroraReplyContent(
         textSetsWidth = simple && textPresent && !reply.hasFiles && liveText == null,
         modifier = marker.then(padding),
         bottomPadding = if (compact) AuroraLayout.DesktopCompactMessageBottomInset else verticalInset,
-        footerTransition = standalone,
+        footerTransition = promoted?.takeIf { it.animatesFooter },
         status = { AuroraReplyStatus(reply, touch) },
     ) { onTextLayout ->
         val gap = if (attachmentLayout) AuroraLayout.MessageAttachmentGap else AuroraLayout.SmallGap

@@ -173,7 +173,7 @@ internal fun AuroraWorkTimeline(
                         workingReply = active, stageAnimations = stageAnimations, current = current,
                         trailingInterim = touch && index == reply.steps.lastIndex && interim != null,
                         modifier = enter,
-                        gapBefore = followsInterim,
+                        gapBefore = index > 0 && (!touch || followsInterim),
                         handoff = handoff,
                         stageHeight = stageHeight,
                         timelineHeight = timelineHeight,
@@ -513,7 +513,6 @@ private fun AuroraWorkStage(
                 onAction = onAction,
                 modifier = presentation.then(interaction),
                 outgoingGroupGap = outgoingGoal,
-                followedByStage = laterPhase && step.result == null,
                 foldingStage = foldingGroup,
                 workMenu = workMenu,
                 arrivals = arrivals,
@@ -529,7 +528,9 @@ private fun AuroraWorkStage(
             ) {
                 SelectionContainer(state = selection) {
                     AuroraReplyText(
-                        step.details, Modifier.padding(start = workTextInset(touch)),
+                        step.details, Modifier.padding(
+                            start = workTextInset(touch), top = if (touch) Dp.Hairline else AuroraLayout.Space,
+                        ),
                         HbTypography.Detail.copy(color = AuroraColors.WorkInk),
                     )
                 }
@@ -794,7 +795,6 @@ private fun AuroraStageEvents(
     stageAnimations: MutableSet<() -> Boolean>?,
     rowHeights: MutableSet<StageHeight>,
     outgoingGroupGap: (() -> Float)? = null,
-    followedByStage: Boolean = false,
     foldingStage: Boolean = false,
 ) {
     Column(modifier) {
@@ -821,12 +821,13 @@ private fun AuroraStageEvents(
                     Modifier.revealWorkHeight(bounds) { entrance.heightProgress }
                 }
                 Column(row) {
-                    // Desktop tool rows already include their vertical spacing in the 32 dp target.
-                    // The shorter stage header needs a half-gap at the boundary of the group.
-                    if ((!standalone || outgoingGroupGap != null) && (touch || index == 0)) {
+                    val followsGroupHeader = !standalone || outgoingGroupGap != null
+                    val needsGap = if (touch) followsGroupHeader else index > 0 || followsGroupHeader
+                    if (needsGap) {
                         val connector = Modifier.timelineLine(axis, progress = entrance?.let { { it.gapProgress } })
                         val gapHeight = outgoingGroupGap?.let { Modifier.revealWorkHeight(progress = it) } ?: Modifier
-                        Spacer(gapHeight.then(connector).fillMaxWidth().height(AuroraLayout.SmallGap))
+                        val gap = if (touch) AuroraLayout.SmallGap else AuroraLayout.Space
+                        Spacer(gapHeight.then(connector).fillMaxWidth().height(gap))
                     }
                     AuroraWorkEvent(
                         event, open, current, connectedBelow = after, touch, axis,
@@ -851,9 +852,6 @@ private fun AuroraStageEvents(
                     }
                 }
             }
-        }
-        if (!touch && followedByStage) {
-            Spacer(Modifier.fillMaxWidth().height(AuroraLayout.SmallGap).timelineLine(axis))
         }
     }
 }

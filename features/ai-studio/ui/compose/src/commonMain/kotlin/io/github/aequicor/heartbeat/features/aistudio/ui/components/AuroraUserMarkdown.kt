@@ -23,8 +23,9 @@ internal fun AuroraUserMarkdown(
 ) {
     if (!markdown.plain) {
         val monospace = auroraCodeFontFamily()
-        var blocks by remember(markdown, monospace) { mutableStateOf<List<PreparedBlock>?>(null) }
-        LaunchedEffect(markdown, monospace) {
+        // Delivery updates replace the message and its lazy parser even when the source is unchanged.
+        var blocks by remember(text, monospace) { mutableStateOf<List<PreparedBlock>?>(null) }
+        LaunchedEffect(text, monospace) {
             blocks = withContext(Dispatchers.Default) {
                 val document = markdown.document()
                 if (document.plainText == null) {

@@ -1,5 +1,7 @@
 package io.github.aequicor.heartbeat.features.aistudio.ui.components
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
@@ -75,8 +77,11 @@ import io.github.aequicor.heartbeat.designsystem.components.HbMenuAction
 import io.github.aequicor.heartbeat.designsystem.components.HbMenuMotion
 import io.github.aequicor.heartbeat.designsystem.components.HbMenuPresentation
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
+import io.github.aequicor.heartbeat.designsystem.foundation.HbMotionPreference
+import io.github.aequicor.heartbeat.designsystem.foundation.HbMotions
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as AuroraColors
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as AuroraLayout
+import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioAction
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.Delivery
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.Message
@@ -105,6 +110,9 @@ internal fun AuroraMessageMenu(
     content: @Composable (hoverOverMenu: Boolean) -> Unit,
 ) {
     val user = message is User
+    val sending = (message as? User)?.delivery == Delivery.Sending
+    var wasSending by remember(message.id) { mutableStateOf(sending) }
+    if (sending && !wasSending) SideEffect { wasSending = true }
     val hitArea = remember { MessageMenuHitArea() }
     val menu = remember { MessageMenuState() }
     val expanded = menu.expanded
@@ -176,6 +184,7 @@ internal fun AuroraMessageMenu(
     }
     AuroraMessageMenuLayout(
         user, touch, readingWidth, maxColumnWidth, hitArea,
+        animateTimestamp = wasSending && HbTheme.motion != HbMotionPreference.Reduced,
         bubble = {
             val atEdge = if (touchAtEdge && actions.isNotEmpty()) Modifier.openMenuOnHold(menu.open)
             else Modifier
@@ -280,12 +289,18 @@ private fun AuroraMessageMenuLayout(
     readingWidth: Dp,
     maxColumnWidth: Dp,
     hitArea: MessageMenuHitArea,
+    animateTimestamp: Boolean,
     bubble: @Composable () -> Unit,
     menu: @Composable () -> Unit,
     footer: @Composable () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val externalTimestamp = remember { mutableStateOf(false) }
+    val footerMotion = if (animateTimestamp) animateFloatAsState(
+        if (externalTimestamp.value) 1f else 0f,
+        tween(HbMotions.Default.ordinaryTransitionMs),
+        label = "Delivery timestamp",
+    ) else null
     val bodyWithTimestamp: @Composable () -> Unit = {
         CompositionLocalProvider(LocalAuroraExternalTimestamp provides externalTimestamp, content = bubble)
     }
@@ -297,7 +312,8 @@ private fun AuroraMessageMenuLayout(
         val left = (width - column) / 2
         val right = left + column
         val body = bodySlot.single().measure(constraints.copy(minWidth = 0, maxWidth = column))
-        val stamp = if (externalTimestamp.value) {
+        val footerProgress = footerMotion?.value ?: if (externalTimestamp.value) 1f else 0f
+        val stamp = if (footerProgress > 0f) {
             footerSlot.singleOrNull()?.measure(Constraints(maxWidth = column))
         } else null
 
@@ -311,13 +327,14 @@ private fun AuroraMessageMenuLayout(
             messageMenuBounds(width, bounds.x, bounds.y, target, target, mirror),
             bounds.available,
         )
-        val extra = stamp?.let { gap + it.height } ?: 0
+        val extra = stamp?.let { ((gap + it.height) * footerProgress).roundToInt() } ?: 0
         layout(width, body.height + extra) {
             body.placeRelative(bodyX, 0)
             trigger?.placeRelative(bounds.x, bounds.y)
             if (stamp != null) {
                 val stampX = if (user) right - stamp.width else left
-                stamp.placeRelative(stampX, body.height + gap)
+                if (footerMotion == null) stamp.placeRelative(stampX, body.height + gap)
+                else stamp.placeRelativeWithLayer(stampX, body.height + gap) { alpha = footerProgress }
             }
         }
     }
