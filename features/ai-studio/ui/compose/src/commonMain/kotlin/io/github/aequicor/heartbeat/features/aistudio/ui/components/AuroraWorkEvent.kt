@@ -1,6 +1,7 @@
 package io.github.aequicor.heartbeat.features.aistudio.ui.components
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.LinearEasing
@@ -41,6 +42,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -103,8 +105,11 @@ import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.diffCode
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.readCodeDetails
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
@@ -133,9 +138,15 @@ internal fun AuroraWorkEvent(
     val thinking = event.kind == WorkEventKind.Thinking
     val disclosureAnimation = closingAnimation.takeUnless { expanded } ?: tween(HbMotions.Default.ordinaryTransitionMs)
     val transition = rememberThinkingHeaderTransition(thinking, expanded, disclosureAnimation)
+    val scope = if (transition != null) rememberCoroutineScope() else null
+    val toggle = {
+        if (scope != null) transition?.holdPlacedProgress(scope)
+        onClick()
+    }
     val motion = transition?.takeIf { it.isActive(expanded) }
     val sharedCaption = if (!touch && thinking) rememberSharedThinkingCaption(event) else null
-    val thinkingPreview = if (thinking) rememberThinkingPreview(event, sharedCaption) else null
+    val previewDocument = sharedCaption.takeIf { event.hasUnloadedDetails || event.summary.trim() == event.details.trim() }
+    val thinkingPreview = if (thinking) rememberThinkingPreview(event, previewDocument) else null
     val targetExpansion = if (expanded) 1f else 0f
     val detailsExpansion = if (thinking || HbTheme.motion == HbMotionPreference.Reduced) null else {
         val animation = remember(event.id) { Animatable(targetExpansion) }
@@ -225,7 +236,7 @@ internal fun AuroraWorkEvent(
             AuroraReferenceRegion(reference?.takeUnless { thinking }, event.summary, objectSelectable = true) {
                 AuroraWorkEventHeader(
                     event, expanded, current, touch, motion, sharedCaption != null, thinkingPreview, titleInset, titleCenter,
-                    ready, onClick, onLastLabelLine = { lastLabelLine = it },
+                    ready, toggle, onLastLabelLine = { lastLabelLine = it },
                     modifier = admission.then(arrival).zIndex(1f)
                         .then(if (touch) Modifier.heightIn(min = target) else Modifier)
                         .onSizeChanged {
@@ -237,18 +248,21 @@ internal fun AuroraWorkEvent(
         }
         if (reveal) AuroraWorkReveal(animateInitial = entrance != null, ready = ready, content = header)
         else header()
-        if (sharedCaption != null) {
+        if (sharedCaption != null && thinkingPreview != null) {
             AuroraSharedThinkingCaption(
-                sharedCaption, event, reference, transition?.progress ?: { targetExpansion },
-                expanded, ready, admission.then(arrival), onClick,
+                sharedCaption, event, thinkingPreview, reference, transition?.progress ?: { targetExpansion },
+                expanded, ready, admission.then(arrival), toggle,
+                onPlaced = { transition?.recordPlacement(it) },
             )
             return@Column
         }
         val fade = if (motion == null) Modifier.auroraFadeInOnEntry(!wasExpanded) else Modifier
             .layout { measurable, constraints ->
                 val details = measurable.measure(constraints)
+                val placedProgress = motion.progress()
                 val height = constraints.constrainHeight(motion.visibleDetailsHeight(expanded, details.height))
                 layout(details.width, height) {
+                    motion.recordPlacement(placedProgress)
                     // Apply the offset with the header's placement. A graphics translation can
                     // use the new offset while the panel is still at the previous position.
                     details.placeRelative(0, motion.heightOffset(expanded).roundToInt())
@@ -345,20 +359,41 @@ private fun rememberThinkingHeaderTransition(
     val transition = remember { ThinkingHeaderTransition(target) }
     if (transition.isActive(expanded)) {
         val animation = remember { Animatable(transition.initialProgress) }
-        SideEffect { transition.begin(animation.asState()) }
+        SideEffect { transition.begin(animation) }
         LaunchedEffect(target) { animation.animateTo(target, disclosureAnimation) }
     }
     return transition
 }
 
 private class ThinkingHeaderTransition(val initialProgress: Float) {
-    private var animation by mutableStateOf<State<Float>?>(null)
-    val progress: () -> Float = { animation?.value ?: initialProgress }
+    private var animation by mutableStateOf<Animatable<Float, AnimationVector1D>?>(null)
+    private var heldProgress by mutableStateOf<Float?>(null)
+    private var placedProgress = initialProgress
+    val progress: () -> Float = { heldProgress ?: animation?.value ?: initialProgress }
 
     fun isActive(expanded: Boolean): Boolean = animation != null || expanded != (initialProgress == 1f)
 
-    fun begin(progress: State<Float>) {
-        animation = progress
+    fun begin(animation: Animatable<Float, AnimationVector1D>) {
+        this.animation = animation
+    }
+
+    fun recordPlacement(progress: Float) {
+        placedProgress = progress
+    }
+
+    fun holdPlacedProgress(scope: CoroutineScope) {
+        val active = animation ?: return
+        val visible = placedProgress
+        if (!active.isRunning && active.value == visible) return
+        // An animation frame may already have updated its value before the list places that frame.
+        heldProgress = visible
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                active.snapTo(visible)
+            } finally {
+                heldProgress = null
+            }
+        }
     }
 
     private var collapsedHeight by mutableIntStateOf(0)

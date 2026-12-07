@@ -601,12 +601,15 @@ internal fun AuroraAgentMessage(
                     action is AiStudioAction.SetWorkExpanded && action.stepId == null && action.expanded != expanded ->
                     focus.beforeToggle(reply.id, clearance, reflow, scope)
                 action is AiStudioAction.SetWorkExpanded ->
-                    reflow?.beforeToggle(reply.id, focus.displayedHistoryHeight, focus.answerHeight.displayed, null, scope)
+                    reflow?.beforeToggle(
+                        reply.id, focus.displayedHistoryHeight, focus.answerHeight.displayed, null, scope,
+                        keepVisualTop = !touch && action.eventId != null,
+                    )
                 else -> Unit
             }
         }
         onWorkAccessVisibility(accessVisible)
-        focus.restoreEventAnchor(expandedEvents, reply.id, reflow, scope, keepVisualTop = !finished)
+        focus.restoreEventAnchor(expandedEvents, reply.id, reflow, scope, keepVisualTop = !touch || !finished)
     }
     Box(focus.group(modifier.widthIn(max = AuroraLayout.AgentBubble + extraWidth).then(roomAbove)).then(hoverTarget)) {
         if (workTitle != null) {

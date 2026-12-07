@@ -3,6 +3,7 @@ package io.github.aequicor.heartbeat.features.aistudio.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -133,8 +134,15 @@ internal fun rememberSharedThinkingCaption(event: WorkEvent): ReplyDocument? {
         event.detailLabel != null || event.command != null || event.files.isNotEmpty()
     ) return null
 
-    val source = event.summary.trim()
-    if (source.isEmpty() || !event.hasUnloadedDetails && source != event.details.trim()) return null
+    val summary = event.summary.trim()
+    if (summary.isEmpty()) return null
+    val details = event.details.trim()
+    val source = when {
+        event.hasUnloadedDetails || summary == details -> summary
+        // Stored reasoning can carry an abbreviated prefix until its body is opened.
+        summary.length > 1 && summary.endsWith('…') && details.startsWith(summary.dropLast(1)) -> details
+        else -> return null
+    }
     return remember(source) {
         val document = parseReplyMarkdown(source)
         document.takeIf { it.plainText != null || it.blocks.hasThinkingTextPrefix() }
@@ -145,12 +153,14 @@ internal fun rememberSharedThinkingCaption(event: WorkEvent): ReplyDocument? {
 internal fun AuroraSharedThinkingCaption(
     document: ReplyDocument,
     event: WorkEvent,
+    preview: AnnotatedString,
     reference: AuroraReferenceSelection?,
     expansion: () -> Float,
     expanded: Boolean,
     ready: Boolean,
     modifier: Modifier,
     onClick: () -> Unit,
+    onPlaced: (Float) -> Unit,
 ) {
     val progress = expansion()
     val space = AuroraLayout.Space
@@ -173,7 +183,13 @@ internal fun AuroraSharedThinkingCaption(
     )
     AuroraReferenceRegion(
         source, rawText, selection,
-        modifier.then(WorkMarkdownIntrinsicSize).fillMaxWidth().then(click).padding(end = space)
+        modifier.then(WorkMarkdownIntrinsicSize).fillMaxWidth().layout { measurable, constraints ->
+            val panel = measurable.measure(constraints)
+            layout(panel.width, panel.height) {
+                panel.placeRelative(0, 0)
+                onPlaced(progress)
+            }
+        }.then(click).padding(end = space)
             .background(AuroraColors.WorkAccess.copy(alpha = progress), shape)
             .border(AuroraLayout.Stroke, AuroraColors.WorkDivider.copy(alpha = progress), shape)
             .padding(vertical = padding).then(panelInsets),
@@ -186,7 +202,7 @@ internal fun AuroraSharedThinkingCaption(
                     ThinkingCaptionViewport(paragraphs, style, progress)
                 } else {
                     CompositionLocalProvider(LocalAuroraRichInk provides WorkDetailRichInk) {
-                        ThinkingMarkdownViewport(document, selection, style, progress, textInsets)
+                        ThinkingMarkdownViewport(document, preview, selection, style, progress, textInsets)
                     }
                 }
             }
@@ -197,13 +213,21 @@ internal fun AuroraSharedThinkingCaption(
 @Composable
 private fun ThinkingMarkdownViewport(
     document: ReplyDocument,
+    preview: AnnotatedString,
     selection: SelectionState,
     style: TextStyle,
     progress: Float,
     textInsets: PaddingValues,
 ) {
-    val prepared = rememberPreparedDocument(document, auroraCodeFontFamily(), requireCurrent = true)
-    val blocks = selectedPreparedDocument(prepared, selection, preserveWhenFinal = true)?.blocks ?: return
+    // Keep the prepared preview visible while a loaded continuation is being styled.
+    val prepared = rememberPreparedDocument(document, auroraCodeFontFamily())
+    val blocks = selectedPreparedDocument(prepared, selection, preserveWhenFinal = true)?.blocks
+    if (blocks == null) {
+        Box(Modifier.padding(textInsets)) {
+            ThinkingCaptionViewport(listOf(preview), style, progress = 0f)
+        }
+        return
+    }
     val disclosure = remember(blocks) { ThinkingMarkdownDisclosure(blocks) }
     val viewport = Modifier.clipToBounds().layout { measurable, constraints ->
         val body = measurable.measure(constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity))
