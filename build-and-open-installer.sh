@@ -18,6 +18,31 @@ print_link() {
     printf '\033]8;;%s\033\\%s\033]8;;\033\\\n' "$1" "$1"
 }
 
+sync_sources() {
+    if ! command -v git >/dev/null 2>&1; then
+        printf '%s\n' 'Git is required to update the checkout before building.' >&2
+        return 1
+    fi
+
+    printf '%s\n' 'Updating the checkout with git pull...'
+    if git pull; then
+        return 0
+    fi
+
+    printf '\n%s\n' 'git pull failed.' >&2
+    merge_head=$(git rev-parse --git-path MERGE_HEAD 2>/dev/null || true)
+    if [ -n "$merge_head" ] && [ -f "$merge_head" ]; then
+        git merge --abort >/dev/null 2>&1 || true
+        printf '%s\n' 'The merge was aborted because of conflicts.' >&2
+        printf '%s\n' 'Resolve the conflicts on the current branch and run this script again.' >&2
+        return 1
+    fi
+
+    git rebase --abort >/dev/null 2>&1 || true
+    printf '%s\n' 'The checkout could not be updated.' >&2
+    return 1
+}
+
 case "$(uname -s)" in
     Darwin)
         task=packageDmg
@@ -32,6 +57,11 @@ case "$(uname -s)" in
         exit 1
         ;;
 esac
+
+if ! sync_sources; then
+    wait_for_enter
+    exit 1
+fi
 
 ./gradlew ":platform:desktop:$task"
 

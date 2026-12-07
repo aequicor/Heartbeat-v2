@@ -2,6 +2,12 @@
 setlocal DisableDelayedExpansion
 pushd "%~dp0" || exit /b 1
 
+set "stage=Source update"
+call :sync_sources
+set "result=%ERRORLEVEL%"
+if not "%result%"=="0" goto :finish
+
+set "stage=Installer build"
 powershell.exe -NoLogo -NoProfile -Command ^
     "$ErrorActionPreference = 'Stop';" ^
     "$javaHomes = @($env:JAVA_HOME, $env:JDK_HOME);" ^
@@ -39,12 +45,39 @@ powershell.exe -NoLogo -NoProfile -Command ^
     "Write-Host 'Ctrl+Click a link to open the folder or run the installer.'"
 
 set "result=%ERRORLEVEL%"
+
+:finish
 popd
 if not "%result%"=="0" (
     echo.
-    echo Installer build failed with exit code %result%.
+    echo %stage% failed with exit code %result%.
 )
 echo.
 echo Press any key to close this window . . .
 pause >nul
 exit /b %result%
+
+:sync_sources
+where git.exe >nul 2>nul
+if errorlevel 1 (
+    >&2 echo Git is required to update the checkout before building.
+    exit /b 1
+)
+echo Updating the checkout with git pull...
+git pull
+if not errorlevel 1 exit /b 0
+>&2 echo.
+>&2 echo git pull failed.
+set "merge_head="
+for /f "delims=" %%p in ('git rev-parse --git-path MERGE_HEAD 2^>nul') do (
+    if exist "%%p" set "merge_head=%%p"
+)
+if defined merge_head (
+    git merge --abort >nul 2>nul
+    >&2 echo The merge was aborted because of conflicts.
+    >&2 echo Resolve the conflicts on the current branch and run this script again.
+) else (
+    git rebase --abort >nul 2>nul
+    >&2 echo The checkout could not be updated.
+)
+exit /b 1
