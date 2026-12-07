@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.text.selection.SelectionState
@@ -26,12 +27,15 @@ import androidx.compose.ui.layout.LayoutModifier
 import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.lerp
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.constrainHeight
@@ -82,15 +86,39 @@ internal fun AuroraThinkingBody(
 }
 
 @Composable
-internal fun AuroraThinkingPreview(event: WorkEvent, color: Color, modifier: Modifier = Modifier) {
+internal fun rememberThinkingPreview(event: WorkEvent, shared: ReplyDocument?): AnnotatedString {
     // Leading separators belong to the full document. In the preview they can consume both lines.
     val source = event.preview.trimStart()
+    val monospace = auroraCodeFontFamily()
+    return remember(source, monospace, shared) {
+        if (event.summary.isBlank()) AnnotatedString(source)
+        else thinkingPreviewText(source, monospace, shared ?: parseReplyMarkdown(source))
+    }
+}
+
+@Composable
+internal fun Modifier.thinkingPreviewWidth(preview: AnnotatedString): Modifier {
+    val measurer = rememberTextMeasurer(cacheSize = 1)
+    val windowWidth = LocalWindowInfo.current.containerSize.width
+    val style = HbTypography.Caption
+    val prefix = remember(preview) {
+        val firstBreak = preview.indexOf('\n')
+        val nextBreak = if (firstBreak < 0) -1 else preview.indexOf('\n', firstBreak + 1)
+        if (nextBreak < 0) preview else preview.subSequence(0, nextBreak)
+    }
+    val width = measurer.measure(
+        prefix, style, softWrap = false, maxLines = ThinkingPreviewMaxLines,
+        constraints = Constraints(maxWidth = windowWidth.takeIf { it > 0 } ?: Constraints.Infinity),
+    ).size.width
+    return widthIn(min = with(LocalDensity.current) { width.toDp() })
+}
+
+@Composable
+internal fun AuroraThinkingPreview(event: WorkEvent, preview: AnnotatedString, color: Color, modifier: Modifier) {
     if (event.summary.isBlank()) {
-        AuroraWorkText(source, AuroraWorkRole.Summary, modifier, color, maxLines = ThinkingPreviewMaxLines)
+        AuroraWorkText(preview.text, AuroraWorkRole.Summary, modifier, color, maxLines = ThinkingPreviewMaxLines)
         return
     }
-    val monospace = auroraCodeFontFamily()
-    val preview = remember(source, monospace) { thinkingPreviewText(source, monospace) }
     key(event.id) {
         AuroraReplyReveal(streaming = event.status == StepStatus.Current) {
             AuroraReplyText(preview, modifier, HbTypography.Caption.copy(color = color),
@@ -233,8 +261,7 @@ private fun ThinkingCaptionViewport(paragraphs: List<AnnotatedString>, style: Te
     }
 }
 
-private fun thinkingPreviewText(source: String, monospace: FontFamily): AnnotatedString {
-    val document = parseReplyMarkdown(source)
+private fun thinkingPreviewText(source: String, monospace: FontFamily, document: ReplyDocument): AnnotatedString {
     document.plainText?.let { return AnnotatedString(it) }
     val lines = document.blocks.flatMap(ReplyBlock::thinkingPreviewLines)
     return thinkingPreviewText(lines, monospace).takeUnless { it.isEmpty() } ?: AnnotatedString(source)

@@ -137,7 +137,7 @@ internal fun AuroraWorkTimeline(
                     hasFollowingLines = { textEnd > 0 },
                     tailEnd = if (standalone) ({ textEnd.toFloat() }) else null,
                 ).padding(start = workContentInset(touch), bottom = AuroraLayout.Space)
-                    .trackWorkResultLines {
+                    .trackWorkTextLines {
                         textEnd = it
                         if (standalone) promotion?.interimLineEnd = it
                     },
@@ -1017,14 +1017,14 @@ internal fun Modifier.timelineMarker(
     }
 }
 
-private fun Modifier.trackWorkResultLines(onChange: (Int) -> Unit): Modifier = layout { measurable, constraints ->
+internal fun Modifier.trackWorkTextLines(onChange: (Int) -> Unit): Modifier = layout { measurable, constraints ->
     val body = measurable.measure(constraints)
     layout(body.width, body.height) {
         body.placeRelative(0, 0)
         // A fallback font or emoji can make a single line taller without adding a baseline.
         val first = body[FirstBaseline]
         val last = body[LastBaseline]
-        onChange(if (first != AlignmentLine.Unspecified && last > first) last else 0)
+        onChange(if (first != AlignmentLine.Unspecified && last > first && last <= body.height) last else 0)
     }
 }
 

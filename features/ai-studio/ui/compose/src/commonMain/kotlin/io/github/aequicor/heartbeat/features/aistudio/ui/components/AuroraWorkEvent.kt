@@ -135,6 +135,7 @@ internal fun AuroraWorkEvent(
     val transition = rememberThinkingHeaderTransition(thinking, expanded, disclosureAnimation)
     val motion = transition?.takeIf { it.isActive(expanded) }
     val sharedCaption = if (!touch && thinking) rememberSharedThinkingCaption(event) else null
+    val thinkingPreview = if (thinking) rememberThinkingPreview(event, sharedCaption) else null
     val targetExpansion = if (expanded) 1f else 0f
     val detailsExpansion = if (thinking || HbTheme.motion == HbMotionPreference.Reduced) null else {
         val animation = remember(event.id) { Animatable(targetExpansion) }
@@ -155,6 +156,7 @@ internal fun AuroraWorkEvent(
     }
     val target = if (touch) AuroraLayout.WorkEventTarget else AuroraLayout.WorkTitleLine
     var headerHeight by remember { mutableIntStateOf(with(density) { target.roundToPx() }) }
+    var lastLabelLine by remember(event.id, event.kind, touch) { mutableIntStateOf(0) }
     // Desktop rows hug their content; the 8dp rhythm comes from the inter-row gap, not padding.
     val inset = if (touch) AuroraLayout.ControlGap else Dp.Hairline
     val titleLine = HbTypography.Label.lineHeight
@@ -169,8 +171,10 @@ internal fun AuroraWorkEvent(
         entrance = entrance,
         next = next,
         headerHeight = {
-            if (expanded || keepExpandingDetails || motion?.drawDetails == true) headerHeight else Int.MAX_VALUE
+            if (sharedCaption != null || expanded || keepExpandingDetails || motion?.drawDetails == true) headerHeight
+            else Int.MAX_VALUE
         },
+        hasFollowingLines = { lastLabelLine > 0 },
     ).padding(start = if (touch) AuroraLayout.DesktopTarget else AuroraLayout.DesktopWorkContentInset)
     val ready = entrance?.ready != false
     val opacity = if (entrance == null) null else animateFloatAsState(
@@ -220,9 +224,9 @@ internal fun AuroraWorkEvent(
         val header: @Composable () -> Unit = {
             AuroraReferenceRegion(reference?.takeUnless { thinking }, event.summary, objectSelectable = true) {
                 AuroraWorkEventHeader(
-                    event, expanded, current, touch, motion, sharedCaption != null, titleInset, titleCenter,
-                    ready, onClick,
-                    admission.then(arrival).zIndex(1f)
+                    event, expanded, current, touch, motion, sharedCaption != null, thinkingPreview, titleInset, titleCenter,
+                    ready, onClick, onLastLabelLine = { lastLabelLine = it },
+                    modifier = admission.then(arrival).zIndex(1f)
                         .then(if (touch) Modifier.heightIn(min = target) else Modifier)
                         .onSizeChanged {
                             headerHeight = it.height
@@ -395,10 +399,12 @@ private fun AuroraWorkEventHeader(
     touch: Boolean,
     transition: ThinkingHeaderTransition?,
     sharedCaption: Boolean,
+    thinkingPreview: AnnotatedString?,
     inset: Dp,
     titleCenter: Float,
     ready: Boolean,
     onClick: () -> Unit,
+    onLastLabelLine: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -450,9 +456,15 @@ private fun AuroraWorkEventHeader(
             )
         } else {
             val text = Modifier.weight(1f).padding(horizontal = AuroraLayout.Space, vertical = inset)
+            // The subtitle contributes its width even when its rendering moves into the details.
+            val captionWidth = if (!touch && thinkingPreview != null) Modifier.thinkingPreviewWidth(thinkingPreview)
+            else Modifier
             val showPreview = !sharedCaption && (!thinking || !expanded)
             val labels = if (thinking) text.alignBy { titleCenter.toInt() } else text
-            AuroraWorkStackedLabels(event, touch, showPreview, labelTransition, labels)
+            AuroraWorkStackedLabels(
+                event, touch, showPreview, labelTransition, thinkingPreview,
+                labels.then(captionWidth).trackWorkTextLines(onLastLabelLine),
+            )
             val chevron = if (touch) icon else icon.padding(end = AuroraLayout.Space).then(controls)
             AuroraWorkChevron(
                 expanded, chevron,
@@ -500,6 +512,7 @@ private fun thinkingHeaderClip(transition: ThinkingHeaderTransition?, expanded: 
 @Composable
 private fun AuroraWorkStackedLabels(
     event: WorkEvent, touch: Boolean, showPreview: Boolean, transition: ThinkingHeaderTransition?,
+    thinkingPreview: AnnotatedString?,
     modifier: Modifier = Modifier,
 ) {
     val title = event.visibleTitle.orEmpty().ifBlank {
@@ -516,10 +529,8 @@ private fun AuroraWorkStackedLabels(
         if (showPreview || transition?.drawPreview == true) {
             val preview = Modifier.thinkingPreviewTransition(showPreview, transition)
             val color = if (touch) AuroraColors.WorkMuted else AuroraColors.DesktopWorkMuted
-            if (event.kind == WorkEventKind.Thinking) {
-                // The shared reply width accommodates the content column. A disappearing
-                // preview must not set that width to the length of its unwrapped text.
-                AuroraThinkingPreview(event, color, preview.then(WorkMarkdownIntrinsicSize))
+            if (thinkingPreview != null) {
+                AuroraThinkingPreview(event, thinkingPreview, color, preview.then(WorkMarkdownIntrinsicSize))
             } else {
                 val text = event.commandPreview ?: event.preview.takeUnless { it == title }
                 if (text != null) AuroraWorkText(
