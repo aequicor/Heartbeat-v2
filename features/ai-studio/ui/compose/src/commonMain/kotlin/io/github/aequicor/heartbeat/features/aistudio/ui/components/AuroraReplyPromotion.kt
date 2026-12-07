@@ -2,6 +2,7 @@ package io.github.aequicor.heartbeat.features.aistudio.ui.components
 
 import androidx.compose.foundation.text.selection.SelectionState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -30,6 +31,7 @@ internal class AuroraReplyPromotion {
     private var origin = Offset.Zero
     private var height = 0
     private var width = 0
+    var interimLineEnd = 0
 
     fun recordLayout(coordinates: LayoutCoordinates) {
         origin = coordinates.positionInRoot()
@@ -63,7 +65,7 @@ internal class AuroraReplyPromotion {
         val previousBodyHeight = (height - topInset).takeIf { standalone && reply.result == null && reply.artifacts.isEmpty() }
         return Heights(
             work, height - work, bodyOffset.x.roundToInt() - horizontalInset, originalEndInset, width, body.content,
-            previousBodyHeight,
+            previousBodyHeight, if (interimLineEnd > 0) topInset + interimLineEnd else 0,
         )
     }
 
@@ -77,13 +79,14 @@ internal class AuroraReplyPromotion {
         private val initialWidth: Int,
         val body: MovableBody,
         private val previousBodyHeight: Int?,
+        val markerTailEnd: Int,
     ) {
 
         val animatesStandalone get() = previousBodyHeight != null
         private var remaining by mutableFloatStateOf(if (work == 0 && !animatesStandalone) 0f else 1f)
 
-        val markerOpacity get() = ((remaining - .5f) * 2f).coerceIn(0f, 1f)
-        val timestampOpacity get() = ((1f - remaining) * 3f - 2f).coerceIn(0f, 1f)
+        val markerOpacity get() = remaining
+        val timestampOpacity get() = 1f - remaining
 
         val horizontalOffset get() = (initialOffsetX * remaining).roundToInt()
 
@@ -105,7 +108,9 @@ internal class AuroraReplyPromotion {
         }
 
         suspend fun settleStandalone() {
-            Animatable(remaining).animateTo(0f, tween(HbMotions.Default.ordinaryTransitionMs)) {
+            Animatable(remaining).animateTo(
+                0f, tween(HbMotions.Default.deliberateTransitionMs, easing = CubicBezierEasing(0.42f, 0f, 0.58f, 1f)),
+            ) {
                 remaining = value
             }
         }

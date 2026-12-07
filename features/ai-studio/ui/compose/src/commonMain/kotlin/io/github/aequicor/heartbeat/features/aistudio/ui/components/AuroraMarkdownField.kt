@@ -170,13 +170,15 @@ internal fun AuroraMarkdownField(
         OutputTransformation { with(preview) { applyToBuffer() } }
     }
     var readTextLayout by remember { mutableStateOf<(() -> TextLayoutResult?)?>(null) }
+    val visiblePreview = preview
+    val displayedText = visiblePreview.displayText(value.selection)
     val layoutMatchesPreview: () -> TextLayoutResult? = {
         readTextLayout?.invoke()?.takeIf { layout ->
-            layout.layoutInput.text.text == preview.displayText(value.selection)
+            layout.layoutInput.text.text == displayedText
         }
     }
-    val displayLinks = preview.displayLinks(value.selection)
-    val displayCode = preview.displayCodeSurfaces(value.selection)
+    val displayLinks = visiblePreview.displayLinks(value.selection)
+    val displayCode = visiblePreview.displayCodeSurfaces(value.selection)
     val linkIcon = painterResource(Res.drawable.prompt_reference_link)
     val caret = if (query == null) {
         null

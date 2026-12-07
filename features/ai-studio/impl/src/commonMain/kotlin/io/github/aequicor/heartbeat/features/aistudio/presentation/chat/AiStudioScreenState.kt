@@ -401,7 +401,10 @@ public data class AiStudioScreenState(
         public val plain: Boolean = !markdown && source.isLiteralReply()
 
         // A reply can be shown in several windows. Keep one immutable result with its owning message.
-        private val parsed = lazy { ReplyMarkdownParser(literalFastPath = !markdown).parse(source, final) }
+        private val parsed = lazy {
+            val visible = if (final) source else readyReplyMarkdown(source)
+            ReplyMarkdownParser(literalFastPath = !markdown).parse(visible, final)
+        }
         private val streaming = stream?.snapshot(source)
 
         internal var lastStreamDocument: ReplyDocument? = null
@@ -595,7 +598,8 @@ public data class AiStudioScreenState(
         public val isBackground: Boolean get() = id.startsWith(BackgroundReplyIdPrefix)
 
         @Transient
-        public val interimContent: ReplyHistoryContent? = interim?.let { ReplyHistoryContent(it) }
+        public val interimContent: ReplyHistoryContent? =
+            interim?.let { ReplyHistoryContent(it, final = status != ReplyStatus.Working) }
 
         @Transient
         public val historyContent: ReplyHistoryContent? =
@@ -619,7 +623,8 @@ public data class AiStudioScreenState(
         val activeTitle: String = title,
     ) {
         @Transient
-        public val resultContent: ReplyHistoryContent? = result?.let { ReplyHistoryContent(it) }
+        public val resultContent: ReplyHistoryContent? =
+            result?.let { ReplyHistoryContent(it, final = status != StepStatus.Current) }
     }
 
     @Serializable

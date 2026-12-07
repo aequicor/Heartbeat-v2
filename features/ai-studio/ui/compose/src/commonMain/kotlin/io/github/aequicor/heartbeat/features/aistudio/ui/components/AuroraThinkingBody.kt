@@ -1,7 +1,9 @@
 package io.github.aequicor.heartbeat.features.aistudio.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -9,6 +11,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.text.selection.SelectionState
 import androidx.compose.foundation.text.selection.rememberSelectionState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -125,6 +128,10 @@ internal fun AuroraSharedThinkingCaption(
     val space = AuroraLayout.Space
     val compactStart = AuroraLayout.DesktopWorkIconColumn + space
     val padding = space * progress
+    val start = lerp(compactStart, space, progress)
+    val textInsets = PaddingValues(start = start, end = padding)
+    val panelInsets = if (document.plainText != null) Modifier.padding(textInsets) else Modifier
+    val shape = RoundedCornerShape(AuroraLayout.SmallRadius)
     val style = lerp(
         HbTypography.Caption.copy(color = AuroraColors.DesktopWorkMuted),
         HbTypography.Detail.copy(color = AuroraColors.DesktopInk),
@@ -139,8 +146,9 @@ internal fun AuroraSharedThinkingCaption(
     AuroraReferenceRegion(
         source, rawText, selection,
         modifier.then(WorkMarkdownIntrinsicSize).fillMaxWidth().then(click).padding(end = space)
-            .background(AuroraColors.WorkAccess.copy(alpha = progress), RoundedCornerShape(AuroraLayout.SmallRadius))
-            .padding(start = lerp(compactStart, space, progress), end = padding, top = padding, bottom = padding),
+            .background(AuroraColors.WorkAccess.copy(alpha = progress), shape)
+            .border(AuroraLayout.Stroke, AuroraColors.WorkDivider.copy(alpha = progress), shape)
+            .padding(vertical = padding).then(panelInsets),
     ) {
         ProvideRichSelectionClipboard(selection) {
             SelectionContainer(state = selection) {
@@ -149,7 +157,9 @@ internal fun AuroraSharedThinkingCaption(
                     val paragraphs = remember(plain) { plain.split(ThinkingParagraphBreak).map(::AnnotatedString) }
                     ThinkingCaptionViewport(paragraphs, style, progress)
                 } else {
-                    ThinkingMarkdownViewport(document, selection, style, progress)
+                    CompositionLocalProvider(LocalAuroraRichInk provides WorkDetailRichInk) {
+                        ThinkingMarkdownViewport(document, selection, style, progress, textInsets)
+                    }
                 }
             }
         }
@@ -162,6 +172,7 @@ private fun ThinkingMarkdownViewport(
     selection: SelectionState,
     style: TextStyle,
     progress: Float,
+    textInsets: PaddingValues,
 ) {
     val prepared = rememberPreparedDocument(document, auroraCodeFontFamily(), requireCurrent = true)
     val blocks = selectedPreparedDocument(prepared, selection, preserveWhenFinal = true)?.blocks ?: return
@@ -175,6 +186,7 @@ private fun ThinkingMarkdownViewport(
     AuroraRichBlocks(
         blocks, touch = false, streaming = false, modifier = viewport, bodyStyle = style,
         thinkingDisclosure = disclosure, thinkingExpansion = progress,
+        textInsets = textInsets,
     )
 }
 

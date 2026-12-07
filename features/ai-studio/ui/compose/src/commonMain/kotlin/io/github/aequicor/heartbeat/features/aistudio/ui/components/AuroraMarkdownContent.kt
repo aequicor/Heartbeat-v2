@@ -1,6 +1,8 @@
 package io.github.aequicor.heartbeat.features.aistudio.ui.components
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.text.selection.SelectionState
@@ -42,6 +44,7 @@ internal fun AuroraMarkdownContent(
     sizeWorkResult: Boolean = false,
     onTextLayout: ((TextLayoutResult) -> Unit)? = null,
     htmlEmbeds: Map<Int, @Composable () -> Unit> = emptyMap(),
+    textInsets: PaddingValues? = null,
 ) {
     val monospace = auroraCodeFontFamily()
     var prepared by remember { mutableStateOf<MarkdownRevision?>(null) }
@@ -89,17 +92,22 @@ internal fun AuroraMarkdownContent(
         Modifier.widthIn(min = preferred).then(WorkMarkdownIntrinsicSize)
     } else Modifier
     val bounds = modifier.then(resultWidth)
+    val textBounds = if (textInsets != null) modifier.padding(textInsets) else modifier
     when {
         blocks != null -> Box(bounds) {
             AuroraDocumentBlocks(
                 blocks, touch, streaming, Dp.Hairline, bodyStyle = style,
                 measureTimestampTail = onTextLayout != null && !sizeWorkResult, htmlEmbeds = htmlEmbeds,
+                textInsets = textInsets,
             )
         }
-        displayed.text != null -> if (onTextLayout == null) AuroraReplyText(displayed.text, modifier, style)
+        displayed.text == "" && source.isNotEmpty() -> Unit
+        displayed.text != null -> if (onTextLayout == null) AuroraReplyText(displayed.text, textBounds, style)
         else AuroraTimestampParagraph(remember(displayed.text) { PromptLinkTransformation(displayed.text).rendered },
-            modifier, style, onTextLayout)
-        else -> DisableSelection { AuroraPreparingReply(bounds) }
+            textBounds, style, onTextLayout)
+        else -> DisableSelection {
+            AuroraPreparingReply(if (textInsets != null) bounds.padding(textInsets) else bounds)
+        }
     }
 }
 

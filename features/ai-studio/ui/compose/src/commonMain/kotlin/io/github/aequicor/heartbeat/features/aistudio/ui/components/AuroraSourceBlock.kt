@@ -56,6 +56,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.input.key.Key
@@ -253,6 +254,7 @@ internal fun AuroraSourceBlock(
     expandButtonModifier: Modifier = Modifier,
     toolbarActions: @Composable () -> Unit = {},
     codeHeading: String? = null,
+    fullWidth: Boolean = false,
     onExpand: (() -> Unit)? = null,
 ) {
     val source = BlockSource(block as? ReplyBlock.Code, block as? ReplyBlock.Diagram, codeHeading)
@@ -268,7 +270,7 @@ internal fun AuroraSourceBlock(
     val body: @Composable () -> Unit = {
         SourceBlockLayout(
             source, view, preview, touch, { inlineHeight = it }, showToolbar,
-            if (view.expanded) Modifier else modifier, expandButtonModifier, toolbarActions, onExpand,
+            if (view.expanded) Modifier else modifier, expandButtonModifier, toolbarActions, onExpand, fullWidth,
         ) {
             when {
                 view.sourceMode || source.code != null -> prepared?.let {
@@ -373,7 +375,7 @@ private fun SourceBlockLayout(
     source: BlockSource, view: BlockView, preview: Preview, touch: Boolean,
     onInlineHeight: (Int) -> Unit, showToolbar: Boolean, modifier: Modifier,
     expandButtonModifier: Modifier, toolbarActions: @Composable () -> Unit,
-    onExpand: (() -> Unit)?, content: @Composable () -> Unit,
+    onExpand: (() -> Unit)?, fullWidth: Boolean, content: @Composable () -> Unit,
 ) {
     val modal = view.expanded
     val surface = if (modal) {
@@ -384,12 +386,20 @@ private fun SourceBlockLayout(
                 escape
             }
     } else {
+        val shape = if (fullWidth) RectangleShape else RoundedCornerShape(AuroraLayout.SmallRadius)
+        val outline = LocalAuroraRichInk.current.embeddedBlockOutline
+        val border = outline?.let { Modifier.auroraEmbeddedBlockBorder(it, shape, fullWidth) } ?: Modifier
         Modifier.fillMaxWidth().onSizeChanged { onInlineHeight(it.height) }
-            .clip(RoundedCornerShape(AuroraLayout.SmallRadius)).background(Colors.WorkHover)
+            .clip(shape).background(Colors.WorkHover).then(border)
     }
     Column(modifier.then(surface)) {
-        if (showToolbar) DisableSelection {
-            SourceToolbar(source, view, preview, touch, expandButtonModifier, toolbarActions, onExpand)
+        if (showToolbar) {
+            DisableSelection {
+                SourceToolbar(source, view, preview, touch, expandButtonModifier, toolbarActions, onExpand)
+            }
+            if (source.code != null && !modal) {
+                Spacer(Modifier.fillMaxWidth().height(AuroraLayout.Stroke).background(Colors.WorkDivider))
+            }
         }
         val body = if (modal) Modifier.weight(1f) else Modifier
         val inset = if (modal && !touch) AuroraLayout.PaneGap else AuroraLayout.ContentInset

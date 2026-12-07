@@ -127,14 +127,20 @@ internal fun AuroraWorkTimeline(
         if (preparation != null) {
             val lineHeight = HbTypography.Body.lineHeight
             val firstLine = with(LocalDensity.current) { lineHeight.toDp() }
-            var wraps by remember(reply.id) { mutableStateOf(false) }
+            var textEnd by remember(reply.id) { mutableStateOf(0) }
+            val standalone = reply.steps.isEmpty()
+            val promotion = LocalAuroraReplyPromotion.current
             AuroraWorkResult(
                 preparation, reply.interimContent, touch,
                 Modifier.fillMaxWidth().timelineMarker(
                     StepStatus.Done, axis, firstLine / 2, before = false, after = reply.steps.isNotEmpty(), touch = false,
-                    hasFollowingLines = { wraps },
+                    hasFollowingLines = { textEnd > 0 },
+                    tailEnd = if (standalone) ({ textEnd.toFloat() }) else null,
                 ).padding(start = workContentInset(touch), bottom = AuroraLayout.Space)
-                    .trackWorkResultLines { wraps = it },
+                    .trackWorkResultLines {
+                        textEnd = it
+                        if (standalone) promotion?.interimLineEnd = it
+                    },
                 reveal = entrance != null, animateOnEntry = entrance?.interim == false,
             )
         }
@@ -965,6 +971,7 @@ internal fun Modifier.timelineMarker(
     headerHeight: (() -> Int)? = null,
     hasFollowingLines: () -> Boolean = { false },
     markerOpacity: () -> Float = { 1f },
+    tailEnd: (() -> Float)? = null,
 ): Modifier = drawBehind {
     val point = Offset(axis.toPx(), (y?.toPx() ?: size.height / 2f) + offsetY())
     val radius = diameter.toPx() / 2
@@ -984,11 +991,15 @@ internal fun Modifier.timelineMarker(
         after -> next?.previousProgress ?: 1f
         else -> 0f
     }
-    if (tail > 0f) {
-        drawLine(AuroraColors.StageLine, point, Offset(point.x, point.y + (size.height - point.y) * tail), lineWidth)
+    val opacity = markerOpacity()
+    val end = tailEnd?.invoke() ?: size.height
+    if (tail > 0f && end > point.y && opacity > 0f) {
+        drawLine(
+            AuroraColors.StageLine, point, Offset(point.x, point.y + (end - point.y) * tail), lineWidth, alpha = opacity,
+        )
     }
     if (filled) {
-        drawCircle(color, radius = radius, center = point, alpha = markerOpacity())
+        drawCircle(color, radius = radius, center = point, alpha = opacity)
     } else {
         drawCircle(AuroraColors.Pearl, radius = radius, center = point)
         val stroke = if (event) AuroraLayout.WorkEventStroke.toPx() else lineWidth * 2
@@ -997,14 +1008,14 @@ internal fun Modifier.timelineMarker(
     }
 }
 
-private fun Modifier.trackWorkResultLines(onChange: (Boolean) -> Unit): Modifier = layout { measurable, constraints ->
+private fun Modifier.trackWorkResultLines(onChange: (Int) -> Unit): Modifier = layout { measurable, constraints ->
     val body = measurable.measure(constraints)
     layout(body.width, body.height) {
         body.placeRelative(0, 0)
         // A fallback font or emoji can make a single line taller without adding a baseline.
         val first = body[FirstBaseline]
         val last = body[LastBaseline]
-        onChange(first != AlignmentLine.Unspecified && last != AlignmentLine.Unspecified && last > first)
+        onChange(if (first != AlignmentLine.Unspecified && last > first) last else 0)
     }
 }
 

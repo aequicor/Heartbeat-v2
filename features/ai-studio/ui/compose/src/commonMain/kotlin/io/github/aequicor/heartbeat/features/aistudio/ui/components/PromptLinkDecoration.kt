@@ -33,7 +33,10 @@ internal fun Modifier.promptLinkDecoration(
     val scroll = scrollProvider(layout)
     val spanHeight = Layout.PromptLinkHeight.toPx()
     val radius = CornerRadius(Layout.ControlGap.toPx())
-    links.forEach { span ->
+    val textLength = layout.layoutInput.text.length
+    // A new text layout can arrive before the previous draw modifier is replaced.
+    val visibleLinks = links.filter { it.start >= 0 && it.start < it.end && it.end <= textLength }
+    visibleLinks.forEach { span ->
         val first = layout.getBoundingBox(span.start)
         val last = layout.getBoundingBox(span.end - 1)
         val firstLine = layout.getLineForOffset(span.start)
@@ -50,7 +53,7 @@ internal fun Modifier.promptLinkDecoration(
     }
     drawContent()
     val edge = Layout.PromptLinkIcon.toPx()
-    links.forEach { span ->
+    visibleLinks.forEach { span ->
         val first = layout.getBoundingBox(span.start)
         val line = layout.getLineForOffset(span.start)
         val center = (layout.getLineTop(line) + layout.getLineBottom(line)) / 2f - scroll

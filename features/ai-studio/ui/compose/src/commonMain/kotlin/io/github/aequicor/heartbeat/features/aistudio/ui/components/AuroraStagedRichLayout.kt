@@ -2,6 +2,7 @@ package io.github.aequicor.heartbeat.features.aistudio.ui.components
 
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.runtime.Composable
@@ -68,6 +69,7 @@ internal fun AuroraDocumentBlocks(
     bodyStyle: TextStyle = auroraMessageStyle(),
     measureTimestampTail: Boolean = false,
     htmlEmbeds: Map<Int, @Composable () -> Unit> = mapOf(),
+    textInsets: PaddingValues? = null,
 ) {
     val stageOpening = remember {
         supportsAuroraStagedRichLayout() &&
@@ -77,7 +79,7 @@ internal fun AuroraDocumentBlocks(
         val body = archiveReveal?.let { reveal -> Modifier.onPlaced { reveal.markPlaced() } } ?: Modifier
         AuroraRichBlocks(
             blocks, touch, streaming, modifier = body, bodyStyle = bodyStyle,
-            measureTimestampTail = measureTimestampTail, htmlEmbeds = htmlEmbeds,
+            measureTimestampTail = measureTimestampTail, htmlEmbeds = htmlEmbeds, textInsets = textInsets,
         )
         return
     }
@@ -88,14 +90,14 @@ internal fun AuroraDocumentBlocks(
         val followsHeading = blocks.getOrNull(range.first - 1)?.source is ReplyBlock.Heading
         val containsTimestampTail = measureTimestampTail && range.last == blocks.lastIndex
         key(id) {
-            remember(group, followsHeading, touch, streaming, bodyStyle, containsTimestampTail, htmlEmbeds) {
+            remember(group, followsHeading, touch, streaming, bodyStyle, containsTimestampTail, htmlEmbeds, textInsets) {
                 val viewport = group.first().takeIf { it.hasOwnViewport }?.source?.let { it::class }
                 AuroraRichLayoutSlot(id, viewport) {
                     AuroraRichBlocks(
                         group, touch, streaming,
                         modifier = CullRichGroupElement,
                         firstGroup = range.first == 0, followsHeading = followsHeading, bodyStyle = bodyStyle,
-                        measureTimestampTail = containsTimestampTail, htmlEmbeds = htmlEmbeds,
+                        measureTimestampTail = containsTimestampTail, htmlEmbeds = htmlEmbeds, textInsets = textInsets,
                     )
                 }
             }

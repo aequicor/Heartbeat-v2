@@ -3,9 +3,11 @@
 package io.github.aequicor.heartbeat.features.aistudio.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,7 +24,11 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -126,6 +132,7 @@ internal fun AuroraRichBlocks(
     htmlEmbeds: Map<Int, @Composable () -> Unit> = mapOf(),
     thinkingDisclosure: ThinkingMarkdownDisclosure? = null,
     thinkingExpansion: Float = 1f,
+    textInsets: PaddingValues? = null,
 ) {
     Column(modifier) {
         blocks.forEachIndexed { index, prepared ->
@@ -142,6 +149,7 @@ internal fun AuroraRichBlocks(
                 val textBlock = block is ReplyBlock.Heading || block is ReplyBlock.Paragraph
                 if (!textBlock && gap > Dp.Hairline) Spacer(Modifier.height(gap))
                 val embeddedHtml = htmlEmbeds[block.id]
+                val fullWidth = textInsets != null && prepared.hasOwnViewport
                 CompositionLocalProvider(LocalReplyRevealBlock provides block.id) {
                     if (embeddedHtml != null && block is ReplyBlock.Paragraph &&
                         block.lines.flatten().singleOrNull { it.text.isNotBlank() }?.linkTarget != null
@@ -149,11 +157,15 @@ internal fun AuroraRichBlocks(
                         if (gap > Dp.Hairline) Spacer(Modifier.height(gap))
                         embeddedHtml()
                     } else {
-                        AuroraRichBlock(
-                            prepared, touch, if (textBlock) gap else Dp.Hairline, streaming, bodyStyle,
-                            measureTimestampTail && index == blocks.lastIndex && embeddedHtml == null,
-                            thinkingDisclosure, thinkingExpansion,
-                        )
+                        val render: @Composable () -> Unit = {
+                            AuroraRichBlock(
+                                prepared, touch, if (textBlock) gap else Dp.Hairline, streaming, bodyStyle,
+                                measureTimestampTail && index == blocks.lastIndex && embeddedHtml == null,
+                                thinkingDisclosure, thinkingExpansion, fullWidth,
+                            )
+                        }
+                        if (textInsets != null && !fullWidth) Box(Modifier.padding(textInsets)) { render() }
+                        else render()
                         if (embeddedHtml != null) {
                             Spacer(Modifier.height(AuroraLayout.ContentInset))
                             embeddedHtml()
@@ -175,6 +187,7 @@ private fun AuroraRichBlock(
     measureTimestampTail: Boolean,
     thinkingDisclosure: ThinkingMarkdownDisclosure?,
     thinkingExpansion: Float,
+    fullWidth: Boolean,
 ) {
     val textPadding = if (textGap > Dp.Hairline) Modifier.padding(top = textGap) else Modifier
     val lines = thinkingDisclosure?.lines(prepared.source.id)
@@ -208,15 +221,27 @@ private fun AuroraRichBlock(
             block, prepared.children, touch, streaming, bodyStyle, measureTimestampTail,
             thinkingDisclosure, thinkingExpansion,
         )
-        is ReplyBlock.Table -> AuroraReplyArrivalBlock { AuroraRichTable(requireNotNull(prepared.table), touch) }
+        is ReplyBlock.Table -> AuroraReplyArrivalBlock {
+            AuroraRichTable(requireNotNull(prepared.table), touch, fullWidth)
+        }
         is ReplyBlock.Rule -> AuroraReplyArrivalBlock {
             Spacer(Modifier.fillMaxWidth().height(AuroraLayout.Stroke).background(AuroraColors.MessageDivider))
         }
         is ReplyBlock.Code, is ReplyBlock.Diagram -> AuroraReplyArrivalBlock {
-            AuroraSourceBlock(block, touch, streaming, prepared.code, codeHeading = prepared.codeHeading)
+            AuroraSourceBlock(
+                block, touch, streaming, prepared.code, codeHeading = prepared.codeHeading, fullWidth = fullWidth,
+            )
         }
     }
 }
+
+internal fun Modifier.auroraEmbeddedBlockBorder(color: Color, shape: Shape, fullWidth: Boolean): Modifier =
+    if (fullWidth) drawWithContent {
+        drawContent()
+        val stroke = AuroraLayout.Stroke.roundToPx().coerceAtLeast(1).toFloat()
+        drawRect(color, size = Size(size.width, stroke))
+        drawRect(color, Offset(0f, size.height - stroke), Size(size.width, stroke))
+    } else border(AuroraLayout.Stroke, color, shape)
 
 @Composable
 private fun AuroraRichHeading(

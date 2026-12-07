@@ -7,12 +7,14 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.widthIn
@@ -238,6 +240,7 @@ internal fun AuroraWorkEvent(
         val panel = outgoing.then(fade).then(panelSize)
             .then(if (touch) Modifier else Modifier.padding(end = AuroraLayout.Space))
             .clip(shape).background(AuroraColors.WorkAccess)
+            .border(AuroraLayout.Stroke, AuroraColors.WorkDivider, shape)
         val body: @Composable () -> Unit = {
             val resize = Modifier.animateConsoleGrowth(event, expanded, current, heightAnimations.takeUnless { touch })
             AuroraWorkDetailsBody(event, touch, resize.then(panel), reference, fileContent)
@@ -260,7 +263,7 @@ internal fun AuroraWorkEvent(
                     val details = measurable.measure(constraints)
                     val shown = (details.height * detailsExpansion.value).roundToInt()
                     layout(details.width, constraints.constrainHeight(shown)) { details.placeRelative(0, 0) }
-                }.graphicsLayer { alpha = if (expanded) 1f else detailsExpansion.value }
+                }.graphicsLayer { alpha = detailsExpansion.value }
                 Box(visiblePanel) { revealedBody() }
             }
         }
@@ -665,6 +668,12 @@ private fun AuroraWorkDetailsBody(
 ) {
     val desktopTool = !touch && event.kind != WorkEventKind.Thinking
     val verticalInset = if (touch) AuroraLayout.ContentInset else AuroraLayout.Space
+    val startInset = if (touch) AuroraLayout.WorkTextInset else AuroraLayout.Space
+    val endInset = if (touch) AuroraLayout.ContentInset else AuroraLayout.Space
+    val fullWidthMarkdown = event.detailsFormat == DetailFormat.Markdown && event.details.isNotBlank() &&
+        !(event.isCommand && event.command != null)
+    val textInsets = if (fullWidthMarkdown) PaddingValues(start = startInset, end = endInset) else null
+    val headerInset = if (fullWidthMarkdown) Modifier.padding(start = startInset) else Modifier
     val label = event.detailLabel
     val selection = rememberSelectionState()
     val divider = if (touch) {
@@ -678,7 +687,7 @@ private fun AuroraWorkDetailsBody(
     AuroraReferenceRegion(source, event.details.ifBlank { event.command.orEmpty() }, selection, modifier) {
         Column(
             modifier = Modifier.fillMaxWidth().then(divider).padding(
-                start = if (touch) AuroraLayout.WorkTextInset else AuroraLayout.Space,
+                start = if (fullWidthMarkdown) 0.dp else startInset,
                 top = if (desktopTool) AuroraLayout.SmallGap else verticalInset,
                 bottom = verticalInset,
             ),
@@ -692,7 +701,7 @@ private fun AuroraWorkDetailsBody(
             }
             if (desktopTool) {
                 Box(
-                    Modifier.fillMaxWidth().padding(end = AuroraLayout.SmallGap)
+                    Modifier.fillMaxWidth().then(headerInset).padding(end = AuroraLayout.SmallGap)
                         .workOutputHeaderDivider().heightIn(min = AuroraLayout.DesktopWorkCopyTarget),
                     contentAlignment = Alignment.CenterStart,
                 ) {
@@ -708,30 +717,31 @@ private fun AuroraWorkDetailsBody(
             }
             SelectionContainer(
                 state = selection,
-                modifier = Modifier.fillMaxWidth().padding(end = if (touch) AuroraLayout.ContentInset else AuroraLayout.Space),
+                modifier = Modifier.fillMaxWidth().padding(end = if (fullWidthMarkdown) 0.dp else endInset),
             ) {
                 Column {
+                    val metadataInset = if (textInsets != null) Modifier.padding(textInsets) else Modifier
                     if (!desktopTool && label != null) {
                         val header = if (event.kind == WorkEventKind.Thinking) Modifier
                         else Modifier.fillMaxWidth().workOutputHeaderDivider()
                         AuroraWorkText(
                             label, AuroraWorkRole.Action,
-                            header.padding(bottom = AuroraLayout.Space),
+                            metadataInset.then(header).padding(bottom = AuroraLayout.Space),
                             color = if (touch) AuroraColors.WorkMuted else AuroraColors.DesktopInk,
                         )
                     }
                     event.command?.let { command ->
                         AuroraReplyText(
-                            command, WorkDetailWidth.padding(bottom = AuroraLayout.SmallGap),
+                            command, metadataInset.then(WorkDetailWidth).padding(bottom = AuroraLayout.SmallGap),
                             HbTypography.Code.copy(color = if (touch) AuroraColors.WorkInk else AuroraColors.DesktopInk),
                         )
                     }
                     if (event.details.isNotBlank() || event.files.isEmpty()) {
-                        AuroraWorkDetailContent(event, touch, selection)
+                        AuroraWorkDetailContent(event, touch, selection, textInsets)
                     }
                 }
             }
-            fileContent()
+            if (fullWidthMarkdown) Column(headerInset) { fileContent() } else fileContent()
         }
     }
 }

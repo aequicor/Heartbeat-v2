@@ -5,7 +5,6 @@ package io.github.aequicor.heartbeat.features.aistudio.ui.components
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -44,6 +43,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -60,7 +60,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.aequicor.heartbeat.designsystem.components.HbIcon
@@ -75,7 +77,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-internal fun AuroraRichTable(table: PreparedTable, touch: Boolean) {
+internal fun AuroraRichTable(table: PreparedTable, touch: Boolean, fullWidth: Boolean) {
     val opener = remember { FocusRequester() }
     val inlineHorizontal = rememberScrollState()
     val inlineVertical = rememberLazyListState()
@@ -89,10 +91,9 @@ internal fun AuroraRichTable(table: PreparedTable, touch: Boolean) {
             returnFocus = false
         }
     }
-    val shape = RoundedCornerShape(AuroraLayout.SmallRadius)
-    Column(
-        Modifier.fillMaxWidth().clip(shape).border(AuroraLayout.Stroke, AuroraColors.MessageOutline, shape),
-    ) {
+    val shape = if (fullWidth) RectangleShape else RoundedCornerShape(AuroraLayout.SmallRadius)
+    val outline = LocalAuroraRichInk.current.embeddedBlockOutline ?: AuroraColors.MessageOutline
+    Column(Modifier.fillMaxWidth().clip(shape).auroraEmbeddedBlockBorder(outline, shape, fullWidth)) {
         AuroraTableActions(table, touch, expanded = false, onToggle = { expanded = true }, toggleFocus = opener)
         AuroraTableContent(table, touch, inlineHorizontal, inlineVertical)
     }
@@ -224,17 +225,25 @@ private fun AuroraTableContent(
     val rowStyle = auroraMessageStyle()
     val headerStyle = rowStyle.copy(fontWeight = FontWeight.SemiBold)
     val density = LocalDensity.current
+    val naturalWidths = auroraTableColumnWidths(table, rowStyle, headerStyle)
     var headerHeight by remember { mutableIntStateOf(0) }
     val overflow = vertical.canScrollForward || vertical.canScrollBackward
     val reserve = if (overflow) AuroraLayout.NavigationTrack else Dp.Hairline
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val naturalWidths = table.columnCharacters.map { characters ->
-            (characters * rowStyle.fontSize.value * .55f + 24f).dp
-                .coerceIn(AuroraLayout.TableColumnMin, AuroraLayout.TableColumnMax)
+        val widths = with(density) {
+            // Distribute whole pixels so rounding individual columns cannot make a fitting table scroll.
+            val extra = if (constraints.hasBoundedWidth) {
+                (constraints.maxWidth - reserve.roundToPx() - naturalWidths.sum()).coerceAtLeast(0)
+            } else {
+                0
+            }
+            val columnCount = naturalWidths.size.coerceAtLeast(1)
+            val extraPerColumn = extra / columnCount
+            val remainder = extra % columnCount
+            naturalWidths.mapIndexed { index, width ->
+                (width + extraPerColumn + if (index < remainder) 1 else 0).toDp()
+            }
         }
-        val extra = (maxWidth - reserve - naturalWidths.sumOf { it.value.toDouble() }.dp).coerceAtLeast(Dp.Hairline) /
-            naturalWidths.size.coerceAtLeast(1)
-        val widths = naturalWidths.map { it + extra }
         Column {
             Box(if (expanded) Modifier.weight(1f, fill = false) else Modifier) {
                 Column(Modifier.fillMaxWidth().padding(end = reserve).horizontalScroll(horizontal)) {
@@ -266,6 +275,33 @@ private fun AuroraTableContent(
                 }
             }
             AuroraLocalHorizontalScrollbar(horizontal, touch, Modifier.padding(end = reserve))
+        }
+    }
+}
+
+@Composable
+private fun auroraTableColumnWidths(table: PreparedTable, rowStyle: TextStyle, headerStyle: TextStyle): List<Int> {
+    val density = LocalDensity.current
+    val measurer = rememberTextMeasurer()
+    return remember(table, rowStyle, headerStyle, density, measurer) {
+        val padding = with(density) { AuroraLayout.ContentInset.roundToPx() } * 2
+        val minWidth = with(density) { AuroraLayout.TableColumnMin.roundToPx() }
+        val maxWidth = with(density) { AuroraLayout.TableColumnMax.roundToPx() }
+        val textConstraints = Constraints(maxWidth = maxWidth - padding)
+        table.header.mapIndexed { index, heading ->
+            var width = maxOf(
+                minWidth,
+                measurer.measure(heading, headerStyle, softWrap = false, constraints = textConstraints).size.width +
+                    padding,
+            )
+            for (row in table.rows) {
+                if (width == maxWidth) break
+                val cell = row.getOrNull(index) ?: continue
+                val textWidth = measurer.measure(cell, rowStyle, softWrap = false, constraints = textConstraints)
+                    .size.width
+                width = maxOf(width, textWidth + padding)
+            }
+            width
         }
     }
 }

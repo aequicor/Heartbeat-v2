@@ -102,7 +102,6 @@ internal class PreparedTable(
     val header: List<AnnotatedString>,
     val rows: List<List<AnnotatedString>>,
     val alignments: List<ReplyAlignment>,
-    val columnCharacters: List<Int>,
 ) {
     fun clipboardText() = (listOf(header) + rows).joinToString("\n") { row ->
         row.joinToString("\t") { it.text }
@@ -115,16 +114,11 @@ internal class PreparedTable(
             if (table.header.isEmpty()) return null
             val context = currentCoroutineContext()
             val header = table.header.map { prepareText(it, monospace, owner, ink) }
-            val widths = header.map { it.length }.toMutableList()
             val rows = table.rows.map { row ->
                 context.ensureActive()
-                row.mapIndexed { index, spans ->
-                    prepareText(spans, monospace, owner, ink).also {
-                        if (index < widths.size) widths[index] = maxOf(widths[index], it.length)
-                    }
-                }
+                row.map { spans -> prepareText(spans, monospace, owner, ink) }
             }
-            return PreparedTable(header, rows, table.alignments, widths)
+            return PreparedTable(header, rows, table.alignments)
         }
     }
 }

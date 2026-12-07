@@ -1,6 +1,7 @@
 package io.github.aequicor.heartbeat.features.aistudio.ui.components
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -10,6 +11,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.AlignmentLine
 import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.layout.HorizontalAlignmentLine
@@ -150,8 +152,21 @@ private fun MeasureScope.placeMessageContent(
         correction.value = if (actual == estimated) null else FooterCorrection(estimated, actual)
         delivery?.place(0, statusY)
         if (footerTransition == null) stamp?.place(stampX, stampY)
-        else if (stamp != null && stampY + stamp.height <= body.height + footer) {
-            stamp.placeWithLayer(stampX, stampY) { alpha = footerTransition.timestampOpacity }
+        else if (stamp != null) {
+            // Let a separate timestamp move into the available footer as it fades in.
+            val availableY = body.height + footer - stamp.height
+            val visibleY = minOf(stampY, availableY)
+            val covered = if (stampInline == null) (body.height - visibleY).coerceAtLeast(0) else 0
+            stamp.placeWithLayer(stampX, visibleY) {
+                alpha = footerTransition.timestampOpacity
+                if (covered > 0) {
+                    // The line box can overlap the last paragraph while the footer is opening.
+                    shape = GenericShape { size, _ ->
+                        addRect(Rect(0f, covered.toFloat().coerceAtMost(size.height), size.width, size.height))
+                    }
+                    clip = true
+                }
+            }
         }
     }
 }

@@ -1,7 +1,9 @@
 package io.github.aequicor.heartbeat.features.aistudio.ui.components
 
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.text.selection.SelectionState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.layout.IntrinsicMeasurable
@@ -18,21 +20,31 @@ import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudio
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.WorkEventKind
 
 @Composable
-internal fun AuroraWorkDetailContent(event: WorkEvent, touch: Boolean, selection: SelectionState) {
+internal fun AuroraWorkDetailContent(
+    event: WorkEvent, touch: Boolean, selection: SelectionState, textInsets: PaddingValues?,
+) {
     val color = if (touch) AuroraColors.WorkInk else AuroraColors.DesktopInk
     if (event.details.isBlank()) {
         if (event.command == null || event.status == StepStatus.Current) {
-            AuroraWorkText(event.detailText, AuroraWorkRole.Detail, WorkDetailWidth, color = color)
+            val detail = if (event.kind != WorkEventKind.Thinking && event.status != StepStatus.Current &&
+                !event.hasUnloadedDetails
+            ) "Инструмент не вернул вывод." else event.detailText
+            AuroraWorkText(detail, AuroraWorkRole.Detail, WorkDetailWidth, color = color)
         }
         return
     }
     key(event.id) {
         val body: @Composable () -> Unit = {
             when {
-                event.detailsFormat == DetailFormat.Markdown -> AuroraMarkdownContent(
-                    event.detailText, event.markdownDetails, selection, HbTypography.Detail.copy(color = color), touch,
-                    WorkMarkdownIntrinsicSize, streaming = event.status == StepStatus.Current,
-                )
+                event.detailsFormat == DetailFormat.Markdown ->
+                    CompositionLocalProvider(LocalAuroraRichInk provides WorkDetailRichInk) {
+                        AuroraMarkdownContent(
+                            event.detailText, event.markdownDetails, selection,
+                            HbTypography.Detail.copy(color = color), touch,
+                            WorkMarkdownIntrinsicSize, streaming = event.status == StepStatus.Current,
+                            textInsets = textInsets,
+                        )
+                    }
                 event.detailsFormat == DetailFormat.Code ->
                     AuroraReplyText(event.detailText, WorkDetailWidth, HbTypography.Code.copy(color = color))
                 !touch && event.kind == WorkEventKind.Thinking ->

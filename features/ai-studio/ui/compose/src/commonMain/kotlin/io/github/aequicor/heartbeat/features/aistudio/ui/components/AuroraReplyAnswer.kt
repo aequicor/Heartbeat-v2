@@ -193,7 +193,9 @@ private fun AuroraReplyContent(
         AuroraLayout.DesktopMessageHorizontalInset + AuroraLayout.DesktopWorkAxis - AuroraLayout.Space,
         AuroraLayout.Space + with(LocalDensity.current) { HbTypography.Body.lineHeight.toDp() / 2 },
         before = false, after = false, touch = false,
+        hasFollowingLines = { standalone.markerTailEnd > 0 },
         markerOpacity = { standalone.markerOpacity },
+        tailEnd = { standalone.markerTailEnd.toFloat() },
     )
     val padding = if (promoted == null) Modifier.padding(start = horizontalInset, end = horizontalInset, top = topInset)
     else Modifier.layout { measurable, constraints ->
