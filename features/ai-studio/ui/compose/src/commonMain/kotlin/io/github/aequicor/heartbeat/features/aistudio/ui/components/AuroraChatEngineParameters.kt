@@ -18,6 +18,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.*
+import androidx.compose.ui.layout.Layout as ComposeLayout
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
@@ -59,6 +60,7 @@ internal fun AuroraChatEngineParameters(
     modifier: Modifier = Modifier,
     agentSettings: AgentSettings? = null,
     settingsBusy: Boolean = false,
+    viewportWidth: Dp = Dp.Unspecified,
 ) {
     val current = picker?.confirmed ?: configuration
     val step = picker?.step
@@ -89,9 +91,8 @@ internal fun AuroraChatEngineParameters(
         },
         propagateMinConstraints = true,
     ) {
-        Row(
-            Modifier.auroraFloatingHeaderSurface(Colors.FloatingHeaderSurface).then(controls),
-            verticalAlignment = Alignment.CenterVertically,
+        EngineControls(
+            viewportWidth, Modifier.auroraFloatingHeaderSurface(Colors.FloatingHeaderSurface).then(controls),
         ) {
             for (parameter in Step.entries) {
                 val placement = when (parameter) {
@@ -144,11 +145,14 @@ internal fun AuroraChatEngineParameters(
                                     end = Layout.Space + if (parameter == Step.Reasoning) edgeInset else Dp.Hairline,
                                 ),
                             ) {
+                                val labelWidth = if (viewportWidth == Dp.Unspecified) Modifier
+                                else Modifier.weight(1f, fill = false)
                                 AuroraHeaderText(
                                     label,
-                                    Modifier.widthIn(max = Layout.ParameterMaxWidth).onGloballyPositioned {
-                                        labelBounds = it.boundsInWindow(clipBounds = false).roundToIntRect()
-                                    },
+                                    labelWidth.widthIn(max = Layout.ParameterMaxWidth)
+                                        .onGloballyPositioned {
+                                            labelBounds = it.boundsInWindow(clipBounds = false).roundToIntRect()
+                                        },
                                     color = if (active) Colors.Primary else Colors.Ink,
                                     onTextLayout = onTextLayout,
                                 )
@@ -184,6 +188,39 @@ internal fun AuroraChatEngineParameters(
             }
             if (maxHeight > Dp.Hairline) {
                 key(step) { EngineMenu(picker, step, touch, menuWidth, maxHeight, position, onAction) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EngineControls(viewportWidth: Dp, modifier: Modifier, content: @Composable () -> Unit) {
+    if (viewportWidth == Dp.Unspecified) {
+        Row(modifier, verticalAlignment = Alignment.CenterVertically) { content() }
+        return
+    }
+
+    ComposeLayout(content = content, modifier = modifier) { controls, constraints ->
+        val preferred = controls.map { it.maxIntrinsicWidth(constraints.maxHeight) }
+        val minimumSegment = (Layout.DesktopTarget * 3 + Layout.Space).roundToPx()
+        // Keep short controls intact. Only scroll once even the compact controls no longer fit.
+        var available = maxOf(viewportWidth.roundToPx(), preferred.sumOf { minOf(it, minimumSegment) })
+        val widths = IntArray(preferred.size)
+        for ((order, index) in preferred.indices.sortedBy { preferred[it] }.withIndex()) {
+            val width = minOf(preferred[index], available / (preferred.size - order))
+            widths[index] = width
+            available -= width
+        }
+        val children = controls.mapIndexed { index, control ->
+            control.measure(constraints.copy(minWidth = 0, maxWidth = widths[index], minHeight = 0))
+        }
+        val width = constraints.constrainWidth(children.sumOf { it.width })
+        val height = constraints.constrainHeight(children.maxOfOrNull { it.height } ?: 0)
+        layout(width, height) {
+            var x = 0
+            children.forEach { child ->
+                child.placeRelative(x, (height - child.height) / 2)
+                x += child.width
             }
         }
     }

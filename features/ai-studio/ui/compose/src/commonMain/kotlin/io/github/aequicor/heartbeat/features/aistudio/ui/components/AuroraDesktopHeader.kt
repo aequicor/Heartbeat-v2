@@ -80,7 +80,7 @@ internal fun AuroraDesktopHeader(
         if (restoreTitleFocus) titleFocus.requestFocus()
     }
     BoxWithConstraints(modifier.fillMaxWidth()) {
-        val contentWidth = maxWidth - edgeInset * 2
+        val contentWidth = (maxWidth - edgeInset * 2).coerceAtLeast(Dp.Hairline)
         val compact = contentWidth < AuroraLayout.HeaderMetricsCompactAt
         val inset = Modifier.padding(horizontal = edgeInset)
         val projectWidth = minOf(maxWidth / 3, AuroraLayout.NavigationWidth)
@@ -137,7 +137,7 @@ internal fun AuroraDesktopHeader(
                 ) {
                     AuroraChatEngineParameters(
                         bootstrap.picker, chat.configuration, false, onAction, Modifier.width(engineWidth),
-                        agentSettings = settings, settingsBusy = settingsBusy,
+                        agentSettings = settings, settingsBusy = settingsBusy, viewportWidth = engineWidth,
                     )
                     Row(
                         Modifier.weight(1f).horizontalScroll(rememberScrollState()),
@@ -158,7 +158,7 @@ internal fun AuroraDesktopHeader(
                     if (chat.configuration != null) {
                         AuroraChatEngineParameters(
                             state.chatEnginePicker, chat.configuration, false, onAction,
-                            agentSettings = settings, settingsBusy = settingsBusy,
+                            agentSettings = settings, settingsBusy = settingsBusy, viewportWidth = contentWidth,
                         )
                     } else AuroraExecutionParameters(chat, onAction)
                     if (compact) HeaderAccessControl(state, chat, onAction)
