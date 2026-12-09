@@ -22,7 +22,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -206,26 +205,29 @@ private fun referencePreview(reference: AuroraMessageReference, previewFragment:
     }
     val monospace = auroraCodeFontFamily()
     val preview by key(reference, previewFragment, monospace) {
-        produceState(raw) {
+        rememberLoadedState {
             val fragments = previewFragment?.let(::listOf) ?: reference.fragments
-            if (fragments.none { it.markdown != null }) return@produceState
-            value = withContext(Dispatchers.Default) {
-                val parts = fragments.map { fragment ->
-                    val parsed = fragment.markdown?.document()
-                    when {
-                        parsed == null -> AnnotatedString(fragment.text.referencePreviewText())
-                        parsed.plainText != null -> AnnotatedString(parsed.plainText.orEmpty().referencePreviewText())
-                        else -> {
-                            val document = parsed.prepareRichDocument(monospace)
-                            buildAnnotatedString { appendPreviewBlocks(document.blocks) }
+            if (fragments.none { it.markdown != null }) {
+                null
+            } else {
+                withContext(Dispatchers.Default) {
+                    val parts = fragments.map { fragment ->
+                        val parsed = fragment.markdown?.document()
+                        when {
+                            parsed == null -> AnnotatedString(fragment.text.referencePreviewText())
+                            parsed.plainText != null -> AnnotatedString(parsed.plainText.orEmpty().referencePreviewText())
+                            else -> {
+                                val document = parsed.prepareRichDocument(monospace)
+                                buildAnnotatedString { appendPreviewBlocks(document.blocks) }
+                            }
                         }
                     }
+                    buildAnnotatedString { parts.forEach { append(it) } }
                 }
-                buildAnnotatedString { parts.forEach { append(it) } }
             }
         }
     }
-    return preview
+    return preview ?: raw
 }
 
 private fun AnnotatedString.Builder.appendPreviewBlocks(blocks: List<PreparedBlock>) {

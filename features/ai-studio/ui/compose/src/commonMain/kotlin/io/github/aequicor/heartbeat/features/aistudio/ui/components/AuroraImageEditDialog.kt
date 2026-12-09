@@ -17,7 +17,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -148,8 +147,8 @@ internal fun AuroraAttachmentImageEditor(
     actionError: String? = null,
     actions: @Composable () -> Unit = {},
 ) = key(file.openId) {
-    val decoded by produceState<Result<ImageBitmap>?>(null, file.content) {
-        value = withContext(Dispatchers.Default) {
+    val decoded by rememberLoadedState(file.content) {
+        withContext(Dispatchers.Default) {
             runCatching { decodeAttachmentPreview(requireNotNull(file.imageBytes()), requireNotNull(file.image)) }
         }
     }
@@ -376,10 +375,12 @@ private fun ImageEditorExport(
         ?.takeIf { file.image?.acceptsDimensions(it.width, it.height) == true }
     val pixelDocument = remember(document.fromOriginal, document.size, document.layers) { document }
     val export = key(pixelDocument, target, quality) {
-        val prepared by produceState<Result<ImageEditorPreparedCopy>?>(null) {
-            if (target != null) {
-                delay(150) // Avoid encoding intermediate values while a custom size is being entered.
-                value = withContext(Dispatchers.Default) {
+        val prepared by rememberLoadedState {
+            if (target == null) {
+                null
+            } else {
+                withContext(Dispatchers.Default) {
+                    delay(150) // Avoid encoding intermediate values while a custom size is being entered.
                     encoder.withLock {
                         try {
                             val pixels = pixelDocument.render(original, target)

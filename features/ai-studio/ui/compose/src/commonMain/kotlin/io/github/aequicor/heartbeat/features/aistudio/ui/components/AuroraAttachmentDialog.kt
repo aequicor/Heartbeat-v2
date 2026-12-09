@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -31,10 +32,10 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -81,24 +82,31 @@ internal val LocalDraftAttachmentImageLoader = staticCompositionLocalOf<DraftAtt
 @Composable
 internal fun AuroraAttachmentDialog(draftId: String, file: File, onAction: (AiStudioAction) -> Unit, error: String? = null) {
     val dismiss = { onAction(AiStudioAction.CancelAttachment(draftId, file.id)) }
-    val loaded = rememberDraftAttachmentOriginal(file, LocalDraftAttachmentImageLoader.current)
-    var edited by remember(file.id) { mutableStateOf<ImageEditResult?>(null) }
-    val preview = remember(edited, loaded) { edited?.preview(file) ?: loaded?.getOrNull() }
+    val edited = remember(file.id) { mutableStateOf<ImageEditResult?>(null) }
+    val editedPreview = remember(edited, file) { derivedStateOf { edited.value?.preview(file) } }
     val editSource = attachmentImageEditSource()
     AuroraAttachmentDetails(
-        file = if (edited == null) file else checkNotNull(preview),
+        file = editedPreview.value ?: file,
         onDismiss = dismiss,
-        editedImageRequiresLink = edited != null && preview?.exceedsInlineImageLimit == true,
+        editedImageRequiresLink = editedPreview.value?.exceedsInlineImageLimit == true,
         onConfirm = { name, description, deferred ->
             onAction(AiStudioAction.ConfirmAttachment(
-                draftId, file.id, name, description, deferred, edited?.png?.let(editSource), edited?.thumbnail,
+                draftId, file.id, name, description, deferred, edited.value?.png?.let(editSource), edited.value?.thumbnail,
             ))
         },
     ) {
-        AttachmentDetailsPreview(if (edited == null) file else checkNotNull(preview), preview, onImageEdited = { edited = it })
+        val loaded = rememberDraftAttachmentOriginal(file, LocalDraftAttachmentImageLoader.current)
+        val preview = editedPreview.value ?: loaded?.getOrNull()
+        AttachmentDetailsPreview(if (edited.value == null) file else checkNotNull(preview), preview, onImageEdited = { edited.value = it })
         if (error != null) AuroraText(error, small = true, color = AuroraColors.Error)
-        if (loaded?.isFailure == true) {
-            BasicText("Не удалось загрузить оригинал", style = fieldLabelStyle(12))
+        if (preview == null && file.image != null && LocalDraftAttachmentImageLoader.current != null) {
+            val label = when {
+                loaded == null -> "Загружаем оригинал…"
+                loaded.isFailure -> "Не удалось загрузить оригинал: " +
+                    (loaded.exceptionOrNull()?.message ?: loaded.exceptionOrNull().toString())
+                else -> null
+            }
+            label?.let { BasicText(it, style = fieldLabelStyle(12)) }
         }
     }
 }
@@ -111,27 +119,34 @@ internal fun AuroraDraftAttachmentEditor(
 ) {
     val loader = LocalDraftAttachmentImageLoader.current
     val canLoadImage = file.image != null && loader != null
-    val loaded = rememberDraftAttachmentOriginal(file, loader)
-    val original = loaded?.getOrNull()
-    var edited by remember(file.id) { mutableStateOf<ImageEditResult?>(null) }
-    val preview = remember(edited, original) { edited?.preview(file) ?: original }
+    val edited = remember(file.id) { mutableStateOf<ImageEditResult?>(null) }
+    val editedPreview = remember(edited, file) { derivedStateOf { edited.value?.preview(file) } }
     val editSource = attachmentImageEditSource()
-    val currentFile = if (edited == null) file else checkNotNull(preview)
     AuroraAttachmentDetails(
-        currentFile,
+        editedPreview.value ?: file,
         onDismiss,
-        { name, description, deferred -> onSave(name, description, deferred, edited?.png?.let(editSource), edited?.thumbnail) },
+        { name, description, deferred ->
+            onSave(name, description, deferred, edited.value?.png?.let(editSource), edited.value?.thumbnail)
+        },
         title = "Редактирование вложения",
         confirmLabel = "Сохранить",
         maxWidth = if (file.image != null) 560.dp else 400.dp,
-        editedImageRequiresLink = edited != null && preview?.exceedsInlineImageLimit == true,
+        editedImageRequiresLink = editedPreview.value?.exceedsInlineImageLimit == true,
     ) {
+        val loaded = rememberDraftAttachmentOriginal(file, loader)
+        val preview = editedPreview.value ?: loaded?.getOrNull()
         AttachmentDetailsPreview(
-            currentFile, preview, height = 240.dp, onImageEdited = { edited = it },
+            if (edited.value == null) file else checkNotNull(preview), preview, height = 240.dp,
+            onImageEdited = { edited.value = it },
         )
         if (preview == null && canLoadImage) {
-            val label = if (loaded == null) "Загружаем оригинал…" else "Не удалось загрузить оригинал"
-            BasicText(label, style = fieldLabelStyle(12))
+            val label = when {
+                loaded == null -> "Загружаем оригинал…"
+                loaded.isFailure -> "Не удалось загрузить оригинал: " +
+                    (loaded.exceptionOrNull()?.message ?: loaded.exceptionOrNull().toString())
+                else -> null
+            }
+            label?.let { BasicText(it, style = fieldLabelStyle(12)) }
         }
     }
 }
@@ -140,9 +155,7 @@ internal fun AuroraDraftAttachmentEditor(
 private fun rememberDraftAttachmentOriginal(file: File, loader: DraftAttachmentImageLoader?): Result<File>? {
     if (file.image == null || loader == null) return null
     return key(file, loader) {
-        val loaded by produceState<Result<File>?>(null) {
-            value = loader.load(file)
-        }
+        val loaded by rememberLoadedState(file, loader) { checkNotNull(loader).load(file) }
         loaded
     }
 }
@@ -270,9 +283,9 @@ private fun AttachmentDetailsPreview(
         if (currentImage != null && onImageEdited != null) {
             AuroraEditableImagePreview(currentImage, onApply = onImageEdited, modifier = surface)
         } else {
-            Box(surface) {
-                AuroraAttachmentThumbnail(file.image, Modifier.fillMaxSize()) {
-                    Image(painterResource(Res.drawable.attachment_dialog_file), null, Modifier.align(Alignment.Center).size(18.dp))
+            Box(surface, contentAlignment = Alignment.Center) {
+                AuroraAttachmentThumbnail(file.image, Modifier.wrapContentSize()) {
+                    Image(painterResource(Res.drawable.attachment_dialog_file), null, Modifier.size(18.dp))
                 }
             }
         }

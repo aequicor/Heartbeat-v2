@@ -40,7 +40,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -831,8 +830,8 @@ private fun AuroraWorkCode(event: WorkEvent, touch: Boolean, selection: Selectio
     var wrap by rememberSaveable(event.id) { mutableStateOf(false) }
     val horizontal = rememberScrollState()
     val vertical = rememberLazyListState()
-    val prepared by produceState<Pair<String, AuroraPreparedCode>?>(null, event) {
-        value = withContext(Dispatchers.Default) {
+    val prepared by rememberLoadedState(event) {
+        withContext(Dispatchers.Default) {
             val source = when {
                 command != null -> event.commandCodeDetails()
                 diff -> event.diffCodeDetails()

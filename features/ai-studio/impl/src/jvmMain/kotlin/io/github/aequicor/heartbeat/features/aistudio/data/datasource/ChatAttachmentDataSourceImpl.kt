@@ -7,6 +7,8 @@ import io.github.aequicor.heartbeat.features.aistudio.domain.model.AttachmentFil
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.AttachmentLocation
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.AttachmentCopyTarget
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatImage
+import java.awt.RenderingHints
+import java.awt.image.BufferedImage
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.net.URI
@@ -35,6 +37,7 @@ import java.nio.file.attribute.PosixFileAttributeView
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlin.math.roundToInt
 import kotlin.Throws as Throwable
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.uuid.Uuid
@@ -195,9 +198,25 @@ internal class ChatAttachmentDataSourceImpl(
                 val height = reader.getHeight(0)
                 require(ChatImage.acceptsDimensions(width, height))
                 val side = maxOf(width, height)
-                val sample = (side + longestSide - 1) / longestSide
-                val parameters = reader.defaultReadParam.apply { setSourceSubsampling(sample, sample, 0, 0) }
-                val thumbnail = reader.read(0, parameters)
+                // Subsampling drops pixels without averaging; keep it for oversized sources only and never
+                // below twice the target, so the final shrink stays an averaging scale.
+                val sample = if (width.toLong() * height > FullDecodePixels) {
+                    (side + 2 * longestSide - 1) / (2 * longestSide)
+                } else {
+                    1
+                }
+                val parameters = reader.defaultReadParam.apply {
+                    if (sample > 1) setSourceSubsampling(sample, sample, 0, 0)
+                }
+                val decoded = reader.read(0, parameters)
+                val ratio = minOf(longestSide.toFloat() / width, longestSide.toFloat() / height).coerceAtMost(1f)
+                val scaledWidth = (width * ratio).roundToInt().coerceAtLeast(1)
+                val scaledHeight = (height * ratio).roundToInt().coerceAtLeast(1)
+                val thumbnail = if (decoded.width == scaledWidth && decoded.height == scaledHeight) {
+                    decoded
+                } else {
+                    scaleAveraging(decoded, scaledWidth, scaledHeight)
+                }
                 ByteArrayOutputStream().use {
                     check(ImageIO.write(thumbnail, "PNG", it))
                     it.toByteArray()
@@ -206,6 +225,30 @@ internal class ChatAttachmentDataSourceImpl(
         } finally {
             reader.dispose()
         }
+    }
+
+    // Java2D has no area filter; halving with bilinear interpolation before the final step averages pixels
+    // instead of dropping them, which is what keeps text screenshots legible in a 96 px thumbnail.
+    private fun scaleAveraging(source: BufferedImage, width: Int, height: Int): BufferedImage {
+        var current = source
+        while (current.width / 2 >= width && current.height / 2 >= height) {
+            current = scaleStep(current, current.width / 2, current.height / 2)
+        }
+        return scaleStep(current, width, height)
+    }
+
+    private fun scaleStep(source: BufferedImage, width: Int, height: Int): BufferedImage {
+        val scaled = BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB)
+        val graphics = scaled.createGraphics()
+        try {
+            graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR)
+            graphics.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY)
+            graphics.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
+            graphics.drawImage(source, 0, 0, width, height, null)
+        } finally {
+            graphics.dispose()
+        }
+        return scaled
     }
 
     // Use the viewer's codec for WebP and for GIF's logical canvas, including offset frames.
@@ -238,3 +281,5 @@ internal class ChatAttachmentDataSourceImpl(
 }
 
 private val DiagramWriteLocks = List(64) { Mutex() }
+
+private const val FullDecodePixels = 4_194_304L

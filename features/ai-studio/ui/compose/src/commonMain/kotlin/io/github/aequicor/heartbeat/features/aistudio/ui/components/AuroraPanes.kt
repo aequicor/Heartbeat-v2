@@ -33,13 +33,15 @@ import androidx.compose.foundation.text.selection.rememberSelectionState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -50,6 +52,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
@@ -96,7 +99,9 @@ import io.github.aequicor.heartbeat.features.aistudio.ui.resources.search_sessio
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.settings
 import org.jetbrains.compose.resources.decodeToImageBitmap
 import org.jetbrains.compose.resources.stringResource
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
@@ -410,6 +415,7 @@ internal fun AuroraAttachmentThumbnail(image: ImageAttachment?, modifier: Modifi
     }
     if (preview == null) fallback() else {
         Image(preview, contentDescription = null, contentScale = ContentScale.Fit,
+            filterQuality = FilterQuality.Medium,
             modifier = modifier.clip(RoundedCornerShape(AuroraLayout.SmallGap)))
     }
 }
@@ -531,10 +537,24 @@ private fun AuroraTextPreview(file: File, touch: Boolean, modifier: Modifier) {
 }
 
 @Composable
+@Suppress("InjectDispatcher") // Work and publication must not wait for composition frames: an idle scene pumps none.
+internal fun <T> rememberLoadedState(vararg keys: Any?, load: suspend () -> T): State<T?> {
+    val state = remember { mutableStateOf<T?>(null) }
+    DisposableEffect(*keys) {
+        val job = CoroutineScope(Dispatchers.IO).launch {
+            state.value = load()
+            Snapshot.sendApplyNotifications()
+        }
+        onDispose { job.cancel() }
+    }
+    return state
+}
+
+@Composable
 @Suppress("InjectDispatcher") // Image decoding belongs to the viewer's lifetime.
 internal fun AuroraImagePreview(file: File, modifier: Modifier, onMarkClick: (() -> Unit)? = null) {
-    val result by produceState<Result<ImageBitmap>?>(null, file.content) {
-        value = withContext(Dispatchers.Default) { file.decodeAttachmentImage() }
+    val result by rememberLoadedState(file.content) {
+        withContext(Dispatchers.Default) { file.decodeAttachmentImage() }
     }
     Box(modifier, contentAlignment = Alignment.Center) {
         val image = result?.getOrNull()
@@ -557,7 +577,8 @@ private fun AuroraImagePreviewWithMarks(
     val marks = remember(file.description) { ImageEditor.fromDescription(file.description).marks }
     val dimensions = IntSize(image.width, image.height)
     Box(modifier.onSizeChanged { canvas = it }) {
-        Image(image, file.name, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+        Image(image, file.name, Modifier.fillMaxSize(), contentScale = ContentScale.Fit,
+            filterQuality = FilterQuality.Medium)
         if (marks.isNotEmpty() && canvas.width > 0 && canvas.height > 0) {
             val scale = minOf(canvas.width.toFloat() / image.width, canvas.height.toFloat() / image.height)
             val width = image.width * scale

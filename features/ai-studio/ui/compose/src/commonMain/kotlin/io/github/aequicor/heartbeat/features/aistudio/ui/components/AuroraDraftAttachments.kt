@@ -18,14 +18,18 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -41,6 +45,8 @@ import io.github.aequicor.heartbeat.features.aistudio.ui.resources.Res
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.attachment_unavailable
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.draft_attachment_file
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.draft_attachment_remove
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.painterResource
 
 @Composable
@@ -65,6 +71,23 @@ internal fun AuroraDraftAttachments(
             }
         }
     }
+}
+
+@Composable
+@Suppress("InjectDispatcher") // Tiles must not depend on thumbnails decimated by older imports.
+private fun rememberDraftTileBitmap(file: File): ImageBitmap? {
+    if (file.image == null) return null
+    val loader = LocalDraftAttachmentImageLoader.current ?: return null
+    val bitmap by rememberLoadedState(file, loader) {
+        loader.load(file).getOrNull()?.let { loaded ->
+            withContext(Dispatchers.Default) {
+                runCatching {
+                    decodeAttachmentPreview(requireNotNull(loaded.imageBytes()), requireNotNull(loaded.image))
+                }.getOrNull()
+            }
+        }
+    }
+    return bitmap
 }
 
 @Composable
@@ -107,8 +130,16 @@ private fun DraftAttachment(
             ) {
                 if (invalid) {
                     Image(painterResource(Res.drawable.attachment_unavailable), null, Modifier.size(Layout.RequestGlyph))
-                } else AuroraAttachmentThumbnail(image, Modifier.fillMaxSize()) {
-                    Image(painterResource(Res.drawable.draft_attachment_file), null, Modifier.size(Layout.LargeGlyph))
+                } else {
+                    val original = rememberDraftTileBitmap(file)
+                    if (original != null) {
+                        Image(original, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit,
+                            filterQuality = FilterQuality.Medium)
+                    } else {
+                        AuroraAttachmentThumbnail(image, Modifier.fillMaxSize()) {
+                            Image(painterResource(Res.drawable.draft_attachment_file), null, Modifier.size(Layout.LargeGlyph))
+                        }
+                    }
                 }
             }
             Column(verticalArrangement = Arrangement.spacedBy(if (image != null) Layout.SmallGap else Layout.FrameStroke)) {

@@ -19,11 +19,11 @@ import kotlin.io.encoding.Base64
 @Inject
 internal class DraftAttachmentImageLoaderImpl(
     private val attachments: ChatAttachmentDataSource,
-    @Named("studio-default") private val defaultDispatcher: CoroutineDispatcher,
+    @Named("io") private val ioDispatcher: CoroutineDispatcher,
 ) : DraftAttachmentImageLoader {
 
     @Throwable(CancellationException::class)
-    override suspend fun load(file: File): Result<File> = withContext(defaultDispatcher) {
+    override suspend fun load(file: File): Result<File> = withContext(ioDispatcher) {
         runCatching {
             if (file.imageBytes() != null) return@runCatching file
             val location = checkNotNull(file.attachmentLocation())
@@ -38,5 +38,8 @@ internal class DraftAttachmentImageLoaderImpl(
                 base64Encoded = true,
             )
         }.rethrowCancellation()
+            .onFailure { failure ->
+                println("heartbeat.aistudio: не удалось загрузить оригинал вложения «${file.name}»: ${failure.message ?: failure}")
+            }
     }
 }
