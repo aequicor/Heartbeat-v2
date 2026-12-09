@@ -54,24 +54,36 @@ internal object AcpTestAgent {
                 "session/prompt" -> {
                     check(params?.get("sessionId") == JsonPrimitive(Session))
                     if (params.toString().contains("exit")) return
-                    check(params.toString().contains("hello"))
-                    promptId = id
-                    cancelled = false
-                    val toolSession = if (profile == "subagents") Child else Session
-                    if (profile == "subagents") {
-                        announce("running")
-                        update("""{"sessionUpdate":"session_message","messageId":"delegate","senderSessionId":"$Session","recipientSessionId":"$Child","content":[{"type":"text","text":"Child task"}]}""", Child)
-                        update("""{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Child started"}}""", Child)
+                    if (profile == "images") {
+                        check(params.toString().contains("\"image\""))
+                        promptId = id
+                        val answer = if (params.toString().contains("marker")) {
+                            "Unsupported image file: image/png. This model does not support image input."
+                        } else {
+                            "The stripe is green"
+                        }
+                        chunk("agent_message_chunk", answer)
+                        reply(id, """{"stopReason":"end_turn"}""")
+                    } else {
+                        check(params.toString().contains("hello"))
+                        promptId = id
+                        cancelled = false
+                        val toolSession = if (profile == "subagents") Child else Session
+                        if (profile == "subagents") {
+                            announce("running")
+                            update("""{"sessionUpdate":"session_message","messageId":"delegate","senderSessionId":"$Session","recipientSessionId":"$Child","content":[{"type":"text","text":"Child task"}]}""", Child)
+                            update("""{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Child started"}}""", Child)
+                        }
+                        chunk("agent_message_chunk", "Hel")
+                        chunk("agent_message_chunk", "lo")
+                        val tool = """{"sessionUpdate":"tool_call","toolCallId":"bash","title":"Bash"}"""
+                        update(tool, toolSession)
+                        emit(
+                            """{"jsonrpc":"2.0","id":"$PermissionId","method":"session/request_permission","params":""" +
+                                """{"sessionId":"$toolSession","toolCall":{"toolCallId":"bash"},"options":[""" +
+                                """{"optionId":"allow","name":"Allow once","kind":"allow_once"}]}}""",
+                        )
                     }
-                    chunk("agent_message_chunk", "Hel")
-                    chunk("agent_message_chunk", "lo")
-                    val tool = """{"sessionUpdate":"tool_call","toolCallId":"bash","title":"Bash"}"""
-                    update(tool, toolSession)
-                    emit(
-                        """{"jsonrpc":"2.0","id":"$PermissionId","method":"session/request_permission","params":""" +
-                            """{"sessionId":"$toolSession","toolCall":{"toolCallId":"bash"},"options":[""" +
-                            """{"optionId":"allow","name":"Allow once","kind":"allow_once"}]}}""",
-                    )
                 }
                 "session/cancel" -> cancelled = true
                 null -> {
@@ -105,6 +117,7 @@ internal object AcpTestAgent {
         val capabilities = when (profile) {
             "minimal" -> "{}"
             "resume" -> """{"sessionCapabilities":{"list":{},"resume":{},"close":{}}}"""
+            "images" -> """{"promptCapabilities":{"image":true,"embeddedContext":true}}"""
             else -> """{"loadSession":true,"sessionCapabilities":{"list":{}}}"""
         }
         reply(id, """{"protocolVersion":1,"agentCapabilities":$capabilities}""")

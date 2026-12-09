@@ -171,6 +171,8 @@ internal class ChatEngineConversationDataSourceImpl(
                     SessionTurn.Failure.ImageUnsupported -> progress.copy(rejection = ChatEngineTurn.Rejection.ImageUnsupported)
                     SessionTurn.Failure.EmbeddedResourceUnsupported ->
                         progress.copy(rejection = ChatEngineTurn.Rejection.EmbeddedResourceUnsupported)
+                    SessionTurn.Failure.ImageDroppedInSession ->
+                        progress.copy(rejection = ChatEngineTurn.Rejection.ImageDroppedInSession)
                     null -> progress
                 }
                 update(updateWithFailure)

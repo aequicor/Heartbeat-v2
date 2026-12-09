@@ -43,5 +43,8 @@ internal interface ChatEngineDataSource {
     suspend fun bind(chatSessionId: String, session: PreparedChatSession): Boolean
 
     @Throwable(Exception::class, CancellationException::class)
+    suspend fun rebind(chatSessionId: String, session: PreparedChatSession): Boolean
+
+    @Throwable(Exception::class, CancellationException::class)
     suspend fun resume(chatSessionId: String, engineId: String, sessionId: String, directory: String?): ChatEngineConversationDataSource
 }

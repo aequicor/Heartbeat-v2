@@ -20,6 +20,11 @@ WHERE session_id = :session_id AND engine_id = :engine_id AND engine_session_id 
     AND engine_context_stale = 0
     AND EXISTS (SELECT 1 FROM studio_session WHERE id = :session_id AND status = 'ACTIVE');
 
+rebindEngineSession:
+UPDATE chat SET engine_session_id = :engine_session_id
+WHERE session_id = :session_id AND engine_id = :engine_id
+    AND EXISTS (SELECT 1 FROM studio_session WHERE id = :session_id AND status = 'ACTIVE');
+
 saveContextUsage:
 UPDATE chat SET context_used_tokens = :used, context_size_tokens = :size
 WHERE session_id = :session_id AND engine_id = :engine_id AND engine_session_id = :engine_session_id

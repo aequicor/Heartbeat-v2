@@ -57,6 +57,7 @@ internal data class ChatHistoryEntry(
         val retryAllowed: Boolean = true,
         val failure: ReplyFailure? = null,
         val artifacts: List<ChatAttachment> = emptyList(),
+        val notice: String? = null,
     ) : Message
 
     data class Step(
@@ -135,3 +136,5 @@ internal data class ChatHistoryEntry(
 internal const val InterruptedSendError = "Результат отправки неизвестен"
 internal const val InterruptedReasoningTitle = "Размышления прерваны"
 internal const val InterruptedToolSummary = "Остановлено"
+internal const val ImageSessionRestoredNotice =
+    "Движок потерял изображения в этой сессии — сессия пересоздана, сообщение отправлено заново"

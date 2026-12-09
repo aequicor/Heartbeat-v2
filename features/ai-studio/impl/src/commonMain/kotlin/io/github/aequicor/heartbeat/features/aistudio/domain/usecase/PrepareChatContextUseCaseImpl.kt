@@ -111,7 +111,7 @@ internal suspend fun ChatEngineConversationDataSource.applyConfiguration(
     applyChatConfiguration(configuration, { settings }, { settingsPreparation?.manages(it) == true }, ::select)
 }
 
-private suspend fun applyChatConfiguration(
+internal suspend fun applyChatConfiguration(
     configuration: ChatConfiguration,
     settings: () -> ChatEngineOptions,
     manages: (String) -> Boolean,

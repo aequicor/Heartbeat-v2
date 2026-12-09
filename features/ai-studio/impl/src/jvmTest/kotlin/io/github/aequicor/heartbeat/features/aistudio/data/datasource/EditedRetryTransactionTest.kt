@@ -22,6 +22,7 @@ import io.github.aequicor.heartbeat.features.aistudio.domain.model.MessageEditDr
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.SentAttachmentMetadata
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.SentMessageAttachment
 import io.github.aequicor.heartbeat.features.aistudio.domain.usecase.PrepareChatContextUseCase
+import io.github.aequicor.heartbeat.features.aistudio.domain.usecase.RestartEngineSessionUseCase
 import io.github.aequicor.heartbeat.features.aistudio.domain.usecase.SendChatMessageUseCaseImpl
 import java.lang.reflect.Proxy
 import kotlinx.coroutines.sync.Mutex
@@ -72,6 +73,9 @@ class EditedRetryTransactionTest {
                     assertEquals("draft", queued.status)
                     assertEquals("", db.chatDraftQueries.selectDraft("session").executeAsOne().body)
                     Result.failure(io.github.aequicor.heartbeat.features.aistudio.domain.exception.AttachmentTransferException("Unsupported"))
+                },
+                RestartEngineSessionUseCase { _, _ ->
+                    Result.failure(io.github.aequicor.heartbeat.features.aistudio.domain.exception.ChatTurnException("Restart not expected"))
                 },
                 files,
                 testProxy<ChatHistoryDataSource> { method, _ -> error("Unexpected history call: $method") },
@@ -348,7 +352,11 @@ class EditedRetryTransactionTest {
                 }
             }
             val useCase = SendChatMessageUseCaseImpl(
-                ChatConversationDataSourceImpl(dao), PrepareChatContextUseCase { Result.success(engine) }, files, history,
+                ChatConversationDataSourceImpl(dao), PrepareChatContextUseCase { Result.success(engine) },
+                RestartEngineSessionUseCase { _, _ ->
+                    Result.failure(io.github.aequicor.heartbeat.features.aistudio.domain.exception.ChatTurnException("Restart not expected"))
+                },
+                files, history,
             )
             assertNotNull(useCase.retryEdited(edit, started = { true }, update = {}).exceptionOrNull())
             assertNull(sentText)

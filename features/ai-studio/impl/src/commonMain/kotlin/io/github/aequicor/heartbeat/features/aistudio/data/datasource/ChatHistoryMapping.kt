@@ -61,6 +61,7 @@ internal fun ChatEntryRecord.toDomain(keepAttachmentReference: Boolean = false):
                 retryAllowed = meta["retryAllowed"]?.jsonPrimitive?.boolean ?: true,
                 failure = ChatHistoryEntry.ReplyFailure.entries.firstOrNull { it.name == failure },
                 artifacts = artifacts.map { it.second },
+                notice = meta.string("notice"),
             )
         }
         else -> error("Unknown message role: $role")

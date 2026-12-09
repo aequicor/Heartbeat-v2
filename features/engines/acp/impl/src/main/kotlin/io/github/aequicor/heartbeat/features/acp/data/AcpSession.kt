@@ -343,8 +343,9 @@ internal class AcpSession(
             return
         }
         val content = event.toAcpPromptContent(imagePrompts)
+        val hasImageBlocks = content.any { it is ContentBlock.Image }
         when {
-            !imagePrompts && content.any { it is ContentBlock.Image } -> {
+            !imagePrompts && hasImageBlocks -> {
                 rejectPrompt(event, SessionTurn.Failure.ImageUnsupported, "Движок не поддерживает изображения в запросе")
                 return
             }
@@ -382,11 +383,17 @@ internal class AcpSession(
             } finally {
                 synchronized(lock) {
                     if (generation == promptGeneration && status == SessionStatus.Running) {
+                        val imagesDropped = stopReason == StopReason.END_TURN && hasImageBlocks &&
+                            timeline.turnReplyText().reportsImageDrop()
                         val outcome = when (stopReason) {
-                            StopReason.END_TURN -> SessionTurn.Status.Completed
+                            StopReason.END_TURN -> if (imagesDropped) {
+                                SessionTurn.Status.Rejected
+                            } else {
+                                SessionTurn.Status.Completed
+                            }
                             StopReason.MAX_TOKENS, StopReason.MAX_TURN_REQUESTS, StopReason.REFUSAL,
                             StopReason.CANCELLED -> SessionTurn.Status.Stopped
-                            null -> promptFailureStatus(failure, hasImages = content.any { it is ContentBlock.Image })
+                            null -> promptFailureStatus(failure, hasImages = hasImageBlocks)
                         }
                         if (outcome == SessionTurn.Status.Stopped) timeline.cancelTools()
                         timeline.breakMessage()
@@ -395,7 +402,11 @@ internal class AcpSession(
                         if (acknowledged || outcome == SessionTurn.Status.Failed) {
                             promptAccepted = true
                         }
-                        turn = turn?.copy(status = outcome, failure = reportedFailure(failure, outcome))
+                        turn = turn?.copy(
+                            status = outcome,
+                            failure = reportedFailure(failure, outcome)
+                                ?: SessionTurn.Failure.ImageDroppedInSession.takeIf { imagesDropped },
+                        )
                         clearRequests()
                         publish()
                     }
@@ -553,6 +564,18 @@ internal class AcpSession(
         sessionState.value = current
         onStatus(current.status)
     }
+}
+
+private val ImageDropMarkers = listOf(
+    "unsupported image file",
+    "does not support image input",
+    "doesn't support image input",
+    "не поддерживает изображения",
+)
+
+private fun String.reportsImageDrop(): Boolean {
+    val text = lowercase()
+    return ImageDropMarkers.any(text::contains)
 }
 
 private fun Exception.reportsExecutionFailure(): Boolean {

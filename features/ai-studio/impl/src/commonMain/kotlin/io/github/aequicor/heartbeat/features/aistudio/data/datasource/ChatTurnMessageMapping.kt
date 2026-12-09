@@ -38,6 +38,7 @@ internal fun ChatHistoryEntry.Message.toTurnRecord(): ChatTurnMessageRecord {
                 put("status", status.name)
                 put("retryAllowed", retryAllowed)
                 failure?.let { put("failure", it.name) }
+                notice?.let { put("notice", it) }
             }
         }
     }

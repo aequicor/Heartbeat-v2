@@ -110,6 +110,7 @@ internal fun ChatHistoryEntry.Message.display(): Message = when (this) {
             null -> null
         },
         artifacts = artifacts.map(ChatAttachment::display),
+        notice = notice,
     )
 }
 

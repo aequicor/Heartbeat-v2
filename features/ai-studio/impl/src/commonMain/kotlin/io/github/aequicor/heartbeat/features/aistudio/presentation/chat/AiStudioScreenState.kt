@@ -593,6 +593,7 @@ public data class AiStudioScreenState(
         val retryAllowed: Boolean = true,
         val failure: ReplyFailure? = null,
         val artifacts: List<File> = listOf(),
+        val notice: String? = null,
         @Transient val revisionId: Long? = null,
     ) : Message {
         public val isBackground: Boolean get() = id.startsWith(BackgroundReplyIdPrefix)

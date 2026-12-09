@@ -116,6 +116,16 @@ internal class AcpTimeline(private val dshShellOutput: Boolean = false) {
         lastRemoteId = null
     }
 
+    fun turnReplyText(): String = buildString {
+        for (item in items.drop(turnStart)) {
+            if (item is SessionTimelineItem.AgentMessage && !item.reasoning) {
+                for (content in item.content) {
+                    if (content is SessionContent.Text) append(content.text)
+                }
+            }
+        }
+    }
+
     private fun updateTool(
         toolId: String,
         title: String?,

@@ -23,6 +23,7 @@ import io.github.aequicor.heartbeat.features.aistudio.domain.model.HtmlWidgetThe
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.PromptSnippet
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatEngineTurn
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatHistoryEntry
+import io.github.aequicor.heartbeat.features.aistudio.domain.model.ImageSessionRestoredNotice
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatPrompt
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatTurn
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.MessageEditDraft
@@ -49,6 +50,7 @@ import kotlin.uuid.Uuid
 internal class SendChatMessageUseCaseImpl(
     private val conversations: ChatConversationDataSource,
     private val prepareChatContext: PrepareChatContextUseCase,
+    private val restartEngineSession: RestartEngineSessionUseCase,
     private val files: ChatAttachmentDataSource,
     private val history: ChatHistoryDataSource,
 ) : SendChatMessageUseCase {
@@ -286,11 +288,17 @@ internal class SendChatMessageUseCaseImpl(
                 (preparedReferences ?: context?.referenceAttachments(files, conversation).orEmpty())
             val prompt = text.withHtmlMarkupYaml(context?.htmlMarkup.orEmpty(), user.sentAttachments.map { it.metadata })
             if (started(conversation)) {
+                var activeConversation = conversation
+                var imageFixAttempted = false
+                val turnHasImages = attachments.any {
+                    it.metadata.mimeType?.startsWith("image/", ignoreCase = true) == true
+                }
                 coroutineScope {
                     val checkpointLock = Mutex()
                     var scheduledCheckpoint: Job? = null
                     var lastWrite = TimeSource.Monotonic.markNow()
                     var savedReply: ChatHistoryEntry.Reply? = null
+                    var imageFixRequested = false
 
                     suspend fun checkpoint() = withContext(NonCancellable) {
                         val reply = checkNotNull(turn.reply).takeIf { it.hasContent || savedReply != null }
@@ -303,57 +311,99 @@ internal class SendChatMessageUseCaseImpl(
                         lastWrite = TimeSource.Monotonic.markNow()
                     }
 
-                    val result = runCatching {
-                        conversation.send(prompt, attachments, beforeDispatch = {
-                            checkpointLock.withLock {
-                                val startedTurn = turn.copy(user = turn.user.copy(dispatchStarted = true))
-                                withContext(NonCancellable) { save(startedTurn) }
-                                turn = startedTurn
-                                dispatchStarted = true
-                            }
-                        }) { progress ->
-                            checkpointLock.withLock {
-                                turn = turn.updated(replyId, progress)
-                                if (!turn.running) {
-                                    scheduledCheckpoint?.cancel()
-                                    scheduledCheckpoint = null
-                                    finishTurn(turn, save, update)
-                                    return@withLock
-                                }
-                                val reply = checkNotNull(turn.reply)
-                                val withdrawsSavedContent = savedReply?.let(reply::withdrawsContentFrom) == true
-                                if (!withdrawsSavedContent) update(turn)
-                                val firstContent = reply.hasContent && savedReply?.hasContent != true
-                                val firstAnswerText = reply.text.isNotBlank() && savedReply?.text.isNullOrBlank()
-                                val receivedArtifact = reply.fileCount > (savedReply?.fileCount ?: 0)
-                                val accepted = turn.user.delivery == ChatHistoryEntry.Delivery.Sent && savedUser != turn.user
-                                val changed = savedReply != null && savedReply != reply
-                                val remaining = StreamCheckpointInterval - lastWrite.elapsedNow()
-                                if (accepted || withdrawsSavedContent || firstContent || firstAnswerText || receivedArtifact ||
-                                    (changed && remaining <= Duration.ZERO)
-                                ) {
-                                    scheduledCheckpoint?.cancel()
-                                    scheduledCheckpoint = null
-                                    checkpoint()
-                                } else if (changed && scheduledCheckpoint == null) {
-                                    scheduledCheckpoint = launch {
-                                        delay(remaining)
-                                        checkpointLock.withLock {
-                                            scheduledCheckpoint = null
-                                            if (turn.reply != savedReply) checkpoint()
-                                        }
-                                    }
-                                }
-                                // Keep a running correction pending until the matching draft is durable.
-                                if (withdrawsSavedContent && savedReply === reply) update(turn)
-                            }
+                    val dispatchBoundary: suspend () -> Unit = {
+                        checkpointLock.withLock {
+                            val startedTurn = turn.copy(user = turn.user.copy(dispatchStarted = true))
+                            withContext(NonCancellable) { save(startedTurn) }
+                            turn = startedTurn
+                            dispatchStarted = true
                         }
                     }
-                    withContext(NonCancellable) {
-                        checkpointLock.withLock { scheduledCheckpoint?.cancel() }
+                    val progressHandler: suspend (ChatEngineTurn) -> Unit = { progress ->
+                        checkpointLock.withLock {
+                            if (progress.rejection == ChatEngineTurn.Rejection.ImageDroppedInSession &&
+                                !imageFixAttempted && turnHasImages
+                            ) {
+                                imageFixRequested = true
+                                return@withLock
+                            }
+                            turn = turn.updated(replyId, progress)
+                            if (!turn.running) {
+                                scheduledCheckpoint?.cancel()
+                                scheduledCheckpoint = null
+                                finishTurn(turn, save, update)
+                                return@withLock
+                            }
+                            val reply = checkNotNull(turn.reply)
+                            val withdrawsSavedContent = savedReply?.let(reply::withdrawsContentFrom) == true
+                            if (!withdrawsSavedContent) update(turn)
+                            val firstContent = reply.hasContent && savedReply?.hasContent != true
+                            val firstAnswerText = reply.text.isNotBlank() && savedReply?.text.isNullOrBlank()
+                            val receivedArtifact = reply.fileCount > (savedReply?.fileCount ?: 0)
+                            val accepted = turn.user.delivery == ChatHistoryEntry.Delivery.Sent && savedUser != turn.user
+                            val changed = savedReply != null && savedReply != reply
+                            val remaining = StreamCheckpointInterval - lastWrite.elapsedNow()
+                            if (accepted || withdrawsSavedContent || firstContent || firstAnswerText || receivedArtifact ||
+                                (changed && remaining <= Duration.ZERO)
+                            ) {
+                                scheduledCheckpoint?.cancel()
+                                scheduledCheckpoint = null
+                                checkpoint()
+                            } else if (changed && scheduledCheckpoint == null) {
+                                scheduledCheckpoint = launch {
+                                    delay(remaining)
+                                    checkpointLock.withLock {
+                                        scheduledCheckpoint = null
+                                        if (turn.reply != savedReply) checkpoint()
+                                    }
+                                }
+                            }
+                            // Keep a running correction pending until the matching draft is durable.
+                            if (withdrawsSavedContent && savedReply === reply) update(turn)
+                        }
                     }
-                    result
-                }.getOrThrow()
+
+                    while (true) {
+                        imageFixRequested = false
+                        val result = runCatching {
+                            activeConversation.send(
+                                prompt, attachments,
+                                beforeDispatch = if (dispatchStarted) ({}) else dispatchBoundary,
+                                update = progressHandler,
+                            )
+                        }
+                        withContext(NonCancellable) {
+                            checkpointLock.withLock { scheduledCheckpoint?.cancel() }
+                        }
+                        result.getOrThrow()
+                        if (!imageFixRequested) break
+                        imageFixAttempted = true
+                        currentCoroutineContext().ensureActive()
+                        turn = turn.copy(reply = null)
+                        activeConversation = restartEngineSession(sessionId, activeConversation).getOrThrow()
+                        for (snapshot in user.sentAttachments) {
+                            val meta = snapshot.metadata
+                            val source = AttachmentFile(
+                                meta.fileId, meta.name, AttachmentLocation.Original(snapshot.uri),
+                                meta.description, meta.mimeType, meta.sizeBytes,
+                            )
+                            val mode = if (snapshot is SentMessageAttachment.ResourceLink) {
+                                AttachmentTransferMode.ResourceLink
+                            } else {
+                                AttachmentTransferMode.Resource
+                            }
+                            activeConversation.resolveAttachmentUri(source, mode)
+                        }
+                    }
+                    if (imageFixAttempted) {
+                        val reply = turn.reply?.takeIf { it.hasContent && it.notice == null }
+                        if (reply != null) {
+                            turn = turn.copy(reply = reply.copy(notice = ImageSessionRestoredNotice))
+                            checkpoint()
+                            update(turn)
+                        }
+                    }
+                }
             } else {
                 turn = turn.interrupted("Отправка отменена", retryAllowed = true)
                 finishTurn(turn, save, update)
@@ -481,7 +531,9 @@ private fun ChatTurn.updated(replyId: String, progress: ChatEngineTurn): ChatTur
         ChatEngineTurn.Status.CancelledBeforeDispatch -> return interrupted("Отправка отменена", retryAllowed = true)
         ChatEngineTurn.Status.Rejected -> {
             val error = when (progress.rejection) {
-                ChatEngineTurn.Rejection.ImageUnsupported -> "Выбранная модель или подключение не поддерживает изображения"
+                ChatEngineTurn.Rejection.ImageUnsupported,
+                ChatEngineTurn.Rejection.ImageDroppedInSession,
+                -> "Выбранная модель или подключение не поддерживает изображения"
                 ChatEngineTurn.Rejection.EmbeddedResourceUnsupported -> "Движок не поддерживает встроенные ресурсы"
                 null -> "Движок отклонил сообщение"
             }

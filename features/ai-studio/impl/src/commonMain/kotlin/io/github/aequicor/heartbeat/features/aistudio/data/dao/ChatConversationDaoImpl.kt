@@ -54,6 +54,13 @@ internal class ChatConversationDaoImpl(
             }
         }
 
+    override suspend fun rebindEngineSession(chatId: String, engineId: String, sessionId: String): Boolean =
+        withContext(ioDispatcher) {
+            accessStudioDatabase("Rebind engine session") {
+                ChatQueries(connection.driver).rebindEngineSession(sessionId, chatId, engineId).value == 1L
+            }
+        }
+
     @Throwable(DaoException::class, CancellationException::class)
     override suspend fun find(sessionId: String): ChatConversationRecord? = withContext(ioDispatcher) {
         accessStudioDatabase("Read chat conversation") {

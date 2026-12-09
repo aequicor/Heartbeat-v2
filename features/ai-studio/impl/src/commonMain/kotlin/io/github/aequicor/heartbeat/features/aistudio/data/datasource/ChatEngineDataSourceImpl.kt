@@ -166,6 +166,12 @@ internal class ChatEngineDataSourceImpl(
         return bound
     }
 
+    override suspend fun rebind(chatSessionId: String, session: PreparedChatSession): Boolean {
+        val bound = conversations.rebindEngineSession(chatSessionId, session.engineId, session.sessionId)
+        if (bound) session.trackContextUsage(chatSessionId)
+        return bound
+    }
+
     override suspend fun resume(
         chatSessionId: String, engineId: String, sessionId: String, directory: String?,
     ): ChatEngineConversationDataSource {

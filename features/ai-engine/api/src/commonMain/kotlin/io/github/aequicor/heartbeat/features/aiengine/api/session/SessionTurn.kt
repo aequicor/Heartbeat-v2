@@ -20,5 +20,12 @@ public data class SessionTurn(
         Failed,
     }
 
-    public enum class Failure { RateLimited, ImageUnsupported, EmbeddedResourceUnsupported }
+    public enum class Failure {
+        RateLimited,
+        ImageUnsupported,
+        EmbeddedResourceUnsupported,
+
+        /** The completed reply reports that attached images were replaced with placeholders. */
+        ImageDroppedInSession,
+    }
 }

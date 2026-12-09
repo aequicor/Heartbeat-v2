@@ -23,6 +23,9 @@ internal interface ChatConversationDao {
     suspend fun bindEngineSession(chatId: String, engineId: String, sessionId: String): Boolean
 
     @Throwable(DaoException::class, CancellationException::class)
+    suspend fun rebindEngineSession(chatId: String, engineId: String, sessionId: String): Boolean
+
+    @Throwable(DaoException::class, CancellationException::class)
     suspend fun updateSecurityMode(
         chatId: String, engineId: String, engineSessionId: String?, transform: (ChatSecurityMode?) -> ChatSecurityMode?,
     ): ChatSecurityMode?
