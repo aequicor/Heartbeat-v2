@@ -33,8 +33,11 @@ internal class ComposerDraftProjection(
 
     fun displayLinks(selection: TextRange): List<TextRange> = markdown.displayLinks(selection.relativeTo(window.start))
 
-    fun displayCodeSurfaces(selection: TextRange): List<TextRange> =
+    fun displayCodeSurfaces(selection: TextRange): List<ComposerCodeSurface> =
         markdown.displayCodeSurfaces(selection.relativeTo(window.start))
+
+    fun displayCodeLines(selection: TextRange): List<ComposerCodeLine> =
+        markdown.displayCodeLines(selection.relativeTo(window.start))
 
     fun displayOffset(sourceOffset: Int, selection: TextRange): Int = markdown.displayOffset(
         (sourceOffset - window.start).coerceIn(0, window.length), selection.relativeTo(window.start),
@@ -92,6 +95,8 @@ private fun MarkdownDecoration.inWindow(window: TextRange): MarkdownDecoration? 
         codeSurface = clippedSurface,
         highlights = clippedHighlights,
         link = keepReplacement && link,
+        lineNumber = lineNumber.takeIf { construct.first >= window.start },
+        label = label.takeIf { construct.first >= window.start },
     )
 }
 

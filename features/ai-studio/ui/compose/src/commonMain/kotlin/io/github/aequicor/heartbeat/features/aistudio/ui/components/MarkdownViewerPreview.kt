@@ -26,7 +26,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
@@ -80,8 +79,8 @@ internal fun MarkdownViewerPreview(
     onRestored: () -> Unit,
     onAction: (Action) -> Unit,
 ) {
-    val parsed by produceState<ReplyDocument?>(null, document.text) {
-        value = withContext(Dispatchers.Default) { parseReplyMarkdown(document.text) }
+    val parsed by rememberLoadedState(document.text) {
+        withContext(Dispatchers.Default) { parseReplyMarkdown(document.text) }
     }
     val currentAction by rememberUpdatedState(onAction)
     val targets = remember(parsed) { parsed?.linkedTargets().orEmpty() }
@@ -250,15 +249,15 @@ private fun MarkdownEmbeddedFile(
         }
         return
     }
-    val bitmap by produceState<ImageBitmap?>(null, file) {
-        value = try {
-            file.image?.let { image ->
-                withContext(Dispatchers.Default) { file.imageBytes()?.let { decodeAttachmentPreview(it, image) } }
+    val bitmap by rememberLoadedState(file) {
+        withContext(Dispatchers.Default) {
+            try {
+                file.image?.let { image -> file.imageBytes()?.let { decodeAttachmentPreview(it, image) } }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
             }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            null
         }
     }
     val shape = RoundedCornerShape(5.dp)

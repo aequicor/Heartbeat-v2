@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import io.github.aequicor.heartbeat.designsystem.components.HbAuroraFont
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors
+import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.parseReplyMarkdown
 import kotlin.math.roundToInt
@@ -66,7 +67,7 @@ internal class ComposerFencePreviewTest {
         val closed = state.text.toString()
         val closeBoundary = state.selection.end
         field.performTextInput(" ")
-        assertEquals("BEFORE\nКод\nBODY ", visibleText())
+        assertEquals("BEFORE\n\nBODY\n ", visibleText())
         field.performKeyInput { pressKey(Key.Backspace) }
         assertEquals(closed, state.text.toString())
         assertEquals(closed, visibleText())
@@ -120,18 +121,13 @@ internal class ComposerFencePreviewTest {
     }
 
     @Test
-    fun switchingToPreviewRemovesExactlyTheStructuralLineForCrlf() = verifyPreviewLineGrid(
+    fun switchingToPreviewKeepsTheLineGrid() = verifyPreviewLineGrid(
         "ALPHA BEFORE\r\n${Fence}kotlin\r\nval first = 1\r\nval second = 2\r\n$Fence \r\nOMEGA AFTER",
-        removesClosingLine = true,
     )
 
     @Test
-    fun switchingToPreviewKeepsTheLineGridForCodeOnTheOpeningLine() = verifyPreviewLineGrid(
-        "ALPHA BEFORE\n${Fence}val first = 1\n$Fence \nOMEGA AFTER",
-        removesClosingLine = false,
-    )
-
-    private fun verifyPreviewLineGrid(source: String, removesClosingLine: Boolean) = runDesktopComposeUiTest(960, 600) {
+    fun switchingToPreviewKeepsTheLineGridForCodeOnTheOpeningLine() = runDesktopComposeUiTest(960, 600) {
+        val source = "ALPHA BEFORE\n${Fence}val first = 1\n$Fence \nOMEGA AFTER"
         val caret = source.lastIndexOf(Grave) + 1
         val state = TextFieldState(source, TextRange(caret))
         setContent {
@@ -150,27 +146,45 @@ internal class ComposerFencePreviewTest {
         val field = onNodeWithContentDescription("Сообщение")
         field.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
         val sourceGrid = field.lineGrid()
-        val closingLine = field.textLayout().getLineForOffset(caret - 1)
-        val closingHeight = sourceGrid[closingLine] - sourceGrid[closingLine - 1]
-        val expectedGrid = if (removesClosingLine) {
-            sourceGrid.mapIndexedNotNull { index, y ->
-                when {
-                    index == closingLine -> null
-                    index < closingLine -> y + closingHeight
-                    else -> y
-                }
-            }
-        } else sourceGrid
         field.performKeyInput { pressKey(Key.DirectionRight) }
         assertTrue(Fence !in field.layout())
-        assertEquals(expectedGrid, field.lineGrid())
+        // The preview splits the code onto its own line, so only the paragraph above the block is fixed.
+        assertEquals(sourceGrid.take(2), field.lineGrid().take(2))
+        assertEquals(sourceGrid.last, field.lineGrid().last())
+        field.performKeyInput { pressKey(Key.DirectionLeft) }
+        assertEquals(source, field.layout())
+        assertEquals(sourceGrid, field.lineGrid())
+    }
+
+    private fun verifyPreviewLineGrid(source: String) = runDesktopComposeUiTest(960, 600) {
+        val caret = source.lastIndexOf(Grave) + 1
+        val state = TextFieldState(source, TextRange(caret))
+        setContent {
+            CompositionLocalProvider(LocalDensity provides Density(2f)) {
+                HbTheme(fontFamily = HbAuroraFont()) {
+                    Box(Modifier.fillMaxSize()) {
+                        AuroraMarkdownField(
+                            state, onSend = {}, touch = false, canSend = true, maxTextHeight = 300.dp, focused = true,
+                            referenceDraftId = "probe", referenceProjectId = null, references = null, onAction = {},
+                            modifier = Modifier.width(410.dp).align(Alignment.BottomStart),
+                        )
+                    }
+                }
+            }
+        }
+        val field = onNodeWithContentDescription("Сообщение")
+        field.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+        val sourceGrid = field.lineGrid()
+        field.performKeyInput { pressKey(Key.DirectionRight) }
+        assertTrue(Fence !in field.layout())
+        assertEquals(sourceGrid, field.lineGrid())
         field.performKeyInput { pressKey(Key.DirectionLeft) }
         assertEquals(source, field.layout())
         assertEquals(sourceGrid, field.lineGrid())
     }
 
     @Test
-    fun previewSurfaceEndsOnTheLastCodeLineAtEof() = verifyCodeSurface(blankInside = false, blankAfter = false)
+    fun previewSurfaceEndsOnTheClosingLineAtEof() = verifyCodeSurface(blankInside = false, blankAfter = false)
 
     @Test
     fun previewSurfaceCoversAnExplicitEmptyCodeLineAtEof() = verifyCodeSurface(blankInside = true, blankAfter = false)
@@ -219,15 +233,29 @@ internal class ComposerFencePreviewTest {
         assertEquals("$prefix$Fence\nfdfd\n$inside$Fence$after", source)
         runOnIdle { state.edit { selection = TextRange(0) } }
         val layout = field.textLayout()
-        assertEquals("${prefix}Код\nfdfd$inside$after", layout.layoutInput.text.text.replace(EmSpace, ""))
-        val bodyLine = layout.getLineForOffset(layout.layoutInput.text.text.indexOf("fdfd"))
-        val surfaceStart = layout.getLineTop(bodyLine - 1).roundToInt()
+        // Only the fence markers disappear; both of their lines stay as the band and the bottom inset.
+        val display = layout.layoutInput.text.text.replace(EmSpace, "")
+        val opening = source.indexOf(Fence)
+        val closing = source.lastIndexOf(Fence)
+        assertEquals(
+            StringBuilder(source).deleteRange(closing, closing + Fence.length)
+                .deleteRange(opening, opening + Fence.length).toString(),
+            display,
+        )
+        val bodyLine = layout.getLineForOffset(display.indexOf("fdfd"))
+        val headerLine = bodyLine - 1
+        val surfaceStart = layout.getLineTop(headerLine).roundToInt()
         val lastCodeLine = bodyLine + if (blankInside) 1 else 0
-        val surfaceEnd = layout.getLineBottom(lastCodeLine).roundToInt()
+        // The retained closing line carries the block's bottom inset.
+        val surfaceEnd = layout.getLineBottom(lastCodeLine + 1).roundToInt()
         val pixels = field.captureToImage().toPixelMap()
         val color = HbAuroraColors.WorkHover.toArgb()
-        val filledRows = (0 until pixels.height).filter { pixels[pixels.width / 2, it].toArgb() == color }
-        assertEquals((surfaceStart until surfaceEnd).toList(), filledRows)
+        val rule = with(Density(2f)) { HbAuroraLayout.Stroke.toPx().roundToInt().coerceAtLeast(1) }
+        val band = with(Density(2f)) { HbAuroraLayout.FilePaneHeader.toPx().roundToInt() }
+        val divider = surfaceStart + band
+        val filled = ((surfaceStart until surfaceEnd).toList() - (divider until divider + rule).toSet())
+        assertEquals(filled, (0 until pixels.height).filter { pixels[pixels.width / 2, it].toArgb() == color })
+        assertEquals(HbAuroraColors.WorkDivider.toArgb(), pixels[pixels.width / 2, divider + rule / 2].toArgb())
     }
 
     @Test
@@ -258,7 +286,7 @@ internal class ComposerFencePreviewTest {
         }
         val field = onNodeWithContentDescription("Сообщение")
         field.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
-        val preview = listOf("BEFORE", "Код", "fdfd$trailingSpace", "AFTER").joinToString(lineBreak)
+        val preview = listOf("BEFORE", "", "fdfd", trailingSpace, "AFTER").joinToString(lineBreak)
         assertEquals(preview, field.layout().replace(EmSpace, ""))
         field.performKeyInput { pressKey(Key.Backspace) }
         assertEquals(source, state.text.toString())
@@ -285,10 +313,26 @@ internal class ComposerFencePreviewTest {
         val outside = TextRange(source.length)
         val code = projection.displayText(outside)
         assertTrue(info in code, "Opening text disappeared: ${code.escape()}")
-        assertEquals("BEFORE\nКод\n$info\nAFTER", code.replace(EmSpace, ""))
+        assertEquals("BEFORE\n\n$info\n\nAFTER", code.replace(EmSpace, ""))
         val letter = code.indexOf(info) + 4
         assertEquals(source.indexOf(info) + 4, projection.sourceOffset(letter, outside))
         assertEquals(source, projection.displayText(TextRange(source.indexOf(Fence))).replace(EmSpace, ""))
+    }
+
+    @Test
+    fun previewNumbersEveryCodeLineOutsideTheEditableText() {
+        val source = "BEFORE\n$Fence\nfirst\n\nlast\n$Fence\nAFTER"
+        val decorate = ComposerMarkdownDecorations { document, text -> document.markdownDecorations(text) }
+        val projection = ComposerDraftProjection(
+            source, TextRange(0, source.length), decorate.forSource(source), null,
+        ) { null }
+        val outside = TextRange(0)
+        val text = projection.displayText(outside)
+        assertEquals("BEFORE\n\nfirst\n\nlast\n\nAFTER", text.replace(EmSpace, ""))
+        val lines = projection.displayCodeLines(outside)
+        assertEquals(listOf(1, 2, 3), lines.map { it.number })
+        assertEquals(listOf('f', '\n', 'l'), lines.map { text[it.offset] })
+        assertEquals(emptyList(), projection.displayCodeLines(TextRange(source.indexOf("last") + 2)))
     }
 
     @Test
@@ -342,15 +386,15 @@ internal class ComposerFencePreviewTest {
         }
 
         val closed = mapOf(
-            "BEFORE\n${Fence}kotlin\nBODY\n$Fence\nAFTER" to "BEFORE\nkotlin\nBODY\nAFTER",
-            "BEFORE\n$Fence\n$Fence\nAFTER" to "BEFORE\nКод\nAFTER",
+            "BEFORE\n${Fence}kotlin\nBODY\n$Fence\nAFTER" to "BEFORE\n\nBODY\n\nAFTER",
+            "BEFORE\n$Fence\n$Fence\nAFTER" to "BEFORE\n\n\nAFTER",
             "BEFORE\r\n$Fence\r\nBODY\r\n$Fence\r\nAFTER" to
-                "BEFORE\r\nКод\r\nBODY\r\nAFTER",
-            "BEFORE\n$Fence\nBODY\n$Fence" to "BEFORE\nКод\nBODY",
-            "BEFORE\n$Fence\nBODY\n$Fence\n" to "BEFORE\nКод\nBODY\n",
-            "BEFORE\n$Fence\nBODY\n$Fence " to "BEFORE\nКод\nBODY ",
-            "BEFORE\n$Fence\nBODY\n\n$Fence" to "BEFORE\nКод\nBODY\n",
-            "BEFORE\n$Fence\nBODY\n\n$Fence\nAFTER" to "BEFORE\nКод\nBODY\n\nAFTER",
+                "BEFORE\r\n\r\nBODY\r\n\r\nAFTER",
+            "BEFORE\n$Fence\nBODY\n$Fence" to "BEFORE\n\nBODY\n",
+            "BEFORE\n$Fence\nBODY\n$Fence\n" to "BEFORE\n\nBODY\n\n",
+            "BEFORE\n$Fence\nBODY\n$Fence " to "BEFORE\n\nBODY\n ",
+            "BEFORE\n$Fence\nBODY\n\n$Fence" to "BEFORE\n\nBODY\n\n",
+            "BEFORE\n$Fence\nBODY\n\n$Fence\nAFTER" to "BEFORE\n\nBODY\n\n\nAFTER",
         )
         for ((source, visible) in closed) {
             val projection = ComposerDraftProjection(

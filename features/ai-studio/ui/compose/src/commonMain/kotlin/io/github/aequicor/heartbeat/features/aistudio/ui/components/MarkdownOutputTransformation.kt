@@ -6,6 +6,7 @@ import androidx.compose.foundation.text.input.OutputTransformation
 import androidx.compose.foundation.text.input.TextFieldBuffer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.ParagraphStyle
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
@@ -37,15 +38,24 @@ internal data class MarkdownDecoration(
     val highlights: List<AnnotatedString.Range<SpanStyle>> = emptyList(),
     val rawOnly: Boolean = false,
     val inline: Boolean = false,
+    val lineNumber: Int? = null,
+    val paragraph: ParagraphStyle? = null,
+    val label: String? = null,
 )
+
+/** A previewed code line: its position in the displayed text and the number shown in the gutter. */
+internal class ComposerCodeLine(val offset: Int, val number: Int)
+
+/** A previewed fence: its displayed range and the label painted in the header band. */
+internal class ComposerCodeSurface(val range: TextRange, val label: String?)
 
 internal fun ReplyDocument.markdownDecorations(
     source: String,
     headingStyle: (Int) -> SpanStyle = { SpanStyle(fontWeight = FontWeight.SemiBold) },
     codeStyle: TextStyle = TextStyle(fontFamily = FontFamily.Monospace),
-    codeHeaderStyle: TextStyle = TextStyle(),
     chipStyle: SpanStyle = SpanStyle(fontWeight = FontWeight.Medium, color = AuroraColors.DesktopPrimaryAction),
     ink: AuroraRichInk = MessageRichInk,
+    codeGeometry: ComposerCodeGeometry? = null,
 ): List<MarkdownDecoration> {
     val grouped = linkedMapOf<IntRange, MutableList<ReplyInline>>()
     val snippets = if ("](" in source) {
@@ -79,7 +89,7 @@ internal fun ReplyDocument.markdownDecorations(
     }
     val blockDecorations = mutableListOf<MarkdownDecoration>()
     collectBlockDecorations(blocks, source, headingStyle, blockDecorations) { block ->
-        codeDecorations(block, source, codeStyle, codeHeaderStyle, blockDecorations)
+        codeDecorations(block, source, codeStyle, codeGeometry, blockDecorations)
     }
     return (inlineDecorations + blockDecorations).sortedBy { it.construct.first }
 }
@@ -204,7 +214,7 @@ private fun codeDecorations(
     block: ReplyBlock.Code,
     source: String,
     codeStyle: TextStyle,
-    headerStyle: TextStyle,
+    geometry: ComposerCodeGeometry?,
     out: MutableList<MarkdownDecoration>,
 ) {
     val opening = block.openingFence ?: return
@@ -213,7 +223,6 @@ private fun codeDecorations(
     // unstyled until a closing fence identifies which lines really belong to the code.
     val closing = block.closingFence ?: return
     val codeSpanStyle = codeStyle.toSpanStyle()
-    val headerSpanStyle = headerStyle.toSpanStyle()
     val openEnd = content.first
     val closeEnd = closing.last + 1
     val labelStart = source.fenceLabelStart(opening)
@@ -228,39 +237,73 @@ private fun codeDecorations(
     }
     val codeRange = content.first until bodyEnd
     val bodyOnOpeningLine = block.openingLineCodeRange(source)
-    // The break immediately before the closing fence belongs to its Markdown syntax.
-    // Any earlier blank lines belong to the author. The break after the fence belongs to the next paragraph.
     val closingRowStart = if (content.isEmpty()) opening.last + 1 else bodyEnd
+    // The header band and the code pitch are paragraph heights of the same lines in the raw and the
+    // previewed draft, so crossing the reveal boundary never moves a baseline.
+    val header = geometry?.header
+    val line = geometry?.line
+    val label = if (bodyOnOpeningLine != null) CodeBlockLabel else block.language ?: CodeBlockLabel
     out += MarkdownDecoration(
-        // Preserve the entire info string and its source offsets when the markers are hidden.
+        // The label is painted in the band, never typed, so the info string keeps its source offsets.
         construct = opening.first until (labelStart ?: opening.last + 1),
-        text = when {
-            bodyOnOpeningLine != null -> ComposerCodeInset + "Код\n"
-            labelStart == null -> ComposerCodeInset + "Код"
-            else -> ComposerCodeInset
-        },
-        style = headerSpanStyle,
+        text = if (bodyOnOpeningLine != null) "\n" else "",
+        paragraph = header,
         styleRange = if (bodyOnOpeningLine == null) opening.first until openEnd else null,
         reveal = reveal,
-        codeSurface = opening.first until closingRowStart,
+        codeSurface = opening.first until closeMarkerEnd,
+        label = label,
     )
+    if (header != null) {
+        out += MarkdownDecoration(
+            construct = opening.first until opening.first,
+            text = "",
+            paragraph = header,
+            styleRange = opening.first until openEnd,
+            reveal = reveal,
+            rawOnly = true,
+        )
+    }
+    if (labelStart != null && bodyOnOpeningLine == null) {
+        val openBreak = if (source.getOrNull(openEnd - 2) == '\r') openEnd - 2 else openEnd - 1
+        out += MarkdownDecoration(
+            // The painted label replaces the info string, the same text the message's toolbar shows.
+            construct = labelStart until openBreak,
+            text = "",
+            reveal = reveal,
+        )
+    }
     if (bodyOnOpeningLine != null) {
         out += MarkdownDecoration(
             construct = bodyOnOpeningLine.first until bodyOnOpeningLine.first,
-            text = ComposerCodeInset,
+            text = "",
             style = codeSpanStyle,
             styleRange = bodyOnOpeningLine,
             reveal = reveal,
+            lineNumber = 1,
+            paragraph = line,
         )
     } else {
-        out += block.codeLineDecorations(source, codeRange, codeSpanStyle, reveal)
-        out += block.codeLineDecorations(source, codeRange, codeSpanStyle, reveal, rawOnly = true)
+        out += block.codeLineDecorations(source, codeRange, codeSpanStyle, reveal, line = line)
+        out += block.codeLineDecorations(source, codeRange, codeSpanStyle, reveal, rawOnly = true, line = line)
     }
     out += MarkdownDecoration(
-        construct = closingRowStart until closeMarkerEnd,
+        // Only the markers disappear; the closing line stays as the block's bottom inset.
+        construct = closing.first until closeMarkerEnd,
         text = "",
+        paragraph = line,
+        styleRange = closingRowStart until closeEnd,
         reveal = reveal,
     )
+    if (line != null) {
+        out += MarkdownDecoration(
+            construct = closing.first until closing.first,
+            text = "",
+            paragraph = line,
+            styleRange = closingRowStart until closeEnd,
+            reveal = reveal,
+            rawOnly = true,
+        )
+    }
 }
 
 private fun ReplyBlock.Code.codeLineDecorations(
@@ -269,9 +312,9 @@ private fun ReplyBlock.Code.codeLineDecorations(
     style: SpanStyle,
     reveal: IntRange,
     rawOnly: Boolean = false,
+    line: ParagraphStyle? = null,
 ): List<MarkdownDecoration> = buildList {
     // The editable source retains its metrics when the final backtick makes the syntax valid.
-    val inset = if (rawOnly) "" else ComposerCodeInset
     var start = range.first
     var lineIndex = 0
     while (start <= range.last) {
@@ -279,27 +322,41 @@ private fun ReplyBlock.Code.codeLineDecorations(
         val end = minOf(next, range.last + 1)
         val textEnd = if (end > start && source[end - 1] == '\r') end - 1 else end
         if (start < textEnd) {
-            val line = lines.getOrNull(lineIndex)
-            val syntaxStart = textEnd - (line?.text?.length ?: 0)
-            val highlights = if (line != null && syntaxStart >= start && source.startsWith(line.text, syntaxStart)) {
-                val offset = inset.length + syntaxStart - start
-                line.highlights.map {
+            val lineSource = lines.getOrNull(lineIndex)
+            val syntaxStart = textEnd - (lineSource?.text?.length ?: 0)
+            val highlights = if (lineSource != null && syntaxStart >= start &&
+                source.startsWith(lineSource.text, syntaxStart)
+            ) {
+                val offset = syntaxStart - start
+                lineSource.highlights.map {
                     val highlight = it.kind.codeHighlightStyle
                     val span = if (rawOnly) SpanStyle(color = highlight.color) else highlight
                     AnnotatedString.Range(span, offset + it.start, offset + it.end)
                 }
             } else emptyList()
-            if (!rawOnly || highlights.isNotEmpty()) {
+            if (!rawOnly || highlights.isNotEmpty() || line != null) {
                 add(MarkdownDecoration(
                     construct = start until start,
-                    text = inset,
+                    text = "",
                     style = style.takeUnless { rawOnly },
                     styleRange = start until textEnd,
                     reveal = reveal,
                     highlights = highlights,
                     rawOnly = rawOnly,
+                    lineNumber = if (rawOnly) null else lineIndex + 1,
+                    paragraph = line,
                 ))
             }
+        } else if (!rawOnly || line != null) {
+            add(MarkdownDecoration(
+                construct = start until start,
+                text = "",
+                styleRange = start until (start + 1).coerceAtMost(source.length),
+                reveal = reveal,
+                lineNumber = if (rawOnly) null else lineIndex + 1,
+                rawOnly = rawOnly,
+                paragraph = line,
+            ))
         }
         lineIndex++
         start = next + 1
@@ -374,7 +431,10 @@ internal class MarkdownOutputTransformation(
             val range = decoration.styleRange
             val start = displayOffset(range?.first ?: decoration.construct.first)
             val end = if (range == null) start + decoration.text.length else displayOffset(range.last + 1)
-            if (start < end) decoration.style?.let { addStyle(it, start, end) }
+            if (start < end) {
+                decoration.style?.let { addStyle(it, start, end) }
+                decoration.paragraph?.let { addStyle(it, start, end) }
+            }
             for (highlight in decoration.highlights) {
                 addStyle(highlight.item, start + highlight.start, start + highlight.end)
             }
@@ -397,13 +457,22 @@ internal class MarkdownOutputTransformation(
         }
     }
 
-    fun displayCodeSurfaces(selection: TextRange): List<TextRange> {
+    fun displayCodeSurfaces(selection: TextRange): List<ComposerCodeSurface> {
         prepare(selection)
         return visible.mapNotNull { decoration ->
             val surface = decoration.codeSurface ?: return@mapNotNull null
             val start = displayOffset(surface.first)
             val end = displayOffset(surface.last + 1)
             TextRange(start, end).takeUnless(TextRange::collapsed)
+                ?.let { ComposerCodeSurface(it, decoration.label) }
+        }
+    }
+
+    fun displayCodeLines(selection: TextRange): List<ComposerCodeLine> {
+        prepare(selection)
+        return visible.mapNotNull { decoration ->
+            val number = decoration.lineNumber ?: return@mapNotNull null
+            ComposerCodeLine(displayOffset(decoration.construct.first), number)
         }
     }
 
@@ -512,4 +581,6 @@ private fun MarkdownDecoration.overlaps(other: MarkdownDecoration): Boolean =
     construct.first <= other.construct.last && other.construct.first <= construct.last
 
 private const val LinkChipLead = "\u2003\u2003"
-private const val ComposerCodeInset = "\u2003"
+internal const val ComposerCodeInsetChar = '\u2003'
+internal const val CodeBlockLabel = "Код"
+private const val ComposerCodeInset = "$ComposerCodeInsetChar"

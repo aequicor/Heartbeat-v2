@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -37,6 +38,7 @@ import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as AuroraL
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -51,6 +53,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.focus.FocusRequester
@@ -74,7 +77,9 @@ import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -494,14 +499,26 @@ internal fun AuroraCodeViewport(
     decoratedViewportWidth: Dp? = null, separatorBeforeLine: Int? = null,
 ) {
     // Keep a growing or long source individually addressable by its logical line index.
-    val compact = if (streaming || decoratedViewportWidth != null) null else code.compact
+    // A wrapped row needs one item per logical line, or a folded line drifts from its number.
+    val compact = if (streaming || decoratedViewportWidth != null || wrap) null else code.compact
     val rows = compact ?: code.lines
     val textStyle = HbTypography.Code.copy(color = Colors.MessageInk)
+    val numberStyle = textStyle.copy(color = Colors.MessageMuted, textAlign = TextAlign.End)
     val measurer = rememberTextMeasurer()
     val characterWidth = remember(textStyle, measurer) { measurer.measure("0", textStyle).size.width }
+    val lineCount = code.lines.size
+    val numberColumn = with(LocalDensity.current) {
+        (lineCount.toString().length * characterWidth).toDp() + AuroraLayout.SmallGap
+    }
     val naturalWidth = with(LocalDensity.current) {
         (code.longestLine.toLong() * characterWidth).coerceAtMost(60_000L).toInt().toDp()
+    } + numberColumn
+    val gutterDivider = Modifier.drawBehind {
+        val stroke = AuroraLayout.Stroke.toPx().roundToInt().coerceAtLeast(1).toFloat()
+        val edge = (numberColumn.toPx() - AuroraLayout.SmallGap.toPx() / 2f - stroke / 2f).roundToInt().toFloat()
+        drawRect(Colors.WorkDivider, Offset(edge, 0f), Size(stroke, size.height))
     }
+    val foldReserve = with(LocalDensity.current) { characterWidth.toDp() * 1.5f }
     Column(Modifier.fillMaxWidth()) {
         Box(if (modal) Modifier.weight(1f, fill = false) else Modifier) {
             val canScroll = vertical.canScrollForward || vertical.canScrollBackward
@@ -532,7 +549,27 @@ internal fun AuroraCodeViewport(
                             .widthIn(min = maxOf(decoratedViewportWidth - gutter, naturalWidth))
                             .height(AuroraLayout.Stroke).background(Colors.WorkDivider))
                     }
-                    AuroraReplyText(rows[index], row, style = textStyle, softWrap = wrap, revealKey = "code/$index")
+                    val firstLine = if (compact == null) index else index * CodeRowsPerItem
+                    val groupSize = if (compact == null) 1 else minOf(CodeRowsPerItem, lineCount - firstLine)
+                    val rowText = rows[index]
+                    val foldLayout = remember(rowText) { mutableStateOf<TextLayoutResult?>(null) }
+                    Row(row.then(gutterDivider)) {
+                        DisableSelection {
+                            BasicText(
+                                codeLineNumbers(firstLine, groupSize),
+                                Modifier.width(numberColumn).padding(end = AuroraLayout.SmallGap),
+                                style = numberStyle,
+                            )
+                        }
+                        val codeModifier = if (wrap) {
+                            Modifier.padding(end = foldReserve)
+                                .codeFoldMarkers(rowText, foldLayout, characterWidth.toFloat(), Colors.MessageMuted)
+                        } else Modifier
+                        AuroraReplyText(
+                            rowText, codeModifier, style = textStyle, softWrap = wrap, revealKey = "code/$index",
+                            onTextLayout = { if (wrap) foldLayout.value = it },
+                        )
+                    }
                 }
             }
             Box(Modifier.matchParentSize(), contentAlignment = Alignment.CenterEnd) {
@@ -543,6 +580,31 @@ internal fun AuroraCodeViewport(
             }
         }
         if (!wrap) AuroraLocalHorizontalScrollbar(horizontal, touch)
+    }
+}
+
+private fun codeLineNumbers(firstLine: Int, count: Int): String = buildString {
+    for (offset in 0 until count) {
+        if (offset > 0) append('\n')
+        append(firstLine + offset + 1)
+    }
+}
+
+private fun Modifier.codeFoldMarkers(
+    source: AnnotatedString,
+    layout: State<TextLayoutResult?>,
+    unit: Float,
+    color: Color,
+): Modifier = drawBehind {
+    val result = layout.value?.takeIf { it.layoutInput.text.text == source.text } ?: return@drawBehind
+    for (line in 0 until result.lineCount - 1) {
+        drawCodeFoldMarker(
+            result.getBoundingBox(result.getLineEnd(line) - 1).right,
+            result.getLineTop(line),
+            result.getLineBottom(line),
+            unit,
+            color,
+        )
     }
 }
 

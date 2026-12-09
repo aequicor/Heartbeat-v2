@@ -66,4 +66,4 @@ internal val ReplyCodeKind.codeHighlightStyle: SpanStyle
 
 private const val ShortCodeLineLimit = 32
 private const val ShortCodeCharacterLimit = 16_384
-private const val CodeRowsPerItem = 6
+internal const val CodeRowsPerItem = 6

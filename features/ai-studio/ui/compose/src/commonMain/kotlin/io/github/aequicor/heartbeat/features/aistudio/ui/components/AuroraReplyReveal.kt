@@ -298,7 +298,7 @@ private class ReplyReveal(private val answerWords: Boolean) {
                 final = finalized,
             )
             previous == null && !context.animateInitial && !composed -> RevealRevision(text, listOf(), final = finalized)
-            !context.work && previous != null && !text.startsWith(previous.text) ->
+            previous != null && !text.startsWith(previous.text) && (!context.work || !key.cascade) ->
                 RevealRevision(text, listOf(), final = finalized)
             else -> {
                 val start = previous?.text?.commonPrefixWith(text)?.length ?: 0

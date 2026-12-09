@@ -51,19 +51,25 @@ import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.ParagraphStyle
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as AuroraColors
+import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as AuroraLayout
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioAction
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.PromptReferences
@@ -138,15 +144,28 @@ internal fun AuroraMarkdownField(
     val codeHeaderStyle = auroraTimestampStyle()
     val chipStyle = promptLinkSpanStyle()
     val ink = LocalAuroraRichInk.current
+    val codeMeasurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val codeGeometry = remember(codeStyle, codeHeaderStyle, codeMeasurer, density) {
+        ComposerCodeGeometry(
+            header = ParagraphStyle(
+                lineHeight = with(density) { (AuroraLayout.FilePaneHeader + AuroraLayout.Space).toSp() },
+            ),
+            line = ParagraphStyle(lineHeight = codeStyle.lineHeight),
+            band = AuroraLayout.FilePaneHeader,
+            labelStyle = codeHeaderStyle,
+            measurer = codeMeasurer,
+        )
+    }
     val headingStyle = remember(style.fontSize, touch) {
         { level: Int ->
             val (size, _) = auroraHeadingSize(level, style.fontSize.value, touch)
             SpanStyle(fontSize = size.sp, fontWeight = FontWeight.SemiBold)
         }
     }
-    val markdown = remember(state, headingStyle, codeStyle, codeHeaderStyle, chipStyle, ink) {
+    val markdown = remember(state, headingStyle, codeStyle, chipStyle, ink, codeGeometry) {
         ComposerMarkdownDecorations { document, source ->
-            document.markdownDecorations(source, headingStyle, codeStyle, codeHeaderStyle, chipStyle, ink)
+            document.markdownDecorations(source, headingStyle, codeStyle, chipStyle, ink, codeGeometry)
         }
     }
     var pressedSelection by remember(state) { mutableStateOf<TextRange?>(null) }
@@ -179,6 +198,15 @@ internal fun AuroraMarkdownField(
     }
     val displayLinks = visiblePreview.displayLinks(value.selection)
     val displayCode = visiblePreview.displayCodeSurfaces(value.selection)
+    val codeLines = visiblePreview.displayCodeLines(value.selection)
+    val digitWidth = remember(codeStyle, codeMeasurer, density) {
+        with(density) { codeMeasurer.measure("0", codeStyle).size.width.toDp() }
+    }
+    val numberStyle = remember(codeStyle) { codeStyle.copy(color = AuroraColors.MessageMuted) }
+    val gutter = if (codeLines.isEmpty()) 0.dp else {
+        digitWidth * codeLines.maxOf { it.number }.toString().length + AuroraLayout.SmallGap
+    }
+    val codeInset = if (displayCode.isEmpty()) 0.dp else AuroraLayout.ContentInset
     val linkIcon = painterResource(Res.drawable.prompt_reference_link)
     val caret = if (query == null) {
         null
@@ -261,7 +289,12 @@ internal fun AuroraMarkdownField(
                     )
                 }
                 val codeDecoration = if (displayCode.isEmpty()) Modifier else {
-                    Modifier.composerCodeSurfaces(layoutMatchesPreview, displayCode) { scrollState.value.toFloat() }
+                    Modifier.composerCodeSurfaces(
+                        layoutMatchesPreview, displayCode, gutter, codeInset, codeGeometry,
+                    ) { scrollState.value.toFloat() }.composerCodeGutter(
+                        layoutMatchesPreview, displayCode, codeLines, codeMeasurer, numberStyle, gutter,
+                        { scrollState.value.toFloat() }, AuroraColors.WorkDivider, AuroraColors.MessageMuted,
+                    )
                 }
                 Box(
                     Modifier.fillMaxWidth().then(if (displayLinks.isEmpty()) codeDecoration else {
@@ -305,6 +338,7 @@ internal fun AuroraMarkdownField(
             }
         }
         .heightIn(max = maxTextHeight)
+        .padding(start = gutter + codeInset, end = codeInset)
         .padding(vertical = composerFieldVerticalPadding(touch))
         .semantics { contentDescription = "Сообщение" }
         .onFocusChanged { if (!it.isFocused) enterPress.clear() }
