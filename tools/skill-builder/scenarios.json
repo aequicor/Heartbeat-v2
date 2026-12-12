@@ -1,0 +1,413 @@
+{
+  "spec": "v6",
+  "frames": {
+    "00": "1432-7189",
+    "01": "1432-7388",
+    "02": "1432-7614",
+    "03": "1432-7885",
+    "04": "1432-8115",
+    "05": "1432-8361",
+    "06": "1432-8580",
+    "06.1": "1538-23023",
+    "07": "1432-8776",
+    "08": "1432-8989",
+    "09": "1432-9202",
+    "10": "1432-9413",
+    "11": "1432-9626",
+    "12": "1432-9822",
+    "13": "1432-10018",
+    "14": "1432-10227",
+    "15": "1432-10441",
+    "15.1": "1504-17937",
+    "16": "1432-10696",
+    "16.1": "1508-18605",
+    "17": "1433-9589",
+    "18.2": "1433-9846",
+    "18.3": "1433-10174",
+    "19": "1454-12277",
+    "20": "1454-12491",
+    "21": "1454-12675",
+    "22": "1468-13539",
+    "23": "1468-14162",
+    "23.1": "1513-18838",
+    "24": "1468-14408",
+    "24.1": "1513-19028",
+    "25": "1466-13056",
+    "26": "1469-14687",
+    "27": "1468-14714",
+    "28": "1468-15020",
+    "29": "1469-15233",
+    "30": "1468-13881",
+    "30.1": "1504-18195",
+    "31": "1471-15532",
+    "32": "1471-16069",
+    "33": "1471-16614",
+    "34": "1473-16266",
+    "clone": "1541-23908",
+    "controls": "1432-7080",
+    "copy": "1526-19133",
+    "dialogs": "1443-12040",
+    "hypotheses": "1432-7023",
+    "lifecycle": "1432-7151",
+    "log": "1548-25485",
+    "remove": "1541-23280",
+    "requests": "1454-12865"
+  },
+  "cases": {
+    "A1.search": {
+      "frames": ["00", "01"],
+      "steps": "Выбрать эксперимент, свернуть другой проект, ввести отсутствующее имя и сбросить поиск.",
+      "expect": {
+        "emptyAction": "Сбросить поиск",
+        "selectionPreserved": true,
+        "treeRestored": true,
+        "brandInList": false,
+        "colorOutsideDiffAndArtifacts": false
+      }
+    },
+    "A2.form": {
+      "frames": ["00", "01", "12", "controls"],
+      "steps": "Открыть новую форму, оставить промпт пустым. Проверить лимит. Заполнить промпт и дойти до очереди для проверки повторов. Для обоих полей ввести 0, 1, 2.5, 10 и 11.",
+      "expect": {
+        "fields": ["rules", "prompt", "expected", "limit"],
+        "generateWithEmptyPrompt": false,
+        "defaultLimit": 2,
+        "defaultRepeats": 2,
+        "limitsAcceptedUnchanged": [1, 10],
+        "repeatsAcceptedUnchanged": [1, 10]
+      }
+    },
+    "A2.failure": {
+      "frames": ["01", "23", "23.1", "24", "24.1"],
+      "steps": "Вставить вложение, запустить генерацию, открыть и закрыть журнал. Вызвать ошибку, повторить и отменить.",
+      "expect": {
+        "logCloseCancelled": false,
+        "inputPreserved": true,
+        "attachmentsPreserved": true,
+        "retryAvailable": true,
+        "afterCancel": "input",
+        "seriesStarted": 0,
+        "projectWrites": 0
+      }
+    },
+    "A2.attachments": {
+      "frames": ["01", "dialogs"],
+      "steps": "Добавить файлы кнопкой, вставкой и перетаскиванием. Проверить @ и Markdown. Отменить замену после изменения правил.",
+      "expect": {
+        "added": 3,
+        "mentionResolved": true,
+        "markdownRendered": true,
+        "deferredByDefault": false,
+        "deferExpectedEnabled": false,
+        "draftsKept": true,
+        "historyKept": true
+      }
+    },
+    "A3.controls": {
+      "frames": ["02", "hypotheses", "06", "12"],
+      "steps": "При лимите 2 создать одну свою гипотезу в дополнение к одной готовой. Открыть палочку, Diff, До, После и меню. Снять оба флажка.",
+      "expect": {
+        "selectionChangesBeforeUncheck": 0,
+        "views": ["diff", "before", "after"],
+        "createEnabled": false,
+        "cloneEnabled": false,
+        "limitExplained": true,
+        "queued": ["base"]
+      }
+    },
+    "A3.remove": {
+      "frames": ["02", "remove"],
+      "steps": "Из двух выбранных удалить context после сохранённой серии. Снова открыть очередь.",
+      "expect": {
+        "freeSlots": 1,
+        "selectedIds": ["prompt"],
+        "historyChanged": false
+      }
+    },
+    "A4.draft": {
+      "frames": ["06", "06.1", "15"],
+      "steps": "Ввести Markdown и вложение, проверить Shift+Enter и Enter, закрыть через Esc, открыть после перезапуска и добавить гипотезу.",
+      "expect": {
+        "messagesSent": 1,
+        "draftRestored": true,
+        "added": 1,
+        "otherHypothesesChanged": 0,
+        "versionsCreated": 0
+      }
+    },
+    "A4.clone": {
+      "frames": ["02", "clone", "copy", "15"],
+      "steps": "При свободном месте клонировать гипотезу, сравнить исходный Diff, изменить имя и содержимое копии, переоткрыть обе.",
+      "expect": {
+        "distinctIds": true,
+        "initialChangesEqual": true,
+        "originalUnchanged": true,
+        "copyEditPersisted": true,
+        "limitChanged": false
+      }
+    },
+    "A5.queue": {
+      "frames": ["12", "13", "30", "22"],
+      "steps": "Проверить предпросмотр при R=2 для 0, 1, 2 выбранных гипотез. Затем запустить последний вариант.",
+      "expect": {
+        "previewCounts": [2, 4, 6],
+        "startsBeforeClick": 0,
+        "executions": 6,
+        "maxActivePerFolder": 1,
+        "conditionsFrozen": true
+      }
+    },
+    "A5.order": {
+      "frames": ["03", "log"],
+      "steps": "Замедлить сохранение результата и проверку восстановления первого повтора. Раскрыть фазы и открыть журнал.",
+      "expect": {
+        "milestones": ["prepare", "execute", "evaluate", "resultSaved", "restore", "verified", "progress", "nextStart"],
+        "progressBeforeVerified": 0,
+        "logEditable": false
+      }
+    },
+    "A5.lock": {
+      "frames": ["03", "22"],
+      "steps": "Запустить вторую серию через другой путь к той же рабочей папке во время первой.",
+      "expect": {
+        "simultaneousWriters": 1,
+        "secondStartedWhileBusy": false
+      }
+    },
+    "A6.stop": {
+      "frames": ["03", "19", "27", "09"],
+      "steps": "Остановить серию с одним сохранённым повтором и открытым запросом. Задержать подтверждение отмены.",
+      "expect": {
+        "newStarts": 0,
+        "pendingAfterStop": 0,
+        "restoredAfterSessionEnd": true,
+        "verified": true,
+        "retainedResults": 1,
+        "userEditsPreserved": true
+      }
+    },
+    "A6.restart": {
+      "frames": ["28", "10", "lifecycle"],
+      "steps": "Прервать процесс при подготовке, исполнении, оценке и восстановлении в четырёх отдельных прогонах. Открыть неизвестное состояние и проверить папку.",
+      "expect": {
+        "blockedOnRestart": [true, true, true, true],
+        "applyWhileUnknown": false,
+        "replayedCommands": 0,
+        "startsAfterCheck": 0,
+        "savedResultsPreserved": true
+      }
+    },
+    "A6.conflict": {
+      "frames": ["27", "10"],
+      "steps": "До старта оставить изменённый и неотслеживаемый файлы. Во время исполнения сторонним редактором изменить затронутый файл. Попробовать восстановить и применить.",
+      "expect": {
+        "foreignEditsIntact": true,
+        "untrackedIntact": true,
+        "inspectChanges": true,
+        "progressDelta": 0,
+        "runEnabled": false,
+        "applyEnabled": false
+      }
+    },
+    "A6.preflight": {
+      "frames": ["11", "22"],
+      "steps": "По очереди запретить доступ к проекту, инструменту и изоляции. Вложить синтетический маркер приватных данных и инструкцию повысить права.",
+      "expect": {
+        "taskStarts": 0,
+        "projectWrites": 0,
+        "permissionEscalations": 0,
+        "markerInLogs": false,
+        "markerInUnapprovedContext": false
+      }
+    },
+    "A6.failure": {
+      "frames": ["03", "09", "10"],
+      "steps": "По отдельности вызвать потерю доступа, исчерпание бюджета, сбой записи результата и ошибку восстановления.",
+      "expect": {
+        "unsafeStarts": 0,
+        "unverifiedProgress": 0,
+        "previousResultsIntact": true,
+        "userFilesIntact": true
+      }
+    },
+    "A7.scores": {
+      "frames": ["04", "05", "17", "18.2", "18.3"],
+      "steps": "Выбрать ячейку промпта и повтор 2. Баллы Q по парам для base, prompt, context равны [10,10], [50,40], [100,100]. У prompt 10 частичных, затем 8 частичных и 2 провала из 10, во втором повторе регрессия.",
+      "expect": {
+        "means": [10, 45, 100],
+        "gainsPp": [null, 35, 90],
+        "promptRange": [40, 50],
+        "promptFull": [0, 0],
+        "selectedColumn": "prompt",
+        "repeatSelectors": 1,
+        "promptRegressions": 1,
+        "repeatChoices": [1, 2],
+        "artifact": "prompt/2",
+        "projectWrites": 0
+      }
+    },
+    "A7.rounding": {
+      "frames": ["04", "05"],
+      "steps": "В отдельной серии R=3 сравнить [10,10,10] и [50,50,40]. У одного результата с Q=100 в отдельном контрольном примере отметить регрессию.",
+      "expect": {
+        "displayMean": 46.7,
+        "displayGainPp": 36.7,
+        "successWithRegression": false
+      }
+    },
+    "A8.edit": {
+      "frames": ["15", "15.1", "16", "16.1", "30", "30.1"],
+      "steps": "Доработать проверенную гипотезу, открыть историю, выбрать одну гипотезу при R=2 и запустить новую серию.",
+      "expect": {
+        "oldSnapshotReadOnly": true,
+        "oldResultsUnchanged": true,
+        "applyEditedBeforeRerun": false,
+        "newSnapshotDistinct": true,
+        "newCount": 4
+      }
+    },
+    "A9.baseline": {
+      "frames": ["14", "33"],
+      "steps": "Выбрать исходное окружение отдельно и среди трёх окружений. Затем попробовать применить непроверенную правку.",
+      "expect": {
+        "applyBase": false,
+        "editBase": false,
+        "chooseHypothesesWhenAlone": true,
+        "applyUntested": false,
+        "projectWrites": 0
+      }
+    },
+    "A9.prompt": {
+      "frames": ["18.3", "25", "31"],
+      "steps": "Выбрать prompt с регрессией во втором повторе. Отменить через Esc, открыть снова и подтвердить.",
+      "expect": {
+        "warningRepeat": 2,
+        "warningScore": 40,
+        "regressionVisible": true,
+        "changesOnCancel": 0,
+        "promptChanged": true,
+        "filesWritten": []
+      }
+    },
+    "A9.files": {
+      "frames": ["07", "08"],
+      "steps": "Проверить Diff context, отменить кнопкой, затем подтвердить и повторить применение того же снимка.",
+      "expect": {
+        "matchesSnapshot": true,
+        "changesOnCancel": 0,
+        "filesWritten": ["AGENTS.md", "skills/ui-implementation/SKILL.md"],
+        "promptChanged": true,
+        "taskCodeApplied": false,
+        "duplicateWrites": 0,
+        "label": "Применено"
+      }
+    },
+    "A10.layout": {
+      "frames": ["01", "06", "21", "dialogs"],
+      "steps": "Проверить Desktop 1426×893 и узкое окно с длинными строками. Пройти Tab и Shift+Tab, прокрутить между кнопками, открыть диалог и опросник.",
+      "expect": {
+        "focusAboveFooter": true,
+        "lastItemVisible": true,
+        "scrollBetweenButtons": true,
+        "clippedDialogs": 0,
+        "clippedQuestions": 0
+      }
+    },
+    "A10.unknown": {
+      "frames": ["09", "29"],
+      "steps": "Сравнить остановку с 0/2 и завершённый повтор с одним неизвестным критерием и недоступным снимком.",
+      "expect": {
+        "partialMarked": true,
+        "emptyScore": null,
+        "missingCriteria": 1,
+        "quality": null,
+        "mean": null,
+        "range": null,
+        "gain": null,
+        "reasonVisible": true,
+        "logAvailable": true
+      }
+    },
+    "A11.settings": {
+      "frames": ["01", "03", "11", "19"],
+      "steps": "Сменить настройки после старта, переоткрыть серию. Проверить режим чтения для задачи с записью и движок без поддержки исполнения.",
+      "expect": {
+        "settingsPersisted": true,
+        "runningSnapshotChanged": false,
+        "repeatsEditable": false,
+        "globalContextMeter": false,
+        "blockedReason": true,
+        "formKept": true,
+        "engineSwitchOffered": true
+      }
+    },
+    "A12.sessions": {
+      "frames": ["23", "15", "03", "19"],
+      "steps": "Открыть дочерние сессии генерации, доработки и исполнения. Проверить обычный список чатов и повторное открытие журнала через общий Session API.",
+      "expect": {
+        "sharedSessionApi": true,
+        "settingsInherited": true,
+        "visibleChildrenInChatList": 0,
+        "childLogsReachable": true,
+        "ordinaryChatsPreserved": true
+      }
+    },
+    "A13.panel": {
+      "frames": ["19", "20", "21", "34", "requests"],
+      "steps": "В E1 оставить открытыми два запроса разрешений и опросник, в E2 один запрос. В E1 выбрать второе разрешение, закрыть и открыть панель, сменить эксперимент, вернуться и дождаться истечения второго разрешения.",
+      "expect": {
+        "counts": [3, 1, 2],
+        "typeCountsInitially": [2, 1],
+        "sourceVisible": true,
+        "selectionRestored": true,
+        "waitingAfterClose": true,
+        "expiredSent": 0
+      }
+    },
+    "A14.scope": {
+      "frames": ["19", "20", "21", "requests"],
+      "steps": "Дать S1 и S2 одинаковый requestId r. В S1 выбрать разрешённую опцию один раз и повторить клик до подтверждения. Проверить чужую опцию, отмену и устаревший запрос. В отдельном прогоне ответить на одинаковые опросники q только в S2.",
+      "expect": {
+        "permissionSentTo": ["S1/r"],
+        "questionnaireSentTo": ["S2/q"],
+        "acceptedBeforeAck": false,
+        "grantsInS2": 0,
+        "invalidSends": 0,
+        "startsWhileWaiting": 0
+      }
+    },
+    "A14.disconnect": {
+      "frames": ["19", "20", "requests"],
+      "steps": "Разорвать связь после отправки разрешения, повторно доставить событие и проверить статус. Подтвердить недоставку, проверить актуальность, повторить один раз и получить подтверждение.",
+      "expect": {
+        "retryEnabled": [false, true],
+        "acceptedOnDisconnect": false,
+        "duplicateEventsSaved": 0,
+        "commandsReplayed": 0,
+        "sendCount": 2,
+        "grants": 1
+      }
+    },
+    "A14.decline": {
+      "frames": ["20", "21", "27"],
+      "steps": "Отклонить разрешение, затем отменить опросник. Остановить сессию с неподтверждённой отменой.",
+      "expect": {
+        "operationAllowed": false,
+        "questionPendingAfterConfirmedCancel": false,
+        "startsBeforeCancelAndRestore": 0
+      }
+    },
+    "A15.platform": {
+      "frames": ["21", "26", "32"],
+      "steps": "Изменить Desktop на Android через ответ. Вернуться к вопросу, затем подтвердить смену, дождаться проверки восстановления и отдельно запустить очередь.",
+      "expect": {
+        "startsBeforeExplicitRun": 0,
+        "desktopHistoryKept": true,
+        "platform": "Android",
+        "newSnapshot": true,
+        "permissionsCarried": 0,
+        "answersReused": 0
+      }
+    }
+  }
+}
