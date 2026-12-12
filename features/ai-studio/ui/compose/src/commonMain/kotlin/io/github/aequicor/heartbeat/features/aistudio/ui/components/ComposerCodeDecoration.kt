@@ -12,7 +12,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.ParagraphStyle
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
@@ -24,8 +24,7 @@ import kotlin.math.roundToInt
 
 /** Fence rhythm and chrome, sized from the same tokens as a code block in a message. */
 internal class ComposerCodeGeometry(
-    val header: ParagraphStyle,
-    val line: ParagraphStyle,
+    val header: SpanStyle,
     val band: Dp,
     val labelStyle: TextStyle,
     val measurer: TextMeasurer,

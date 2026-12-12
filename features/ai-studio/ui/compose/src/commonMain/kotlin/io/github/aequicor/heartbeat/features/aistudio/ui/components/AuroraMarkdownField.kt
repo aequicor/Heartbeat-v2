@@ -56,14 +56,15 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextLayoutResult
-import androidx.compose.ui.text.ParagraphStyle
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.BaselineShift
 import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
@@ -145,12 +146,18 @@ internal fun AuroraMarkdownField(
     val ink = LocalAuroraRichInk.current
     val codeMeasurer = rememberTextMeasurer()
     val density = LocalDensity.current
-    val codeGeometry = remember(codeStyle, codeHeaderStyle, codeMeasurer, density) {
+    val codeGeometry = remember(style, codeHeaderStyle, codeMeasurer, density) {
+        // BaselineShift is measured in ascents. Reserve the header on the existing line
+        // so both the source marker and its painted label occupy the same vertical space.
+        val ascent = codeMeasurer.measure("M", style.copy(lineHeight = TextUnit.Unspecified))
+            .firstBaseline.coerceAtLeast(1f)
+        val extra = with(density) {
+            (AuroraLayout.FilePaneHeader + AuroraLayout.Space).toPx() - style.lineHeight.toPx()
+        }
         ComposerCodeGeometry(
-            header = ParagraphStyle(
-                lineHeight = with(density) { (AuroraLayout.FilePaneHeader + AuroraLayout.Space).toSp() },
+            header = SpanStyle(
+                baselineShift = BaselineShift(-extra.coerceAtLeast(0f) / ascent),
             ),
-            line = ParagraphStyle(lineHeight = codeStyle.lineHeight),
             band = AuroraLayout.FilePaneHeader,
             labelStyle = codeHeaderStyle,
             measurer = codeMeasurer,

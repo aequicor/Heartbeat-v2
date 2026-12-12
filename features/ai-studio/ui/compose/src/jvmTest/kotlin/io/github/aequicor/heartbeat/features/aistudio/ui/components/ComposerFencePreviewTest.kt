@@ -150,7 +150,7 @@ internal class ComposerFencePreviewTest {
         assertTrue(Fence !in field.layout())
         // The preview splits the code onto its own line, so only the paragraph above the block is fixed.
         assertEquals(sourceGrid.take(2), field.lineGrid().take(2))
-        assertEquals(sourceGrid.last, field.lineGrid().last())
+        assertEquals(sourceGrid.last(), field.lineGrid().last())
         field.performKeyInput { pressKey(Key.DirectionLeft) }
         assertEquals(source, field.layout())
         assertEquals(sourceGrid, field.lineGrid())

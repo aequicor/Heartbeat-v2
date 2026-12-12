@@ -39,8 +39,8 @@ internal data class MarkdownDecoration(
     val rawOnly: Boolean = false,
     val inline: Boolean = false,
     val lineNumber: Int? = null,
-    val paragraph: ParagraphStyle? = null,
     val label: String? = null,
+    val splitAfterMarker: Boolean = false,
 )
 
 /** A previewed code line: its position in the displayed text and the number shown in the gutter. */
@@ -209,6 +209,35 @@ private fun isListMarker(marker: String): Boolean =
     marker.startsWith("- ") || marker.startsWith("* ") || marker.startsWith("+ ") ||
         marker.firstOrNull()?.isDigit() == true
 
+private fun pendingFenceStyles(
+    source: String,
+    opening: IntRange,
+    content: IntRange,
+    codeStyle: TextStyle,
+    geometry: ComposerCodeGeometry?,
+): List<MarkdownDecoration> = buildList {
+    if (geometry == null || source.getOrNull(content.first - 1) != '\n') return@buildList
+    // Reserve the same header and body metrics before the final tick is entered. Leave
+    // the current line editable as ordinary text because it may become the closing marker.
+    add(MarkdownDecoration(
+        construct = opening.first until opening.first,
+        text = "",
+        style = geometry.header,
+        styleRange = opening.first until content.first,
+        reveal = IntRange.EMPTY,
+    ))
+    val end = source.lastIndexOf('\n', content.last)
+    if (end > content.first) {
+        add(MarkdownDecoration(
+            construct = content.first until content.first,
+            text = "",
+            style = codeStyle.toSpanStyle(),
+            styleRange = content.first until end,
+            reveal = IntRange.EMPTY,
+        ))
+    }
+}
+
 @Suppress("ReturnCount")
 private fun codeDecorations(
     block: ReplyBlock.Code,
@@ -219,9 +248,11 @@ private fun codeDecorations(
 ) {
     val opening = block.openingFence ?: return
     val content = block.contentRange ?: return
-    // An unfinished fence can consume subsequent prose in the parser. Keep its source
-    // unstyled until a closing fence identifies which lines really belong to the code.
-    val closing = block.closingFence ?: return
+    val closing = block.closingFence
+    if (closing == null) {
+        out += pendingFenceStyles(source, opening, content, codeStyle, geometry)
+        return
+    }
     val codeSpanStyle = codeStyle.toSpanStyle()
     val openEnd = content.first
     val closeEnd = closing.last + 1
@@ -237,18 +268,16 @@ private fun codeDecorations(
     }
     val codeRange = content.first until bodyEnd
     val bodyOnOpeningLine = block.openingLineCodeRange(source)
-    val closingRowStart = if (content.isEmpty()) opening.last + 1 else bodyEnd
-    // The header band and the code pitch are paragraph heights of the same lines in the raw and the
-    // previewed draft, so crossing the reveal boundary never moves a baseline.
+    // Style the complete retained break, including CR in a CRLF document.
+    val openBreak = if (source.getOrNull(openEnd - 2) == '\r') openEnd - 2 else openEnd - 1
     val header = geometry?.header
-    val line = geometry?.line
     val label = if (bodyOnOpeningLine != null) CodeBlockLabel else block.language ?: CodeBlockLabel
     out += MarkdownDecoration(
         // The label is painted in the band, never typed, so the info string keeps its source offsets.
         construct = opening.first until (labelStart ?: opening.last + 1),
         text = if (bodyOnOpeningLine != null) "\n" else "",
-        paragraph = header,
-        styleRange = if (bodyOnOpeningLine == null) opening.first until openEnd else null,
+        style = header,
+        styleRange = if (bodyOnOpeningLine == null) openBreak until openEnd else null,
         reveal = reveal,
         codeSurface = opening.first until closeMarkerEnd,
         label = label,
@@ -257,14 +286,14 @@ private fun codeDecorations(
         out += MarkdownDecoration(
             construct = opening.first until opening.first,
             text = "",
-            paragraph = header,
-            styleRange = opening.first until openEnd,
+            style = header,
+            styleRange = opening.first until (bodyOnOpeningLine?.first ?: openEnd),
+            splitAfterMarker = bodyOnOpeningLine != null,
             reveal = reveal,
             rawOnly = true,
         )
     }
     if (labelStart != null && bodyOnOpeningLine == null) {
-        val openBreak = if (source.getOrNull(openEnd - 2) == '\r') openEnd - 2 else openEnd - 1
         out += MarkdownDecoration(
             // The painted label replaces the info string, the same text the message's toolbar shows.
             construct = labelStart until openBreak,
@@ -273,37 +302,25 @@ private fun codeDecorations(
         )
     }
     if (bodyOnOpeningLine != null) {
-        out += MarkdownDecoration(
+        val body = MarkdownDecoration(
             construct = bodyOnOpeningLine.first until bodyOnOpeningLine.first,
             text = "",
             style = codeSpanStyle,
             styleRange = bodyOnOpeningLine,
             reveal = reveal,
-            lineNumber = 1,
-            paragraph = line,
         )
+        out += body.copy(rawOnly = true)
+        out += body.copy(lineNumber = 1)
     } else {
-        out += block.codeLineDecorations(source, codeRange, codeSpanStyle, reveal, line = line)
-        out += block.codeLineDecorations(source, codeRange, codeSpanStyle, reveal, rawOnly = true, line = line)
+        out += block.codeLineDecorations(source, codeRange, codeSpanStyle, reveal)
+        out += block.codeLineDecorations(source, codeRange, codeSpanStyle, reveal, rawOnly = true)
     }
     out += MarkdownDecoration(
         // Only the markers disappear; the closing line stays as the block's bottom inset.
         construct = closing.first until closeMarkerEnd,
         text = "",
-        paragraph = line,
-        styleRange = closingRowStart until closeEnd,
         reveal = reveal,
     )
-    if (line != null) {
-        out += MarkdownDecoration(
-            construct = closing.first until closing.first,
-            text = "",
-            paragraph = line,
-            styleRange = closingRowStart until closeEnd,
-            reveal = reveal,
-            rawOnly = true,
-        )
-    }
 }
 
 private fun ReplyBlock.Code.codeLineDecorations(
@@ -312,7 +329,6 @@ private fun ReplyBlock.Code.codeLineDecorations(
     style: SpanStyle,
     reveal: IntRange,
     rawOnly: Boolean = false,
-    line: ParagraphStyle? = null,
 ): List<MarkdownDecoration> = buildList {
     // The editable source retains its metrics when the final backtick makes the syntax valid.
     var start = range.first
@@ -334,20 +350,17 @@ private fun ReplyBlock.Code.codeLineDecorations(
                     AnnotatedString.Range(span, offset + it.start, offset + it.end)
                 }
             } else emptyList()
-            if (!rawOnly || highlights.isNotEmpty() || line != null) {
-                add(MarkdownDecoration(
-                    construct = start until start,
-                    text = "",
-                    style = style.takeUnless { rawOnly },
-                    styleRange = start until textEnd,
-                    reveal = reveal,
-                    highlights = highlights,
-                    rawOnly = rawOnly,
-                    lineNumber = if (rawOnly) null else lineIndex + 1,
-                    paragraph = line,
-                ))
-            }
-        } else if (!rawOnly || line != null) {
+            add(MarkdownDecoration(
+                construct = start until start,
+                text = "",
+                style = style,
+                styleRange = start until textEnd,
+                reveal = reveal,
+                highlights = highlights,
+                rawOnly = rawOnly,
+                lineNumber = if (rawOnly) null else lineIndex + 1,
+            ))
+        } else if (!rawOnly) {
             add(MarkdownDecoration(
                 construct = start until start,
                 text = "",
@@ -355,7 +368,6 @@ private fun ReplyBlock.Code.codeLineDecorations(
                 reveal = reveal,
                 lineNumber = if (rawOnly) null else lineIndex + 1,
                 rawOnly = rawOnly,
-                paragraph = line,
             ))
         }
         lineIndex++
@@ -427,13 +439,19 @@ internal class MarkdownOutputTransformation(
             if (decoration.construct.isEmpty() && decoration.text.isEmpty()) continue
             replace(decoration.construct.first, decoration.construct.last + 1, decoration.text)
         }
+        var paragraphStart = 0
         for (decoration in visible) {
             val range = decoration.styleRange
             val start = displayOffset(range?.first ?: decoration.construct.first)
             val end = if (range == null) start + decoration.text.length else displayOffset(range.last + 1)
             if (start < end) {
                 decoration.style?.let { addStyle(it, start, end) }
-                decoration.paragraph?.let { addStyle(it, start, end) }
+                if (decoration.splitAfterMarker) {
+                    // Mirror the preview's inserted break without editing the raw source.
+                    // A paragraph per physical line would add extra rows around each newline.
+                    addStyle(ParagraphStyle(), paragraphStart, end)
+                    paragraphStart = end
+                }
             }
             for (highlight in decoration.highlights) {
                 addStyle(highlight.item, start + highlight.start, start + highlight.end)
