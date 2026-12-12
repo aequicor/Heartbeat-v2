@@ -46,7 +46,7 @@ internal class AuroraChatEngineParametersTest {
                         owner = AgentSettings.Owner.InChat, placement = AgentSettings.Placement.Model,
                     ),
                 ),
-                warnings = emptyList(),
+                warnings = listOf(),
             )
         }
 

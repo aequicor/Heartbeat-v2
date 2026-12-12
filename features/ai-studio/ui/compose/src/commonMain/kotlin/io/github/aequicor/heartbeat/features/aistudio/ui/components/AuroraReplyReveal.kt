@@ -447,7 +447,7 @@ internal fun AuroraReplyText(
     val revision = reveal?.prepare(key, revealSource, context)
     if (revision != null) SideEffect { reveal.commit(key, revision) }
     val layout = remember { mutableStateOf<TextLayoutResult?>(null) }
-    val replacement = workLabelCascade(text.text, layout, cascadeReplacement)
+    val replacement = workLabelCascade(text.text, cascadeReplacement) { layout.value }
     val paint = LocalAuroraReplyArrival.current
     val arrival = if (paint == null) Modifier else {
         val origin = remember { mutableStateOf(Offset.Unspecified) }

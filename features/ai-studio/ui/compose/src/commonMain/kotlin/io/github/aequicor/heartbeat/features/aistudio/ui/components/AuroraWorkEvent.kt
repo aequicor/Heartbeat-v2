@@ -567,7 +567,7 @@ private fun AuroraWorkStackedLabels(
             val color = if (touch) AuroraColors.WorkMuted else AuroraColors.DesktopWorkMuted
             if (thinkingPreview != null) {
                 AuroraThinkingPreview(
-                    event, thinkingPreview, color, preview.then(WorkMarkdownIntrinsicSize), cascadeReplacement,
+                    event, thinkingPreview, color, cascadeReplacement, preview.then(WorkMarkdownIntrinsicSize),
                 )
             } else {
                 val text = event.commandPreview ?: event.preview.takeUnless { it == title }

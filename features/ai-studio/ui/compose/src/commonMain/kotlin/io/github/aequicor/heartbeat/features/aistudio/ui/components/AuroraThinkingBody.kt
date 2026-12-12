@@ -116,7 +116,7 @@ internal fun Modifier.thinkingPreviewWidth(preview: AnnotatedString): Modifier {
 
 @Composable
 internal fun AuroraThinkingPreview(
-    event: WorkEvent, preview: AnnotatedString, color: Color, modifier: Modifier, cascadeReplacement: Boolean,
+    event: WorkEvent, preview: AnnotatedString, color: Color, cascadeReplacement: Boolean, modifier: Modifier,
 ) {
     if (event.summary.isBlank()) {
         AuroraWorkText(

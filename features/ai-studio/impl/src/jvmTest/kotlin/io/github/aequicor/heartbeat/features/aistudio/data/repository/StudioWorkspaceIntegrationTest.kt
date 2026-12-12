@@ -826,10 +826,17 @@ class StudioWorkspaceIntegrationTest {
                     val sessionId = (++opened).toString()
                     if (opened > 1) loadCandidate.await()
                     val mode = ChatEngineOptions.Choice("mode-$sessionId")
+                    return candidateSession(projectId, engineId, sessionId, mode)
+                }
+
+                private fun candidateSession(
+                    requestedProject: ProjectId, requestedEngine: String,
+                    candidateId: String, mode: ChatEngineOptions.Choice,
+                ): PreparedChatSession {
                     return object : PreparedChatSession {
-                        override val projectId = projectId
-                        override val engineId = engineId
-                        override val sessionId = sessionId
+                        override val projectId = requestedProject
+                        override val engineId = requestedEngine
+                        override val sessionId = candidateId
                         override val isAvailable = true
                         override val settings = ChatEngineOptions(
                             model = ChatEngineOptions.Selector("model", model.id, listOf(model)),
@@ -847,7 +854,7 @@ class StudioWorkspaceIntegrationTest {
                                         "option", "Option", null, null, SessionSettings.Value.Toggle(opened == 1),
                                     ),
                                 ),
-                            ), emptyMap(), emptyList(),
+                            ), mapOf(), listOf(),
                         )
 
                         override suspend fun setAgentSetting(key: AcpSettingKey, value: SessionSettings.Value) = Unit
@@ -897,51 +904,30 @@ class StudioWorkspaceIntegrationTest {
                 model = ChatEngineOptions.Selector("model", liveModel.id, listOf(savedModel, liveModel)),
                 reasoning = ChatEngineOptions.Selector("reasoning", low.id, levels),
             )
-            val bound = object : ChatEngineConversationDataSource {
-                override var settings = options
-                val changes = mutableListOf<Pair<String, String>>()
-
-                override suspend fun select(id: String, value: String): ChatEngineOptions {
-                    changes += id to value
-                    settings = when (id) {
-                        "model" -> settings.copy(model = settings.model?.copy(current = value))
-                        "reasoning" -> settings.copy(reasoning = settings.reasoning?.copy(current = value))
-                        else -> error("Unexpected setting")
-                    }
-                    return settings
-                }
-
-                override suspend fun setAgentSetting(key: AcpSettingKey, value: SessionSettings.Value) = error("Unexpected edit")
-                override suspend fun resolveAttachmentUri(file: AttachmentFile, transferMode: AttachmentTransferMode): String =
-                    error("Unexpected attachment")
-                override suspend fun send(
-                    text: String, snapshots: List<SentMessageAttachment>, beforeDispatch: suspend () -> Unit,
-                    update: suspend (ChatEngineTurn) -> Unit,
-                ) = error("Unexpected prompt")
-                override suspend fun observeBackground(update: suspend (BackgroundChatTurn) -> Unit) =
-                    error("Unexpected subscription")
-                override suspend fun cancel() = error("Unexpected cancellation")
-                override suspend fun close() = error("The wizard must not close the bound session")
-                override fun answerPermission(requestId: String, optionId: String) = error("Unexpected permission")
-                override fun cancelPermission(requestId: String) = error("Unexpected permission")
-                override fun answerQuestionnaire(requestId: String, answer: QuestionnaireAnswer) =
-                    error("Unexpected questionnaire")
-            }
+            val bound = boundConversation(options)
             val runtime = object : ChatEngineDataSource by graph.chatEngineDataSource {
                 override val engines = MutableStateFlow(listOf(engine))
                 var opened = 0
                 var closed = 0
 
-                override suspend fun resume(chatSessionId: String, engineId: String, sessionId: String, directory: String?) =
+                override suspend fun resume(
+                    chatSessionId: String, engineId: String, sessionId: String, directory: String?,
+                ) =
                     bound.also { assertEquals("bound", sessionId) }
 
                 override suspend fun open(
                     projectId: ProjectId, engineId: String, directory: String?,
                 ): PreparedChatSession {
                     opened++
+                    return probeSession(projectId, engineId)
+                }
+
+                private fun probeSession(
+                    requestedProject: ProjectId, requestedEngine: String,
+                ): PreparedChatSession {
                     return object : PreparedChatSession {
-                        override val projectId = projectId
-                        override val engineId = engineId
+                        override val projectId = requestedProject
+                        override val engineId = requestedEngine
                         override val sessionId = "probe"
                         override val isAvailable = true
                         override val settings = ChatEngineOptions(
@@ -950,12 +936,13 @@ class StudioWorkspaceIntegrationTest {
                         )
                         override val settingsUpdates = MutableStateFlow(settings)
                         override val settingsPreparation = SessionSettingsPreparation(
-                            SessionSettings(), emptyMap(), emptyList(),
+                            SessionSettings(), mapOf(), listOf(),
                         )
                         override suspend fun setAgentSetting(key: AcpSettingKey, value: SessionSettings.Value) =
                             error("Unexpected edit")
                         override suspend fun trackContextUsage(chatSessionId: String) = error("Unexpected binding")
-                        override suspend fun select(selector: String, value: String) = error("No change needed in the probe")
+                        override suspend fun select(selector: String, value: String) =
+                            error("No change needed in the probe")
                         override suspend fun close() { closed++ }
                     }
                 }
@@ -965,16 +952,7 @@ class StudioWorkspaceIntegrationTest {
             val session = assertNotNull(graph.repository.createSessionInActiveProject(
                 ProjectId.Ungrouped, "Chat", Clock.System.now(), ChatConfiguration.Conversation(saved, "bound"),
             )).session.id.value.toString()
-            val apply = ApplyChatConfigurationUseCaseImpl(
-                conversations, runtime, graph.sessionsDataSource, graph.projectDataSource,
-            )
-            val turns = object : ChatTurnInteractor by graph.chatTurns {
-                override suspend fun applyConfiguration(sessionId: String, configuration: ChatConfiguration) =
-                    apply(sessionId, configuration)
-            }
-            val bootstrap = SessionBootstrapInteractorImpl(
-                graph.repository, graph.projectDataSource, graph.sessionsDataSource, runtime, conversations, turns,
-            )
+            val bootstrap = bootstrapForEditing(graph, runtime)
             bootstrap.withChatConfigurationDraft(session) { draft ->
                 draft.chooseEngine(engine.id).getOrThrow()
                 val picker = draft.state.value
@@ -1007,8 +985,60 @@ class StudioWorkspaceIntegrationTest {
                 draft.applyReasoning(high.id).getOrThrow()
             }.getOrThrow()
             assertEquals(listOf("reasoning" to high.id), bound.changes)
-            assertEquals(ChatConfiguration(engine.id, liveModel.id, high.id), conversations.find(session)?.configuration)
+            assertEquals(
+                ChatConfiguration(engine.id, liveModel.id, high.id), conversations.find(session)?.configuration,
+            )
         }
+    }
+
+    private fun bootstrapForEditing(
+        graph: StudioInteractorTestGraph, runtime: ChatEngineDataSource,
+    ): SessionBootstrapInteractorImpl {
+        val conversations = graph.chatConversationDataSource
+        val apply = ApplyChatConfigurationUseCaseImpl(
+            conversations, runtime, graph.sessionsDataSource, graph.projectDataSource,
+        )
+        val turns = object : ChatTurnInteractor by graph.chatTurns {
+            override suspend fun applyConfiguration(sessionId: String, configuration: ChatConfiguration) =
+                apply(sessionId, configuration)
+        }
+        return SessionBootstrapInteractorImpl(
+            graph.repository, graph.projectDataSource, graph.sessionsDataSource, runtime, conversations, turns,
+        )
+    }
+
+    private fun boundConversation(options: ChatEngineOptions) = object : ChatEngineConversationDataSource {
+        override var settings = options
+        val changes = mutableListOf<Pair<String, String>>()
+
+        override suspend fun select(id: String, value: String): ChatEngineOptions {
+            changes += id to value
+            settings = when (id) {
+                "model" -> settings.copy(model = settings.model?.copy(current = value))
+                "reasoning" -> settings.copy(reasoning = settings.reasoning?.copy(current = value))
+                else -> error("Unexpected setting")
+            }
+            return settings
+        }
+
+        override suspend fun setAgentSetting(key: AcpSettingKey, value: SessionSettings.Value) =
+            error("Unexpected edit")
+        override suspend fun resolveAttachmentUri(
+            file: AttachmentFile, transferMode: AttachmentTransferMode,
+        ): String =
+            error("Unexpected attachment")
+        override suspend fun send(
+            text: String, snapshots: List<SentMessageAttachment>, beforeDispatch: suspend () -> Unit,
+            update: suspend (ChatEngineTurn) -> Unit,
+        ) = error("Unexpected prompt")
+        override suspend fun observeBackground(update: suspend (BackgroundChatTurn) -> Unit) =
+            error("Unexpected subscription")
+        override suspend fun cancel() = error("Unexpected cancellation")
+        override suspend fun close() = error("The wizard must not close the bound session")
+        override fun answerPermission(requestId: String, optionId: String) = error("Unexpected permission")
+        override fun cancelPermission(requestId: String) = error("Unexpected permission")
+        override fun answerQuestionnaire(requestId: String, answer: QuestionnaireAnswer) =
+            error("Unexpected questionnaire")
     }
 
     @Test

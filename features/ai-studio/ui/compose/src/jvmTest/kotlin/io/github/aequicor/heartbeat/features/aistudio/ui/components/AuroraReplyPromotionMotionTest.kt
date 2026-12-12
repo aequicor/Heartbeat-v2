@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -149,12 +150,12 @@ internal class AuroraReplyPromotionMotionTest {
         )
         val messages = mutableStateOf(listOf(previous))
         val sectionVisible = mutableStateOf(true)
-        val tab = mutableStateOf(0)
+        val tab = mutableIntStateOf(0)
         val live = MutableStateFlow(LiveText())
         lateinit var tail: AuroraTailFollow
         setContent {
             HbTheme(motion = HbMotionPreference.Full) {
-                key(tab.value) {
+                key(tab.intValue) {
                     val list = rememberLazyListState()
                     val follow = remember(list) { AuroraTailFollow(list, messages.value.firstOrNull()?.id) }
                     if (sectionVisible.value) {
@@ -182,7 +183,7 @@ internal class AuroraReplyPromotionMotionTest {
             assertTrue(afterSectionSwitch > 0)
             assertFalse(tail.revealsReply(completed.id))
 
-            runOnIdle { tab.value++ }
+            runOnIdle { tab.intValue++ }
             mainClock.advanceTimeBy(48)
             assertFalse(tail.revealsReply(completed.id))
             assertEquals(afterSectionSwitch, body.inkPixels())

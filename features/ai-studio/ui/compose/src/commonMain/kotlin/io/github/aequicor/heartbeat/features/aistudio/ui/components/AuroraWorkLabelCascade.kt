@@ -6,7 +6,6 @@ import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.State
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
@@ -24,13 +23,18 @@ import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 @Composable
 internal fun workLabelCascade(
     text: String,
-    layout: State<TextLayoutResult?>,
     enabled: Boolean,
+    layout: () -> TextLayoutResult?,
 ): Modifier {
     if (!enabled || HbTheme.motion == HbMotionPreference.Reduced) return Modifier
+    return animatedWorkLabel(text, layout)
+}
+
+@Composable
+private fun animatedWorkLabel(text: String, layout: () -> TextLayoutResult?): Modifier {
     // The new layout owns geometry and semantics. Keep the old layout only for painting its exit.
     val outgoing = remember(text) {
-        layout.value?.takeIf {
+        layout()?.takeIf {
             val previous = it.layoutInput.text.text
             previous.isNotEmpty() && !text.startsWith(previous)
         }
@@ -40,7 +44,7 @@ internal fun workLabelCascade(
         clock.animateTo(CascadeDuration.toFloat(), tween(CascadeDuration, easing = LinearEasing))
     }
     return Modifier.drawWithCache {
-        val incoming = layout.value?.takeIf { it.layoutInput.text.text == text }
+        val incoming = layout()?.takeIf { it.layoutInput.text.text == text }
         val leaving = outgoing.cascadeGlyphs(size.height)
         val entering = incoming?.cascadeGlyphs(size.height).orEmpty()
         onDrawWithContent {
@@ -69,9 +73,7 @@ private fun TextLayoutResult.cascadeGlyphs(height: Float): List<CascadeGlyph> = 
         var start = getLineStart(line)
         while (start < end) {
             var next = start + 1
-            while (next < end && (text[next].isLowSurrogate() || text[next].category in CombiningMarks ||
-                    text[next] == ZeroWidthJoiner || text[next - 1] == ZeroWidthJoiner)
-            ) {
+            while (next < end && text.continuesGlyph(next)) {
                 next++
             }
             if (!text[start].isWhitespace()) {
@@ -119,3 +121,9 @@ private const val CascadeWindowMs = 150
 private const val EnterMs = 200
 private const val ExitMs = 160
 private const val CascadeDuration = EnterMs + CascadeWindowMs
+
+private fun String.continuesGlyph(index: Int): Boolean {
+    val character = this[index]
+    return character.isLowSurrogate() || character.category in CombiningMarks ||
+        character == ZeroWidthJoiner || this[index - 1] == ZeroWidthJoiner
+}

@@ -308,13 +308,9 @@ internal class ChatCreationDraftImpl(
     ) {
         val settings = conversation.settings
         val preparation = conversation.settingsPreparation
-        preparation?.readFailure?.let { throw it }
+        if (preparation?.readFailure != null) throw preparation.readFailure
         val confirmed = current.value.confirmed
-        val models = settings.model?.let { selector ->
-            val saved = confirmed?.model
-            if (saved == null || selector.choice(saved.id) != null) selector
-            else selector.copy(choices = listOf(saved) + selector.choices)
-        }
+        val models = settings.model?.includingSavedModel(confirmed?.model)
         val activeModel = models?.current?.takeIf { models.currentConfirmed }
         val modelManaged = models != null && preparation?.manages(models.id) == true
         val selected = when {
@@ -345,11 +341,14 @@ internal class ChatCreationDraftImpl(
             openCandidate(engine).also { candidate = it }
         }
         val model = session.settings.model ?: return null
-        if (model.currentConfirmed && model.current == modelId) return session.settings.reasoning
-        // A model can be available in the existing conversation only.
-        if (model.choice(modelId) == null || session.settingsPreparation.manages(model.id)) return null
-        val options = session.select(model.id, modelId)
-        return options.reasoning.takeIf { options.model?.current == modelId }
+        return when {
+            model.currentConfirmed && model.current == modelId -> session.settings.reasoning
+            model.choice(modelId) == null || session.settingsPreparation.manages(model.id) -> null
+            else -> {
+                val options = session.select(model.id, modelId)
+                options.reasoning.takeIf { options.model?.current == modelId }
+            }
+        }
     }
 
     private suspend fun confirmSelection() {
@@ -488,3 +487,8 @@ private fun ChatEngineOptions.Selector?.choice(id: String?): Choice? = this?.cho
 
 private fun ChatEngineOptions.Selector?.matches(value: String?) =
     if (this == null) value == null else current == value && choice(value) != null
+
+private fun ChatEngineOptions.Selector.includingSavedModel(saved: Choice?): ChatEngineOptions.Selector {
+    if (saved == null || choice(saved.id) != null) return this
+    return copy(choices = listOf(saved) + choices)
+}
