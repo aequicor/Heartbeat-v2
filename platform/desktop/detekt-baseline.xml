@@ -1,0 +1,8 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>InjectDispatcher:Main.kt:IO</ID>
+    <ID>LongMethod:Main.kt:fun main</ID>
+  </CurrentIssues>
+</SmellBaseline>

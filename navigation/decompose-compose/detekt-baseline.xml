@@ -1,0 +1,7 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>CompositionLocalAllowlist:ComposeWindowOverlay.kt:private val LocalWindowOverlays = compositionLocalOf&lt;MutableList&lt;@Composable () -&gt; Unit&gt;?&gt; { null }</ID>
+  </CurrentIssues>
+</SmellBaseline>

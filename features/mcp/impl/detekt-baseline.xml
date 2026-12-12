@@ -1,0 +1,249 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>ComplexCondition:LoopbackMcpProjectEndpoint.kt:LoopbackMcpProjectEndpoint$closed || active.size &gt;= 8 || header.length != authorization.size || !MessageDigest.isEqual(authorization, header.toByteArray(US_ASCII))</ID>
+    <ID>ComplexCondition:LoopbackMcpProjectEndpointFactoryImpl.kt:LoopbackMcpProjectEndpointFactoryImpl$endpoint == null || headers.getAll(HttpHeaders.Host)?.singleOrNull() != authority || headers[HttpHeaders.Origin] != null || token == null || !endpoint.admit(token, job)</ID>
+    <ID>ComplexCondition:McpDelegatedConnectionsImpl.kt:McpDelegatedConnectionsImpl$name.isEmpty() || !McpDelegatedLaunchParameters.valid(details) || details.environmentNames != source.environmentNames || environment.any { it.value?.contains('\u0000') == true } || !available(details)</ID>
+    <ID>ComplexCondition:McpDelegatedLaunchParameters.kt:McpDelegatedLaunchParameters$(details.executable.isNotEmpty() &amp;&amp; !validExecutable(details.executable, details.prefix)) || details.target.isBlank() || details.target.trimStart().startsWith('-') || details.target.any(Char::isISOControl)</ID>
+    <ID>ComplexCondition:McpDelegatedLaunchParameters.kt:McpDelegatedLaunchParameters$(isWindows &amp;&amp; !lower.endsWith(".exe") &amp;&amp; !npmShim) || (!npmShim &amp;&amp; (lower.endsWith(".bat") || lower.endsWith(".cmd"))) || lower.endsWith(".ps1") || lower in interpreters</ID>
+    <ID>ComplexCondition:McpHttpDestination.kt:McpHttpDestination$first == 0x20 &amp;&amp; second == 0x01 &amp;&amp; (third &lt; 0x02 || third == 0x0d &amp;&amp; fourth == 0xb8)</ID>
+    <ID>ComplexCondition:McpHttpDestination.kt:McpHttpDestination$first == 10 || first == 172 &amp;&amp; second in 16..31 || first == 192 &amp;&amp; second == 168</ID>
+    <ID>ComplexCondition:McpHttpDestination.kt:McpHttpDestination.Companion$uri.rawAuthority.isNullOrEmpty() || uri.rawUserInfo != null || url.username.isNotEmpty() || url.password.isNotEmpty() || url.fragment != null || uri.rawAuthority.contains('%') || uri.rawAuthority.contains('@') || uri.rawAuthority.contains('\\')</ID>
+    <ID>ComplexCondition:McpHttpReply.kt:McpHttpReply$"id" !in message &amp;&amp; message["method"] is JsonPrimitive &amp;&amp; "error" !in message &amp;&amp; "result" !in message</ID>
+    <ID>ComplexCondition:McpHttpToolHeaders.kt:McpHttpToolHeaders$path.isNullOrEmpty() || name == null || !headerToken.matches(name) || type !in parameterTypes || !names.add(name.lowercase())</ID>
+    <ID>ComplexCondition:McpHttpToolHeaders.kt:McpHttpToolHeaders$value == value.trim() &amp;&amp; value.all { it in ' '..'~' || it == '\t' } &amp;&amp; !value.startsWith("=?base64?")</ID>
+    <ID>ComplexCondition:McpHttpTransportImpl.kt:McpHttpTransportImpl$!seenHeaders.add(lower) || lower in reservedHeaders || lower.startsWith("mcp-") || lower.startsWith("proxy-") || lower.startsWith("sec-")</ID>
+    <ID>ComplexCondition:McpOAuthAuthorizationCodeFlowImpl.kt:McpOAuthAuthorizationCodeFlowImpl$callback.isCompleted || it.requestMethod != "GET" || it.requestURI.rawPath != mcpOAuthCallbackPath || it.requestHeaders["Host"] != listOf(authority) || !it.remoteAddress.address.isLoopbackAddress</ID>
+    <ID>ComplexCondition:McpOAuthAuthorizationCodeFlowImpl.kt:McpOAuthAuthorizationCodeFlowImpl$parameters == null || returnedState == null || !MessageDigest.isEqual(state.encodeToByteArray(), returnedState.encodeToByteArray()) || returnedIssuer == null &amp;&amp; request.requireIssuerInCallback || returnedIssuer != null &amp;&amp; returnedIssuer != request.issuer</ID>
+    <ID>ComplexCondition:McpOAuthDiscoveryImpl.kt:McpOAuthDiscoveryImpl$value.split(' ').any { token -&gt; token.isEmpty() || token.any { it !in '!'..'~' || it == '"' || it == '\\' } }</ID>
+    <ID>ComplexCondition:McpOAuthTokenExchangeImpl.kt:McpOAuthTokenExchangeImpl$"error" in result || !tokenType.equals("Bearer", ignoreCase = true) || accessToken.length &gt; maxSecretBytes || !bearerToken.matches(accessToken) || "resource" in result &amp;&amp; result.text("resource") != resource</ID>
+    <ID>ComplexCondition:McpWizardStoreImpl.kt:McpWizardStoreImpl$editor.saved == null || editor.saving || editor.checking || editor.step == step</ID>
+    <ID>CyclomaticComplexMethod:McpConnectionSettingsServiceImpl.kt:McpConnectionSettingsServiceImpl$@Throwable(CancellationException::class) override suspend fun save: Result&lt;McpConnectionSettings&gt;</ID>
+    <ID>CyclomaticComplexMethod:McpConnectionSettingsServiceImpl.kt:McpConnectionSettingsServiceImpl$@Throwable(CancellationException::class) override suspend fun verify: Result&lt;McpConnectionCheck.Outcome&gt;</ID>
+    <ID>CyclomaticComplexMethod:McpDelegatedLaunchParameters.kt:McpDelegatedLaunchParameters$private fun validExecutable: Boolean</ID>
+    <ID>CyclomaticComplexMethod:McpDelegatedServerSourceImpl.kt:McpDelegatedServerSourceImpl$@Suppress("TooGenericExceptionCaught") @Throwable(CancellationException::class) private suspend fun load: McpDelegatedServerSource.Server?</ID>
+    <ID>CyclomaticComplexMethod:McpHttpConnectionRestorerImpl.kt:McpHttpConnectionRestorerImpl$@Throwable( McpHttpException::class, McpConfigurationLockException::class, McpDatabaseException::class, McpSecretStoreException::class, CancellationException::class, ) override suspend fun restore: McpSavedHttpConnection?</ID>
+    <ID>CyclomaticComplexMethod:McpHttpDestination.kt:McpHttpDestination$@Suppress("MagicNumber") // Address ranges are defined by the IPv4 registry. private fun allowsIpv4: Boolean</ID>
+    <ID>CyclomaticComplexMethod:McpHttpDestination.kt:McpHttpDestination.Companion$fun parse: McpHttpDestination</ID>
+    <ID>CyclomaticComplexMethod:McpHttpProjectGatewayDataSourceImpl.kt:McpHttpProjectGatewayDataSourceImpl$@Throwable(CancellationException::class) private suspend fun canDispatch: Boolean</ID>
+    <ID>CyclomaticComplexMethod:McpHttpProjectGatewayDataSourceImpl.kt:McpHttpProjectGatewayDataSourceImpl$@Throwable(McpGatewayException.Transport::class, CancellationException::class) private suspend fun &lt;T&gt; withTransport: T?</ID>
+    <ID>CyclomaticComplexMethod:McpHttpReply.kt:McpHttpReply$fun decode: JsonObject</ID>
+    <ID>CyclomaticComplexMethod:McpHttpReply.kt:McpHttpReply$private fun readEventStream: JsonObject</ID>
+    <ID>CyclomaticComplexMethod:McpHttpToolHeaders.kt:McpHttpToolHeaders$private fun collect</ID>
+    <ID>CyclomaticComplexMethod:McpOAuthAuthorizationCodeFlowImpl.kt:McpOAuthAuthorizationCodeFlowImpl$private fun handleCallback</ID>
+    <ID>CyclomaticComplexMethod:McpOAuthDiscoveryImpl.kt:McpOAuthDiscoveryImpl$@Throwable(McpOAuthException::class, CancellationException::class) override suspend fun discover: McpOAuthAuthorizationRequest</ID>
+    <ID>CyclomaticComplexMethod:McpProjectEndpointCatalog.kt:McpProjectEndpointCatalog$@Throwable(CancellationException::class) suspend fun list: McpProjectEndpointPage</ID>
+    <ID>CyclomaticComplexMethod:McpStdioProjectGatewayDataSourceImpl.kt:McpStdioProjectGatewayDataSourceImpl$@Throwable(McpGatewayException.Transport::class, CancellationException::class) private suspend fun &lt;T&gt; withSession: T?</ID>
+    <ID>CyclomaticComplexMethod:McpWizardStoreImpl.kt:McpWizardStoreImpl$@Throwable(CancellationException::class) override suspend fun dispatch: Unit</ID>
+    <ID>CyclomaticComplexMethod:McpWizardStoreImpl.kt:McpWizardStoreImpl$private fun Editor.changedFrom: Boolean</ID>
+    <ID>CyclomaticComplexMethod:McpWizardStoreImpl.kt:McpWizardStoreImpl$private suspend fun advance</ID>
+    <ID>CyclomaticComplexMethod:McpWizardStoreImpl.kt:McpWizardStoreImpl$private suspend fun prepareAgent</ID>
+    <ID>DestructuringDeclarationWithTooManyEntries:McpHttpDestination.kt:McpHttpDestination$val (first, second, third, fourth) = address.address.map { it.toInt() and 0xff }</ID>
+    <ID>DoNotStaticallyImportObjectFunctions:McpProjectEndpointCatalog.kt:import okio.ByteString.Companion.encodeUtf8</ID>
+    <ID>DoNotStaticallyImportObjectFunctions:McpToolFingerprint.kt:import okio.ByteString.Companion.encodeUtf8</ID>
+    <ID>InstanceOfCheckForException:McpStdioConnectionImpl.kt:McpStdioConnectionImpl$failure is SocketTimeoutException</ID>
+    <ID>LongMethod:McpWizardStoreImpl.kt:McpWizardStoreImpl$@Throwable(CancellationException::class) override suspend fun dispatch: Unit</ID>
+    <ID>LongParameterList:McpHttpConnectionCheck.kt:McpHttpConnectionCheck.Ready</ID>
+    <ID>LongParameterList:McpOAuthAuthorizationRequest.kt:McpOAuthAuthorizationRequest</ID>
+    <ID>LongParameterList:McpOAuthTokens.kt:McpOAuthTokens</ID>
+    <ID>LoopWithTooManyJumpStatements:McpProjectEndpointCatalog.kt:McpProjectEndpointCatalog$for</ID>
+    <ID>MagicNumber:LoopbackMcpProjectEndpoint.kt:LoopbackMcpProjectEndpoint$8</ID>
+    <ID>MagicNumber:McpHttpReply.kt:McpHttpReply$300</ID>
+    <ID>MagicNumber:McpHttpReply.kt:McpHttpReply$399</ID>
+    <ID>MagicNumber:McpHttpReply.kt:McpHttpReply$400</ID>
+    <ID>MagicNumber:McpHttpReply.kt:McpHttpReply$401</ID>
+    <ID>MagicNumber:McpHttpReply.kt:McpHttpReply$404</ID>
+    <ID>MagicNumber:McpOAuthAuthorizationCodeFlowImpl.kt:McpOAuthAuthorizationCodeFlowImpl$200</ID>
+    <ID>MagicNumber:McpOAuthAuthorizationCodeFlowImpl.kt:McpOAuthAuthorizationCodeFlowImpl$32</ID>
+    <ID>MagicNumber:McpOAuthAuthorizationCodeFlowImpl.kt:McpOAuthAuthorizationCodeFlowImpl$400</ID>
+    <ID>MagicNumber:McpOAuthNetworkImpl.kt:McpOAuthNetworkImpl$404</ID>
+    <ID>MagicNumber:McpOAuthNetworkImpl.kt:McpOAuthNetworkImpl$410</ID>
+    <ID>MaxLineLength:DefaultDesktopMcpHttpBindings.kt:DefaultDesktopMcpHttpBindings.Companion$authorizationCodeFlow = McpOAuthAuthorizationCodeFlowImpl(SystemMcpOAuthBrowserImpl(ioDispatcher), ioDispatcher)</ID>
+    <ID>MaxLineLength:DesktopMcpToolConfirmationsImpl.kt:DesktopMcpToolConfirmationsImpl$Uuid.random().toString()</ID>
+    <ID>MaxLineLength:LinuxMcpSecretStoreImpl.kt:LinuxMcpSecretStoreImpl$if (value.size &gt; maxSecretSize) throw McpSecretStoreException(IllegalArgumentException("MCP secret is too large"))</ID>
+    <ID>MaxLineLength:LinuxMcpSecretStoreImpl.kt:LinuxMcpSecretStoreImpl$override</ID>
+    <ID>MaxLineLength:LinuxMcpSecretStoreImpl.kt:LinuxMcpSecretStoreImpl$secretService.secret_service_search_sync(null, null, attributes, searchAll or searchUnlock, cancellation, error)</ID>
+    <ID>MaxLineLength:LoopbackMcpProjectEndpointFactoryImpl.kt:LoopbackMcpProjectEndpointFactoryImpl$"http://$loopback:$listenerPort/mcp/$sessionId"</ID>
+    <ID>MaxLineLength:MacMcpSecretStoreImpl.kt:MacMcpSecretStoreImpl$if (value.size &gt; maxSecretSize) throw McpSecretStoreException(IllegalArgumentException("MCP secret is too large"))</ID>
+    <ID>MaxLineLength:McpConfigurationDaoImpl.kt:McpConfigurationDaoImpl$McpConfigurationRecord.ToolPermission(tool.tool_name, tool.mode, tool.definition_fingerprint)</ID>
+    <ID>MaxLineLength:McpConfigurationDaoImpl.kt:McpConfigurationDaoImpl$insertEngineConnection(connection.connectionId, connection.engineId, if (connection.connected) 1L else 0L)</ID>
+    <ID>MaxLineLength:McpConfigurationStorage.kt:McpConfigurationStorage$@Throwable(McpDatabaseException::class, McpSecretStoreException::class, McpConfigurationLockException::class, CancellationException::class)</ID>
+    <ID>MaxLineLength:McpConfigurationStorageImpl.kt:McpConfigurationStorageImpl$@Throwable(McpDatabaseException::class, McpSecretStoreException::class, McpConfigurationLockException::class, CancellationException::class)</ID>
+    <ID>MaxLineLength:McpConfigurationStorageImpl.kt:McpConfigurationStorageImpl$if</ID>
+    <ID>MaxLineLength:McpConfigurationStorageImpl.kt:McpConfigurationStorageImpl$override</ID>
+    <ID>MaxLineLength:McpConnectionSettingsServiceImpl.kt:McpConnectionSettingsServiceImpl$McpConfigurationRecord.ToolPermission(permission.name, permission.mode.name.lowercase(), permission.fingerprint)</ID>
+    <ID>MaxLineLength:McpConnectionSettingsServiceImpl.kt:McpConnectionSettingsServiceImpl$if (names.any { it.isBlank() } || names.toSet().size != names.size) throw McpConnectionSettingsException.InvalidSettings()</ID>
+    <ID>MaxLineLength:McpConnectionSettingsServiceImpl.kt:McpConnectionSettingsServiceImpl$if (storage.find(pending.connectionId)?.revision != pending.expectedRevision) throw McpConnectionSettingsException.Stale()</ID>
+    <ID>MaxLineLength:McpConnectionSettingsServiceImpl.kt:McpConnectionSettingsServiceImpl$is McpHttpConnectionCheck.NeedsAuthorization -&gt; McpConnectionCheck.Outcome.AuthorizationRequired(Authorization(this))</ID>
+    <ID>MaxLineLength:McpConnectionSettingsServiceImpl.kt:McpConnectionSettingsServiceImpl$probe.inspect(draft.id, draft.expectedRevision, destination.url.toString(), draft.allowLocalAddresses, headers)</ID>
+    <ID>MaxLineLength:McpConnectionSettingsServiceImpl.kt:McpConnectionSettingsServiceImpl$val current = storage.find(id)?.takeIf { it.revision == revision } ?: throw McpConnectionSettingsException.Stale()</ID>
+    <ID>MaxLineLength:McpConnectionSettingsServiceImpl.kt:McpConnectionSettingsServiceImpl$val normalizedName = name.trim().takeIf { it.isNotEmpty() } ?: throw McpConnectionSettingsException.InvalidSettings()</ID>
+    <ID>MaxLineLength:McpDelegatedConnectionsImpl.kt:McpDelegatedConnectionsImpl$approval.id</ID>
+    <ID>MaxLineLength:McpDelegatedConnectionsImpl.kt:McpDelegatedConnectionsImpl$if (current?.revision != approval.revision || !available(approval.details)) throw McpConnectionSettingsException.Stale()</ID>
+    <ID>MaxLineLength:McpDelegatedConnectionsImpl.kt:McpDelegatedConnectionsImpl$storage.readSecrets(approval.id, revision, maskedSlots)?.toMutableMap() ?: throw McpConnectionSettingsException.Stale()</ID>
+    <ID>MaxLineLength:McpDelegatedConnectionsImpl.kt:McpDelegatedConnectionsImpl$val maskedSlots = approval.environment.filter { it.value == null }.map { McpDelegatedLaunchParameters.slot(it.name) }.toSet()</ID>
+    <ID>MaxLineLength:McpDelegatedConnectionsImpl.kt:McpDelegatedConnectionsImpl$variable.value?.let { value -&gt; secrets[McpDelegatedLaunchParameters.slot(variable.name)] = value.encodeToByteArray() }</ID>
+    <ID>MaxLineLength:McpDelegatedLaunchParameters.kt:McpDelegatedLaunchParameters$(!npmShim &amp;&amp; (lower.endsWith(".bat") || lower.endsWith(".cmd")))</ID>
+    <ID>MaxLineLength:McpDelegatedLaunchParameters.kt:McpDelegatedLaunchParameters$if</ID>
+    <ID>MaxLineLength:McpDelegatedLaunchParameters.kt:McpDelegatedLaunchParameters$private val interpreters = setOf("cmd.exe", "powershell.exe", "pwsh.exe", "bash", "sh", "zsh", "fish", "bash.exe", "sh.exe")</ID>
+    <ID>MaxLineLength:McpDelegatedServerSourceImpl.kt:McpDelegatedServerSourceImpl$slots.mapValues { (_, slot) -&gt; secrets[slot]?.decodeToString(throwOnInvalidSequence = true) ?: return null }</ID>
+    <ID>MaxLineLength:McpHttpAuthorizationRefresherImpl.kt:McpHttpAuthorizationRefresherImpl$if (!accessStillEnabled(connection) || !oauthResourceMatches(connection.destination, tokens.resource)) return null</ID>
+    <ID>MaxLineLength:McpHttpAuthorizationRefresherImpl.kt:McpHttpAuthorizationRefresherImpl$val reserved = storage.save(connection.record, mapOf(McpHttpCredentialSlots.refreshToken to null)) ?: return null</ID>
+    <ID>MaxLineLength:McpHttpConnectionProbeImpl.kt:McpHttpConnectionProbeImpl$if (saved.authorization?.refreshToken == null || !saved.record.accessEnabled || expired) return checkSaved(saved, null)</ID>
+    <ID>MaxLineLength:McpHttpConnectionRestorerImpl.kt:McpHttpConnectionRestorerImpl$(get(key) as? JsonPrimitive)?.takeIf(JsonPrimitive::isString)?.content ?: throw McpHttpException.InvalidResponse()</ID>
+    <ID>MaxLineLength:McpHttpConnectionRestorerImpl.kt:McpHttpConnectionRestorerImpl$slots + setOf(McpHttpCredentialSlots.registration, McpHttpCredentialSlots.accessToken, McpHttpCredentialSlots.refreshToken)</ID>
+    <ID>MaxLineLength:McpHttpConnectionRestorerImpl.kt:McpHttpConnectionRestorerImpl$val tokenEndpoint = McpHttpDestination.parse(registration.text("tokenEndpoint"), allowLocalAddresses = false)</ID>
+    <ID>MaxLineLength:McpHttpConnectionSaverImpl.kt:McpHttpConnectionSaverImpl$if</ID>
+    <ID>MaxLineLength:McpHttpConnectionSaverImpl.kt:McpHttpConnectionSaverImpl$storage.save(record.copy(transport = "http", parametersJson = parameters.toString()), secrets, expiresAtCommit)</ID>
+    <ID>MaxLineLength:McpHttpException.kt:McpHttpException$AuthorizationRequired : McpHttpException</ID>
+    <ID>MaxLineLength:McpHttpProjectGatewayDataSourceImpl.kt:McpHttpProjectGatewayDataSourceImpl$if</ID>
+    <ID>MaxLineLength:McpHttpProjectGatewayDataSourceImpl.kt:McpHttpProjectGatewayDataSourceImpl$if (!modeMatches || stored.definitionFingerprint != expected.definitionFingerprint) return@matchesCurrent false</ID>
+    <ID>MaxLineLength:McpHttpProjectGatewayDataSourceImpl.kt:McpHttpProjectGatewayDataSourceImpl$if (permission.mode == McpGatewayConnectionPolicy.Mode.Denied || permission.definitionFingerprint != fingerprint) return null</ID>
+    <ID>MaxLineLength:McpHttpProjectGatewayDataSourceImpl.kt:McpHttpProjectGatewayDataSourceImpl$val current = transport.loadCatalog().firstOrNull { it.descriptor.name == tool.name } ?: return@withTransport null</ID>
+    <ID>MaxLineLength:McpHttpProjectGatewayDataSourceImpl.kt:McpHttpProjectGatewayDataSourceImpl$val project = current.projects.singleOrNull { it.projectId == session.projectId } ?: return@matchesCurrent false</ID>
+    <ID>MaxLineLength:McpOAuthDiscoveryImpl.kt:McpOAuthDiscoveryImpl$?:</ID>
+    <ID>MaxLineLength:McpOAuthDiscoveryImpl.kt:McpOAuthDiscoveryImpl$if</ID>
+    <ID>MaxLineLength:McpOAuthDiscoveryImpl.kt:McpOAuthDiscoveryImpl$return values.map { (it as? JsonPrimitive)?.takeIf { text -&gt; text.isString }?.content ?: throw McpOAuthException.InvalidMetadata() }</ID>
+    <ID>MaxLineLength:McpOAuthDiscoveryImpl.kt:McpOAuthDiscoveryImpl$val authorizationEndpoint = publicUrl(server.text("authorization_endpoint") ?: throw McpOAuthException.InvalidMetadata())</ID>
+    <ID>MaxLineLength:McpOAuthTokenExchangeImpl.kt:McpOAuthTokenExchangeImpl$return decodeTokens(result, authorization.issuer, authorization.resource, authorization.clientId, authorization.tokenEndpoint)</ID>
+    <ID>MaxLineLength:McpProjectEndpointCatalog.kt:McpProjectEndpointCatalog$val definition = Tool(name = alias, description = tool.description, title = tool.name, inputSchema = schema)</ID>
+    <ID>MaxLineLength:McpProjectEndpointSchemaResponse.kt:TextContent(JsonArray(encoded.map { encodeMessage(it, page) }).toString(), ContentType.Application.Json)</ID>
+    <ID>MaxLineLength:McpProjectGatewayImpl.kt:McpProjectGatewayImpl$private</ID>
+    <ID>MaxLineLength:McpProjectGatewayImpl.kt:McpProjectGatewayImpl.ProjectChannel$@Throwable(McpGatewayException.Denied::class, McpGatewayException.Transport::class, CancellationException::class)</ID>
+    <ID>MaxLineLength:McpProjectGatewayImpl.kt:McpProjectGatewayImpl.ProjectChannel$audit.append(McpGatewayAudit(session, connectionId, name, decision(outcome.exceptionOrNull()), start.elapsedNow().inWholeMilliseconds))</ID>
+    <ID>MaxLineLength:McpProjectGatewayImpl.kt:McpProjectGatewayImpl.ProjectChannel$confirmation.confirm(McpToolConfirmationRequest(session, connectionId, policy.revision, tool, arguments))</ID>
+    <ID>MaxLineLength:McpProjectGatewayImpl.kt:McpProjectGatewayImpl.ProjectChannel$if</ID>
+    <ID>MaxLineLength:McpProjectGatewayImpl.kt:McpProjectGatewayImpl.ProjectChannel$if (current != policy || !resources.permits(session, current, tool, arguments)) throw McpGatewayException.Denied()</ID>
+    <ID>MaxLineLength:McpStdioConnectionImpl.kt:McpStdioConnectionImpl$McpStdioFrames.write(output, CancelledNotification(CancelledNotificationParams(requestId = request.id)).toJSON())</ID>
+    <ID>MaxLineLength:McpStdioConnectionImpl.kt:McpStdioConnectionImpl$exchange</ID>
+    <ID>MaxLineLength:McpStdioConnectionImpl.kt:McpStdioConnectionImpl$val</ID>
+    <ID>MaxLineLength:McpStdioConnectionImpl.kt:McpStdioConnectionImpl$val reply = withTimeoutOrNull(timeout) { response.await() } ?: throw SocketTimeoutException("MCP stdio request timed out")</ID>
+    <ID>MaxLineLength:McpStdioProjectGatewayDataSourceImpl.kt:McpStdioProjectGatewayDataSourceImpl$if (permission.mode == McpGatewayConnectionPolicy.Mode.Denied || permission.definitionFingerprint != fingerprint) return null</ID>
+    <ID>MaxLineLength:McpStoredProjectPolicyDataSourceImpl.kt:McpStoredProjectPolicyDataSourceImpl$return McpGatewayConnectionPolicy(record.id, revision, record.accessEnabled, record.expiresAtEpochMillis, scope, permissions)</ID>
+    <ID>MaxLineLength:McpStoredStdioProjectAccessImpl.kt:McpStoredStdioProjectAccessImpl$if (remaining &gt; 0) withTimeoutOrNull(remaining) { storage.awaitRevisionChange(key.connectionId, revision) }</ID>
+    <ID>MaxLineLength:McpWizardStoreImpl.kt:McpWizardStoreImpl$(checked?.tools ?: previous.values.map { McpConnectionCheck.Tool(it.name, "", it.fingerprint) })</ID>
+    <ID>MaxLineLength:McpWizardStoreImpl.kt:McpWizardStoreImpl$?:</ID>
+    <ID>MaxLineLength:McpWizardStoreImpl.kt:McpWizardStoreImpl$McpWizardAction.AddVariable -&gt; editAgent { it.copy(environment = it.environment + McpWizardState.Header("", "")) }</ID>
+    <ID>MaxLineLength:McpWizardStoreImpl.kt:McpWizardStoreImpl$McpWizardAction.Back -&gt; edit { it.copy(step = if (it.step == Step.Tools) Step.Projects else Step.Connection) }</ID>
+    <ID>MaxLineLength:McpWizardStoreImpl.kt:McpWizardStoreImpl$agent.copy(environment = agent.environment.mapIndexed { position, row -&gt; if (position == index) transform(row) else row })</ID>
+    <ID>MaxLineLength:McpWizardStoreImpl.kt:McpWizardStoreImpl$arguments = details.arguments.joinToString("\n")</ID>
+    <ID>MaxLineLength:McpWizardStoreImpl.kt:McpWizardStoreImpl$delegated.prepare(McpDelegatedLaunchDraft(editor.id, editor.saved?.revision, editor.name, details, environment))</ID>
+    <ID>MaxLineLength:McpWizardStoreImpl.kt:McpWizardStoreImpl$edit { it.copy(checking = false, verification = result.getOrNull(), message = result.exceptionOrNull()?.message) }</ID>
+    <ID>MaxLineLength:McpWizardStoreImpl.kt:McpWizardStoreImpl$edit { it.copy(step = Step.Tools, tools = it.tools + map, toolProject = it.toolProject?.takeIf(map::containsKey) ?: map.keys.firstOrNull()) }</ID>
+    <ID>MaxLineLength:McpWizardStoreImpl.kt:McpWizardStoreImpl$edited.copy(step = Step.Connection, checking = false, message = null, verification = null, agent = edited.agent.copy(approval = null))</ID>
+    <ID>MaxLineLength:McpWizardStoreImpl.kt:McpWizardStoreImpl$editor = editor.copy(saving = false, message = result.exceptionOrNull()?.message, agent = agent.copy(approval = result.getOrNull()))</ID>
+    <ID>MaxLineLength:McpWizardStoreImpl.kt:McpWizardStoreImpl$else</ID>
+    <ID>MaxLineLength:McpWizardStoreImpl.kt:McpWizardStoreImpl$if</ID>
+    <ID>MaxLineLength:McpWizardStoreImpl.kt:McpWizardStoreImpl$if (agent.manualPath || agent.prefix == McpDelegatedLaunchDetails.Prefix.Executable) agent.executable.trim() else ""</ID>
+    <ID>MaxLineLength:McpWizardStoreImpl.kt:McpWizardStoreImpl$if (current.verification is McpConnectionCheck.Outcome.AuthorizationRequired) edit { it.copy(step = Step.Connection) }</ID>
+    <ID>MaxLineLength:McpWizardStoreImpl.kt:McpWizardStoreImpl$if (editor.checking || editor.saving || editor.transport != McpConnectionSettings.Transport.Http) return@coroutineScope</ID>
+    <ID>MaxLineLength:McpWizardStoreImpl.kt:McpWizardStoreImpl$invalidate { editor -&gt; editor.copy(headers = editor.headers.mapIndexed { position, row -&gt; if (index == position) transform(row) else row }) }</ID>
+    <ID>MaxLineLength:McpWizardStoreImpl.kt:McpWizardStoreImpl$is McpWizardAction.AgentPrefix -&gt; editAgent { it.copy(prefix = action.value, executable = "", target = "", manualPath = false) }</ID>
+    <ID>MaxLineLength:McpWizardStoreImpl.kt:McpWizardStoreImpl$is McpWizardAction.DeleteHeader -&gt; invalidate { editor -&gt; editor.copy(headers = editor.headers.filterIndexed { index, _ -&gt; index != action.index }) }</ID>
+    <ID>MaxLineLength:McpWizardStoreImpl.kt:McpWizardStoreImpl$is McpWizardAction.HeaderName -&gt; header(action.index) { McpWizardState.Header(action.value, if (it.name == action.value) it.value else "") }</ID>
+    <ID>MaxLineLength:McpWizardStoreImpl.kt:McpWizardStoreImpl$is McpWizardAction.Name -&gt; edit { it.copy(name = action.value, message = null, agent = it.agent.copy(approval = null)) }</ID>
+    <ID>MaxLineLength:McpWizardStoreImpl.kt:McpWizardStoreImpl$is McpWizardAction.VariableValue -&gt; updateVariable(action.index) { McpWizardState.Header(it.name, action.value) }</ID>
+    <ID>MaxLineLength:McpWizardStoreImpl.kt:McpWizardStoreImpl$manualPath = details.prefix != McpDelegatedLaunchDetails.Prefix.Executable &amp;&amp; details.executable.isNotEmpty()</ID>
+    <ID>MaxLineLength:McpWizardStoreImpl.kt:McpWizardStoreImpl$mutable.value = mutable.value.copy(editor = updated.copy(dirty = baseline?.let { updated.changedFrom(it) } == true))</ID>
+    <ID>MaxLineLength:McpWizardStoreImpl.kt:McpWizardStoreImpl$mutable.value = mutable.value.copy(projects = options.getOrThrow().map { McpWizardState.Project(it.id, it.title) })</ID>
+    <ID>MaxLineLength:McpWizardStoreImpl.kt:McpWizardStoreImpl$private</ID>
+    <ID>MaxLineLength:McpWizardStoreImpl.kt:McpWizardStoreImpl$renewExpiredAccess = current.saved?.expiresAtEpochMillis?.let { it &lt;= Clock.System.now().toEpochMilliseconds() } == true</ID>
+    <ID>MaxLineLength:McpWizardStoreImpl.kt:McpWizardStoreImpl$selectedEngines = details.engineIds</ID>
+    <ID>MaxLineLength:McpWizardStoreImpl.kt:McpWizardStoreImpl$selectedProjects = projects.map { it.projectId }.toSet()</ID>
+    <ID>MaxLineLength:McpWizardStoreImpl.kt:McpWizardStoreImpl$toolProject = it.toolProject?.takeIf(it.selectedProjects::contains) ?: it.selectedProjects.firstOrNull()</ID>
+    <ID>MaxLineLength:McpWizardStoreImpl.kt:McpWizardStoreImpl$val selected = if (action.selected) agent.selectedEngines + action.id else agent.selectedEngines - action.id</ID>
+    <ID>MaxLineLength:McpWizardStoreImpl.kt:McpWizardStoreImpl$val selected = if (action.selected) editor.selectedProjects + action.id else editor.selectedProjects - action.id</ID>
+    <ID>MaxLineLength:WindowsMcpSecretStoreImpl.kt:WindowsMcpSecretStoreImpl$if (value.size &gt; maxSecretSize) throw McpSecretStoreException(IllegalArgumentException("MCP secret is too large"))</ID>
+    <ID>NestedBlockDepth:LinuxMcpSecretStoreImpl.kt:LinuxMcpSecretStoreImpl$private inline fun &lt;T&gt; withAttributes: T</ID>
+    <ID>NoNonPrivateGlobalVariables:McpOAuthAuthorizationCodeFlowImpl.kt:internal const val mcpOAuthCallbackPath = "/mcp/oauth/callback"</ID>
+    <ID>NoNonPrivateGlobalVariables:McpProjectEndpointSchemaResponse.kt:// The SDK owns the RPC envelope, but its ToolSchema drops additional top-level JSON Schema keywords. internal val mcpProjectEndpointSchemaResponse = createApplicationPlugin("McpProjectEndpointSchemaResponse") { onCallRespond { call -&gt; val page = call.attributes.getOrNull(mcpCatalogPage)?.get() ?: return@onCallRespond transformBody { body -&gt; when { body is JSONRPCResponse &amp;&amp; body.result === page.sdkResult -&gt; TextContent(encodeMessage(body, page).toString(), ContentType.Application.Json) body is List&lt;*&gt; &amp;&amp; body.any { it is JSONRPCResponse &amp;&amp; it.result === page.sdkResult } -&gt; { val encoded = body.filterIsInstance&lt;JSONRPCMessage&gt;() val catalogs = encoded.count { it is JSONRPCResponse &amp;&amp; it.result === page.sdkResult } if (catalogs.toLong() * page.wireBytes &gt; maxBatchCatalogBytes) { TextContent("", ContentType.Application.Json, HttpStatusCode.BadRequest) } else { TextContent(JsonArray(encoded.map { encodeMessage(it, page) }).toString(), ContentType.Application.Json) } } else -&gt; body } } } }</ID>
+    <ID>NoNonPrivateGlobalVariables:McpProjectEndpointSchemaResponse.kt:internal val mcpCatalogPage = AttributeKey&lt;AtomicReference&lt;McpProjectEndpointPage?&gt;&gt;("McpCatalogPage")</ID>
+    <ID>ReturnCount:LoopbackMcpProjectEndpointFactoryImpl.kt:LoopbackMcpProjectEndpointFactoryImpl$@Throwable(CancellationException::class) private suspend fun startListener: Int?</ID>
+    <ID>ReturnCount:McpDelegatedLaunchParameters.kt:McpDelegatedLaunchParameters$fun decode: McpDelegatedLaunchDetails?</ID>
+    <ID>ReturnCount:McpDelegatedLaunchParameters.kt:McpDelegatedLaunchParameters$fun valid: Boolean</ID>
+    <ID>ReturnCount:McpDelegatedLaunchParameters.kt:McpDelegatedLaunchParameters$private fun validExecutable: Boolean</ID>
+    <ID>ReturnCount:McpDelegatedServerSourceImpl.kt:McpDelegatedServerSourceImpl$@Suppress("TooGenericExceptionCaught") @Throwable(CancellationException::class) private suspend fun load: McpDelegatedServerSource.Server?</ID>
+    <ID>ReturnCount:McpDesktopProjectGatewayDataSourceImpl.kt:McpDesktopProjectGatewayDataSourceImpl$@Throwable(McpGatewayException.Transport::class, CancellationException::class) private suspend fun source: McpProjectGatewayDataSource?</ID>
+    <ID>ReturnCount:McpHttpAuthorizationRefresherImpl.kt:McpHttpAuthorizationRefresherImpl$@Throwable( McpOAuthException::class, McpConfigurationLockException::class, McpDatabaseException::class, McpSecretStoreException::class, CancellationException::class, ) override suspend fun refresh: McpSavedHttpConnection?</ID>
+    <ID>ReturnCount:McpHttpConnectionProbeImpl.kt:McpHttpConnectionProbeImpl$@Throwable( McpHttpException::class, McpConfigurationLockException::class, McpDatabaseException::class, McpSecretStoreException::class, McpOAuthException::class, CancellationException::class, ) override suspend fun inspectSaved: McpHttpConnectionCheck?</ID>
+    <ID>ReturnCount:McpHttpConnectionProbeImpl.kt:McpHttpConnectionProbeImpl$private suspend fun recheckWithRefreshedAuthorization: McpHttpConnectionCheck?</ID>
+    <ID>ReturnCount:McpHttpConnectionRestorerImpl.kt:McpHttpConnectionRestorerImpl$@Throwable( McpHttpException::class, McpConfigurationLockException::class, McpDatabaseException::class, McpSecretStoreException::class, CancellationException::class, ) override suspend fun restore: McpSavedHttpConnection?</ID>
+    <ID>ReturnCount:McpHttpDestination.kt:McpHttpDestination$@Suppress("MagicNumber") // Global unicast and IANA special-purpose IPv6 prefixes. private fun allowsIpv6: Boolean</ID>
+    <ID>ReturnCount:McpHttpDestination.kt:McpHttpDestination$fun allows: Boolean</ID>
+    <ID>ReturnCount:McpHttpProjectGatewayDataSourceImpl.kt:McpHttpProjectGatewayDataSourceImpl$@Throwable(McpGatewayException.Transport::class, CancellationException::class) override suspend fun sendIfCurrent: JsonElement?</ID>
+    <ID>ReturnCount:McpHttpProjectGatewayDataSourceImpl.kt:McpHttpProjectGatewayDataSourceImpl$@Throwable(McpGatewayException.Transport::class, CancellationException::class) private suspend fun &lt;T&gt; withTransport: T?</ID>
+    <ID>ReturnCount:McpOAuthAuthorizationCodeFlowImpl.kt:McpOAuthAuthorizationCodeFlowImpl$private fun parseQuery: Map&lt;String, String&gt;?</ID>
+    <ID>ReturnCount:McpProjectEndpointCatalog.kt:McpProjectEndpointCatalog$@Throwable(CancellationException::class) suspend fun call: CallToolResult</ID>
+    <ID>ReturnCount:McpSavedHttpConnection.kt:McpSavedHttpConnection$fun expiresAtOrBefore: Boolean</ID>
+    <ID>ReturnCount:McpStdioProjectGatewayDataSourceImpl.kt:McpStdioProjectGatewayDataSourceImpl$@Throwable(McpGatewayException.Transport::class, CancellationException::class) override suspend fun sendIfCurrent: JsonElement?</ID>
+    <ID>ReturnCount:McpStdioProjectGatewayDataSourceImpl.kt:McpStdioProjectGatewayDataSourceImpl$@Throwable(McpGatewayException.Transport::class, CancellationException::class) private suspend fun &lt;T&gt; withSession: T?</ID>
+    <ID>ReturnCount:McpStoredProjectPolicyDataSourceImpl.kt:McpStoredProjectPolicyDataSourceImpl$@Throwable(McpGatewayException.Transport::class, CancellationException::class) override suspend fun policy: McpGatewayConnectionPolicy?</ID>
+    <ID>ReturnCount:McpStoredStdioProjectAccessImpl.kt:McpStoredStdioProjectAccessImpl$private fun permissionMatches: Boolean</ID>
+    <ID>ReturnCount:McpWizardStoreImpl.kt:McpWizardStoreImpl$private suspend fun advance</ID>
+    <ID>ReturnCount:McpWizardStoreImpl.kt:McpWizardStoreImpl$private suspend fun prepareAgent</ID>
+    <ID>ReturnCount:McpWizardStoreImpl.kt:McpWizardStoreImpl$private suspend fun revoke</ID>
+    <ID>ReturnCount:McpWizardStoreImpl.kt:McpWizardStoreImpl$private suspend fun save</ID>
+    <ID>ReturnCount:McpWizardStoreImpl.kt:McpWizardStoreImpl$private suspend fun selectStep</ID>
+    <ID>ReturnValueOfLetMustBeUsed:JvmMcpConfigurationLockImpl.kt:JvmMcpConfigurationLockImpl$let { return it }</ID>
+    <ID>ReturnValueOfLetMustBeUsed:LinuxMcpSecretStoreImpl.kt:LinuxMcpSecretStoreImpl$let { glib.g_error_free(it) throw McpSecretStoreException() }</ID>
+    <ID>ReturnValueOfLetMustBeUsed:McpOAuthDiscoveryImpl.kt:McpOAuthDiscoveryImpl$let { return it }</ID>
+    <ID>SwallowedException:McpHttpReply.kt:McpHttpReply$failure: McpWireRpcException</ID>
+    <ID>ThrowsCount:McpHttpConnectionRestorerImpl.kt:McpHttpConnectionRestorerImpl$@Throwable( McpHttpException::class, McpConfigurationLockException::class, McpDatabaseException::class, McpSecretStoreException::class, CancellationException::class, ) override suspend fun restore: McpSavedHttpConnection?</ID>
+    <ID>ThrowsCount:McpHttpDestination.kt:McpHttpDestination.Companion$fun parse: McpHttpDestination</ID>
+    <ID>ThrowsCount:McpHttpProjectGatewayDataSourceImpl.kt:McpHttpProjectGatewayDataSourceImpl$@Throwable(McpGatewayException.Transport::class, CancellationException::class) private suspend fun &lt;T&gt; withTransport: T?</ID>
+    <ID>ThrowsCount:McpHttpReply.kt:McpHttpReply$fun decode: JsonObject</ID>
+    <ID>ThrowsCount:McpHttpReply.kt:McpHttpReply$private fun decodeMessage: JsonObject?</ID>
+    <ID>ThrowsCount:McpHttpReply.kt:McpHttpReply$private fun readEventStream: JsonObject</ID>
+    <ID>ThrowsCount:McpHttpToolHeaders.kt:McpHttpToolHeaders$private fun formatValue: String</ID>
+    <ID>ThrowsCount:McpOAuthDiscoveryImpl.kt:McpOAuthDiscoveryImpl$@Throwable(McpOAuthException::class, CancellationException::class) override suspend fun discover: McpOAuthAuthorizationRequest</ID>
+    <ID>ThrowsCount:McpOAuthDiscoveryImpl.kt:McpOAuthDiscoveryImpl$private suspend fun registerClient: String</ID>
+    <ID>ThrowsCount:McpOAuthDiscoveryImpl.kt:McpOAuthDiscoveryImpl$private suspend fun resourceMetadata: JsonObject</ID>
+    <ID>ThrowsCount:McpOAuthNetworkImpl.kt:McpOAuthNetworkImpl$private fun decode: JsonObject?</ID>
+    <ID>ThrowsCount:McpOAuthTokenExchangeImpl.kt:McpOAuthTokenExchangeImpl$private fun decodeTokens: McpOAuthTokens</ID>
+    <ID>ThrowsCount:McpProjectGatewayImpl.kt:McpProjectGatewayImpl.ProjectChannel$@Throwable(McpGatewayException::class, CancellationException::class) private suspend fun invoke: JsonElement</ID>
+    <ID>ThrowsCount:McpStdioConnectionImpl.kt:McpStdioConnectionImpl$@Throwable(IOException::class, CancellationException::class) private suspend fun &lt;T&gt; exchange: T</ID>
+    <ID>ThrowsCount:McpStdioConnectionImpl.kt:McpStdioConnectionImpl$@Throwable(IOException::class, CancellationException::class) private suspend fun readResponse: JsonObject</ID>
+    <ID>ThrowsCount:McpStdioFrames.kt:McpStdioFrames$@Throwable(IOException::class) fun read: JsonObject?</ID>
+    <ID>ThrowsCount:McpStdioFrames.kt:McpStdioFrames$@Throwable(IOException::class) fun write</ID>
+    <ID>ThrowsCount:McpStdioProjectGatewayDataSourceImpl.kt:McpStdioProjectGatewayDataSourceImpl$@Throwable(McpGatewayException.Transport::class, CancellationException::class) private suspend fun &lt;T&gt; withSession: T?</ID>
+    <ID>ThrowsCount:McpStdioProjectSessionsImpl.kt:McpStdioProjectSessionsImpl$@Throwable(IOException::class, CancellationException::class) override suspend fun &lt;T&gt; use: T</ID>
+    <ID>ThrowsCount:McpWireCatalog.kt:McpWireCatalog$@Throwable(McpWireJsonException::class, CancellationException::class) suspend fun read: List&lt;McpWireTool&gt;</ID>
+    <ID>ThrowsCount:McpWireJson.kt:McpWireJson$@Throwable(McpWireJsonException::class) fun decode: JsonObject</ID>
+    <ID>ThrowsCount:McpWireProtocol.kt:McpWireProtocol$@Throwable(McpWireJsonException.InvalidMessage::class, McpWireRpcException::class) fun completeResult: JsonObject</ID>
+    <ID>ThrowsCount:McpWireToolPage.kt:McpWireToolPage$@Throwable(McpWireJsonException.InvalidMessage::class) fun decode: McpWireTool.Page</ID>
+    <ID>TooGenericExceptionCaught:McpStdioConnectionImpl.kt:McpStdioConnectionImpl$failure: Exception</ID>
+    <ID>TooGenericExceptionCaught:McpStdioProjectSessionsImpl.kt:McpStdioProjectSessionsImpl$failure: Exception</ID>
+    <ID>TooManyFunctions:McpConnectionSettingsServiceImpl.kt:McpConnectionSettingsServiceImpl : McpConnectionSettingsService</ID>
+    <ID>TooManyFunctions:McpStdioConnectionImpl.kt:McpStdioConnectionImpl : McpStdioConnection</ID>
+    <ID>TooManyFunctions:McpWizardStoreImpl.kt:McpWizardStoreImpl : McpWizardStore</ID>
+    <ID>TooManyFunctions:WindowsMcpSecretStoreImpl.kt:WindowsMcpSecretStoreImpl : McpSecretStore</ID>
+    <ID>TopLevelPropertyNaming:McpOAuthAuthorizationCodeFlowImpl.kt:internal const val mcpOAuthCallbackPath = "/mcp/oauth/callback"</ID>
+    <ID>TopLevelPropertyNaming:McpProjectEndpointSchemaResponse.kt:private const val maxBatchCatalogBytes = 1024 * 1024</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:DefaultDesktopMcpGatewayBindings.kt:DefaultDesktopMcpGatewayBindings.Companion$emptyMap()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:DefaultDesktopMcpHttpBindings.kt:DefaultDesktopMcpHttpBindings.Companion$emptyMap()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:LoopbackMcpProjectEndpointFactoryImpl.kt:LoopbackMcpProjectEndpointFactoryImpl$emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:LoopbackMcpProjectEndpointFactoryImpl.kt:LoopbackMcpProjectEndpointFactoryImpl$emptyMap()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:McpConnectionSettingsServiceImpl.kt:McpConnectionSettingsServiceImpl$emptyMap()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:McpDelegatedConnectionsImpl.kt:McpDelegatedConnectionsImpl$emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:McpDelegatedConnectionsImpl.kt:McpDelegatedConnectionsImpl$emptyMap()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:McpDelegatedServerSourceImpl.kt:McpDelegatedServerSourceImpl$emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:McpDelegatedServerSourceImpl.kt:McpDelegatedServerSourceImpl$emptyMap()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:McpHttpCatalog.kt:emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:McpHttpToolHeaders.kt:McpHttpToolHeaders$emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:McpHttpTransportImpl.kt:McpHttpTransportImpl$emptyMap()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:McpOAuthDiscoveryImpl.kt:McpOAuthDiscoveryImpl$emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:McpProjectEndpointCatalog.kt:McpProjectEndpointCatalog$emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:McpProjectEndpointCatalog.kt:McpProjectEndpointCatalog$emptyMap()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:McpProjectGatewayImpl.kt:McpProjectGatewayImpl.ProjectChannel$emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:McpStdioConnectionImpl.kt:McpStdioConnectionImpl$emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:McpWireProtocol.kt:McpWireProtocol$emptyMap()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:McpWizardState.kt:McpWizardState$emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:McpWizardState.kt:McpWizardState.Agent$emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:McpWizardState.kt:McpWizardState.Agent$emptySet()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:McpWizardState.kt:McpWizardState.Editor$emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:McpWizardState.kt:McpWizardState.Editor$emptyMap()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:McpWizardState.kt:McpWizardState.Editor$emptySet()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:McpWizardStoreImpl.kt:McpWizardStoreImpl$emptyList()</ID>
+  </CurrentIssues>
+</SmellBaseline>

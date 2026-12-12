@@ -1,0 +1,15 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>ComposableEventParameterNaming:WorkspaceRail.kt:open: (AppRoute) -&gt; Unit</ID>
+    <ID>MaxLineLength:ShellScreen.kt:BasicText</ID>
+    <ID>MaxLineLength:ShellScreen.kt:WorkspaceRail</ID>
+    <ID>MaxLineLength:ShellScreen.kt:if (component.childStack.value.active.instance === current.instance) component.open(route)</ID>
+    <ID>MaxLineLength:WorkspaceRail.kt:.</ID>
+    <ID>MaxLineLength:WorkspaceRail.kt:Box</ID>
+    <ID>MaxLineLength:WorkspaceRail.kt:HbIcon(HbIconGlyph.SkillsWorkspace, tint = HbAuroraColors.WorkspaceDisabled, size = Layout.WorkspaceIcon)</ID>
+    <ID>MaxLineLength:WorkspaceRail.kt:top</ID>
+    <ID>UnnecessaryEventHandlerParameter:WorkspaceRail.kt:open: (AppRoute) -&gt; Unit</ID>
+  </CurrentIssues>
+</SmellBaseline>

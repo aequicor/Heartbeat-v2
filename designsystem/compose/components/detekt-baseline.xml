@@ -1,0 +1,38 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>ComposableFunctionName:HbAuroraFont.kt:@Composable public fun HbAuroraFont: FontFamily</ID>
+    <ID>ComposableFunctionName:HbProgressTest.kt:HbProgressTest$@Composable private fun progress</ID>
+    <ID>ComposableFunctionName:HbProgressTest.kt:HbProgressTest$@Composable private fun progressScene</ID>
+    <ID>ComposableNaming:HbProgressTest.kt:HbProgressTest$@Composable private fun progress</ID>
+    <ID>ComposableNaming:HbProgressTest.kt:HbProgressTest$@Composable private fun progressScene</ID>
+    <ID>ComposableParametersOrdering:HbAuroraMenu.kt:content: @Composable (Dp) -&gt; Unit</ID>
+    <ID>ContentTrailingLambda:HbAuroraMenu.kt:content: @Composable (Dp) -&gt; Unit</ID>
+    <ID>CyclomaticComplexMethod:HbAuroraMenu.kt:@Composable internal fun HbAuroraMenuItem</ID>
+    <ID>CyclomaticComplexMethod:HbAuroraMenu.kt:@Composable internal fun HbAuroraMenuSurface</ID>
+    <ID>CyclomaticComplexMethod:HbMenu.kt:@Composable fun HbMenu</ID>
+    <ID>CyclomaticComplexMethod:HbTooltip.kt:@Composable fun HbTooltip</ID>
+    <ID>LongMethod:HbAuroraMenu.kt:@Composable internal fun HbAuroraMenuItem</ID>
+    <ID>LongMethod:HbMenu.kt:@Composable private fun HbMenuSurface</ID>
+    <ID>LongMethod:HbSplitter.kt:@Composable fun HbSplitter</ID>
+    <ID>MagicNumber:HbAuroraFont.kt:400</ID>
+    <ID>MagicNumber:HbAuroraFont.kt:500</ID>
+    <ID>MagicNumber:HbAuroraFont.kt:600</ID>
+    <ID>MagicNumber:HbAuroraFont.kt:700</ID>
+    <ID>MaxLineLength:HbAuroraFont.kt:Font(Res.font.golos_text, FontWeight.SemiBold, variationSettings = FontVariation.Settings(FontVariation.weight(600)))</ID>
+    <ID>MaxLineLength:HbAuroraMenu.kt:color = color</ID>
+    <ID>MaxLineLength:HbAuroraMenu.kt:horizontal = if (fileActions) FileActionInset else if (settings) AuroraLayout.ContentInset else AuroraLayout.Space</ID>
+    <ID>MaxLineLength:HbAuroraMenu.kt:val editor = presentation == HbMenuPresentation.AuroraImageEditor || presentation == HbMenuPresentation.AuroraImageCrop</ID>
+    <ID>MaxLineLength:HbMenu.kt:HbMenuPresentation$Standard</ID>
+    <ID>MaxLineLength:HbMenu.kt:popupPositionProvider</ID>
+    <ID>MaxLineLength:HbMenu.kt:presentation == HbMenuPresentation.AuroraImageEditor</ID>
+    <ID>MaxLineLength:HbMenu.kt:val badgeVisibility = if (replacesBadge &amp;&amp; (expanded || leaving)) Modifier.graphicsLayer { alpha = 0f } else Modifier</ID>
+    <ID>NoNonPrivateGlobalVariables:HbBrandMark.kt:public const val HbAppName: String = "Heartbeat Lab"</ID>
+    <ID>NoNonPrivateGlobalVariables:HbTooltip.kt:/** The surrounding surface can style its hints while HbTooltip owns positioning and interaction. */ @Suppress("CompositionLocalAllowlist") val LocalHbTooltipLabel = staticCompositionLocalOf&lt;@Composable (String) -&gt; Unit&gt; { { DefaultTooltipLabel(it) } }</ID>
+    <ID>NoNullableLambdaWithDefaultNull:HbSplitter.kt:onDragStart: (() -&gt; (Float) -&gt; Unit)? = null</ID>
+    <ID>TopLevelComposableFunctions:HbProgressTest.kt:HbProgressTest$@Composable private fun progress</ID>
+    <ID>TopLevelComposableFunctions:HbProgressTest.kt:HbProgressTest$@Composable private fun progressScene</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:HbMenuMotion.kt:HbMenuVisual$emptyList()</ID>
+  </CurrentIssues>
+</SmellBaseline>

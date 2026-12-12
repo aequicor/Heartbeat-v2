@@ -1,0 +1,66 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>ComposableEventParameterNaming:McpAgentForm.kt:dispatch: (Action) -&gt; Unit</ID>
+    <ID>ComposableEventParameterNaming:McpWizardForms.kt:dispatch: (Action) -&gt; Unit</ID>
+    <ID>ComposableEventParameterNaming:McpWizardScreen.kt:dispatch: (Action) -&gt; Unit</ID>
+    <ID>ComposableFunctionName:McpAgentForm.kt:@Composable internal fun McpAgentApprovalDialog</ID>
+    <ID>CyclomaticComplexMethod:McpWizardScreen.kt:@Composable private fun McpConnectionList</ID>
+    <ID>CyclomaticComplexMethod:McpWizardScreen.kt:@Composable private fun McpEditor</ID>
+    <ID>CyclomaticComplexMethod:McpWizardScreen.kt:@Composable private fun McpEditorFooter</ID>
+    <ID>LongMethod:McpAgentForm.kt:@Composable internal fun McpAgentForm</ID>
+    <ID>LongMethod:McpWizardForms.kt:@Composable internal fun McpConnectionForm</ID>
+    <ID>LongMethod:McpWizardScreen.kt:@Composable private fun McpConnectionList</ID>
+    <ID>MagicNumber:McpAgentForm.kt:16</ID>
+    <ID>MagicNumber:McpAgentForm.kt:4</ID>
+    <ID>MagicNumber:McpWizardScreen.kt:1000</ID>
+    <ID>MagicNumber:McpWizardScreen.kt:3600</ID>
+    <ID>MagicNumber:McpWizardScreen.kt:60</ID>
+    <ID>MagicNumber:McpWizardScreen.kt:999</ID>
+    <ID>MaxLineLength:McpAgentForm.kt:"Абсолютный путь в среде агента"</ID>
+    <ID>MaxLineLength:McpAgentForm.kt:.</ID>
+    <ID>MaxLineLength:McpAgentForm.kt:ApprovalDetail("Запуск", (listOf(command) + details.argv).joinToString(" ", transform = ::quoteArgument))</ID>
+    <ID>MaxLineLength:McpAgentForm.kt:Box</ID>
+    <ID>MaxLineLength:McpAgentForm.kt:Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { McpText("Значение", color = colors.text.muted) }</ID>
+    <ID>MaxLineLength:McpAgentForm.kt:Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { McpText("Имя", color = colors.text.muted) }</ID>
+    <ID>MaxLineLength:McpAgentForm.kt:Column</ID>
+    <ID>MaxLineLength:McpAgentForm.kt:Dialog</ID>
+    <ID>MaxLineLength:McpAgentForm.kt:HbIconButton</ID>
+    <ID>MaxLineLength:McpAgentForm.kt:McpTableField</ID>
+    <ID>MaxLineLength:McpAgentForm.kt:Modifier.clickable(enabled = enabled, role = Role.Button) { dispatch(Action.AgentManualPath(!agent.manualPath)) }</ID>
+    <ID>MaxLineLength:McpAgentForm.kt:Row</ID>
+    <ID>MaxLineLength:McpAgentForm.kt:Spacer(Modifier.fillMaxWidth().height(HbAuroraLayout.Stroke).align(Alignment.BottomStart).background(colors.border.control))</ID>
+    <ID>MaxLineLength:McpAgentForm.kt:actions</ID>
+    <ID>MaxLineLength:McpAgentForm.kt:agent.prefix.targetLabel()</ID>
+    <ID>MaxLineLength:McpAgentForm.kt:else -&gt; if (character.isISOControl()) append("\\u" + character.code.toString(16).padStart(4, '0')) else append(character)</ID>
+    <ID>MaxLineLength:McpAgentForm.kt:if (details.environmentNames.isNotEmpty()) ApprovalDetail("Переменные", details.environmentNames.joinToString())</ID>
+    <ID>MaxLineLength:McpLineField.kt:if (showUnderline) Box(Modifier.fillMaxWidth().height(HbAuroraLayout.Stroke).align(Alignment.BottomStart).background(colors.border.control))</ID>
+    <ID>MaxLineLength:McpLineField.kt:if (value.isEmpty()) BasicText(placeholder, style = HbTypography.Body, color = { colors.text.muted })</ID>
+    <ID>MaxLineLength:McpWizardForms.kt:.</ID>
+    <ID>MaxLineLength:McpWizardForms.kt:HbButton("Удалить", { dispatch(Action.DeleteHeader(index)) }, enabled = enabled, variant = HbButtonVariant.Secondary)</ID>
+    <ID>MaxLineLength:McpWizardForms.kt:HbButton(label(value), { expanded = true }, anchor.fillMaxWidth(), enabled = enabled, variant = HbButtonVariant.Secondary)</ID>
+    <ID>MaxLineLength:McpWizardForms.kt:HbCheckbox("Разрешить локальный адрес сервера", editor.allowLocalAddresses, { dispatch(Action.LocalAddresses(it)) }, enabled = enabled)</ID>
+    <ID>MaxLineLength:McpWizardForms.kt:McpText("Локальный запуск доступен только на Windows после проверки средств изоляции", color = colors.text.muted)</ID>
+    <ID>MaxLineLength:McpWizardForms.kt:McpText("Подключение будет доступно в отмеченных проектах. Доступ можно настроить позже.", color = colors.text.muted)</ID>
+    <ID>MaxLineLength:McpWizardForms.kt:internal</ID>
+    <ID>MaxLineLength:McpWizardForms.kt:placeholder = if (editor.transport == Transport.Agent) "Например, Инструменты проекта" else "Например, GitHub"</ID>
+    <ID>MaxLineLength:McpWizardScreen.kt:BasicText</ID>
+    <ID>MaxLineLength:McpWizardScreen.kt:Row</ID>
+    <ID>MaxLineLength:McpWizardScreen.kt:Step.Projects -&gt; if (saved == null) HbButton("Далее", { dispatch(Action.Next) }, enabled = !editor.projectsUnavailable)</ID>
+    <ID>MaxLineLength:McpWizardScreen.kt:else -&gt; "Осталось ${seconds / 3600}:${(seconds % 3600 / 60).toString().padStart(2, '0')}:${(seconds % 60).toString().padStart(2, '0')}"</ID>
+    <ID>MaxLineLength:McpWizardScreen.kt:if</ID>
+    <ID>MaxLineLength:McpWizardScreen.kt:if (saved == null &amp;&amp; editor.step != Step.Connection) HbButton("Назад", { dispatch(Action.Back) }, enabled = !editor.saving, variant = HbButtonVariant.Secondary)</ID>
+    <ID>MaxLineLength:McpWizardScreen.kt:if (showSearch) HbTextField(state.search, { dispatch(Action.Search(it)) }, placeholder = "Поиск", label = "Поиск подключений")</ID>
+    <ID>MaxLineLength:McpWizardScreen.kt:private</ID>
+    <ID>MaxLineLength:McpWizardScreen.kt:verification is McpConnectionCheck.Outcome.AuthorizationRequired -&gt; HbButton("Авторизоваться", { dispatch(Action.Authorize) })</ID>
+    <ID>MaxLineLength:McpWizardScreen.kt:verification is McpConnectionCheck.Outcome.Verified -&gt; HbButton("Далее", { dispatch(Action.Next) }, enabled = editor.name.isNotBlank())</ID>
+    <ID>MissingModifierDefaultValue:McpWizardScreen.kt:modifier: Modifier</ID>
+    <ID>ModifierWithoutDefault:McpWizardScreen.kt:modifier: Modifier</ID>
+    <ID>MultipleEmitters:McpAgentForm.kt:@Composable internal fun McpAgentForm</ID>
+    <ID>MultipleEmitters:McpWizardForms.kt:@Composable internal fun McpConnectionForm</ID>
+    <ID>MultipleEmitters:McpWizardForms.kt:@Composable internal fun McpProjectsForm</ID>
+    <ID>UnnecessaryLaunchedEffect:McpAgentForm.kt:LaunchedEffect</ID>
+    <ID>UnnecessaryLaunchedEffect:McpToolConfirmationHost.kt:LaunchedEffect</ID>
+  </CurrentIssues>
+</SmellBaseline>

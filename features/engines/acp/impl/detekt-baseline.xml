@@ -1,0 +1,105 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>ComplexCondition:AcpMcpExecutable.kt:!path.isAbsolute || !Files.isRegularFile(path) || (!windows &amp;&amp; !Files.isExecutable(path))</ID>
+    <ID>ComplexCondition:AcpSession.kt:AcpSession$status == SessionStatus.Running &amp;&amp; (update is SessionUpdate.UserMessageChunk || update is SessionUpdate.AgentMessageChunk || update is SessionUpdate.AgentThoughtChunk || update is SessionUpdate.ToolCall || update is SessionUpdate.ToolCallUpdate)</ID>
+    <ID>ComplexCondition:AcpSession.kt:AcpSession$validated != null &amp;&amp; (!sameMode || !available || actual?.currentConfirmed == false)</ID>
+    <ID>ComplexCondition:AcpTimeline.kt:AcpTimeline$toolTitle == "Image generation" &amp;&amp; toolStatus == ToolCallStatus.COMPLETED &amp;&amp; reportedOutput.none { it is ToolOutput.Content &amp;&amp; it.value !is SessionContent.Text }</ID>
+    <ID>CyclomaticComplexMethod:AcpAiEngine.kt:AcpAiEngine$private suspend fun openSession: AcpSession</ID>
+    <ID>CyclomaticComplexMethod:AcpMcpExecutable.kt:internal fun resolveMcpServer: McpDelegatedServerSource.Server</ID>
+    <ID>CyclomaticComplexMethod:AcpQuestionnaire.kt:@OptIn(UnstableApi::class) private fun ElicitationPropertySchema.toField: Field</ID>
+    <ID>CyclomaticComplexMethod:AcpSession.kt:AcpSession$@Suppress("TooGenericExceptionCaught") // The session reports RPC and transport failures through its state. private fun sendPrompt</ID>
+    <ID>CyclomaticComplexMethod:AcpSession.kt:AcpSession$fun update</ID>
+    <ID>CyclomaticComplexMethod:AcpSessionSettings.kt:AcpSessionSettings$suspend fun select: SessionSettings</ID>
+    <ID>CyclomaticComplexMethod:AcpTestAgent.kt:AcpTestAgent$private fun runAgent</ID>
+    <ID>CyclomaticComplexMethod:AcpTimeline.kt:AcpTimeline$private fun updateTool: SessionTimelineItem.ToolCall</ID>
+    <ID>InjectDispatcher:AcpBackgroundTurnTest.kt:AcpBackgroundTurnTest$IO</ID>
+    <ID>LongMethod:AcpSession.kt:AcpSession$@Suppress("TooGenericExceptionCaught") // The session reports RPC and transport failures through its state. private fun sendPrompt</ID>
+    <ID>LongMethod:AcpSessionSettings.kt:AcpSessionSettings$suspend fun select: SessionSettings</ID>
+    <ID>LongMethod:AcpTestAgent.kt:AcpTestAgent$private fun runAgent</ID>
+    <ID>LongParameterList:AcpSession.kt:AcpSession</ID>
+    <ID>MagicNumber:AcpConnection.kt:AcpConnection$65535</ID>
+    <ID>MaxLineLength:AcpAgentDataSource.kt:AcpAgentDataSource$key</ID>
+    <ID>MaxLineLength:AcpAiEngine.kt:AcpAiEngine$newSession(active, sessionKey, replay = false, projectId = config.projectId, endpoint = endpoint, delegated = delegated)</ID>
+    <ID>MaxLineLength:AcpAiEngine.kt:AcpAiEngine$override suspend</ID>
+    <ID>MaxLineLength:AcpAiEngine.kt:AcpAiEngine$private suspend</ID>
+    <ID>MaxLineLength:AcpAiEngine.kt:AcpAiEngine$val canDelegate = existing == null || capabilities.loadSession || capabilities.sessionCapabilities.resume != null</ID>
+    <ID>MaxLineLength:AcpAiEngine.kt:AcpAiEngine$val loading = newSession(active, sessionKey, capabilities.loadSession, config.projectId, endpoint, delegated)</ID>
+    <ID>MaxLineLength:AcpAiEngine.kt:AcpAiEngine$withContext(ioDispatcher) { approved.map { resolveMcpServer(it, active.processEnvironment, Path.of(directory)) } }</ID>
+    <ID>MaxLineLength:AcpAiEngineTest.kt:AcpAiEngineTest$assertEquals(listOf(SessionContent.Text("Child finished")), assertIs&lt;SessionTimelineItem.AgentMessage&gt;(completed.items.last()).content)</ID>
+    <ID>MaxLineLength:AcpAiEngineTest.kt:AcpAiEngineTest$assertEquals(listOf(SessionContent.Text("Child task")), assertIs&lt;SessionTimelineItem.UserMessage&gt;(child.items.first()).content)</ID>
+    <ID>MaxLineLength:AcpAiEngineTest.kt:AcpAiEngineTest$assertEquals(listOf(SessionContent.Text("Recovered child answer")), assertIs&lt;SessionTimelineItem.AgentMessage&gt;(replay.items.single()).content)</ID>
+    <ID>MaxLineLength:AcpAiEngineTest.kt:AcpAiEngineTest$val missing = AcpAgentDataSource(AppCoroutineScope(this), directory.toString()).provider(Key, command) { null }.create()</ID>
+    <ID>MaxLineLength:AcpBackgroundTurnTest.kt:AcpBackgroundTurnTest$"Confirm the plan"</ID>
+    <ID>MaxLineLength:AcpBackgroundTurnTest.kt:AcpBackgroundTurnTest$assertEquals(RequestPermissionOutcome.Selected(permissionOption.optionId), permissionResponse.await().outcome)</ID>
+    <ID>MaxLineLength:AcpBackgroundTurnTest.kt:AcpBackgroundTurnTest$question.id</ID>
+    <ID>MaxLineLength:AcpBackgroundTurnTest.kt:AcpBackgroundTurnTest$session.requestPermission(RequestPermissionRequest(SessionId("session"), tool, listOf(permissionOption)))</ID>
+    <ID>MaxLineLength:AcpBackgroundTurnTest.kt:AcpBackgroundTurnTest$val permissionOption = PermissionOption(PermissionOptionId("allow"), "Allow once", PermissionOptionKind.ALLOW_ONCE)</ID>
+    <ID>MaxLineLength:AcpConnection.kt:AcpConnection$address.port in 1..65535</ID>
+    <ID>MaxLineLength:AcpMcpExecutable.kt:Path.of(server.executable).takeIf { it.isAbsolute &amp;&amp; Files.isRegularFile(it) &amp;&amp; (windows || Files.isExecutable(it)) }</ID>
+    <ID>MaxLineLength:AcpMcpExecutable.kt:return McpDelegatedServerSource.Server(server.id, executable.toString(), server.arguments, server.environment, name = server.name)</ID>
+    <ID>MaxLineLength:AcpMcpExecutable.kt:return McpDelegatedServerSource.Server(server.id, node.toString(), listOf(cli.toString()) + server.arguments, server.environment, name = server.name)</ID>
+    <ID>MaxLineLength:AcpMcpExecutable.kt:val node = executable.parent.resolve("node.exe").takeIf(Files::isRegularFile) ?: find("node", listOf(".exe"))</ID>
+    <ID>MaxLineLength:AcpProbeDiagnostics.kt:.</ID>
+    <ID>MaxLineLength:AcpPromptContent.kt:if</ID>
+    <ID>MaxLineLength:AcpSession.kt:AcpSession$.</ID>
+    <ID>MaxLineLength:AcpSession.kt:AcpSession$// Тултитл ask_user_question («Ask user 2 questions») — служебная строка движка; вопросы говорят сами за себя.</ID>
+    <ID>MaxLineLength:AcpSession.kt:AcpSession$if (!terminated) children.announce(parentId.value, childId.value, update, history == HistorySyncStatus.LOADING)</ID>
+    <ID>MaxLineLength:AcpSession.kt:AcpSession$rejectPrompt(event, SessionTurn.Failure.ImageUnsupported, "Движок не поддерживает изображения в запросе")</ID>
+    <ID>MaxLineLength:AcpSession.kt:AcpSession$suspend</ID>
+    <ID>MaxLineLength:AcpSessionSettings.kt:AcpSessionSettings$is Value.ChoiceId</ID>
+    <ID>MaxLineLength:AcpSessionSettings.kt:AcpSessionSettings$is Value.Toggle -&gt; require(option.current is Value.Toggle) { "Configuration option $id is not a toggle" }</ID>
+    <ID>MaxLineLength:AcpSessionSettings.kt:AcpSessionSettings$suspend</ID>
+    <ID>MaxLineLength:AcpSessionSettings.kt:AcpSessionSettings$val</ID>
+    <ID>MaxLineLength:AcpSessionSettings.kt:SessionSettings.Choice(it.value.value, it.name.ifBlank { it.value.value }, it.description, group.group.value, group.name)</ID>
+    <ID>MaxLineLength:AcpSessionSettings.kt:private</ID>
+    <ID>MaxLineLength:AcpSubagents.kt:AcpSubagents$is SessionUpdate.AgentThoughtChunk -&gt; timeline.agentChunk(update.content, update.messageId?.value, reasoning = true)</ID>
+    <ID>MaxLineLength:AcpTestAgent.kt:AcpTestAgent$"""{"jsonrpc":"2.0","id":"$PermissionId","method":"session/request_permission","params":"""</ID>
+    <ID>MaxLineLength:AcpTestAgent.kt:AcpTestAgent$update("""{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Child finished"}}""", Child)</ID>
+    <ID>MaxLineLength:AcpTestAgent.kt:AcpTestAgent$update("""{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Child started"}}""", Child)</ID>
+    <ID>MaxLineLength:AcpTestAgent.kt:AcpTestAgent$update("""{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Recovered child answer"}}""", Child)</ID>
+    <ID>MaxLineLength:AcpTestAgent.kt:AcpTestAgent$update("""{"sessionUpdate":"session_message","messageId":"delegate","senderSessionId":"$Session","recipientSessionId":"$Child","content":[{"type":"text","text":"Child task"}]}""", Child)</ID>
+    <ID>MaxLineLength:AcpTestAgent.kt:AcpTestAgent$update("""{"sessionUpdate":"subagent_update","sessionId":"$Child","title":"Child investigator","state":{"state":"$state"}}""")</ID>
+    <ID>MaxLineLength:AcpTestAgent.kt:AcpTestAgent$update("""{"sessionUpdate":"tool_call_update","toolCallId":"bash","status":"completed"}""", Child)</ID>
+    <ID>MaxLineLength:AcpTimeline.kt:AcpTimeline$fun</ID>
+    <ID>MaxLineLength:AcpTimeline.kt:AcpTimeline$val item = SessionTimelineItem.AgentMessage(nextId(), listOf(SessionContent.Text("План\n$text")), reasoning = true)</ID>
+    <ID>NoExtensionFunctionOnNullableReceiver:AcpTimeline.kt:private fun JsonElement?.fileChange: FileChange?</ID>
+    <ID>NoExtensionFunctionOnNullableReceiver:AcpTimeline.kt:private fun JsonElement?.savedImage: SessionContent.Resource?</ID>
+    <ID>NoExtensionFunctionOnNullableReceiver:AcpTimeline.kt:private fun JsonElement?.stringField: String?</ID>
+    <ID>NoExtensionFunctionOnNullableReceiver:AcpTimeline.kt:private fun JsonElement?.textField: String?</ID>
+    <ID>NoNameShadowing:AcpConnection.kt:AcpConnection$scope</ID>
+    <ID>NoNonPrivateGlobalVariables:McpServerName.kt:internal const val HeartbeatMcpServerName: String = "heartbeat"</ID>
+    <ID>ReturnCount:AcpAuthCapabilities.kt:internal fun withSdkAuthCapabilities: String</ID>
+    <ID>ReturnCount:AcpConfigOptions.kt:internal fun withSupportedConfigOptions: String</ID>
+    <ID>ReturnCount:AcpConnection.kt:AcpConnection$private fun route: Boolean</ID>
+    <ID>ReturnCount:AcpConnection.kt:private fun JsonObject.withSdkToolContent: JsonObject</ID>
+    <ID>ReturnCount:AcpMcpExecutable.kt:internal fun resolveMcpServer: McpDelegatedServerSource.Server</ID>
+    <ID>ReturnCount:AcpPermissionQuestions.kt:private fun JsonObject.toField: Field?</ID>
+    <ID>ReturnCount:AcpSession.kt:AcpSession$@Suppress("TooGenericExceptionCaught") // The session reports RPC and transport failures through its state. private fun sendPrompt</ID>
+    <ID>ReturnCount:AcpSession.kt:AcpSession$suspend fun requestPermission: PermissionReply</ID>
+    <ID>ReturnCount:AcpSubagents.kt:AcpSubagents$private fun directedMessage</ID>
+    <ID>ReturnCount:AcpTimeline.kt:AcpTimeline$private fun continueMessage: Boolean</ID>
+    <ID>ReturnCount:AcpTimeline.kt:private fun JsonElement?.fileChange: FileChange?</ID>
+    <ID>ReturnCount:AcpTimeline.kt:private fun JsonElement?.savedImage: SessionContent.Resource?</ID>
+    <ID>ReturnCount:AcpTimeline.kt:private fun List&lt;ToolOutput&gt;.fileReceipt: FileReceipt?</ID>
+    <ID>ReturnCount:AcpTimeline.kt:private fun List&lt;ToolOutput&gt;.toDshCommandOutput: ToolOutput.Command?</ID>
+    <ID>ReturnValueOfLetMustBeUsed:AcpTimeline.kt:AcpTimeline$let { fileChanges[id] = it }</ID>
+    <ID>ReturnValueOfLetMustBeUsed:AcpTimeline.kt:let { return FileReceipt(it.groupValues[1], ToolOutput.DiffScope.File) }</ID>
+    <ID>TooGenericExceptionCaught:AcpProbeApiImpl.kt:AcpProbeApiImpl$failure: Exception</ID>
+    <ID>TooGenericExceptionCaught:AcpSessionSettings.kt:AcpSessionSettings$failure: Exception</ID>
+    <ID>TooManyFunctions:AcpAiEngine.kt:AcpAiEngine : AiEngine</ID>
+    <ID>TooManyFunctions:AcpConnection.kt:AcpConnection : AutoCloseable</ID>
+    <ID>TooManyFunctions:AcpSession.kt:AcpSession : SessionSessionSubagents</ID>
+    <ID>TooManyFunctions:AcpTimeline.kt:AcpTimeline</ID>
+    <ID>UnnecessarySafeCall:AcpTimeline.kt:AcpTimeline$old?.status</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:AcpAgentDataSource.kt:AcpAgentDataSource$emptySet()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:AcpAiEngine.kt:AcpAiEngine$emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:AcpConnection.kt:AcpConnection$emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:AcpConnection.kt:AcpConnection$emptyMap()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:AcpPermissionQuestions.kt:emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:AcpSession.kt:AcpSession$emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:AcpSubagents.kt:AcpSubagents$emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:PermissionReply.kt:PermissionReply$emptyMap()</ID>
+  </CurrentIssues>
+</SmellBaseline>

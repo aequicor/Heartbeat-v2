@@ -1,0 +1,8 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:DefaultSettingsComponent.kt:DefaultSettingsComponent$emptyMap()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:SettingsComponentFactory.kt:SettingsComponentFactory$emptyMap()</ID>
+  </CurrentIssues>
+</SmellBaseline>

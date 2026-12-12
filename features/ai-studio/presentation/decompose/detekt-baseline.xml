@@ -1,0 +1,10 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>InjectDispatcher:AiStudioFlushLifecycleTest.kt:AiStudioFlushLifecycleTest$Unconfined</ID>
+    <ID>MagicNumber:AiStudioFeatureEntry.kt:AiStudioFeatureEntry$5_000</ID>
+    <ID>MaxLineLength:AiStudioFlushLifecycleTest.kt:AiStudioFlushLifecycleTest$val component = entry.create(AiStudioRoutes.main(), DefaultComponentContext(lifecycle), Host, Dispatchers.Unconfined) as AiStudioComponent</ID>
+    <ID>TooManyFunctions:ProjectsSessionsComponent.kt:DefaultProjectsSessionsComponent : ProjectsSessionsComponentComponentContext</ID>
+  </CurrentIssues>
+</SmellBaseline>

@@ -1,0 +1,9 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>MissingReadOnlyComposable:HbTypography.kt:HbTypography$@Composable get() = Detail.copy(fontSize = 10.sp, lineHeight = 12.sp)</ID>
+    <ID>MissingReadOnlyComposable:HbTypography.kt:HbTypography$@Composable get() = Detail.copy(fontSize = 8.sp, lineHeight = 10.sp)</ID>
+    <ID>MissingReadOnlyComposable:HbTypography.kt:HbTypography$@Composable get() = Metadata.copy(fontSize = 11.sp, lineHeight = 14.sp)</ID>
+  </CurrentIssues>
+</SmellBaseline>

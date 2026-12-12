@@ -1,0 +1,23 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>CyclomaticComplexMethod:EngineSettingsStoreImpl.kt:EngineSettingsStoreImpl$@Throwable(CancellationException::class) private suspend fun discoverAcpSettings</ID>
+    <ID>MaxLineLength:EngineSettingsDao.kt:EngineSettingsDao$suspend</ID>
+    <ID>MaxLineLength:EngineSettingsInteractorImpl.kt:EngineSettingsInteractorImpl$override</ID>
+    <ID>MaxLineLength:EngineSettingsStoreImpl.kt:EngineSettingsStoreImpl$editor.acp.copy(projects = projects.map { AcpDiscoveryEditor.Project(it.id, it.title) }, projectError = null)</ID>
+    <ID>MaxLineLength:EngineSettingsStoreImpl.kt:EngineSettingsStoreImpl$if</ID>
+    <ID>MaxLineLength:EngineSettingsStoreImpl.kt:EngineSettingsStoreImpl$is Action.Select</ID>
+    <ID>NoNonPrivateGlobalVariables:AcpSessionPreferencesEntity.kt:internal const val AcpSessionPreferencesKey = "acpSessionPreferences"</ID>
+    <ID>NoNonPrivateGlobalVariables:AcpSessionPreferencesEntity.kt:internal const val ResponseFormatKey = "responseFormat"</ID>
+    <ID>ReturnCount:EngineSettingsStoreImpl.kt:EngineSettingsStoreImpl$@Throwable(CancellationException::class) private suspend fun discoverAcpSettings</ID>
+    <ID>ReturnCount:EngineSettingsStoreImpl.kt:EngineSettingsStoreImpl$@Throwable(CancellationException::class) private suspend fun saveEngine: Editor.Engine?</ID>
+    <ID>ReturnCount:EngineSettingsStoreImpl.kt:EngineSettingsStoreImpl$private fun setAcpControl</ID>
+    <ID>ReturnCount:EngineSettingsStoreImpl.kt:EngineSettingsStoreImpl$private fun setAcpValue</ID>
+    <ID>TooGenericExceptionCaught:AcpSessionPreferencesReaderImpl.kt:AcpSessionPreferencesReaderImpl$failure: Exception</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:AcpDiscoveryEditor.kt:AcpDiscoveryEditor$emptyMap()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:AcpDiscoveryEditor.kt:AcpDiscoveryEditor$emptySet()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:ChatEngine.kt:ChatEngine$emptyMap()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:ChatEngineEntity.kt:emptyMap()</ID>
+  </CurrentIssues>
+</SmellBaseline>

@@ -1,0 +1,8 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>TooGenericExceptionCaught:DatabaseInitializer.kt:DatabaseInitializer$failure: Throwable</ID>
+    <ID>UnusedPrivateProperty:DatabaseInitializer.kt:DatabaseInitializer$private val attachmentMigration: AiStudioAttachmentMigration</ID>
+  </CurrentIssues>
+</SmellBaseline>

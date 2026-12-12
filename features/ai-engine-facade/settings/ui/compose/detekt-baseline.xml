@@ -1,0 +1,9 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>CyclomaticComplexMethod:AcpSessionPreferences.kt:@Composable private fun AcpPreferenceRow</ID>
+    <ID>LambdaParameterInRestartableEffect:LocalEngineEditor.kt:onAction: (Action) -&gt; Unit</ID>
+    <ID>LongMethod:LocalEngineEditor.kt:@Suppress("UnnecessaryLaunchedEffect") @Composable internal fun ColumnScope.LocalEngineEditor</ID>
+  </CurrentIssues>
+</SmellBaseline>

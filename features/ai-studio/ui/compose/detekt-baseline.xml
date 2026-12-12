@@ -1,0 +1,1184 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>ComplexCondition:AnimatedHeightElement.kt:AnimatedHeightElement.Node$previous &gt;= 0 &amp;&amp; (measured != previous || workBatch &amp;&amp; owner.target &lt; 0) &amp;&amp; !immediate</ID>
+    <ID>ComplexCondition:AttachmentFileMenu.kt:event.type == KeyEventType.KeyDown &amp;&amp; (event.key == Key.Menu || event.key == Key.F10 &amp;&amp; event.isShiftPressed)</ID>
+    <ID>ComplexCondition:AttachmentFolderOpener.desktop.kt:AttachmentFolderOpenerImpl$executable || attachmentShouldReveal(file.name, file.mimeType) || attachmentShouldReveal(path.fileName?.toString(), null) || attachmentShouldReveal(realName, null)</ID>
+    <ID>ComplexCondition:AuroraChatEngineParameters.kt:picker != null &amp;&amp; step != null &amp;&amp; activeBounds != null &amp;&amp; visiblePanel.width &gt; 0</ID>
+    <ID>ComplexCondition:AuroraComposer.kt:hadAttachmentDialog &amp;&amp; !attachmentDialogOpen &amp;&amp; !touch &amp;&amp; !submitting</ID>
+    <ID>ComplexCondition:AuroraComposer.kt:sameDraft &amp;&amp; (editingChanged || textChanged &amp;&amp; acknowledged &lt; 0)</ID>
+    <ID>ComplexCondition:AuroraComposerField.kt:enter &amp;&amp; !event.isAltPressed &amp;&amp; !event.isMetaPressed &amp;&amp; (event.isCtrlPressed || event.isShiftPressed)</ID>
+    <ID>ComplexCondition:AuroraComposerField.kt:plain &amp;&amp; quoteCaretPosition == null &amp;&amp; field.selection.collapsed &amp;&amp; ((event.key == Key.DirectionDown &amp;&amp; field.selection.end == field.text.length) || (event.key == Key.DirectionUp &amp;&amp; field.selection.end == 0))</ID>
+    <ID>ComplexCondition:AuroraComposerField.kt:quoteDisplay != null &amp;&amp; layout != null &amp;&amp; !event.isAltPressed &amp;&amp; !event.isCtrlPressed &amp;&amp; !event.isMetaPressed</ID>
+    <ID>ComplexCondition:AuroraHistory.kt:canHoldLowerWork &amp;&amp; reply.steps.any { step -&gt; step.id == action.stepId &amp;&amp; step.events.any { event -&gt; event.id == action.eventId &amp;&amp; (event.kind == WorkEventKind.Search || event.operation == ToolOperation.READ) } }</ID>
+    <ID>ComplexCondition:AuroraHistoryReflow.kt:AuroraHistoryReflow$anchored === anchor &amp;&amp; anchor.disclosureRevision == revision &amp;&amp; anchor.settled &amp;&amp; activeWorkViewportOffset() == 0f</ID>
+    <ID>ComplexCondition:AuroraHistoryReflow.kt:AuroraHistoryReflow$tail.keepsReplyStart(id) || tail.following &amp;&amp; !hold &amp;&amp; !selected</ID>
+    <ID>ComplexCondition:AuroraMessageMenu.kt:hasFileMenu &amp;&amp; (referenceRow == null || region?.source?.kind == AuroraReferenceSelection.Kind.Attachment) &amp;&amp; references?.hasSelection(referenceRow?.selected(region)) != true</ID>
+    <ID>ComplexCondition:AuroraMessageTimestamp.kt:!splitFooter &amp;&amp; stampInline == null &amp;&amp; delivery != null &amp;&amp; stamp != null</ID>
+    <ID>ComplexCondition:AuroraMessageTimestamp.kt:inlineAllowed &amp;&amp; paragraph != null &amp;&amp; stamp != null &amp;&amp; delivery == null</ID>
+    <ID>ComplexCondition:AuroraMessageTimestamp.kt:stamp != null &amp;&amp; inlineAllowed &amp;&amp; previousParagraph != null &amp;&amp; paragraph != null</ID>
+    <ID>ComplexCondition:AuroraReferenceEditor.kt:event.isCtrlPressed || event.isMetaPressed || (event.key != Key.Backspace &amp;&amp; event.key != Key.Delete &amp;&amp; event.key != Key.NumPadDelete)</ID>
+    <ID>ComplexCondition:AuroraSecurityMode.kt:required &amp;&amp; idle &amp;&amp; !history &amp;&amp; bootstrap?.step == null &amp;&amp; !state.isChangingAgentSetting(chat.id)</ID>
+    <ID>ComplexCondition:AuroraTailFollow.kt:AuroraTailFollow$!showedAnswer &amp;&amp; (completedAnswer || growth &gt; preview / 4) &amp;&amp; following &amp;&amp; !list.isScrollInProgress</ID>
+    <ID>ComplexCondition:AuroraThinkingBody.kt:event.status == StepStatus.Current || event.detailsFormat != DetailFormat.Markdown || event.detailLabel != null || event.command != null || event.files.isNotEmpty()</ID>
+    <ID>ComplexCondition:AuroraWorkAccess.kt:reply.status == ReplyStatus.Working || reply.steps.isEmpty() || finalResize || promoting || HbTheme.motion == HbMotionPreference.Reduced</ID>
+    <ID>ComplexCondition:AuroraWorkEvent.kt:!touch &amp;&amp; (streamingThought || streamedThought) &amp;&amp; HbTheme.motion != HbMotionPreference.Reduced</ID>
+    <ID>ComplexCondition:AuroraWorkEvent.kt:event.isCommand &amp;&amp; event.command != null || (event.detailsFormat == DetailFormat.Code || event.detailsFormat == DetailFormat.Diff) &amp;&amp; event.details.isNotBlank()</ID>
+    <ID>ComplexCondition:AuroraWorkEvent.kt:sharedCaption != null || expanded || keepExpandingDetails || motion?.drawDetails == true</ID>
+    <ID>ComplexCondition:AuroraWorkTimeline.kt:open &amp;&amp; !current &amp;&amp; !standalone &amp;&amp; workMenu != null</ID>
+    <ID>ComplexCondition:ComposerPaste.kt:codeText != null &amp;&amp; ("```" in text || "~~~" in text) &amp;&amp; parseReplyMarkdown(text).blocks.codeContaining(selection.min, selection.max) != null</ID>
+    <ID>ComplexCondition:ComposerPaste.kt:startsWith('`') || endsWith('`') || (startsWith(' ') &amp;&amp; endsWith(' ') &amp;&amp; isNotBlank())</ID>
+    <ID>ComplexCondition:HtmlBrowserSurface.kt:HtmlBrowserSurface$!autoHeight || frameMeasurement != measurement || framesHeld() || !matchesViewport(width, height)</ID>
+    <ID>ComplexCondition:HtmlBrowserSurface.kt:HtmlBrowserSurface$!documentLoaded || (!isPopup &amp;&amp; framesHeld()) || !validFrame(width, height)</ID>
+    <ID>ComplexCondition:HtmlMarkupBrowser.kt:HtmlMarkupBrowser$!point.x.isFinite() || !point.y.isFinite() || !delta.x.isFinite() || !delta.y.isFinite()</ID>
+    <ID>ComplexCondition:MarkdownOutputTransformation.kt:end &gt; offset &amp;&amp; (inline.bold || inline.italic || inline.strike || inline.code || inline.url != null)</ID>
+    <ID>ComplexCondition:PromptReferenceQuery.kt:before != null &amp;&amp; !before.isWhitespace() &amp;&amp; before != QuoteCharacter &amp;&amp; before !in "([{"</ID>
+    <ID>ComposableEventParameterNaming:ArtifactSaveLauncher.android.kt:onFinished: (failed: Boolean) -&gt; Unit</ID>
+    <ID>ComposableEventParameterNaming:ArtifactSaveLauncher.desktop.kt:onFinished: (failed: Boolean) -&gt; Unit</ID>
+    <ID>ComposableEventParameterNaming:ArtifactSaveLauncher.kt:onFinished: (failed: Boolean) -&gt; Unit</ID>
+    <ID>ComposableEventParameterNaming:AttachmentClipboard.desktop.kt:onFinished: (failed: Boolean) -&gt; Unit</ID>
+    <ID>ComposableEventParameterNaming:AttachmentCopyLauncher.android.kt:onFinished: (failed: Boolean) -&gt; Unit</ID>
+    <ID>ComposableEventParameterNaming:AttachmentCopyLauncher.kt:onFinished: (failed: Boolean) -&gt; Unit</ID>
+    <ID>ComposableEventParameterNaming:AuroraAttachmentDialog.kt:onImageEdited: ((ImageEditResult) -&gt; Unit)? = null</ID>
+    <ID>ComposableEventParameterNaming:AuroraDiagramEditor.kt:export: (PlantUmlExport) -&gt; Unit</ID>
+    <ID>ComposableEventParameterNaming:AuroraDiagramEditor.kt:redo: () -&gt; Unit</ID>
+    <ID>ComposableEventParameterNaming:AuroraDiagramEditor.kt:save: () -&gt; Unit</ID>
+    <ID>ComposableEventParameterNaming:AuroraDiagramEditor.kt:undo: () -&gt; Unit</ID>
+    <ID>ComposableEventParameterNaming:AuroraMarkdownViewer.kt:onRestored: () -&gt; Unit</ID>
+    <ID>ComposableEventParameterNaming:AuroraMessageMenu.kt:toggle: () -&gt; Unit</ID>
+    <ID>ComposableEventParameterNaming:AuroraMetricMenu.kt:dismiss: () -&gt; Unit</ID>
+    <ID>ComposableEventParameterNaming:AuroraMetricMenu.kt:select: () -&gt; Unit</ID>
+    <ID>ComposableEventParameterNaming:AuroraWorkspace.kt:onInitialComposerFocusRequested: () -&gt; Unit</ID>
+    <ID>ComposableEventParameterNaming:MarkdownViewerPreview.kt:onRestored: () -&gt; Unit</ID>
+    <ID>ComposableEventParameterNaming:PlantUmlCanvas.kt:onFitChanged: (Float) -&gt; Unit</ID>
+    <ID>ComposableEventParameterNaming:PlantUmlCanvas.kt:onFitChanged: (Float) -&gt; Unit = {}</ID>
+    <ID>ComposableEventParameterNaming:PlantUmlCanvas.kt:zoomAt: (Float, Offset) -&gt; Unit</ID>
+    <ID>ComposableEventParameterNaming:PlantUmlDialogs.kt:apply: (Edit) -&gt; Unit</ID>
+    <ID>ComposableEventParameterNaming:PlantUmlDialogs.kt:change: (T) -&gt; Unit</ID>
+    <ID>ComposableEventParameterNaming:PlantUmlDialogs.kt:confirm: () -&gt; Unit</ID>
+    <ID>ComposableEventParameterNaming:PlantUmlDialogs.kt:discard: () -&gt; Unit</ID>
+    <ID>ComposableEventParameterNaming:PlantUmlDialogs.kt:dismiss: () -&gt; Unit</ID>
+    <ID>ComposableEventParameterNaming:PlantUmlDialogs.kt:export: () -&gt; Unit</ID>
+    <ID>ComposableEventParameterNaming:PlantUmlDialogs.kt:save: (PlantUmlExport, String, String) -&gt; Unit</ID>
+    <ID>ComposableEventParameterNaming:PlantUmlDialogs.kt:update: (String) -&gt; Unit</ID>
+    <ID>ComposableEventParameterNaming:PlantUmlPanels.kt:showSource: (() -&gt; Unit)?</ID>
+    <ID>ComposableEventParameterNaming:PlantUmlPanels.kt:showTree: (() -&gt; Unit)?</ID>
+    <ID>ComposableEventParameterNaming:PlantUmlPanels.kt:toggle: () -&gt; Unit</ID>
+    <ID>ComposableEventParameterNaming:PlantUmlPanels.kt:toggleDiagramMode: () -&gt; Unit</ID>
+    <ID>ComposableFunctionName:AttachmentPreviewWindow.desktop.kt:@Composable internal actual fun AttachmentOverlayBackHandler</ID>
+    <ID>ComposableFunctionName:AuroraImageEditDialog.kt:@Composable @Suppress("InjectDispatcher") // Decode only for the lifetime of the editor. internal fun AuroraAttachmentImageEditor</ID>
+    <ID>ComposableFunctionName:AuroraReplyPromotion.kt:AuroraReplyPromotion.MovableBody$@Composable fun show</ID>
+    <ID>ComposableFunctionName:EnginePickerBackHandler.jvm.kt:@Composable internal actual fun EnginePickerBackHandler</ID>
+    <ID>ComposableNaming:AuroraReplyPromotion.kt:AuroraReplyPromotion.MovableBody$@Composable fun show</ID>
+    <ID>ComposableParamOrder:AuroraComposer.kt:@Composable private fun AuroraComposer</ID>
+    <ID>ComposableParamOrder:AuroraComposerField.kt:@Composable internal fun AuroraComposerField</ID>
+    <ID>ComposableParamOrder:AuroraReferenceRegion.kt:@Composable internal fun AuroraReferenceRegion</ID>
+    <ID>ComposableParamOrder:AuroraSourceBlock.kt:@Composable internal fun AuroraSourceBlock</ID>
+    <ID>ComposableParamOrder:AuroraWorkAccess.kt:@Composable internal fun AuroraReplyLayout</ID>
+    <ID>ComposableParamOrder:AuroraWorkEvent.kt:@Composable internal fun AuroraWorkEvent</ID>
+    <ID>ComposableParamOrder:AuroraWorkTimeline.kt:@Composable internal fun AuroraDesktopWorkGoal</ID>
+    <ID>ComposableParamOrder:AuroraWorkTimeline.kt:@Composable private fun AuroraStageEvents</ID>
+    <ID>ComposableParamOrder:ImageEditorToolbars.kt:@Composable internal fun ImageEditorPrimary</ID>
+    <ID>ComposableParamOrder:ImageEditorToolbars.kt:@Composable private fun ImageEditorIcon</ID>
+    <ID>ComposableParamOrder:MarkdownViewerToolbar.kt:@Composable internal fun MarkdownIconButton</ID>
+    <ID>ComposableParametersOrdering:AuroraAttachmentDialog.kt:modifier: Modifier</ID>
+    <ID>ComposableParametersOrdering:AuroraComposer.kt:modifier: Modifier = Modifier</ID>
+    <ID>ComposableParametersOrdering:AuroraComposerField.kt:modifier: Modifier = Modifier</ID>
+    <ID>ComposableParametersOrdering:AuroraDesktopSidebar.kt:modifier: Modifier</ID>
+    <ID>ComposableParametersOrdering:AuroraMessageAttachment.kt:modifier: Modifier</ID>
+    <ID>ComposableParametersOrdering:AuroraMessageTimestamp.kt:modifier: Modifier</ID>
+    <ID>ComposableParametersOrdering:AuroraMetricMenu.kt:modifier: Modifier</ID>
+    <ID>ComposableParametersOrdering:AuroraReferenceEditor.kt:modifier: Modifier</ID>
+    <ID>ComposableParametersOrdering:AuroraReferenceRegion.kt:modifier: Modifier = Modifier</ID>
+    <ID>ComposableParametersOrdering:AuroraRichDocument.kt:modifier: Modifier</ID>
+    <ID>ComposableParametersOrdering:AuroraSourceBlock.kt:modifier: Modifier</ID>
+    <ID>ComposableParametersOrdering:AuroraSourceBlock.kt:modifier: Modifier = Modifier</ID>
+    <ID>ComposableParametersOrdering:AuroraWorkAccess.kt:modifier: Modifier = Modifier</ID>
+    <ID>ComposableParametersOrdering:AuroraWorkEvent.kt:modifier: Modifier</ID>
+    <ID>ComposableParametersOrdering:AuroraWorkEvent.kt:modifier: Modifier = Modifier</ID>
+    <ID>ComposableParametersOrdering:AuroraWorkTimeline.kt:modifier: Modifier</ID>
+    <ID>ComposableParametersOrdering:AuroraWorkTimeline.kt:modifier: Modifier = Modifier</ID>
+    <ID>ComposableParametersOrdering:HtmlSandboxPage.desktop.kt:modifier: Modifier</ID>
+    <ID>ComposableParametersOrdering:HtmlSandboxPage.kt:modifier: Modifier</ID>
+    <ID>ComposableParametersOrdering:ImageEditorToolbars.kt:modifier: Modifier = Modifier</ID>
+    <ID>CompositionLocalAllowlist:AttachmentFileMenu.kt:internal val LocalAttachmentContextMenuOpened = compositionLocalOf&lt;() -&gt; Unit&gt; { {} }</ID>
+    <ID>CompositionLocalAllowlist:AttachmentSourceInspector.kt:internal val LocalAttachmentLoadFailures = staticCompositionLocalOf&lt;Set&lt;String&gt;&gt; { emptySet() }</ID>
+    <ID>CompositionLocalAllowlist:AttachmentSourceInspector.kt:internal val LocalAttachmentSourceInspector = staticCompositionLocalOf&lt;AttachmentSourceInspector?&gt; { null }</ID>
+    <ID>CompositionLocalAllowlist:AttachmentSourceInspector.kt:internal val LocalRemovedAttachmentLinks = staticCompositionLocalOf&lt;Set&lt;String&gt;&gt; { emptySet() }</ID>
+    <ID>CompositionLocalAllowlist:AuroraAttachmentDialog.kt:internal val LocalDraftAttachmentImageLoader = staticCompositionLocalOf&lt;DraftAttachmentImageLoader?&gt; { null }</ID>
+    <ID>CompositionLocalAllowlist:AuroraHistoryReflow.kt:internal val LocalAuroraHistoryReflow = compositionLocalOf&lt;AuroraHistoryReflow?&gt; { null }</ID>
+    <ID>CompositionLocalAllowlist:AuroraHtmlAttachment.kt:internal val LocalHtmlPreviews = compositionLocalOf&lt;Map&lt;String, HtmlPreviewState&gt;&gt; { mapOf() }</ID>
+    <ID>CompositionLocalAllowlist:AuroraHtmlViewport.kt:internal val LocalHtmlPageZoom = compositionLocalOf { 1f }</ID>
+    <ID>CompositionLocalAllowlist:AuroraHtmlViewport.kt:internal val LocalHtmlRasterScale = compositionLocalOf { 1f }</ID>
+    <ID>CompositionLocalAllowlist:AuroraMessageAttachment.kt:internal val LocalAttachmentFolderOpener = staticCompositionLocalOf&lt;AttachmentFolderOpener?&gt; { null }</ID>
+    <ID>CompositionLocalAllowlist:AuroraMessageTimestamp.kt:private val LocalTimestampParagraph = staticCompositionLocalOf&lt;MessageTextGeometry?&gt; { null }</ID>
+    <ID>CompositionLocalAllowlist:AuroraReferenceInteraction.kt:internal val LocalAuroraReferenceInteraction = compositionLocalOf&lt;AuroraReferenceInteraction?&gt; { null }</ID>
+    <ID>CompositionLocalAllowlist:AuroraReferenceInteraction.kt:internal val LocalAuroraReferenceRow = compositionLocalOf&lt;AuroraReferenceRow?&gt; { null }</ID>
+    <ID>CompositionLocalAllowlist:AuroraReferenceRegion.kt:internal val LocalAuroraReferenceHighlight = compositionLocalOf&lt;AuroraReferenceHighlight?&gt; { null }</ID>
+    <ID>CompositionLocalAllowlist:AuroraReferenceRegion.kt:internal val LocalAuroraReferenceRegion = compositionLocalOf&lt;AuroraReferenceRow.Region?&gt; { null }</ID>
+    <ID>CompositionLocalAllowlist:AuroraReferenceRegion.kt:internal val LocalAuroraReferenceSourceOffset = compositionLocalOf { 0 }</ID>
+    <ID>CompositionLocalAllowlist:AuroraReplyAnswer.kt:internal val LocalAuroraCompletedDocuments = staticCompositionLocalOf&lt;AuroraCompletedDocuments?&gt; { null }</ID>
+    <ID>CompositionLocalAllowlist:AuroraReplyPromotion.kt:internal val LocalAuroraPromotedReplyHeights = staticCompositionLocalOf&lt;AuroraReplyPromotion.Heights?&gt; { null }</ID>
+    <ID>CompositionLocalAllowlist:AuroraReplyPromotion.kt:internal val LocalAuroraReplyPromotion = staticCompositionLocalOf&lt;AuroraReplyPromotion?&gt; { null }</ID>
+    <ID>CompositionLocalAllowlist:AuroraWorkResultSelections.kt:internal val LocalAuroraWorkResultSelections = staticCompositionLocalOf&lt;AuroraWorkResultSelections?&gt; { null }</ID>
+    <ID>CompositionLocalAllowlist:HtmlLivePage.kt:internal val LocalExpandedHtmlPage = compositionLocalOf&lt;HtmlLivePage?&gt; { null }</ID>
+    <ID>CompositionLocalAllowlist:HtmlLivePage.kt:internal val LocalHtmlLivePage = compositionLocalOf&lt;MutableState&lt;HtmlLivePage?&gt;?&gt; { null }</ID>
+    <ID>ConditionCouldBeLifted:AuroraDesktopHeader.kt:if (!compact) HeaderAccessControl(state, chat, onAction)</ID>
+    <ID>ContentSlotReused:AttachmentFileMenu.kt:content: @Composable (Modifier, () -&gt; Unit) -&gt; Unit</ID>
+    <ID>ContentSlotReused:AuroraHeaderControls.kt:trigger: @Composable (Modifier, () -&gt; Unit, ((TextLayoutResult) -&gt; Unit)?) -&gt; Unit</ID>
+    <ID>ContentSlotReused:AuroraMessageMenu.kt:content: @Composable (hoverOverMenu: Boolean) -&gt; Unit</ID>
+    <ID>ContentSlotReused:AuroraReferenceRegion.kt:content: @Composable () -&gt; Unit</ID>
+    <ID>ContentSlotReused:AuroraReplyReveal.kt:content: @Composable () -&gt; Unit</ID>
+    <ID>ContentSlotReused:AuroraWorkAccess.kt:work: @Composable (fadingPromotedWork: Boolean) -&gt; Unit</ID>
+    <ID>ContentSlotReused:AuroraWorkEvent.kt:fileContent: @Composable () -&gt; Unit</ID>
+    <ID>ContentSlotReused:ImageEditorToolbars.kt:leading: @Composable (T) -&gt; Unit = {}</ID>
+    <ID>CyclomaticComplexMethod:AiStudioScreen.kt:@Composable internal fun AiStudioScreen</ID>
+    <ID>CyclomaticComplexMethod:AiStudioScreen.kt:private fun auroraPaneLayout: AuroraPaneLayout</ID>
+    <ID>CyclomaticComplexMethod:AnimatedHeightElement.kt:AnimatedHeightElement.Node$override fun MeasureScope.measure: MeasureResult</ID>
+    <ID>CyclomaticComplexMethod:AttachmentFileMenu.kt:@Composable internal fun AuroraAttachmentFileMenu</ID>
+    <ID>CyclomaticComplexMethod:AuroraChatEngineParameters.kt:@Composable internal fun AuroraChatEngineParameters</ID>
+    <ID>CyclomaticComplexMethod:AuroraChatEngineParameters.kt:@Composable private fun EngineMenu</ID>
+    <ID>CyclomaticComplexMethod:AuroraComposer.kt:@Composable internal fun AuroraBootstrapComposer</ID>
+    <ID>CyclomaticComplexMethod:AuroraComposer.kt:@Composable private fun AuroraComposer</ID>
+    <ID>CyclomaticComplexMethod:AuroraComposer.kt:@OptIn(ExperimentalFoundationApi::class) @Composable internal fun AuroraLowerControls</ID>
+    <ID>CyclomaticComplexMethod:AuroraComposerField.kt:@Composable internal fun AuroraComposerField</ID>
+    <ID>CyclomaticComplexMethod:AuroraDesktopHeader.kt:@Composable internal fun AuroraDesktopHeader</ID>
+    <ID>CyclomaticComplexMethod:AuroraDesktopSidebar.kt:@Composable private fun SidebarRow</ID>
+    <ID>CyclomaticComplexMethod:AuroraDiagramEditor.kt:@Composable internal fun AuroraDiagramEditor</ID>
+    <ID>CyclomaticComplexMethod:AuroraDraftAttachments.kt:@Composable private fun DraftAttachment</ID>
+    <ID>CyclomaticComplexMethod:AuroraHistory.kt:@Composable internal fun AuroraAgentMessage</ID>
+    <ID>CyclomaticComplexMethod:AuroraHistory.kt:@Composable internal fun AuroraHistory</ID>
+    <ID>CyclomaticComplexMethod:AuroraHistory.kt:@Composable internal fun AuroraUserBubble</ID>
+    <ID>CyclomaticComplexMethod:AuroraHistory.kt:@Composable private fun AuroraAgentMessageBody</ID>
+    <ID>CyclomaticComplexMethod:AuroraHistory.kt:@Composable private fun AuroraMessageRow</ID>
+    <ID>CyclomaticComplexMethod:AuroraHistory.kt:@Composable private fun AuroraReplyArrival</ID>
+    <ID>CyclomaticComplexMethod:AuroraHistoryReflow.kt:@Composable internal fun auroraMeasuredHeightMotion: Modifier</ID>
+    <ID>CyclomaticComplexMethod:AuroraHistoryReflow.kt:AuroraHistoryReflow$fun beforeToggle</ID>
+    <ID>CyclomaticComplexMethod:AuroraHtmlAttachment.kt:@Composable internal fun AuroraHtmlViewer</ID>
+    <ID>CyclomaticComplexMethod:AuroraHtmlAttachment.kt:@Composable internal fun AuroraInlineHtml</ID>
+    <ID>CyclomaticComplexMethod:AuroraHtmlMarkup.kt:@Composable internal fun BoxScope.HtmlMarkupOverlay</ID>
+    <ID>CyclomaticComplexMethod:AuroraHtmlViewport.kt:@Composable internal fun FittedHtmlViewport</ID>
+    <ID>CyclomaticComplexMethod:AuroraImageEditDialog.kt:@Composable private fun AuroraImageEditor</ID>
+    <ID>CyclomaticComplexMethod:AuroraManualStageAnchorTest.kt:AuroraManualStageAnchorTest$private fun verifyDisclosure</ID>
+    <ID>CyclomaticComplexMethod:AuroraMarkdownContent.kt:@Composable @Suppress("InjectDispatcher") // The displayed revision owns one background pass for parsing and styling. internal fun AuroraMarkdownContent</ID>
+    <ID>CyclomaticComplexMethod:AuroraMessageAttachment.kt:@Composable private fun AuroraMessageAttachmentContent</ID>
+    <ID>CyclomaticComplexMethod:AuroraMessageMenu.kt:@Composable internal fun AuroraMessageMenu</ID>
+    <ID>CyclomaticComplexMethod:AuroraMessageMenu.kt:@Composable private fun auroraMessageActions: List&lt;HbMenuAction&gt;</ID>
+    <ID>CyclomaticComplexMethod:AuroraMessageMenu.kt:private fun Modifier.trackMessageMenuPointer: Modifier</ID>
+    <ID>CyclomaticComplexMethod:AuroraMessageTimestamp.kt:private fun MeasureScope.placeMessageContent: MeasureResult</ID>
+    <ID>CyclomaticComplexMethod:AuroraPreparedDocument.kt:private suspend fun prepareBlocks: List&lt;PreparedBlock&gt;</ID>
+    <ID>CyclomaticComplexMethod:AuroraProjectSelector.kt:@Composable internal fun AuroraProjectSelector</ID>
+    <ID>CyclomaticComplexMethod:AuroraQuoteEditorBuffer.kt:AuroraQuoteEditorBuffer$fun insertAtQuoteEdge: TextFieldValue</ID>
+    <ID>CyclomaticComplexMethod:AuroraReferenceCards.kt:@Composable internal fun AuroraQuoteReference</ID>
+    <ID>CyclomaticComplexMethod:AuroraReferenceEditor.kt:@Composable internal fun AuroraReferenceEditor</ID>
+    <ID>CyclomaticComplexMethod:AuroraReplyAnswer.kt:@Composable internal fun AuroraReplyAnswer</ID>
+    <ID>CyclomaticComplexMethod:AuroraReplyAnswer.kt:@Composable private fun AuroraReplyBlocks</ID>
+    <ID>CyclomaticComplexMethod:AuroraReplyAnswer.kt:@Composable private fun AuroraReplyContent</ID>
+    <ID>CyclomaticComplexMethod:AuroraReplyPromotion.kt:AuroraReplyPromotion$fun startingHeights: Heights?</ID>
+    <ID>CyclomaticComplexMethod:AuroraReplyReveal.kt:ReplyReveal$fun prepare: RevealRevision</ID>
+    <ID>CyclomaticComplexMethod:AuroraRichDocument.kt:@Composable internal fun AuroraRichBlocks</ID>
+    <ID>CyclomaticComplexMethod:AuroraSecurityMode.kt:@Composable internal fun AuroraSecurityMode</ID>
+    <ID>CyclomaticComplexMethod:AuroraSidebarSurface.kt:@Composable internal fun Modifier.auroraSidebarSurface: Modifier</ID>
+    <ID>CyclomaticComplexMethod:AuroraSourceBlock.kt:@Composable internal fun AuroraCodeViewport</ID>
+    <ID>CyclomaticComplexMethod:AuroraSourceBlock.kt:@Composable internal fun AuroraSourceBlock</ID>
+    <ID>CyclomaticComplexMethod:AuroraSourceBlock.kt:@Composable private fun DiagramFillViewport</ID>
+    <ID>CyclomaticComplexMethod:AuroraSourceBlock.kt:@Composable private fun SourceBlockLayout</ID>
+    <ID>CyclomaticComplexMethod:AuroraSourceBlock.kt:@Composable private fun SourceToolbar</ID>
+    <ID>CyclomaticComplexMethod:AuroraStageHandoffTest.kt:AuroraStageHandoffTest$private fun verifyHandoff</ID>
+    <ID>CyclomaticComplexMethod:AuroraTailFollow.kt:AuroraTailFollow$fun observeReplyHeight</ID>
+    <ID>CyclomaticComplexMethod:AuroraToolOutputDividerTest.kt:AuroraToolOutputDividerTest$private fun verify</ID>
+    <ID>CyclomaticComplexMethod:AuroraToolTitleSpaceTest.kt:AuroraToolTitleSpaceTest$private fun verify</ID>
+    <ID>CyclomaticComplexMethod:AuroraWorkAccess.kt:@Composable internal fun AuroraReplyLayout</ID>
+    <ID>CyclomaticComplexMethod:AuroraWorkAccess.kt:@Composable internal fun AuroraReplyWork</ID>
+    <ID>CyclomaticComplexMethod:AuroraWorkDetailContent.kt:@Composable internal fun AuroraWorkDetailContent</ID>
+    <ID>CyclomaticComplexMethod:AuroraWorkEvent.kt:@Composable internal fun AuroraWorkEvent</ID>
+    <ID>CyclomaticComplexMethod:AuroraWorkEvent.kt:@Composable private fun AuroraWorkDetailsBody</ID>
+    <ID>CyclomaticComplexMethod:AuroraWorkEvent.kt:@Composable private fun AuroraWorkEventHeader</ID>
+    <ID>CyclomaticComplexMethod:AuroraWorkEvent.kt:private fun WorkEvent.operationLabel: String</ID>
+    <ID>CyclomaticComplexMethod:AuroraWorkTimeline.kt:@Composable internal fun AuroraWorkTimeline</ID>
+    <ID>CyclomaticComplexMethod:AuroraWorkTimeline.kt:@Composable private fun AuroraPastWorkHeader</ID>
+    <ID>CyclomaticComplexMethod:AuroraWorkTimeline.kt:@Composable private fun AuroraStageEvents</ID>
+    <ID>CyclomaticComplexMethod:AuroraWorkTimeline.kt:@Composable private fun AuroraWorkStage</ID>
+    <ID>CyclomaticComplexMethod:AuroraWorkTimeline.kt:internal fun Modifier.timelineMarker: Modifier</ID>
+    <ID>CyclomaticComplexMethod:AuroraWorkspace.kt:@Composable internal fun AuroraWorkspace</ID>
+    <ID>CyclomaticComplexMethod:AuroraWorkspace.kt:@Composable private fun AuroraChatViewport</ID>
+    <ID>CyclomaticComplexMethod:ComposerCodeDecoration.kt:internal fun Modifier.composerCodeGutter: Modifier</ID>
+    <ID>CyclomaticComplexMethod:ComposerMarkdownDecorations.kt:ComposerMarkdownDecorations$private fun updateFence: Boolean</ID>
+    <ID>CyclomaticComplexMethod:ComposerPaste.kt:internal fun TextFieldValue.insertPasted: TextFieldValue</ID>
+    <ID>CyclomaticComplexMethod:DesktopAttachmentPreview.kt:@Composable internal fun AuroraDesktopAttachmentPreview</ID>
+    <ID>CyclomaticComplexMethod:HtmlBrowserSurface.kt:HtmlBrowserSurface$fun handler: Any</ID>
+    <ID>CyclomaticComplexMethod:HtmlBrowserSurface.kt:HtmlBrowserSurface$private fun render</ID>
+    <ID>CyclomaticComplexMethod:HtmlSandboxPage.desktop.kt:@OptIn(ExperimentalComposeUiApi::class) @Composable private fun HtmlBrowserCanvas</ID>
+    <ID>CyclomaticComplexMethod:HtmlSandboxPage.desktop.kt:private fun CefBrowser.handleHtmlEditShortcut: Boolean</ID>
+    <ID>CyclomaticComplexMethod:ImageCropAspect.kt:ImageCropAspect$fun resize: IntRect</ID>
+    <ID>CyclomaticComplexMethod:ImageEditorCanvas.kt:@Composable internal fun ImageEditorCanvas</ID>
+    <ID>CyclomaticComplexMethod:ImageEditorForms.kt:@Composable internal fun ImageEditorMarkForm</ID>
+    <ID>CyclomaticComplexMethod:ImageEditorToolbars.kt:@Composable internal fun ImageEditorFooter</ID>
+    <ID>CyclomaticComplexMethod:MarkdownOutputTransformation.kt:@Suppress("ReturnCount") private fun codeDecorations</ID>
+    <ID>CyclomaticComplexMethod:MarkdownOutputTransformation.kt:MarkdownOutputTransformation$private fun hidden: List&lt;MarkdownDecoration&gt;</ID>
+    <ID>CyclomaticComplexMethod:MarkdownOutputTransformation.kt:private fun ReplyBlock.Code.codeLineDecorations: List&lt;MarkdownDecoration&gt;</ID>
+    <ID>CyclomaticComplexMethod:MarkdownViewerPreview.kt:@Composable @Suppress("InjectDispatcher") // The visible revision owns Markdown preparation and bitmap decoding. internal fun MarkdownViewerPreview</ID>
+    <ID>CyclomaticComplexMethod:PlantUmlCanvas.kt:@Composable private fun PlantUmlDrawing</ID>
+    <ID>CyclomaticComplexMethod:PlantUmlCanvas.kt:private fun Modifier.attachmentTrackpad: Modifier</ID>
+    <ID>CyclomaticComplexMethod:PlantUmlDialogs.kt:@Composable internal fun PlantUmlEditDialog</ID>
+    <ID>CyclomaticComplexMethod:PlantUmlNavigationPanel.kt:@Composable internal fun PlantUmlNavigationPanel</ID>
+    <ID>CyclomaticComplexMethod:PlantUmlPanels.kt:@Composable internal fun PlantUmlStructure</ID>
+    <ID>CyclomaticComplexMethod:PlantUmlPanels.kt:@Composable internal fun PlantUmlToolbar</ID>
+    <ID>CyclomaticComplexMethod:PlantUmlPanels.kt:@Suppress("DEPRECATION") @Composable internal fun PlantUmlSource</ID>
+    <ID>CyclomaticComplexMethod:PlantUmlVectorText.desktop.kt:internal fun preparePlantUmlVector: Pair&lt;ByteArray, PlantUmlGeometry&gt;?</ID>
+    <ID>CyclomaticComplexMethod:PlantUmlVectorText.desktop.kt:private fun Element.outline: Shape</ID>
+    <ID>CyclomaticComplexMethod:PlantUmlVectorText.desktop.kt:private fun Element.shapeBounds: Rect?</ID>
+    <ID>CyclomaticComplexMethod:PlantUmlVectorText.desktop.kt:private fun plantUmlGeometry: PlantUmlGeometry</ID>
+    <ID>DestructuringDeclarationWithTooManyEntries:AuroraWorkEvent.kt:ToolLabelsMeasurePolicy$val (operation, title, counter, controls) = measurables</ID>
+    <ID>DestructuringDeclarationWithTooManyEntries:HtmlSandboxPage.desktop.kt:(size, pixelDensity, raster, zoom)</ID>
+    <ID>DoNotSplitByRegex:AuroraThinkingBody.kt:split(ThinkingParagraphBreak)</ID>
+    <ID>DoNotSplitByRegex:PlantUmlVectorText.desktop.kt:split(Regex("""[,\s]+"""))</ID>
+    <ID>DoNotUseDirectReceiverReferenceInsideWith:HtmlWidgetThemeTokens.kt:density</ID>
+    <ID>FunctionNaming:WindowsAttachmentReveal.kt:WindowsAttachmentShell$fun SHOpenFolderAndSelectItems: HRESULT</ID>
+    <ID>FunctionNaming:WindowsAttachmentReveal.kt:WindowsAttachmentShell$fun SHParseDisplayName: HRESULT</ID>
+    <ID>HasPlatformType:HtmlBrowserSurface.kt:HtmlBrowserSurface$val popupPosition get() = popupBounds.value.location</ID>
+    <ID>HasPlatformType:HtmlBrowserSurface.kt:HtmlBrowserSurface$val popupSize get() = popupBounds.value.size</ID>
+    <ID>InjectDispatcher:AttachmentFolderOpenerTest.kt:AttachmentFolderOpenerTest$IO</ID>
+    <ID>InjectDispatcher:AttachmentImageEdit.android.kt:IO</ID>
+    <ID>InjectDispatcher:AttachmentImageEdit.desktop.kt:IO</ID>
+    <ID>InjectDispatcher:AttachmentInput.desktop.kt:IO</ID>
+    <ID>InjectDispatcher:AuroraDiagramEditor.kt:Default</ID>
+    <ID>InjectDispatcher:AuroraDraftAttachmentEditorTest.kt:AuroraDraftAttachmentEditorTest$Default</ID>
+    <ID>InjectDispatcher:AuroraDraftAttachmentTileTest.kt:AuroraDraftAttachmentTileTest$IO</ID>
+    <ID>InjectDispatcher:AuroraHtmlMarkup.kt:Default</ID>
+    <ID>InjectDispatcher:AuroraWorkEvent.kt:Default</ID>
+    <ID>InjectDispatcher:HtmlSandboxPage.desktop.kt:IO</ID>
+    <ID>InstanceOfCheckForException:AttachmentFolderOpener.desktop.kt:failure !is IOException</ID>
+    <ID>InstanceOfCheckForException:AttachmentFolderOpener.desktop.kt:failure !is UnsupportedOperationException</ID>
+    <ID>LambdaParameterEventTrailing:AuroraPanes.kt:onMarkClick: (() -&gt; Unit)?</ID>
+    <ID>LambdaParameterEventTrailing:AuroraSourceBlock.kt:onExpand: (() -&gt; Unit)?</ID>
+    <ID>LambdaParameterEventTrailing:AuroraWorkEvent.kt:onClick: () -&gt; Unit</ID>
+    <ID>LambdaParameterEventTrailing:AuroraWorkTimeline.kt:onClick: () -&gt; Unit</ID>
+    <ID>LambdaParameterEventTrailing:ImageEditorForms.kt:onMark: (Int, Offset) -&gt; Unit</ID>
+    <ID>LambdaParameterEventTrailing:MarkdownViewerToolbar.kt:onAction: (Action) -&gt; Unit</ID>
+    <ID>LambdaParameterEventTrailing:PlantUmlPanels.kt:onClick: () -&gt; Unit</ID>
+    <ID>LambdaParameterInRestartableEffect:AiStudioScreen.kt:onAction: (AiStudioAction) -&gt; Unit</ID>
+    <ID>LambdaParameterInRestartableEffect:AuroraComposer.kt:onRestoreCaret: (Int) -&gt; Unit = {}</ID>
+    <ID>LambdaParameterInRestartableEffect:AuroraComposerField.kt:onQuoteCaret: suspend (Rect) -&gt; Unit = {}</ID>
+    <ID>LambdaParameterInRestartableEffect:AuroraPanes.kt:load: suspend () -&gt; T</ID>
+    <ID>LambdaParameterInRestartableEffect:AuroraPromptReferencePopup.kt:onHover: () -&gt; Unit</ID>
+    <ID>LambdaParameterInRestartableEffect:AuroraReferenceEditor.kt:onAction: (AiStudioAction) -&gt; Unit</ID>
+    <ID>LambdaParameterInRestartableEffect:AuroraWorkEventEntrance.kt:onFrame: () -&gt; Unit</ID>
+    <ID>LambdaParameterInRestartableEffect:AuroraWorkspace.kt:onInitialComposerFocusRequested: () -&gt; Unit</ID>
+    <ID>LambdaParameterInRestartableEffect:HtmlWidgetThemeTokens.kt:onAction: (AiStudioAction) -&gt; Unit</ID>
+    <ID>LambdaParameterInRestartableEffect:MarkdownViewerPreview.kt:onRestored: () -&gt; Unit</ID>
+    <ID>LongMethod:AiStudioScreen.kt:@Composable internal fun AiStudioScreen</ID>
+    <ID>LongMethod:AuroraAttachmentDialog.kt:@Composable private fun AuroraAttachmentDetails</ID>
+    <ID>LongMethod:AuroraChatEngineParameters.kt:@Composable internal fun AuroraChatEngineParameters</ID>
+    <ID>LongMethod:AuroraChatEngineParameters.kt:@Composable private fun EngineMenu</ID>
+    <ID>LongMethod:AuroraComposer.kt:@Composable private fun AuroraComposer</ID>
+    <ID>LongMethod:AuroraComposer.kt:@OptIn(ExperimentalFoundationApi::class) @Composable internal fun AuroraLowerControls</ID>
+    <ID>LongMethod:AuroraComposerField.kt:@Composable internal fun AuroraComposerField</ID>
+    <ID>LongMethod:AuroraDesktopHeader.kt:@Composable internal fun AuroraDesktopHeader</ID>
+    <ID>LongMethod:AuroraDiagramEditor.kt:@Composable internal fun AuroraDiagramEditor</ID>
+    <ID>LongMethod:AuroraDraftAttachments.kt:@Composable private fun DraftAttachment</ID>
+    <ID>LongMethod:AuroraEditedImageCopyDraft.kt:@Composable internal fun AuroraEditedImageCopyDraft</ID>
+    <ID>LongMethod:AuroraHistory.kt:@Composable internal fun AuroraAgentMessage</ID>
+    <ID>LongMethod:AuroraHistory.kt:@Composable internal fun AuroraHistory</ID>
+    <ID>LongMethod:AuroraHistory.kt:@Composable internal fun AuroraUserBubble</ID>
+    <ID>LongMethod:AuroraHistory.kt:@Composable private fun AuroraAgentMessageBody</ID>
+    <ID>LongMethod:AuroraHistoryReflow.kt:@Composable internal fun auroraMeasuredHeightMotion: Modifier</ID>
+    <ID>LongMethod:AuroraHtmlAttachment.kt:@Composable internal fun AuroraHtmlViewer</ID>
+    <ID>LongMethod:AuroraHtmlMarkup.kt:@Composable internal fun BoxScope.HtmlMarkupOverlay</ID>
+    <ID>LongMethod:AuroraHtmlViewport.kt:@Composable internal fun FittedHtmlViewport</ID>
+    <ID>LongMethod:AuroraImageEditDialog.kt:@Composable private fun AuroraImageEditor</ID>
+    <ID>LongMethod:AuroraManualStageAnchorTest.kt:AuroraManualStageAnchorTest$private fun verifyDisclosure</ID>
+    <ID>LongMethod:AuroraMarkdownContent.kt:@Composable @Suppress("InjectDispatcher") // The displayed revision owns one background pass for parsing and styling. internal fun AuroraMarkdownContent</ID>
+    <ID>LongMethod:AuroraMarkdownViewer.kt:@Composable private fun MarkdownDocumentWindow</ID>
+    <ID>LongMethod:AuroraMessageAttachment.kt:@Composable private fun AuroraMessageAttachmentContent</ID>
+    <ID>LongMethod:AuroraMessageMenu.kt:@Composable internal fun AuroraMessageMenu</ID>
+    <ID>LongMethod:AuroraMessageMenu.kt:private fun Modifier.trackMessageMenuPointer: Modifier</ID>
+    <ID>LongMethod:AuroraMessageTimestamp.kt:private fun MeasureScope.placeMessageContent: MeasureResult</ID>
+    <ID>LongMethod:AuroraPanes.kt:@Composable internal fun AuroraImageDescription</ID>
+    <ID>LongMethod:AuroraPanes.kt:@Composable private fun AuroraFileList</ID>
+    <ID>LongMethod:AuroraReferenceCards.kt:@Composable internal fun AuroraQuoteReference</ID>
+    <ID>LongMethod:AuroraReferenceEditor.kt:@Composable internal fun AuroraReferenceEditor</ID>
+    <ID>LongMethod:AuroraReplyAnswer.kt:@Composable private fun AuroraReplyBlocks</ID>
+    <ID>LongMethod:AuroraReplyAnswer.kt:@Composable private fun AuroraReplyContent</ID>
+    <ID>LongMethod:AuroraReplyPromotionMotionTest.kt:AuroraReplyPromotionMotionTest$@Test fun keepsTheLastVisibleLineAndTimestampWhenPromotedAndReopened</ID>
+    <ID>LongMethod:AuroraReplyPromotionMotionTest.kt:AuroraReplyPromotionMotionTest$private fun verify</ID>
+    <ID>LongMethod:AuroraResizeHandle.kt:@Composable internal fun AuroraResizeHandle</ID>
+    <ID>LongMethod:AuroraSecurityMode.kt:@Composable internal fun AuroraSecurityMode</ID>
+    <ID>LongMethod:AuroraSidebarSurface.kt:@Composable internal fun Modifier.auroraSidebarSurface: Modifier</ID>
+    <ID>LongMethod:AuroraSourceBlock.kt:@Composable internal fun AuroraCodeViewport</ID>
+    <ID>LongMethod:AuroraStageHandoffTest.kt:AuroraStageHandoffTest$private fun verifyHandoff</ID>
+    <ID>LongMethod:AuroraToolOutputDividerTest.kt:AuroraToolOutputDividerTest$private fun verify</ID>
+    <ID>LongMethod:AuroraToolTitleSpaceTest.kt:AuroraToolTitleSpaceTest$private fun verify</ID>
+    <ID>LongMethod:AuroraWorkAccess.kt:@Composable internal fun AuroraReplyLayout</ID>
+    <ID>LongMethod:AuroraWorkAccess.kt:@Composable internal fun AuroraReplyWork</ID>
+    <ID>LongMethod:AuroraWorkEvent.kt:@Composable internal fun AuroraWorkEvent</ID>
+    <ID>LongMethod:AuroraWorkEvent.kt:@Composable private fun AuroraWorkDetailsBody</ID>
+    <ID>LongMethod:AuroraWorkEvent.kt:@Composable private fun AuroraWorkEventHeader</ID>
+    <ID>LongMethod:AuroraWorkHeaderDisclosureTest.kt:AuroraWorkHeaderDisclosureTest$private fun verify</ID>
+    <ID>LongMethod:AuroraWorkTimeline.kt:@Composable internal fun AuroraWorkTimeline</ID>
+    <ID>LongMethod:AuroraWorkTimeline.kt:@Composable private fun AuroraPastWorkHeader</ID>
+    <ID>LongMethod:AuroraWorkTimeline.kt:@Composable private fun AuroraWorkStage</ID>
+    <ID>LongMethod:AuroraWorkspace.kt:@Composable internal fun AuroraWorkspace</ID>
+    <ID>LongMethod:AuroraWorkspace.kt:@Composable private fun AuroraChatViewport</ID>
+    <ID>LongMethod:DesktopAttachmentPreview.kt:@Composable internal fun AuroraDesktopAttachmentPreview</ID>
+    <ID>LongMethod:HtmlMarkupBrowser.kt:internal fun htmlMarkupReporter</ID>
+    <ID>LongMethod:HtmlSandboxPage.desktop.kt:@OptIn(ExperimentalComposeUiApi::class) @Composable private fun HtmlBrowserCanvas</ID>
+    <ID>LongMethod:HtmlSandboxPage.kt:private fun htmlHeightRelay: String</ID>
+    <ID>LongMethod:HtmlSandboxPage.kt:private fun htmlHeightReporter</ID>
+    <ID>LongMethod:ImageEditorCanvas.kt:@Composable internal fun ImageEditorCanvas</ID>
+    <ID>LongMethod:ImageEditorForms.kt:@Composable internal fun ImageEditorMarkForm</ID>
+    <ID>LongMethod:ImageEditorForms.kt:@Composable internal fun ImageEditorSaveForm</ID>
+    <ID>LongMethod:ImageEditorToolbars.kt:@Composable internal fun ImageEditorFooter</ID>
+    <ID>LongMethod:MarkdownOutputTransformation.kt:@Suppress("ReturnCount") private fun codeDecorations</ID>
+    <ID>LongMethod:MarkdownViewerPreview.kt:@Composable @Suppress("InjectDispatcher") // Decode a single authorized attachment while its card is visible. private fun MarkdownEmbeddedFile</ID>
+    <ID>LongMethod:MarkdownViewerPreview.kt:@Composable @Suppress("InjectDispatcher") // The visible revision owns Markdown preparation and bitmap decoding. internal fun MarkdownViewerPreview</ID>
+    <ID>LongMethod:PlantUmlCanvas.kt:@Composable private fun PlantUmlDrawing</ID>
+    <ID>LongMethod:PlantUmlDialogs.kt:@Composable internal fun PlantUmlEditDialog</ID>
+    <ID>LongMethod:PlantUmlNavigationPanel.kt:@Composable internal fun PlantUmlNavigationPanel</ID>
+    <ID>LongMethod:PlantUmlPanels.kt:@Composable internal fun PlantUmlToolbar</ID>
+    <ID>LongMethod:PlantUmlPanels.kt:@Suppress("DEPRECATION") @Composable internal fun PlantUmlSource</ID>
+    <ID>LongParameterList:AiStudioScreen.kt:AuroraPaneLayout</ID>
+    <ID>LongParameterList:AuroraDiagramEditor.kt:@Composable private fun PlantUmlFooter</ID>
+    <ID>LongParameterList:AuroraHistoryReflow.kt:AuroraHistoryReflow.AnchoredResize</ID>
+    <ID>LongParameterList:AuroraReplyPromotion.kt:AuroraReplyPromotion.Heights</ID>
+    <ID>LongParameterList:AuroraWorkTimeline.kt:@Composable private fun AuroraStageEvents</ID>
+    <ID>LongParameterList:AuroraWorkTimeline.kt:@Composable private fun AuroraWorkStage</ID>
+    <ID>LongParameterList:AuroraWorkspace.kt:@Composable private fun AuroraChatViewport</ID>
+    <ID>LongParameterList:ImageEditorCanvas.kt:@Composable internal fun ImageEditorCanvas</ID>
+    <ID>LongParameterList:ImageEditorForms.kt:@Composable internal fun ImageEditorSaveForm</ID>
+    <ID>LongParameterList:PlantUmlPanels.kt:@Composable internal fun PlantUmlToolbar</ID>
+    <ID>LoopWithTooManyJumpStatements:AttachmentFileMenu.kt:while</ID>
+    <ID>LoopWithTooManyJumpStatements:AuroraChatEngineParameters.kt:for</ID>
+    <ID>LoopWithTooManyJumpStatements:AuroraHistoryReflow.kt:while</ID>
+    <ID>LoopWithTooManyJumpStatements:AuroraHtmlViewport.kt:while</ID>
+    <ID>LoopWithTooManyJumpStatements:AuroraPreparedDocument.kt:for</ID>
+    <ID>LoopWithTooManyJumpStatements:AuroraRichTable.kt:for</ID>
+    <ID>LoopWithTooManyJumpStatements:ComposerCodeDecoration.kt:for</ID>
+    <ID>LoopWithTooManyJumpStatements:HtmlSandboxPage.desktop.kt:while</ID>
+    <ID>LoopWithTooManyJumpStatements:ImageEditorCanvas.kt:while</ID>
+    <ID>LoopWithTooManyJumpStatements:MarkdownOutputTransformation.kt:MarkdownOutputTransformation$for</ID>
+    <ID>LoopWithTooManyJumpStatements:PlantUmlCanvas.kt:while</ID>
+    <ID>LoopWithTooManyJumpStatements:PlantUmlVectorText.desktop.kt:for</ID>
+    <ID>MagicNumber:AttachmentFolderOpener.desktop.kt:AttachmentFolderOpenerImpl$5</ID>
+    <ID>MagicNumber:AttachmentImageEdit.android.kt:100</ID>
+    <ID>MagicNumber:AuroraAttachmentDialog.kt:11</ID>
+    <ID>MagicNumber:AuroraAttachmentDialog.kt:12</ID>
+    <ID>MagicNumber:AuroraChatEngineParameters.kt:400</ID>
+    <ID>MagicNumber:AuroraDiagramEditor.kt:.46f</ID>
+    <ID>MagicNumber:AuroraDiagramEditor.kt:.55f</ID>
+    <ID>MagicNumber:AuroraDiagramEditor.kt:1.25f</ID>
+    <ID>MagicNumber:AuroraDiagramEditor.kt:100</ID>
+    <ID>MagicNumber:AuroraDiagramEditor.kt:250</ID>
+    <ID>MagicNumber:AuroraDiagramEditor.kt:3500</ID>
+    <ID>MagicNumber:AuroraDiagramRenderer.desktop.kt:DesktopDiagramBrowser$1_000_000</ID>
+    <ID>MagicNumber:AuroraDiagramRenderer.kt:64</ID>
+    <ID>MagicNumber:AuroraHtmlMarkup.kt:12</ID>
+    <ID>MagicNumber:AuroraHtmlMarkup.kt:16</ID>
+    <ID>MagicNumber:AuroraHtmlMarkup.kt:20</ID>
+    <ID>MagicNumber:AuroraHtmlMarkup.kt:24</ID>
+    <ID>MagicNumber:AuroraHtmlMarkup.kt:250</ID>
+    <ID>MagicNumber:AuroraHtmlMarkup.kt:2_000</ID>
+    <ID>MagicNumber:AuroraHtmlMarkup.kt:32</ID>
+    <ID>MagicNumber:AuroraHtmlMarkup.kt:3_000</ID>
+    <ID>MagicNumber:AuroraHtmlMarkup.kt:4</ID>
+    <ID>MagicNumber:AuroraHtmlMarkup.kt:48</ID>
+    <ID>MagicNumber:AuroraHtmlMarkup.kt:8</ID>
+    <ID>MagicNumber:AuroraHtmlViewport.kt:.31f</ID>
+    <ID>MagicNumber:AuroraHtmlViewport.kt:.36f</ID>
+    <ID>MagicNumber:AuroraHtmlViewport.kt:.46f</ID>
+    <ID>MagicNumber:AuroraHtmlViewport.kt:.61f</ID>
+    <ID>MagicNumber:AuroraHtmlViewport.kt:.64f</ID>
+    <ID>MagicNumber:AuroraHtmlViewport.kt:.65f</ID>
+    <ID>MagicNumber:AuroraHtmlViewport.kt:.69f</ID>
+    <ID>MagicNumber:AuroraHtmlViewport.kt:.78f</ID>
+    <ID>MagicNumber:AuroraHtmlViewport.kt:.89f</ID>
+    <ID>MagicNumber:AuroraHtmlViewport.kt:.9f</ID>
+    <ID>MagicNumber:AuroraHtmlViewport.kt:HtmlViewportMode.Phone$390</ID>
+    <ID>MagicNumber:AuroraHtmlViewport.kt:HtmlViewportMode.Phone$844</ID>
+    <ID>MagicNumber:AuroraHtmlViewport.kt:HtmlViewportMode.Tablet$1024</ID>
+    <ID>MagicNumber:AuroraHtmlViewport.kt:HtmlViewportMode.Tablet$768</ID>
+    <ID>MagicNumber:AuroraImageEditDialog.kt:100</ID>
+    <ID>MagicNumber:AuroraMarkdownViewer.kt:.25f</ID>
+    <ID>MagicNumber:AuroraMarkdownViewer.kt:.75f</ID>
+    <ID>MagicNumber:AuroraMarkdownViewer.kt:0.25f</ID>
+    <ID>MagicNumber:AuroraMarkdownViewer.kt:0.75f</ID>
+    <ID>MagicNumber:AuroraMarkdownViewer.kt:780f</ID>
+    <ID>MagicNumber:AuroraMetricMenu.kt:100f</ID>
+    <ID>MagicNumber:AuroraMetricMenu.kt:3</ID>
+    <ID>MagicNumber:AuroraMoreChats.kt:180f</ID>
+    <ID>MagicNumber:AuroraReferenceEditor.kt:500</ID>
+    <ID>MagicNumber:AuroraReplyAnswer.kt:180f</ID>
+    <ID>MagicNumber:AuroraReplyPromotion.kt:AuroraReplyPromotion.Heights$0.42f</ID>
+    <ID>MagicNumber:AuroraReplyPromotion.kt:AuroraReplyPromotion.Heights$0.58f</ID>
+    <ID>MagicNumber:AuroraSidebarSurface.kt:180f</ID>
+    <ID>MagicNumber:AuroraSidebarSurface.kt:90f</ID>
+    <ID>MagicNumber:AuroraTailFollow.kt:AuroraTailFollow$100</ID>
+    <ID>MagicNumber:AuroraTailFollow.kt:AuroraTailFollow$4</ID>
+    <ID>MagicNumber:AuroraWorkAccess.kt:3</ID>
+    <ID>MagicNumber:AuroraWorkEvent.kt:0.5f</ID>
+    <ID>MagicNumber:AuroraWorkEvent.kt:15f</ID>
+    <ID>MagicNumber:AuroraWorkEvent.kt:16f</ID>
+    <ID>MagicNumber:AuroraWorkEvent.kt:21f</ID>
+    <ID>MagicNumber:AuroraWorkEvent.kt:22f</ID>
+    <ID>MagicNumber:AuroraWorkEvent.kt:23f</ID>
+    <ID>MagicNumber:AuroraWorkEvent.kt:24f</ID>
+    <ID>MagicNumber:AuroraWorkEvent.kt:3f</ID>
+    <ID>MagicNumber:AuroraWorkEvent.kt:ThinkingHeaderTransition$0.25f</ID>
+    <ID>MagicNumber:AuroraWorkEvent.kt:ThinkingHeaderTransition$0.75f</ID>
+    <ID>MagicNumber:DesktopAttachmentPreview.kt:180f</ID>
+    <ID>MagicNumber:HtmlBrowserRuntime.kt:HtmlBrowserRuntime$500</ID>
+    <ID>MagicNumber:HtmlBrowserSurface.kt:HtmlBrowserSurface$0xff</ID>
+    <ID>MagicNumber:HtmlBrowserSurface.kt:HtmlBrowserSurface$16</ID>
+    <ID>MagicNumber:HtmlBrowserSurface.kt:HtmlBrowserSurface$3</ID>
+    <ID>MagicNumber:HtmlBrowserSurface.kt:HtmlBrowserSurface$4</ID>
+    <ID>MagicNumber:HtmlBrowserSurface.kt:HtmlBrowserSurface$5</ID>
+    <ID>MagicNumber:HtmlBrowserSurface.kt:HtmlBrowserSurface$8</ID>
+    <ID>MagicNumber:HtmlMarkupBrowser.kt:HtmlMarkupBrowser$64_000</ID>
+    <ID>MagicNumber:HtmlMarkupBrowser.kt:HtmlMarkupTarget$160</ID>
+    <ID>MagicNumber:HtmlMarkupBrowser.kt:HtmlMarkupTarget$1_000_000f</ID>
+    <ID>MagicNumber:HtmlMarkupBrowser.kt:HtmlMarkupTarget$512</ID>
+    <ID>MagicNumber:HtmlSandboxPage.android.kt:16_777_216L</ID>
+    <ID>MagicNumber:HtmlSandboxPage.desktop.kt:HtmlBrowserResource$200</ID>
+    <ID>MagicNumber:HtmlSandboxPage.desktop.kt:HtmlBrowserResource$403</ID>
+    <ID>MagicNumber:HtmlSandboxPage.desktop.kt:HtmlBrowserSession.&lt;no name provided&gt;$200</ID>
+    <ID>MagicNumber:HtmlWidgetThemeTokens.kt:0xFFFFFF</ID>
+    <ID>MagicNumber:HtmlWidgetThemeTokens.kt:16</ID>
+    <ID>MagicNumber:HtmlWidgetThemeTokens.kt:6</ID>
+    <ID>MagicNumber:ImageCropAspect.kt:ImageCropAspect.Landscape$16</ID>
+    <ID>MagicNumber:ImageCropAspect.kt:ImageCropAspect.Landscape$9</ID>
+    <ID>MagicNumber:ImageCropAspect.kt:ImageCropAspect.Photo$3</ID>
+    <ID>MagicNumber:ImageCropAspect.kt:ImageCropAspect.Portrait$16</ID>
+    <ID>MagicNumber:ImageCropAspect.kt:ImageCropAspect.Portrait$9</ID>
+    <ID>MagicNumber:ImageCropAspect.kt:ImageCropAspect.Standard$3</ID>
+    <ID>MagicNumber:ImageCropAspect.kt:ImageCropAspect.Standard$4</ID>
+    <ID>MagicNumber:ImageEditResult.kt:0.5</ID>
+    <ID>MagicNumber:ImageEditTransform.kt:ImageEditTransform$4</ID>
+    <ID>MagicNumber:ImageEditTransform.kt:ImageEditTransform$90f</ID>
+    <ID>MagicNumber:ImageEditorCanvas.kt:0.5f</ID>
+    <ID>MagicNumber:ImageEditorCompactPng.kt:127</ID>
+    <ID>MagicNumber:ImageEditorCompactPng.kt:16</ID>
+    <ID>MagicNumber:ImageEditorCompactPng.kt:24</ID>
+    <ID>MagicNumber:ImageEditorCompactPng.kt:255</ID>
+    <ID>MagicNumber:ImageEditorCompactPng.kt:3</ID>
+    <ID>MagicNumber:ImageEditorCompactPng.kt:8</ID>
+    <ID>MagicNumber:ImageEditorPngQuality.kt:ImageEditorPngQuality.Compact$4</ID>
+    <ID>MagicNumber:ImageEditorPngQuality.kt:ImageEditorPngQuality.Reduced$6</ID>
+    <ID>MagicNumber:ImageEditorToolbars.kt:0.35f</ID>
+    <ID>MagicNumber:ImageEditorToolbars.kt:0.8f</ID>
+    <ID>MagicNumber:ImageEditorToolbars.kt:1.25f</ID>
+    <ID>MagicNumber:MarkdownViewerPreview.kt:1200</ID>
+    <ID>MagicNumber:MarkdownViewerPreview.kt:3</ID>
+    <ID>MagicNumber:MarkdownViewerPreview.kt:8</ID>
+    <ID>MagicNumber:PlantUmlCanvas.kt:6f</ID>
+    <ID>MagicNumber:PlantUmlCanvas.kt:8f</ID>
+    <ID>MagicNumber:PlantUmlIcon.kt:PlantUmlIcon.Center$32f</ID>
+    <ID>MagicNumber:PlantUmlIcon.kt:PlantUmlIcon.Copy$17f</ID>
+    <ID>MagicNumber:PlantUmlIcon.kt:PlantUmlIcon.FileCode$21.3278f</ID>
+    <ID>MagicNumber:PlantUmlIcon.kt:PlantUmlIcon.FileCode$26.8666f</ID>
+    <ID>MagicNumber:PlantUmlIcon.kt:PlantUmlIcon.Layers$14f</ID>
+    <ID>MagicNumber:PlantUmlIcon.kt:PlantUmlIcon.LeftPanel$20f</ID>
+    <ID>MagicNumber:PlantUmlIcon.kt:PlantUmlIcon.Redo$20f</ID>
+    <ID>MagicNumber:PlantUmlIcon.kt:PlantUmlIcon.RightPanel$20f</ID>
+    <ID>MagicNumber:PlantUmlIcon.kt:PlantUmlIcon.Undo$20f</ID>
+    <ID>MagicNumber:PlantUmlIcon.kt:PlantUmlIcon.Wrap$13.6355f</ID>
+    <ID>MagicNumber:PlantUmlIcon.kt:PlantUmlIcon.Wrap$14.3438f</ID>
+    <ID>MagicNumber:PlantUmlNavigationPanel.kt:7</ID>
+    <ID>MagicNumber:PlantUmlNavigationPanel.kt:90f</ID>
+    <ID>MagicNumber:PlantUmlPanels.kt:16</ID>
+    <ID>MagicNumber:PlantUmlPanels.kt:20</ID>
+    <ID>MagicNumber:PlantUmlPanels.kt:22</ID>
+    <ID>MagicNumber:PlantUmlPanels.kt:42</ID>
+    <ID>MagicNumber:PlantUmlPanels.kt:5</ID>
+    <ID>MagicNumber:PlantUmlPanels.kt:90f</ID>
+    <ID>MagicNumber:PlantUmlVectorText.desktop.kt:10_000</ID>
+    <ID>MagicNumber:PlantUmlVectorText.desktop.kt:1_500_000</ID>
+    <ID>MagicNumber:PlantUmlVectorText.desktop.kt:4</ID>
+    <ID>MagicNumber:PlantUmlVectorText.desktop.kt:40f</ID>
+    <ID>MagicNumber:PlantUmlVectorText.desktop.kt:6</ID>
+    <ID>MagicNumber:PlantUmlVectorText.desktop.kt:8_000_000</ID>
+    <ID>MatchingDeclarationName:AttachmentFolderOpener.android.kt:AttachmentFolderOpenerImpl : AttachmentFolderOpener</ID>
+    <ID>MatchingDeclarationName:AttachmentFolderOpener.desktop.kt:AttachmentFolderOpenerImpl : AttachmentFolderOpener</ID>
+    <ID>MatchingDeclarationName:AttachmentSourceInspector.android.kt:AttachmentSourceInspectorImpl : AttachmentSourceInspector</ID>
+    <ID>MatchingDeclarationName:AttachmentSourceInspector.desktop.kt:AttachmentSourceInspectorImpl : AttachmentSourceInspector</ID>
+    <ID>MatchingDeclarationName:AuroraHtmlViewport.kt:HtmlViewportMode</ID>
+    <ID>MatchingDeclarationName:ComposerCodeDecoration.kt:ComposerCodeGeometry</ID>
+    <ID>MatchingDeclarationName:DesktopAttachmentText.kt:AttachmentPreviewDocument</ID>
+    <ID>MaxLineLength:AiStudioScreen.kt:sessionId</ID>
+    <ID>MaxLineLength:AndroidAttachmentUiBindings.kt:AndroidAttachmentUiBindings.Companion$internal</ID>
+    <ID>MaxLineLength:AttachmentFileMenu.kt:internal</ID>
+    <ID>MaxLineLength:AttachmentInput.desktop.kt:return AiStudioAction.ImportAttachments(draftId, { it(references) }, AiStudioAction.ImportAttachments.Origin.ClipboardFile)</ID>
+    <ID>MaxLineLength:AttachmentPreviewWindow.android.kt:AuroraViewer(file, touch = true, previews = previews, onSaveEditedImage = onSaveEditedImage, copyError = copyError, onClose = onClose)</ID>
+    <ID>MaxLineLength:AttachmentSourceInspector.kt:internal</ID>
+    <ID>MaxLineLength:AttachmentSourceInspector.kt:return attachmentFileIssue(file.originalUri, file.managedCopyPath, file.openId in LocalAttachmentLoadFailures.current)</ID>
+    <ID>MaxLineLength:AuroraActionSearchRow.kt:val actionWidth = target + (maxWidth - gap - target - collapsedSearchTarget).coerceAtLeast(Dp.Hairline) * (1f - progress)</ID>
+    <ID>MaxLineLength:AuroraAttachmentDialog.kt:.</ID>
+    <ID>MaxLineLength:AuroraAttachmentDialog.kt:AttachmentDeferCheckbox</ID>
+    <ID>MaxLineLength:AuroraAttachmentDialog.kt:AttachmentDetailsPreview(if (edited.value == null) file else checkNotNull(preview), preview, onImageEdited = { edited.value = it })</ID>
+    <ID>MaxLineLength:AuroraAttachmentDialog.kt:BasicText("Отмена", style = detailTextStyle(AuroraColors.DesktopPrimaryAction, FontWeight.Medium))</ID>
+    <ID>MaxLineLength:AuroraAttachmentDialog.kt:Box</ID>
+    <ID>MaxLineLength:AuroraAttachmentDialog.kt:HbTypography.Label.copy(color = AuroraColors.Muted, fontSize = size.sp, lineHeight = (size + 2).sp, fontWeight = weight)</ID>
+    <ID>MaxLineLength:AuroraAttachmentDialog.kt:draftId</ID>
+    <ID>MaxLineLength:AuroraAttachmentDialog.kt:if (canSubmit) AuroraColors.DesktopOnPrimaryAction else AuroraColors.Muted</ID>
+    <ID>MaxLineLength:AuroraAttachmentDialog.kt:internal</ID>
+    <ID>MaxLineLength:AuroraAttachmentDialog.kt:onDismiss</ID>
+    <ID>MaxLineLength:AuroraAttachmentDialog.kt:round = false</ID>
+    <ID>MaxLineLength:AuroraAttachmentDialog.kt:singleLine = true</ID>
+    <ID>MaxLineLength:AuroraBootstrapAttachmentTest.kt:AuroraBootstrapAttachmentTest$runOnIdle { screen = screen.copy(sessionBootstrap = bootstrap.copy(error = SessionBootstrapState.Error.StorageFailure)) }</ID>
+    <ID>MaxLineLength:AuroraBootstrapAttachmentTest.kt:AuroraBootstrapAttachmentTest$sessionBootstrap = bootstrap.copy(operation = SessionBootstrapState.Operation.CreatingSession)</ID>
+    <ID>MaxLineLength:AuroraBootstrapAttachmentTest.kt:AuroraBootstrapAttachmentTest.Companion$const val PNG = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEklEQVR4nGP4z8DAAMIM/4EAAB/uBfsL2WiLAAAAAElFTkSuQmCC"</ID>
+    <ID>MaxLineLength:AuroraChatEngineParameters.kt:(actual as? Value.ChoiceId)?.id?.let { id -&gt; live.choices.firstOrNull { it.id == id }?.name ?: id }</ID>
+    <ID>MaxLineLength:AuroraChatEngineParameters.kt:Column</ID>
+    <ID>MaxLineLength:AuroraChatEngineParameters.kt:MenuChoices(state.engines, state.engine ?: state.confirmed?.engine, target) { onAction(EnginePicker.Engine(it)) }</ID>
+    <ID>MaxLineLength:AuroraChatEngineParameters.kt:MenuChoices(state.levels.orEmpty(), state.level, target) { onAction(EnginePicker.Reasoning(it)) }</ID>
+    <ID>MaxLineLength:AuroraChatEngineParameters.kt:if (delayed) HbProgress(Modifier.padding(horizontal = Layout.ContentInset + Layout.SmallGap, vertical = Layout.Space))</ID>
+    <ID>MaxLineLength:AuroraChatEngineParameters.kt:label</ID>
+    <ID>MaxLineLength:AuroraChatEngineParameters.kt:}</ID>
+    <ID>MaxLineLength:AuroraComposer.kt:AuroraHeaderStorageError("Исходное сообщение изменилось или недоступно. Черновик редактирования сохранён.")</ID>
+    <ID>MaxLineLength:AuroraComposer.kt:AuroraHeaderStorageError(if (snapshot.replacesFailedMessage) "Исходное сообщение недоступно" else "Исходная версия недоступна")</ID>
+    <ID>MaxLineLength:AuroraComposer.kt:AuroraSendControl</ID>
+    <ID>MaxLineLength:AuroraComposer.kt:AuroraText((editingMessage as? AiStudioScreenState.User)?.text?.ifBlank { "Вложение" } ?: "Сообщение", small = true, color = AuroraColors.Muted, lines = 1)</ID>
+    <ID>MaxLineLength:AuroraComposer.kt:HbButton("Отменить редактирование", { onAction(AiStudioAction.DiscardConflictedEdit) }, variant = HbButtonVariant.Ghost)</ID>
+    <ID>MaxLineLength:AuroraComposer.kt:HbButton("Скопировать текст", { clipboard.setText(AnnotatedString(text)) }, variant = HbButtonVariant.Ghost)</ID>
+    <ID>MaxLineLength:AuroraComposer.kt:bootstrap.picker.securityModeBusy</ID>
+    <ID>MaxLineLength:AuroraComposer.kt:enter = if (HbTheme.motion == HbMotionPreference.Reduced) EnterTransition.None else fadeIn(tween(HbMotions.Default.smallStateChangeMs))</ID>
+    <ID>MaxLineLength:AuroraComposer.kt:exit = if (HbTheme.motion == HbMotionPreference.Reduced) ExitTransition.None else fadeOut(tween(HbMotions.Default.smallStateChangeMs))</ID>
+    <ID>MaxLineLength:AuroraComposer.kt:if</ID>
+    <ID>MaxLineLength:AuroraComposer.kt:modifier = Modifier.weight(1f)</ID>
+    <ID>MaxLineLength:AuroraComposer.kt:onAction(AiStudioAction.UpdateDraftAttachment(referenceDraftId, file.id, name, description, deferred, edit, thumbnail))</ID>
+    <ID>MaxLineLength:AuroraComposer.kt:}</ID>
+    <ID>MaxLineLength:AuroraComposerControls.kt:internal</ID>
+    <ID>MaxLineLength:AuroraComposerControls.kt:val animatedFace by animateColorAsState(targetFace, tween(HbMotions.Default.smallStateChangeMs), label = "Send face")</ID>
+    <ID>MaxLineLength:AuroraComposerField.kt:if</ID>
+    <ID>MaxLineLength:AuroraComposerField.kt:scrollProvider = { latest -&gt; latest.scrollForCaret(latest.getCursorRect(caretOffset), viewportHeight, lastScroll) }</ID>
+    <ID>MaxLineLength:AuroraComposerField.kt:style = style.copy(color = if (touch) AuroraColors.MessageMuted else AuroraColors.ComposerPlaceholder)</ID>
+    <ID>MaxLineLength:AuroraComposerField.kt:val caretOffset = quoteDisplay?.displayOffset(field.selection.end) ?: transformation.displayOffset(field.selection.end)</ID>
+    <ID>MaxLineLength:AuroraComposerField.kt:val linkRanges = quoteDisplay?.let { transformation.displayLinks.map(it::displayRange) } ?: transformation.displayLinks</ID>
+    <ID>MaxLineLength:AuroraDesktopHeader.kt:all { it.status == AiStudioScreenState.McpServer.Status.Connected } -&gt; AiStudioScreenState.McpServer.Status.Connected</ID>
+    <ID>MaxLineLength:AuroraDesktopHeader.kt:any { it.status == AiStudioScreenState.McpServer.Status.Disconnected } -&gt; AiStudioScreenState.McpServer.Status.Disconnected</ID>
+    <ID>MaxLineLength:AuroraDesktopSidebar.kt:AuroraSessionActions(row, archiveVisible = hovered || (focused &amp;&amp; HbFocusIndication.keyboardNavigation), onAction = onAction, rowHeight = rowHeight)</ID>
+    <ID>MaxLineLength:AuroraDesktopSidebar.kt:SidebarRow(row, onAction, projectsSessions, rowModifier, activeProject, titleFocusModifier = focus)</ID>
+    <ID>MaxLineLength:AuroraDiagramEditor.kt:HbMenuAction("Сохранить изображение…", { expanded = false; export(PlantUmlExport.Image) }, enabled = canExport)</ID>
+    <ID>MaxLineLength:AuroraDiagramEditor.kt:focused.kind == PlantUmlNavigation.Kind.Field -&gt; listOfNotNull(focused.reference?.let { geometry.rows[it to focused.label] })</ID>
+    <ID>MaxLineLength:AuroraDiagramEditor.kt:if (canWrite) saveSource() else if (sessionId != null &amp;&amp; !pending) openExport(PlantUmlExport.Source)</ID>
+    <ID>MaxLineLength:AuroraDiagramEditor.kt:if (current != null) PlantUmlEditDialog(form, current, selected, error, { editDialog = null; error = null }, ::edit)</ID>
+    <ID>MaxLineLength:AuroraDiagramEditor.kt:internal</ID>
+    <ID>MaxLineLength:AuroraDiagramEditor.kt:rendered</ID>
+    <ID>MaxLineLength:AuroraDiagramPreviews.kt:AuroraDiagramPreviews$rendered.bitmap.width.toLong() * rendered.bitmap.height * RgbaBytes + rendered.png.size + (rendered.svg?.size ?: 0) + key.text.length.toLong() * 2</ID>
+    <ID>MaxLineLength:AuroraDiagramRenderer.android.kt:val bitmap = checkNotNull(BitmapFactory.decodeByteArray(decoded.bytes, 0, decoded.bytes.size)) { "Invalid diagram image" }</ID>
+    <ID>MaxLineLength:AuroraDiagramRenderer.kt:require(pixelScale.isFinite() &amp;&amp; pixelScale in MinDiagramPixelScale..MaxDiagramPixelScale) { "Invalid diagram pixel scale" }</ID>
+    <ID>MaxLineLength:AuroraDiagramRenderer.kt:val height = if (widthEnd &gt;= 0) payload.substring(widthEnd + 1, heightEnd.coerceAtLeast(widthEnd + 1)).toFloatOrNull() else null</ID>
+    <ID>MaxLineLength:AuroraDiagramRenderer.kt:withContext(Dispatchers.Default) { renderAuroraDiagramOnPlatform(language, source, pixelScale, clearBackground) }</ID>
+    <ID>MaxLineLength:AuroraDraftAttachmentEditorTest.kt:AuroraDraftAttachmentEditorTest$AuroraDraftAttachmentEditor(current.value, onDismiss = {}, onSave = { _, _, _, _, _ -&gt; })</ID>
+    <ID>MaxLineLength:AuroraDraftAttachmentEditorTest.kt:AuroraDraftAttachmentEditorTest$Result.success(file.copy(content = Base64.encode(originalPng), base64Encoded = true, mimeType = "image/png"))</ID>
+    <ID>MaxLineLength:AuroraDraftAttachments.kt:Column</ID>
+    <ID>MaxLineLength:AuroraDraftAttachments.kt:Image(painterResource(Res.drawable.attachment_unavailable), null, Modifier.size(Layout.RequestGlyph))</ID>
+    <ID>MaxLineLength:AuroraDraftAttachments.kt:Image(painterResource(Res.drawable.draft_attachment_file), null, Modifier.size(Layout.LargeGlyph))</ID>
+    <ID>MaxLineLength:AuroraEditedImageCopyDraft.kt:.</ID>
+    <ID>MaxLineLength:AuroraEditedImageCopyDraft.kt:AuroraText("Сохранить файл на устройство", color = Colors.DesktopOnPrimaryAction, small = true)</ID>
+    <ID>MaxLineLength:AuroraEditedImageCopyDraft.kt:Modifier.widthIn(max = Editor.FailureHintWidth).background(surface, RoundedCornerShape(Layout.SmallRadius)).padding(Layout.ContentInset)</ID>
+    <ID>MaxLineLength:AuroraHeader.kt:Row</ID>
+    <ID>MaxLineLength:AuroraHeaderControls.kt:.</ID>
+    <ID>MaxLineLength:AuroraHeaderControls.kt:val fill = if (LocalAuroraFloatingBackdrop.current == null) AuroraColors.Pearl else AuroraColors.FloatingHeaderSurface</ID>
+    <ID>MaxLineLength:AuroraHistory.kt:(event.kind == WorkEventKind.Search || event.operation == ToolOperation.READ)</ID>
+    <ID>MaxLineLength:AuroraHistory.kt:modifier = if (promotion == null || finished) surface else surface.onGloballyPositioned(promotion::recordLayout)</ID>
+    <ID>MaxLineLength:AuroraHistory.kt:promotion?.takeIf { canPromote &amp;&amp; !expanded &amp;&amp; finalResize &amp;&amp; reply.status == ReplyStatus.Completed }</ID>
+    <ID>MaxLineLength:AuroraHistory.kt:user: User</ID>
+    <ID>MaxLineLength:AuroraHistory.kt:val applyingDisclosure = reflow != null &amp;&amp; focus.isApplyingEventDisclosure(expandedEvents, reflow.tail.inputGeneration)</ID>
+    <ID>MaxLineLength:AuroraHistory.kt:val inset = if (hasFiles) AuroraLayout.MessageAttachmentInset else AuroraLayout.DesktopMessageHorizontalInset</ID>
+    <ID>MaxLineLength:AuroraHistoryScrollbar.kt:AuroraScrollbar(list, reverse, minimum, onUserScroll = { scrolling() }, normalizeThumbLength = normalizeThumbLength)</ID>
+    <ID>MaxLineLength:AuroraHtmlAttachment.kt:AuroraControl</ID>
+    <ID>MaxLineLength:AuroraHtmlAttachment.kt:AuroraText(it, Modifier.padding(horizontal = AuroraLayout.ContentInset), small = true, color = AuroraColors.Error)</ID>
+    <ID>MaxLineLength:AuroraHtmlAttachment.kt:HtmlPreviewState.Failed -&gt; HtmlAttachmentStatus("Не удалось открыть HTML", canRetry = true, onRetry = retryLoad)</ID>
+    <ID>MaxLineLength:AuroraHtmlAttachment.kt:Modifier.fillMaxWidth().height(if (touch) AuroraLayout.HtmlTouchToolbarHeight else AuroraLayout.HtmlDesktopToolbarHeight).padding(horizontal = AuroraLayout.ContentInset)</ID>
+    <ID>MaxLineLength:AuroraHtmlAttachment.kt:Row</ID>
+    <ID>MaxLineLength:AuroraHtmlAttachment.kt:horizontalArrangement = Arrangement.spacedBy(AuroraLayout.Space)</ID>
+    <ID>MaxLineLength:AuroraHtmlAttachment.kt:if (!markup.saving &amp;&amp; version.id != file.openId) onAction(AiStudioAction.OpenFile(version.id))</ID>
+    <ID>MaxLineLength:AuroraHtmlAttachment.kt:val delta = with(density) { (headerHeight + height.dp).roundToPx() - (headerHeight + previous.dp).roundToPx() }</ID>
+    <ID>MaxLineLength:AuroraHtmlAttachment.kt:val newViewport = htmlViewportSize(viewportMode, deviceSizes[viewportMode], available, nextZoom)</ID>
+    <ID>MaxLineLength:AuroraHtmlMarkup.kt:(target.right * density * pageScale + radius / 2f).coerceIn(radius, (size.width - radius).coerceAtLeast(radius))</ID>
+    <ID>MaxLineLength:AuroraHtmlMarkup.kt:AuroraControl</ID>
+    <ID>MaxLineLength:AuroraHtmlMarkup.kt:background = if (editor.focus?.selector == choice.selector) Editor.ToolMenuSelection else Colors.ViewerSurface</ID>
+    <ID>MaxLineLength:AuroraHtmlMarkup.kt:if (editor.mode != HtmlMarkupMode.Brush &amp;&amp; editor.mode != HtmlMarkupMode.Shapes &amp;&amp; editor.mode != HtmlMarkupMode.Text) return</ID>
+    <ID>MaxLineLength:AuroraHtmlMarkup.kt:while (true) if (awaitPointerEvent().type == PointerEventType.Enter) editor.focus = choice</ID>
+    <ID>MaxLineLength:AuroraHtmlViewport.kt:Row</ID>
+    <ID>MaxLineLength:AuroraImageEditDialog.kt:canvasOrigin - editorOrigin + bounds.pixelCenter(mark.x, mark.y, document.size)</ID>
+    <ID>MaxLineLength:AuroraImageEditDialog.kt:else</ID>
+    <ID>MaxLineLength:AuroraImageEditDialog.kt:if (it.aspect != settings.aspect &amp;&amp; tool == ImageEditorTool.Crop) crop = it.aspect.centered(document.size)</ID>
+    <ID>MaxLineLength:AuroraImageEditDialog.kt:text</ID>
+    <ID>MaxLineLength:AuroraMarkdownContent.kt:else</ID>
+    <ID>MaxLineLength:AuroraMarkdownViewer.kt:AuroraResizeHandle</ID>
+    <ID>MaxLineLength:AuroraMarkdownViewer.kt:focusManager.moveFocus(if (event.isShiftPressed) FocusDirection.Previous else FocusDirection.Next)</ID>
+    <ID>MaxLineLength:AuroraMarkdownViewer.kt:val widthChange: (Dp) -&gt; Unit = { paneLayout.columnWidth = it.value.coerceIn(340f, windowWidth.value) }</ID>
+    <ID>MaxLineLength:AuroraMessageAttachment.kt:Column</ID>
+    <ID>MaxLineLength:AuroraMessageAttachment.kt:Image(painterResource(Res.drawable.attachment_message_file), null, Modifier.size(AuroraLayout.LargeGlyph))</ID>
+    <ID>MaxLineLength:AuroraMessageAttachment.kt:val folders = LocalAttachmentFolderOpener.current?.takeIf { it.isAvailable &amp;&amp; file.canDeferReading &amp;&amp; issue == null }</ID>
+    <ID>MaxLineLength:AuroraMessageMenu.kt:Layout</ID>
+    <ID>MaxLineLength:AuroraMessageMenu.kt:MessageMenuState$anchor: IntOffset?</ID>
+    <ID>MaxLineLength:AuroraMessageMenu.kt:if</ID>
+    <ID>MaxLineLength:AuroraMessageMenu.kt:is Reply -&gt; liveText?.value?.textFor(message.id) ?: message.text.ifBlank { message.interim.orEmpty() }</ID>
+    <ID>MaxLineLength:AuroraMessageMenu.kt:}</ID>
+    <ID>MaxLineLength:AuroraMetricMenu.kt:.</ID>
+    <ID>MaxLineLength:AuroraMetricMenu.kt:Box(Modifier.fillMaxWidth(progress).fillMaxHeight().background(Colors.HeaderMetricAccent, RoundedCornerShape(Layout.SmallGap)))</ID>
+    <ID>MaxLineLength:AuroraMoreChats.kt:internal</ID>
+    <ID>MaxLineLength:AuroraNavigationStrings.kt:get() = this == NavigationKind.More || this == NavigationKind.MoreProjects || this == NavigationKind.MoreChildren || this == NavigationKind.Collapse</ID>
+    <ID>MaxLineLength:AuroraPanes.kt:AuroraFileList(groups, pendingEdits, touch, sessionId, state.attachmentLoadFailures, onAction, Modifier.weight(1f))</ID>
+    <ID>MaxLineLength:AuroraPanes.kt:AuroraFileListRow(file, touch, { onAction(AiStudioAction.OpenFile(file.id)) }, trigger.weight(1f))</ID>
+    <ID>MaxLineLength:AuroraPanes.kt:Modifier.fillMaxWidth().heightIn(max = Editor.ViewerDescriptionMaxHeight).verticalScroll(rememberScrollState())</ID>
+    <ID>MaxLineLength:AuroraPanes.kt:color = AuroraColors.DesktopInk</ID>
+    <ID>MaxLineLength:AuroraPanes.kt:label = "Закрыть"</ID>
+    <ID>MaxLineLength:AuroraPanes.kt:private</ID>
+    <ID>MaxLineLength:AuroraPreparedCode.kt:for (highlight in line.highlights) addStyle(highlight.kind.codeHighlightStyle, highlight.start, highlight.end)</ID>
+    <ID>MaxLineLength:AuroraQuoteVisualTransformation.kt:AuroraQuoteVisualTransformation$val trailingBreak = if (positions.isEmpty() &amp;&amp; end &lt; source.length) source.text.lineBreakLengthBefore(end) else 0</ID>
+    <ID>MaxLineLength:AuroraReferenceCards.kt:.</ID>
+    <ID>MaxLineLength:AuroraReferenceCards.kt:CompositionLocalProvider(LocalAuroraReferenceRegion provides null) { AuroraExpandedQuote(reference, touch) }</ID>
+    <ID>MaxLineLength:AuroraReferenceCards.kt:parsed.plainText != null -&gt; AnnotatedString(parsed.plainText.orEmpty().referencePreviewText())</ID>
+    <ID>MaxLineLength:AuroraReferenceCards.kt:val</ID>
+    <ID>MaxLineLength:AuroraReferenceEditor.kt:annotatedString = text.subSequence(0, selection.min) + text.subSequence(selection.max, text.length)</ID>
+    <ID>MaxLineLength:AuroraReferenceEditor.kt:field = field.copy(selection = TextRange(if (extendSelection) field.selection.start else target, target))</ID>
+    <ID>MaxLineLength:AuroraReferenceEditor.kt:field = field.copy(selection = TextRange(offset + field.text.lineBreakLengthAt(offset)))</ID>
+    <ID>MaxLineLength:AuroraReferenceEditor.kt:if (next.composition == null) onAction(AiStudioAction.MessageReference.EditContent(chatId, buffer.parts))</ID>
+    <ID>MaxLineLength:AuroraReferenceEditor.kt:onCancelEdit = if (editingMessageId != null) ({ onAction(AiStudioAction.CancelMessageEdit) }) else null</ID>
+    <ID>MaxLineLength:AuroraReferenceEditor.kt:quoteCaretPosition = quoteDisplay.bands.getOrNull(caretBand)?.start?.takeIf { renderedField.selection.collapsed }</ID>
+    <ID>MaxLineLength:AuroraReferenceEditor.kt:quoteDisplay.filter(field.annotatedString).offsetMapping.transformedToOriginal(displayPosition)</ID>
+    <ID>MaxLineLength:AuroraReferenceEditor.kt:val displayOffset = quoteDisplay.bands.getOrNull(band)?.start ?: quoteDisplay.displayOffset(offset)</ID>
+    <ID>MaxLineLength:AuroraReferenceEditor.kt:val gap = if (next?.offset == renderedBuffer.quotes[index].offset + 1) HbAuroraLayout.SmallGap.roundToPx() else 0</ID>
+    <ID>MaxLineLength:AuroraReferenceRegion.kt:drawPath(current.getPathForRange(part.first, part.last + 1), AuroraSourceHighlight, alpha = alpha * 0.8f)</ID>
+    <ID>MaxLineLength:AuroraReferenceRegion.kt:val selected = interaction?.selections?.any { it.range == null &amp;&amp; it.selectedText == null &amp;&amp; it.matches(source) } == true</ID>
+    <ID>MaxLineLength:AuroraReplyAnswer.kt:AuroraCompletedDocuments$if (available != null &amp;&amp; (available.plainText != null || find(history, available, monospace) != null)) continue</ID>
+    <ID>MaxLineLength:AuroraReplyPromotionMotionTest.kt:AuroraReplyPromotionMotionTest$assertFalse(reflow.tail.keepsReplyStart("reply"), "A previously visible body must not start a new sweep")</ID>
+    <ID>MaxLineLength:AuroraReplyReveal.kt:ReplyReveal$previous == null &amp;&amp; !context.animateInitial &amp;&amp; !composed -&gt; RevealRevision(text, listOf(), final = finalized)</ID>
+    <ID>MaxLineLength:AuroraReplyReveal.kt:Size(width - stroke, height - stroke)</ID>
+    <ID>MaxLineLength:AuroraReplyReveal.kt:if (start &gt;= end) null else RevealMask(range, measured.getPathForRange(start, end)).takeUnless { it.path.isEmpty }</ID>
+    <ID>MaxLineLength:AuroraReplyReveal.kt:{ front -&gt; bounds.value?.takeIf { !it.isEmpty &amp;&amp; front &gt; it.top }?.let { it.copy(bottom = minOf(front, it.bottom)) } }</ID>
+    <ID>MaxLineLength:AuroraRequestInputs.kt:AuroraRequestButton</ID>
+    <ID>MaxLineLength:AuroraSecurityMode.kt:!readonly &amp;&amp; (previous?.requiresUserChoice == true || !actual.currentConfirmed || !actual.accepts(actual.current))</ID>
+    <ID>MaxLineLength:AuroraSecurityMode.kt:AuroraHeaderText(modeTitle, Modifier.widthIn(max = Layout.ParameterMaxWidth * 2), onTextLayout = onTextLayout)</ID>
+    <ID>MaxLineLength:AuroraSecurityMode.kt:enabled = idle &amp;&amp; !state.agentControlsBusy(chat.id) &amp;&amp; !readonly</ID>
+    <ID>MaxLineLength:AuroraSidebarSurface.kt:val fill = shape.createOutline(Size((size.width - inset).coerceAtLeast(0f), size.height), layoutDirection, this)</ID>
+    <ID>MaxLineLength:AuroraSourceBlock.kt:private</ID>
+    <ID>MaxLineLength:AuroraSourceBlock.kt:result = Preview(failed = true, error = "рендер главного окна не завершился за ${DiagramOverlayWaitMs / 1000} с")</ID>
+    <ID>MaxLineLength:AuroraStagedRichLayout.kt:remember</ID>
+    <ID>MaxLineLength:AuroraStyle.kt:text</ID>
+    <ID>MaxLineLength:AuroraSubagentConversation.kt:is AiStudioAction.ToggleStep -&gt; expandedSteps = expandedSteps.toggleEntry("${action.replyId}/${action.stepId}")</ID>
+    <ID>MaxLineLength:AuroraTailFollow.kt:AuroraTailFollow$fun</ID>
+    <ID>MaxLineLength:AuroraTailFollow.kt:AuroraTailFollow$isReply &amp;&amp; if (previous == null) arrivedAfterOpening else precedingId == previous || beforePrompt == previous</ID>
+    <ID>MaxLineLength:AuroraTypography.kt:BasicText(text, modifier, ink, onTextLayout = onTextLayout, maxLines = maxLines, overflow = TextOverflow.Ellipsis)</ID>
+    <ID>MaxLineLength:AuroraUnavailableFileRow.kt:name</ID>
+    <ID>MaxLineLength:AuroraWorkAccess.kt:finishCollapse?.floatValue</ID>
+    <ID>MaxLineLength:AuroraWorkEvent.kt:(event.detailsFormat == DetailFormat.Code || event.detailsFormat == DetailFormat.Diff) &amp;&amp; event.details.isNotBlank()</ID>
+    <ID>MaxLineLength:AuroraWorkEvent.kt:AuroraWorkChevron(expanded, Modifier.padding(start = AuroraLayout.Space), tint = AuroraColors.DesktopInk)</ID>
+    <ID>MaxLineLength:AuroraWorkEvent.kt:HbTypography.Code.copy(color = if (touch) AuroraColors.WorkInk else AuroraColors.DesktopInk)</ID>
+    <ID>MaxLineLength:AuroraWorkEvent.kt:code</ID>
+    <ID>MaxLineLength:AuroraWorkEvent.kt:event</ID>
+    <ID>MaxLineLength:AuroraWorkEvent.kt:get() = operation == ToolOperation.EXECUTE || (operation == null || operation == ToolOperation.OTHER) &amp;&amp; shellName != null</ID>
+    <ID>MaxLineLength:AuroraWorkEvent.kt:val previewDocument = sharedCaption.takeIf { event.hasUnloadedDetails || event.summary.trim() == event.details.trim() }</ID>
+    <ID>MaxLineLength:AuroraWorkTimeline.kt:AuroraColors.StageLine</ID>
+    <ID>MaxLineLength:AuroraWorkTimeline.kt:Modifier.weight(1f).padding(start = labelInset, end = AuroraLayout.Space).padding(vertical = Dp.Hairline)</ID>
+    <ID>MaxLineLength:AuroraWorkTimeline.kt:StepStatus.Current</ID>
+    <ID>MaxLineLength:AuroraWorkTimeline.kt:StepStatus.Done</ID>
+    <ID>MaxLineLength:AuroraWorkTimeline.kt:diameter: Dp = if (status == StepStatus.Current &amp;&amp; !event) AuroraLayout.ActiveMarker else AuroraLayout.NavigationStatus</ID>
+    <ID>MaxLineLength:AuroraWorkTimeline.kt:markerDiameter = if (interruptedSingleEvent) AuroraLayout.ActiveMarker else AuroraLayout.NavigationStatus</ID>
+    <ID>MaxLineLength:AuroraWorkTimeline.kt:standalone = standalone</ID>
+    <ID>MaxLineLength:AuroraWorkTimeline.kt:val</ID>
+    <ID>MaxLineLength:AuroraWorkTimeline.kt:val angle by animateFloatAsState(target, tween(HbMotions.Default.smallStateChangeMs), label = "Work chevron")</ID>
+    <ID>MaxLineLength:AuroraWorkTimeline.kt:val animation = if (hasExpandedOutput) StageCompletionTween else tween(HbMotions.Default.ordinaryTransitionMs)</ID>
+    <ID>MaxLineLength:AuroraWorkTimeline.kt:val count = if (running &gt; 0) "$running в работе" else auroraWorkCount(calls, "вызов", "вызова", "вызовов")</ID>
+    <ID>MaxLineLength:AuroraWorkTimeline.kt:val label = if (event.kind == WorkEventKind.Thinking) "Свернуть размышления" else "Свернуть инструмент"</ID>
+    <ID>MaxLineLength:AuroraWorkspace.kt:AuroraPlaceLowerControls</ID>
+    <ID>MaxLineLength:AuroraWorkspace.kt:AuroraResizeHandles(touch, viewportWidth, corridor, gutter, historyPadding, startPaneSplitterOverlap, onWidthChange)</ID>
+    <ID>MaxLineLength:AuroraWorkspace.kt:Row</ID>
+    <ID>MaxLineLength:AuroraWorkspace.kt:chatId != focusedBootstrapChatId</ID>
+    <ID>MaxLineLength:AuroraWorkspace.kt:maxPanelHeight = viewportHeight * 0.76f</ID>
+    <ID>MaxLineLength:AuroraWorkspace.kt:readingWidth = corridor</ID>
+    <ID>MaxLineLength:AuroraWorkspace.kt:stringResource(Res.string.new_session)</ID>
+    <ID>MaxLineLength:ControlWheelZoom.kt:ControlWheelZoom$private data</ID>
+    <ID>MaxLineLength:DesktopAttachmentPreview.kt:AuroraText(error, Modifier.fillMaxWidth().padding(horizontal = Spacing.M, vertical = Layout.Space), color = Colors.Error)</ID>
+    <ID>MaxLineLength:DesktopAttachmentPreview.kt:Box</ID>
+    <ID>MaxLineLength:DesktopAttachmentPreview.kt:HbTypography.Metadata.copy(color = Colors.DesktopWorkMuted, fontSize = Editor.ViewerMetadataSize, lineHeight = Editor.ViewerMetadataLine)</ID>
+    <ID>MaxLineLength:DesktopAttachmentPreview.kt:Modifier.fillMaxWidth().background(Colors.ViewerToolbar).padding(horizontal = Spacing.M, vertical = Layout.SmallGap)</ID>
+    <ID>MaxLineLength:DesktopAttachmentPreview.kt:ViewerButton("Перенос строк", Res.drawable.attachment_viewer_wrap, { wrap = !wrap }, selected = wrap)</ID>
+    <ID>MaxLineLength:DesktopAttachmentPreview.kt:if (query.isEmpty()) BasicText("Найти в файле", style = HbTypography.Label.copy(color = Colors.DesktopWorkMuted))</ID>
+    <ID>MaxLineLength:DesktopAttachmentText.kt:AnnotatedString(document.plainLines[index]).showHit(hit?.takeIf { it.row == index }?.offset, queryLength)</ID>
+    <ID>MaxLineLength:DesktopAttachmentText.kt:AttachmentPreviewDocument.Markdown$override val searchableRows: List&lt;String&gt; = if (blocks.isEmpty()) plainLines else blocks.map(PreparedBlock::searchableText)</ID>
+    <ID>MaxLineLength:DesktopAttachmentText.kt:AuroraRichBlocks(listOf(block), touch = false, streaming = false, firstGroup = index == 0, bodyStyle = style)</ID>
+    <ID>MaxLineLength:DesktopAttachmentText.kt:addStyle(SpanStyle(background = Colors.ActiveSearchMatch), offset, (offset + length).coerceAtMost(this@showHit.length))</ID>
+    <ID>MaxLineLength:DesktopAttachmentText.kt:internal</ID>
+    <ID>MaxLineLength:DesktopAttachmentText.kt:return@withContext AttachmentPreviewDocument.Diagram(ReplyBlock.Diagram(0, kind, text, closed = true))</ID>
+    <ID>MaxLineLength:DesktopAttachmentText.kt:value</ID>
+    <ID>MaxLineLength:DesktopAttachmentUiBindings.kt:DesktopAttachmentUiBindings.Companion$internal</ID>
+    <ID>MaxLineLength:HtmlBrowserSurface.kt:HtmlBrowserSurface.Companion$val wheel: Method by lazy { CefBrowser::class.java.getMethod("sendMouseWheelEvent", MouseWheelEvent::class.java) }</ID>
+    <ID>MaxLineLength:HtmlMarkupPngTest.kt:HtmlMarkupPngTest$listOf(Offset(source.width - 160f, source.height - 90f), Offset(source.width - 80f, source.height - 90f))</ID>
+    <ID>MaxLineLength:HtmlSandboxPage.desktop.kt:dstSize = IntSize((popupSize.width * density).roundToInt(), (popupSize.height * density).roundToInt())</ID>
+    <ID>MaxLineLength:HtmlSandboxPage.kt: &lt;body&gt;&lt;iframe title=</ID>
+    <ID>MaxLineLength:ImageCropAspect.kt:ImageCropAspect$val aspect = ratio ?: return IntRect(leftEdge.roundToInt(), topEdge.roundToInt(), rightEdge.roundToInt(), bottomEdge.roundToInt())</ID>
+    <ID>MaxLineLength:ImageCropAspect.kt:ImageCropAspect$val bottomEdge = if (handle.y == 1f) drag.y.coerceIn(rect.top + 1f, size.height.toFloat()) else rect.bottom.toFloat()</ID>
+    <ID>MaxLineLength:ImageCropAspect.kt:ImageCropAspect$val rightEdge = if (handle.x == 1f) drag.x.coerceIn(rect.left + 1f, size.width.toFloat()) else rect.right.toFloat()</ID>
+    <ID>MaxLineLength:ImageEditDocument.kt:ImageEditDocument$fromOriginal = ImageEditTransform(origin = Offset(-rect.left.toFloat(), -rect.top.toFloat())).after(fromOriginal)</ID>
+    <ID>MaxLineLength:ImageEditRendering.kt:CanvasDrawScope()</ID>
+    <ID>MaxLineLength:ImageEditRendering.kt:drawPath(path, annotation.color, style = Stroke(annotation.width, cap = StrokeCap.Round, join = StrokeJoin.Round))</ID>
+    <ID>MaxLineLength:ImageEditorCanvas.kt:.</ID>
+    <ID>MaxLineLength:ImageEditorCanvas.kt:activeSettings.aspect.resize(initialCrop, handle, last - start, document.size)</ID>
+    <ID>MaxLineLength:ImageEditorCanvas.kt:if (event.type == PointerEventType.Scroll || event.type == PointerEventType.PanMove) continue</ID>
+    <ID>MaxLineLength:ImageEditorCanvas.kt:initialCrop != null &amp;&amp; moveCrop -&gt; initialCrop.moveBy(last - start, document.size)</ID>
+    <ID>MaxLineLength:ImageEditorCanvas.kt:localViewport = localViewport.copy(pan = localViewport.pan + change.position - change.previousPosition)</ID>
+    <ID>MaxLineLength:ImageEditorCanvas.kt:localViewport = localViewport.zoomAt(event.calculateZoom(), anchor, size, event.calculatePan())</ID>
+    <ID>MaxLineLength:ImageEditorCanvas.kt:moved = moved || (change.position - down.position).getDistance() &gt; viewConfiguration.touchSlop</ID>
+    <ID>MaxLineLength:ImageEditorForms.kt:.</ID>
+    <ID>MaxLineLength:ImageEditorForms.kt:BasicText(closeLabel, style = HbTypography.Label.copy(color = Colors.DesktopInk, fontSize = Editor.FormText))</ID>
+    <ID>MaxLineLength:ImageEditorForms.kt:BasicText(it, style = HbTypography.Label.copy(color = Editor.FormFieldLine, fontSize = Editor.FormText))</ID>
+    <ID>MaxLineLength:ImageEditorForms.kt:Box</ID>
+    <ID>MaxLineLength:ImageEditorForms.kt:Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(Layout.Stroke).background(Editor.FormFieldLine))</ID>
+    <ID>MaxLineLength:ImageEditorForms.kt:Box(Modifier.fillMaxWidth().padding(vertical = Layout.Space).height(Layout.Stroke).background(Editor.FormDivider))</ID>
+    <ID>MaxLineLength:ImageEditorForms.kt:Image(painterResource(Res.drawable.image_editor_lock), "Метки только для чтения", Modifier.size(Layout.SmallGlyph))</ID>
+    <ID>MaxLineLength:ImageEditorForms.kt:dstSize = IntSize(bounds.width.roundToInt().coerceAtLeast(1), bounds.height.roundToInt().coerceAtLeast(1))</ID>
+    <ID>MaxLineLength:ImageEditorForms.kt:if (largeDraft) AuroraText("Копия больше 1 МиБ и будет отправлена ссылкой", small = true, color = Colors.DesktopWorkMuted)</ID>
+    <ID>MaxLineLength:ImageEditorForms.kt:if (showDivider) Box(Modifier.fillMaxWidth().padding(vertical = Layout.Space).height(Layout.Stroke).background(Editor.FormDivider))</ID>
+    <ID>MaxLineLength:ImageEditorForms.kt:onMarks(state.copy(marks = state.marks.mapIndexed { i, current -&gt; if (i == index) edited else current }))</ID>
+    <ID>MaxLineLength:ImageEditorForms.kt:return</ID>
+    <ID>MaxLineLength:ImageEditorForms.kt:val center = point.x.coerceIn(left + arrowInset, (left + width - arrowInset).coerceAtLeast(left + arrowInset))</ID>
+    <ID>MaxLineLength:ImageEditorForms.kt:val style = HbTypography.Label.copy(color = Colors.DesktopInk, fontSize = Editor.FormText, lineHeight = HbTypography.Label.lineHeight)</ID>
+    <ID>MaxLineLength:ImageEditorPlatformZoom.desktop.kt:((owner ?: KeyboardFocusManager.getCurrentKeyboardFocusManager().activeWindow) as? RootPaneContainer)?.rootPane</ID>
+    <ID>MaxLineLength:ImageEditorPlatformZoom.desktop.kt:val layout = coordinates?.takeIf { coordinate -&gt; coordinate.isAttached } ?: return@addMacAttachmentMagnificationListener</ID>
+    <ID>MaxLineLength:ImageEditorToolbars.kt:((availableWidth - cropActionsWidth) / 2 - Editor.CanvasInset - navigationWidth - Layout.SmallGap * 2)</ID>
+    <ID>MaxLineLength:ImageEditorToolbars.kt:AuroraText(label, color = if (enabled) Colors.DesktopOnPrimaryAction else Colors.DesktopWorkMuted, small = true)</ID>
+    <ID>MaxLineLength:ImageEditorToolbars.kt:Box</ID>
+    <ID>MaxLineLength:ImageEditorToolbars.kt:Box(Modifier.size(Layout.Glyph), contentAlignment = Alignment.Center) { ImageEditorIcon(icon) }</ID>
+    <ID>MaxLineLength:ImageEditorToolbars.kt:Box(Modifier.width(Editor.ZoomLabelWidth), contentAlignment = Alignment.Center) { AuroraText("$zoomPercent%", small = true) }</ID>
+    <ID>MaxLineLength:ImageEditorToolbars.kt:HbTypography.Label.copy(color = Colors.DesktopWorkMuted, fontSize = Editor.FormLabel, lineHeight = Editor.FormText)</ID>
+    <ID>MaxLineLength:ImageEditorToolbars.kt:ImageEditAnnotation.Shape.Kind::label</ID>
+    <ID>MaxLineLength:ImageEditorToolbars.kt:ImageEditorColorSelect("Цвет", settings.brushColor, { if (it != null) onSettings(settings.copy(brushColor = it)) })</ID>
+    <ID>MaxLineLength:ImageEditorToolbars.kt:ImageEditorColorSelect("Цвет", settings.textColor, { if (it != null) onSettings(settings.copy(textColor = it)) })</ID>
+    <ID>MaxLineLength:ImageEditorToolbars.kt:ImageEditorIcon(icon, ColorFilter.tint(if (enabled) Colors.DesktopOnPrimaryAction else Colors.DesktopWorkMuted))</ID>
+    <ID>MaxLineLength:ImageEditorToolbars.kt:ImageEditorPrimary("Сохранить копию", onSave, enabled = canSave, icon = Res.drawable.image_editor_save)</ID>
+    <ID>MaxLineLength:ImageEditorToolbars.kt:ImageEditorSelect</ID>
+    <ID>MaxLineLength:ImageEditorToolbars.kt:Modifier.fillMaxWidth().heightIn(min = if (hasFieldLabels) Editor.ToolSettingsHeight else Editor.FooterHeight)</ID>
+    <ID>MaxLineLength:ImageEditorToolbars.kt:Row</ID>
+    <ID>MaxLineLength:ImageEditorToolbars.kt:file.name</ID>
+    <ID>MaxLineLength:ImageEditorToolbars.kt:if (!arrow) ImageEditorColorSelect("Заливка", settings.fill, { onSettings(settings.copy(fill = it)) }, nullable = true)</ID>
+    <ID>MaxLineLength:ImageEditorToolbars.kt:onRotate</ID>
+    <ID>MaxLineLength:ImageEditorToolbars.kt:optionStyle = { HbTypography.Label.copy(fontFamily = it.fontFamily(), fontSize = Editor.FormText) }</ID>
+    <ID>MaxLineLength:ImageEditorToolbars.kt:presentation = if (menuTitle == null) HbMenuPresentation.AuroraImageEditor else HbMenuPresentation.AuroraImageCrop</ID>
+    <ID>MaxLineLength:ImageEditorToolbars.kt:round = false</ID>
+    <ID>MaxLineLength:ImageEditorToolbars.kt:val hasFieldLabels = tool == ImageEditorTool.Text || tool == ImageEditorTool.Brush || tool == ImageEditorTool.Shapes</ID>
+    <ID>MaxLineLength:ImageEditorToolbars.kt:{ onSettings(settings.copy(aspect = it)) }</ID>
+    <ID>MaxLineLength:MarkdownCopyDialog.kt:Row</ID>
+    <ID>MaxLineLength:MarkdownViewerPreview.kt:&lt;no name provided&gt;$else</ID>
+    <ID>MaxLineLength:MarkdownViewerPreview.kt:Column</ID>
+    <ID>MaxLineLength:MarkdownViewerPreview.kt:block.text</ID>
+    <ID>MaxLineLength:MarkdownViewerPreview.kt:onOpen = { uri, opener -&gt; currentAction(Action.OpenLink(levelId, uri, opener)) }</ID>
+    <ID>MaxLineLength:MarkdownViewerPreview.kt:paragraph != null &amp;&amp; previous?.level == 1 &amp;&amp; target == null &amp;&amp; !hasLinkedBadge</ID>
+    <ID>MaxLineLength:MarkdownViewerPreview.kt:style = HbTypography.Code.copy(color = Colors.DesktopWorkMuted)</ID>
+    <ID>MaxLineLength:MarkdownViewerPreview.kt:style = bodyStyle.copy(fontSize = size, lineHeight = line, fontWeight = FontWeight.SemiBold)</ID>
+    <ID>MaxLineLength:MarkdownViewerToolbar.kt:MarkdownModeButton(Mode.Preview, document.mode, "Просмотр", Res.drawable.markdown_mode_preview, level.id, onAction)</ID>
+    <ID>MaxLineLength:MarkdownViewerToolbar.kt:MarkdownModeButton(Mode.Source, document.mode, "Исходный код", Res.drawable.markdown_mode_source, level.id, onAction)</ID>
+    <ID>MaxLineLength:MarkdownViewerToolbar.kt:MarkdownModeButton(Mode.Split, document.mode, "Смешанный режим", Res.drawable.markdown_mode_split, level.id, onAction)</ID>
+    <ID>MaxLineLength:PlantUmlCanvas.kt:(viewportSize.height - margin).coerceAtLeast(1f) / target.height.coerceAtLeast(1f)</ID>
+    <ID>MaxLineLength:PlantUmlCanvas.kt:dstSize = IntSize(bounds.width.roundToInt().coerceAtLeast(1), bounds.height.roundToInt().coerceAtLeast(1))</ID>
+    <ID>MaxLineLength:PlantUmlCanvas.kt:val edgePath = remember(edge) { edge?.let { runCatching { PathParser().parsePathString(it.path).toPath() }.getOrNull() } }</ID>
+    <ID>MaxLineLength:PlantUmlDialogs.kt:Box</ID>
+    <ID>MaxLineLength:PlantUmlDialogs.kt:Column</ID>
+    <ID>MaxLineLength:PlantUmlDialogs.kt:PlantUmlDialogButton(confirmLabel, primary = true, enabled = !pending &amp;&amp; confirmEnabled, onClick = confirm)</ID>
+    <ID>MaxLineLength:PlantUmlDialogs.kt:PlantUmlEditForm.Order -&gt; PlantUmlChoice("Позиция", offset, listOf(-1 to "Выше", 1 to "Ниже")) { offset = it }</ID>
+    <ID>MaxLineLength:PlantUmlDialogs.kt:private</ID>
+    <ID>MaxLineLength:PlantUmlDialogs.kt:properties = DialogProperties(dismissOnBackPress = !pending, dismissOnClickOutside = !pending, usePlatformDefaultWidth = false)</ID>
+    <ID>MaxLineLength:PlantUmlDialogs.kt:var to by remember(form, selected) { mutableStateOf(relation?.to ?: aliases.firstOrNull { it.first != from }?.first.orEmpty()) }</ID>
+    <ID>MaxLineLength:PlantUmlNavigationPanel.kt:.</ID>
+    <ID>MaxLineLength:PlantUmlNavigationPanel.kt:PlantUmlNavigation.Kind.Element -&gt; PlantUmlGlyph(PlantUmlIcon.Layers, Colors.DesktopWorkMuted)</ID>
+    <ID>MaxLineLength:PlantUmlNavigationPanel.kt:PlantUmlNavigation.Kind.Relation -&gt; PlantUmlGlyph(PlantUmlIcon.Link, Colors.DesktopWorkMuted)</ID>
+    <ID>MaxLineLength:PlantUmlNavigationPanel.kt:if (value.isNotEmpty()) AuroraText(value, color = Colors.DesktopWorkMuted, small = true, lines = 1)</ID>
+    <ID>MaxLineLength:PlantUmlPanels.kt:"""(?m)(^\h*(?:%%[^\r\n]*|flowchart\b|graph\b|sequenceDiagram\b|participant\b|actor\b|note\b|subgraph\b|end\b)|--&gt;&gt;|-&gt;&gt;|--&gt;|-\.-&gt;|==&gt;)|("[^"\r\n]*"|\|[^|\r\n]*\|)|(#[A-Za-z0-9]+)"""</ID>
+    <ID>MaxLineLength:PlantUmlPanels.kt:.</ID>
+    <ID>MaxLineLength:PlantUmlPanels.kt:&lt;no name provided&gt;$override fun originalToTransformed: Int</ID>
+    <ID>MaxLineLength:PlantUmlPanels.kt:Column</ID>
+    <ID>MaxLineLength:PlantUmlPanels.kt:HbMenuAction("Порядок", { onOpenForm(PlantUmlEditForm.Order) }, enabled = element != null &amp;&amp; outline?.supportsReorder == true)</ID>
+    <ID>MaxLineLength:PlantUmlPanels.kt:PlantUmlEntry</ID>
+    <ID>MaxLineLength:PlantUmlPanels.kt:PlantUmlTool</ID>
+    <ID>MaxLineLength:PlantUmlPanels.kt:PlantUmlTool("Закрыть просмотр", Modifier.focusRequester(closeFocus), glyph = HbIconGlyph.Close, onClick = onClose)</ID>
+    <ID>MaxLineLength:PlantUmlPanels.kt:PlantUmlTool("Метка", asset = PlantUmlIcon.Bookmark, enabled = notes, showText = true) { onOpenForm(PlantUmlEditForm.Note) }</ID>
+    <ID>MaxLineLength:PlantUmlPanels.kt:PlantUmlTool("Связь", asset = PlantUmlIcon.Link, enabled = links, showText = true) { onOpenForm(PlantUmlEditForm.Relation) }</ID>
+    <ID>MaxLineLength:PlantUmlPanels.kt:diagramOnly: Boolean</ID>
+    <ID>MaxLineLength:PlantUmlPanels.kt:fun isSelected</ID>
+    <ID>MaxLineLength:PlantUmlPanels.kt:if (end &gt; start &amp;&amp; index == errorLine) addStyle(SpanStyle(background = SyntaxErrorFill, color = Colors.Error), start, end)</ID>
+    <ID>MaxLineLength:PlantUmlPanels.kt:onEdit: (TextFieldValue) -&gt; Unit</ID>
+    <ID>MaxLineLength:PlantUmlPanels.kt:onTextLayout = { layout = it }</ID>
+    <ID>MaxLineLength:PlantUmlPanels.kt:private val SyntaxPattern = Regex("""(?m)(^\h*(?:@\w+|!\w+|title\b|participant\b|actor\b|class\b|state\b|note\b|end note\b|skinparam\b))|("(?:\\.|[^"])*"|(?&lt;=:)\h*[^\r\n]+)|(#[A-Za-z0-9]+)""")</ID>
+    <ID>MaxLineLength:PlantUmlPanels.kt:val</ID>
+    <ID>MaxLineLength:PlantUmlPanels.kt:val direction = relation.from + " " + (if ("&lt;" in relation.arrow &amp;&amp; "&gt;" !in relation.arrow) "←" else "→") + " " + relation.to</ID>
+    <ID>MaxLineLength:PlantUmlPanels.kt:val parents = generateSequence(element.parent) { parent -&gt; elements.firstOrNull { it.line == parent }?.parent }.toList()</ID>
+    <ID>MaxLineLength:PlantUmlPanels.kt:{ collapsed = if (element.line in collapsed) collapsed - element.line else collapsed + element.line }</ID>
+    <ID>MaxLineLength:PlantUmlVectorText.desktop.kt:groupBy({ it.first }, { it.second }).mapNotNull { (key, values) -&gt; values.singleOrNull()?.let { key to it } }.toMap()</ID>
+    <ID>MaxLineLength:PlantUmlVectorText.desktop.kt:if (" : " in key) rows += (name to key.substringBefore(" : ")) to Rect(bounds.left, top, bounds.right, bottom)</ID>
+    <ID>MaxLineLength:PlantUmlVectorText.desktop.kt:if (getAttribute("dominant-baseline") in setOf("central", "middle")) (layout.ascent - layout.descent) / 2.0 else 0.0</ID>
+    <ID>MaxLineLength:PlantUmlVectorText.desktop.kt:val pairs = coordinates.chunked(2).takeIf { it.isNotEmpty() &amp;&amp; it.all { pair -&gt; pair.size == 2 } } ?: return null</ID>
+    <ID>MaxLineLength:PromptLinkTransformation.kt:PromptLinkTransformation$return if (segments.isEmpty()) TransformedText(text, OffsetMapping.Identity) else TransformedText(rendered, offsets)</ID>
+    <ID>MissingModifierDefaultValue:AuroraAttachmentDialog.kt:modifier: Modifier</ID>
+    <ID>MissingModifierDefaultValue:AuroraChatEngineParameters.kt:modifier: Modifier</ID>
+    <ID>MissingModifierDefaultValue:AuroraDesktopSidebar.kt:modifier: Modifier</ID>
+    <ID>MissingModifierDefaultValue:AuroraHistory.kt:modifier: Modifier</ID>
+    <ID>MissingModifierDefaultValue:AuroraImageEditDialog.kt:modifier: Modifier</ID>
+    <ID>MissingModifierDefaultValue:AuroraMarkdownViewer.kt:modifier: Modifier</ID>
+    <ID>MissingModifierDefaultValue:AuroraMessageAttachment.kt:modifier: Modifier</ID>
+    <ID>MissingModifierDefaultValue:AuroraMessageTimestamp.kt:modifier: Modifier</ID>
+    <ID>MissingModifierDefaultValue:AuroraMetricMenu.kt:modifier: Modifier</ID>
+    <ID>MissingModifierDefaultValue:AuroraPanes.kt:modifier: Modifier</ID>
+    <ID>MissingModifierDefaultValue:AuroraReferenceEditor.kt:modifier: Modifier</ID>
+    <ID>MissingModifierDefaultValue:AuroraRichDocument.kt:modifier: Modifier</ID>
+    <ID>MissingModifierDefaultValue:AuroraSourceBlock.kt:modifier: Modifier</ID>
+    <ID>MissingModifierDefaultValue:AuroraThinkingBody.kt:modifier: Modifier</ID>
+    <ID>MissingModifierDefaultValue:AuroraWorkEvent.kt:modifier: Modifier</ID>
+    <ID>MissingModifierDefaultValue:AuroraWorkTimeline.kt:modifier: Modifier</ID>
+    <ID>MissingModifierDefaultValue:HtmlSandboxPage.desktop.kt:modifier: Modifier</ID>
+    <ID>MissingModifierDefaultValue:HtmlSandboxPage.kt:modifier: Modifier</ID>
+    <ID>MissingModifierDefaultValue:ImageEditorForms.kt:modifier: Modifier</ID>
+    <ID>MissingModifierDefaultValue:MarkdownViewerPreview.kt:modifier: Modifier</ID>
+    <ID>MissingModifierDefaultValue:MarkdownViewerToolbar.kt:modifier: Modifier</ID>
+    <ID>MissingModifierDefaultValue:PlantUmlCanvas.kt:modifier: Modifier</ID>
+    <ID>MissingModifierDefaultValue:PlantUmlNavigationPanel.kt:modifier: Modifier</ID>
+    <ID>MissingModifierDefaultValue:PlantUmlPanels.kt:modifier: Modifier</ID>
+    <ID>MissingReadOnlyComposable:AttachmentImageEdit.android.kt:@Composable internal actual fun attachmentImageEditSource: (ByteArray) -&gt; AttachmentImportSource</ID>
+    <ID>MissingReadOnlyComposable:AuroraAttachmentDialog.kt:@Composable private fun detailTextStyle</ID>
+    <ID>MissingReadOnlyComposable:AuroraAttachmentDialog.kt:@Composable private fun fieldLabelStyle</ID>
+    <ID>MissingReadOnlyComposable:AuroraFloatingBackdrop.kt:@Composable internal fun auroraBlurredMenuBackground: (@Composable (Shape) -&gt; Modifier)?</ID>
+    <ID>MissingReadOnlyComposable:DesktopAttachmentPreview.kt:@Composable private fun viewerToolbarStyle</ID>
+    <ID>MissingReadOnlyComposable:PromptLinkDecoration.kt:@Composable internal fun promptLinkSpanStyle</ID>
+    <ID>ModifierComposed:ImageEditorPlatformZoom.desktop.kt:@OptIn(ExperimentalComposeUiApi::class) internal actual fun Modifier.imageEditorPlatformZoom: Modifier</ID>
+    <ID>ModifierNaming:AuroraSourceBlock.kt:expandButtonModifier: Modifier</ID>
+    <ID>ModifierNaming:AuroraWorkEvent.kt:controls: Modifier</ID>
+    <ID>ModifierNaming:AuroraWorkTimeline.kt:placement: Modifier</ID>
+    <ID>ModifierWithoutDefault:AuroraAttachmentDialog.kt:modifier: Modifier</ID>
+    <ID>ModifierWithoutDefault:AuroraChatEngineParameters.kt:modifier: Modifier</ID>
+    <ID>ModifierWithoutDefault:AuroraDesktopSidebar.kt:modifier: Modifier</ID>
+    <ID>ModifierWithoutDefault:AuroraHistory.kt:modifier: Modifier</ID>
+    <ID>ModifierWithoutDefault:AuroraImageEditDialog.kt:modifier: Modifier</ID>
+    <ID>ModifierWithoutDefault:AuroraMarkdownViewer.kt:modifier: Modifier</ID>
+    <ID>ModifierWithoutDefault:AuroraMessageAttachment.kt:modifier: Modifier</ID>
+    <ID>ModifierWithoutDefault:AuroraMessageTimestamp.kt:modifier: Modifier</ID>
+    <ID>ModifierWithoutDefault:AuroraMetricMenu.kt:modifier: Modifier</ID>
+    <ID>ModifierWithoutDefault:AuroraPanes.kt:modifier: Modifier</ID>
+    <ID>ModifierWithoutDefault:AuroraReferenceEditor.kt:modifier: Modifier</ID>
+    <ID>ModifierWithoutDefault:AuroraRichDocument.kt:modifier: Modifier</ID>
+    <ID>ModifierWithoutDefault:AuroraSourceBlock.kt:expandButtonModifier: Modifier</ID>
+    <ID>ModifierWithoutDefault:AuroraSourceBlock.kt:modifier: Modifier</ID>
+    <ID>ModifierWithoutDefault:AuroraThinkingBody.kt:modifier: Modifier</ID>
+    <ID>ModifierWithoutDefault:AuroraWorkEvent.kt:controls: Modifier</ID>
+    <ID>ModifierWithoutDefault:AuroraWorkEvent.kt:modifier: Modifier</ID>
+    <ID>ModifierWithoutDefault:AuroraWorkTimeline.kt:modifier: Modifier</ID>
+    <ID>ModifierWithoutDefault:AuroraWorkTimeline.kt:placement: Modifier</ID>
+    <ID>ModifierWithoutDefault:HtmlSandboxPage.desktop.kt:modifier: Modifier</ID>
+    <ID>ModifierWithoutDefault:HtmlSandboxPage.kt:modifier: Modifier</ID>
+    <ID>ModifierWithoutDefault:ImageEditorForms.kt:modifier: Modifier</ID>
+    <ID>ModifierWithoutDefault:MarkdownViewerPreview.kt:modifier: Modifier</ID>
+    <ID>ModifierWithoutDefault:MarkdownViewerToolbar.kt:modifier: Modifier</ID>
+    <ID>ModifierWithoutDefault:PlantUmlCanvas.kt:modifier: Modifier</ID>
+    <ID>ModifierWithoutDefault:PlantUmlNavigationPanel.kt:modifier: Modifier</ID>
+    <ID>ModifierWithoutDefault:PlantUmlPanels.kt:modifier: Modifier</ID>
+    <ID>MultipleEmitters:AuroraAttachmentDialog.kt:@Composable private fun AttachmentDetailsPreview</ID>
+    <ID>MultipleEmitters:AuroraHtmlAttachment.kt:@Composable private fun HtmlExecution</ID>
+    <ID>MultipleEmitters:AuroraHtmlMarkup.kt:@Composable private fun HtmlMarkupInput</ID>
+    <ID>MultipleEmitters:AuroraMetricMenu.kt:@Composable private fun MetricProgress</ID>
+    <ID>MultipleEmitters:AuroraWorkEvent.kt:@Composable private fun AuroraWorkCode</ID>
+    <ID>MultipleEmitters:ImageEditorForms.kt:@Composable internal fun ImageEditorFooterDescription</ID>
+    <ID>MutableParams:AuroraWorkEvent.kt:heightAnimations: MutableSet&lt;() -&gt; Boolean&gt;?</ID>
+    <ID>MutableParams:AuroraWorkEvent.kt:heightAnimations: MutableSet&lt;() -&gt; Boolean&gt;? = null</ID>
+    <ID>MutableParams:AuroraWorkTimeline.kt:rowHeights: MutableSet&lt;StageHeight&gt;</ID>
+    <ID>MutableParams:AuroraWorkTimeline.kt:stageAnimations: MutableSet&lt;() -&gt; Boolean&gt;?</ID>
+    <ID>MutableParams:AuroraWorkTimeline.kt:stageAnimations: MutableSet&lt;() -&gt; Boolean&gt;? = null</ID>
+    <ID>MutableStateAutoboxing:AuroraComposerField.kt:mutableStateOf(0)</ID>
+    <ID>MutableStateAutoboxing:AuroraDiagramEditor.kt:mutableStateOf(0)</ID>
+    <ID>MutableStateAutoboxing:AuroraDiagramEditor.kt:mutableStateOf(1f)</ID>
+    <ID>MutableStateAutoboxing:AuroraWorkTimeline.kt:mutableStateOf(0)</ID>
+    <ID>MutableStateAutoboxing:ImageEditorForms.kt:mutableStateOf(0)</ID>
+    <ID>MutableStateParam:AuroraWorkAccess.kt:finishCollapse: MutableFloatState? = null</ID>
+    <ID>NoExtensionFunctionOnNullableReceiver:AuroraHtmlAttachment.kt:private fun HtmlPreviewState?.withCachedPreview: HtmlPreviewState?</ID>
+    <ID>NoNameShadowing:AuroraHistoryReflow.kt:duration</ID>
+    <ID>NoNameShadowing:AuroraThinkingBody.kt:preview</ID>
+    <ID>NoNameShadowing:AuroraWorkResultSelections.kt:AuroraWorkResultSelections${ it.selectedTexts.isNotEmpty() }</ID>
+    <ID>NoNameShadowing:MarkdownOpeningLineCode.kt:{ it.isLetterOrDigit() || it in "_+.#-" }</ID>
+    <ID>NoNonPrivateGlobalVariables:AttachmentFileMenu.kt:internal val LocalAttachmentContextMenuOpened = compositionLocalOf&lt;() -&gt; Unit&gt; { {} }</ID>
+    <ID>NoNonPrivateGlobalVariables:AttachmentSourceInspector.kt:internal val LocalAttachmentLoadFailures = staticCompositionLocalOf&lt;Set&lt;String&gt;&gt; { emptySet() }</ID>
+    <ID>NoNonPrivateGlobalVariables:AttachmentSourceInspector.kt:internal val LocalAttachmentSourceInspector = staticCompositionLocalOf&lt;AttachmentSourceInspector?&gt; { null }</ID>
+    <ID>NoNonPrivateGlobalVariables:AttachmentSourceInspector.kt:internal val LocalRemovedAttachmentLinks = staticCompositionLocalOf&lt;Set&lt;String&gt;&gt; { emptySet() }</ID>
+    <ID>NoNonPrivateGlobalVariables:AuroraAttachmentDialog.kt:internal val LocalDraftAttachmentImageLoader = staticCompositionLocalOf&lt;DraftAttachmentImageLoader?&gt; { null }</ID>
+    <ID>NoNonPrivateGlobalVariables:AuroraFloatingBackdrop.kt:@Suppress("CompositionLocalAllowlist") internal val LocalAuroraFloatingBackdrop = staticCompositionLocalOf&lt;AuroraFloatingBackdrop?&gt; { null }</ID>
+    <ID>NoNonPrivateGlobalVariables:AuroraFloatingBackdrop.kt:internal val AuroraFloatingTooltipLabel: @Composable (String) -&gt; Unit = { text -&gt; val shape = RoundedCornerShape(Layout.FloatingHeaderRadius) BasicText( text = text, modifier = Modifier .background(Colors.Pearl, shape) .auroraFloatingHeaderSurface(Colors.FloatingHeaderSurface) .padding(horizontal = Layout.ChromeInset, vertical = Layout.ControlGap), style = HbTypography.Caption, color = { Colors.Ink }, ) }</ID>
+    <ID>NoNonPrivateGlobalVariables:AuroraHistoryReflow.kt:internal val LocalAuroraHistoryReflow = compositionLocalOf&lt;AuroraHistoryReflow?&gt; { null }</ID>
+    <ID>NoNonPrivateGlobalVariables:AuroraHtmlAttachment.kt:internal val LocalHtmlPreviews = compositionLocalOf&lt;Map&lt;String, HtmlPreviewState&gt;&gt; { mapOf() }</ID>
+    <ID>NoNonPrivateGlobalVariables:AuroraHtmlViewport.kt:internal const val HtmlZoomDefault = 100</ID>
+    <ID>NoNonPrivateGlobalVariables:AuroraHtmlViewport.kt:internal const val HtmlZoomMax = 300</ID>
+    <ID>NoNonPrivateGlobalVariables:AuroraHtmlViewport.kt:internal const val HtmlZoomMin = 25</ID>
+    <ID>NoNonPrivateGlobalVariables:AuroraHtmlViewport.kt:internal expect val supportsNativeHtmlZoom: Boolean</ID>
+    <ID>NoNonPrivateGlobalVariables:AuroraHtmlViewport.kt:internal val LocalHtmlPageZoom = compositionLocalOf { 1f }</ID>
+    <ID>NoNonPrivateGlobalVariables:AuroraHtmlViewport.kt:internal val LocalHtmlRasterScale = compositionLocalOf { 1f }</ID>
+    <ID>NoNonPrivateGlobalVariables:AuroraMessageAttachment.kt:internal val LocalAttachmentFolderOpener = staticCompositionLocalOf&lt;AttachmentFolderOpener?&gt; { null }</ID>
+    <ID>NoNonPrivateGlobalVariables:AuroraPreparedCode.kt:internal const val CodeRowsPerItem = 6</ID>
+    <ID>NoNonPrivateGlobalVariables:AuroraPreparedDocument.kt:internal const val InlineCodeAnnotation = "AuroraInlineCode"</ID>
+    <ID>NoNonPrivateGlobalVariables:AuroraQuoteEditorBuffer.kt:internal const val QuoteCharacter = '\uFFFC'</ID>
+    <ID>NoNonPrivateGlobalVariables:AuroraReferenceInteraction.kt:internal val LocalAuroraReferenceInteraction = compositionLocalOf&lt;AuroraReferenceInteraction?&gt; { null }</ID>
+    <ID>NoNonPrivateGlobalVariables:AuroraReferenceInteraction.kt:internal val LocalAuroraReferenceRow = compositionLocalOf&lt;AuroraReferenceRow?&gt; { null }</ID>
+    <ID>NoNonPrivateGlobalVariables:AuroraReferenceRegion.kt:internal val LocalAuroraReferenceHighlight = compositionLocalOf&lt;AuroraReferenceHighlight?&gt; { null }</ID>
+    <ID>NoNonPrivateGlobalVariables:AuroraReferenceRegion.kt:internal val LocalAuroraReferenceRegion = compositionLocalOf&lt;AuroraReferenceRow.Region?&gt; { null }</ID>
+    <ID>NoNonPrivateGlobalVariables:AuroraReferenceRegion.kt:internal val LocalAuroraReferenceSourceOffset = compositionLocalOf { 0 }</ID>
+    <ID>NoNonPrivateGlobalVariables:AuroraReplyAnswer.kt:internal const val MaxCachedReplies = 24</ID>
+    <ID>NoNonPrivateGlobalVariables:AuroraReplyAnswer.kt:internal const val MaxCachedReplyLength = 32_768</ID>
+    <ID>NoNonPrivateGlobalVariables:AuroraReplyAnswer.kt:internal val LocalAuroraCompletedDocuments = staticCompositionLocalOf&lt;AuroraCompletedDocuments?&gt; { null }</ID>
+    <ID>NoNonPrivateGlobalVariables:AuroraReplyPromotion.kt:internal val LocalAuroraPromotedReplyHeights = staticCompositionLocalOf&lt;AuroraReplyPromotion.Heights?&gt; { null }</ID>
+    <ID>NoNonPrivateGlobalVariables:AuroraReplyPromotion.kt:internal val LocalAuroraReplyPromotion = staticCompositionLocalOf&lt;AuroraReplyPromotion?&gt; { null }</ID>
+    <ID>NoNonPrivateGlobalVariables:AuroraResizeHandle.kt:internal val AuroraReadingScrollbarEndInset = maxOf(AuroraLayout.TimerThickness, AuroraLayout.Space / 2)</ID>
+    <ID>NoNonPrivateGlobalVariables:AuroraResizeHandle.kt:internal val AuroraReadingScrollbarGutter = AuroraLayout.NavigationTrack + AuroraReadingScrollbarEndInset</ID>
+    <ID>NoNonPrivateGlobalVariables:AuroraSourceBlock.kt:/** Raster scale for the previewer's first frame, before its viewport has been measured. */ internal const val DefaultViewerDiagramScale = 2f</ID>
+    <ID>NoNonPrivateGlobalVariables:AuroraWorkResultSelections.kt:internal val LocalAuroraWorkResultSelections = staticCompositionLocalOf&lt;AuroraWorkResultSelections?&gt; { null }</ID>
+    <ID>NoNonPrivateGlobalVariables:ComposerPaste.kt:@OptIn(ExperimentalFoundationApi::class) internal val keepComposerFences = InputTransformation { if (changes.changeCount != 1) return@InputTransformation val previous = changes.getOriginalRange(0) val current = changes.getRange(0) if (current.collapsed &amp;&amp; !previous.collapsed) { if (!preserveOpeningFenceBreak(previous)) preserveClosingFenceBreak(previous) return@InputTransformation } if (!previous.collapsed || current.collapsed) return@InputTransformation val inserted = asCharSequence().subSequence(current.min, current.max) val firstText = inserted.indexOfFirst { it != ' ' &amp;&amp; it != '\t' } if (firstText &lt; 0 || inserted[firstText] in "\n\r") return@InputTransformation val extendsFence = inserted[firstText] in "`~" &amp;&amp; inserted.subSequence(firstText, inserted.length).all { it == inserted[firstText] || it.isWhitespace() } if (extendsFence) return@InputTransformation if (originalText.toString().endsAtClosingFence(previous.min)) { replace(current.min, current.min, "\n") } }</ID>
+    <ID>NoNonPrivateGlobalVariables:ControlWheelZoom.kt:internal const val ZoomStep = 1.25f</ID>
+    <ID>NoNonPrivateGlobalVariables:HtmlLivePage.kt:internal val LocalExpandedHtmlPage = compositionLocalOf&lt;HtmlLivePage?&gt; { null }</ID>
+    <ID>NoNonPrivateGlobalVariables:HtmlLivePage.kt:internal val LocalHtmlLivePage = compositionLocalOf&lt;MutableState&lt;HtmlLivePage?&gt;?&gt; { null }</ID>
+    <ID>NoNonPrivateGlobalVariables:HtmlMarkupBrowser.kt:internal const val HtmlMarkupReportPrefix = "Heartbeat HTML markup: "</ID>
+    <ID>NoNonPrivateGlobalVariables:HtmlMarkupBrowser.kt:internal val HtmlMarkupRelay = """ &lt;script&gt; window.heartbeatMarkup = command =&gt; { document.querySelector('iframe')?.contentWindow.postMessage({ heartbeatMarkup: command }, '*'); }; addEventListener('message', event =&gt; { if (event.origin !== 'null' || event.source !== document.querySelector('iframe')?.contentWindow) return; const report = event.data?.heartbeatMarkupResult; if (!report || !Array.isArray(report.targets) || report.targets.length &gt; 64) return; const targets = report.targets.flatMap(target =&gt; { if (!target || typeof target.label !== 'string' || typeof target.selector !== 'string') return []; const { left, top, right, bottom } = target; if (![left, top, right, bottom].every(Number.isFinite)) return []; return [{ selector: target.selector.slice(0, 512), label: target.label.slice(0, 160), left, top, right, bottom }]; }); console.info('$HtmlMarkupReportPrefix' + JSON.stringify({ pick: Number.isSafeInteger(report.pick) ? report.pick : null, resolve: Number.isSafeInteger(report.resolve) ? report.resolve : null, targets })); }); &lt;/script&gt; """.trimIndent()</ID>
+    <ID>NoNonPrivateGlobalVariables:HtmlSandboxPage.android.kt:internal actual val supportsNativeHtmlZoom: Boolean = false</ID>
+    <ID>NoNonPrivateGlobalVariables:HtmlSandboxPage.desktop.kt:internal actual val supportsNativeHtmlZoom: Boolean = true</ID>
+    <ID>NoNonPrivateGlobalVariables:HtmlSandboxPage.kt:// RGB pixels stamped by the trusted wrapper while it probes a temporary viewport. internal val HtmlProbePixels = listOf(0xd716bb, 0x34eb72, 0x182ee3)</ID>
+    <ID>NoNonPrivateGlobalVariables:HtmlSandboxPage.kt:internal const val HtmlHeightProbeEnded = "Heartbeat HTML measured"</ID>
+    <ID>NoNonPrivateGlobalVariables:HtmlSandboxPage.kt:internal const val HtmlHeightProbeStarted = "Heartbeat HTML measuring"</ID>
+    <ID>NoNonPrivateGlobalVariables:HtmlSandboxPage.kt:internal const val HtmlHeightReportPrefix = "Heartbeat HTML height: "</ID>
+    <ID>NoNonPrivateGlobalVariables:HtmlSandboxPage.kt:internal const val HtmlSandboxEntry = "$HtmlSandboxOrigin$HtmlSandboxPath"</ID>
+    <ID>NoNonPrivateGlobalVariables:HtmlSandboxPage.kt:internal const val HtmlSandboxHost = "heartbeat-html.invalid"</ID>
+    <ID>NoNonPrivateGlobalVariables:HtmlSandboxPage.kt:internal const val HtmlSandboxPath = "/preview"</ID>
+    <ID>NoNonPrivateGlobalVariables:HtmlSandboxPage.kt:internal const val HtmlSandboxPolicy = "default-src 'none'; frame-src 'self' about:; " + "script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; " + "font-src data:; media-src data: blob:; base-uri 'none'; form-action 'none'"</ID>
+    <ID>NoNonPrivateGlobalVariables:HtmlSandboxPage.kt:internal const val MaxInlineHtmlHeight = 8_192</ID>
+    <ID>NoNonPrivateGlobalVariables:HtmlSandboxPage.kt:internal val HtmlContentEdgePixels = listOf(0x395be6, 0xf48231, 0xef26a9)</ID>
+    <ID>NoNonPrivateGlobalVariables:MarkdownOutputTransformation.kt:internal const val CodeBlockLabel = "Код"</ID>
+    <ID>NoNonPrivateGlobalVariables:MarkdownOutputTransformation.kt:internal const val ComposerCodeInsetChar = '\u2003'</ID>
+    <ID>NoNonPrivateGlobalVariables:PromptLinkTransformation.kt:internal const val PromptLinkAnnotation = "prompt-link"</ID>
+    <ID>NoNullableLambdaWithDefaultNull:AttachmentFileMenu.kt:onAttach: (() -&gt; Unit)? = null</ID>
+    <ID>NoNullableLambdaWithDefaultNull:AttachmentPreviewWindow.kt:onDiagramAction: ((AiStudioAction.SaveViewedDiagram) -&gt; Unit)? = null</ID>
+    <ID>NoNullableLambdaWithDefaultNull:AttachmentPreviewWindow.kt:onSaveEditedImage: ((ImageEditResult) -&gt; Unit)? = null</ID>
+    <ID>NoNullableLambdaWithDefaultNull:AuroraAttachmentDialog.kt:onImageEdited: ((ImageEditResult) -&gt; Unit)? = null</ID>
+    <ID>NoNullableLambdaWithDefaultNull:AuroraAttachmentLayer.kt:onDefaultAction: (() -&gt; Unit)? = null</ID>
+    <ID>NoNullableLambdaWithDefaultNull:AuroraComposerField.kt:onCancelEdit: (() -&gt; Unit)? = null</ID>
+    <ID>NoNullableLambdaWithDefaultNull:AuroraComposerField.kt:onQuoteTextPress: (() -&gt; Unit)? = null</ID>
+    <ID>NoNullableLambdaWithDefaultNull:AuroraDesktopHeader.kt:onTextLayout: ((TextLayoutResult) -&gt; Unit)? = null</ID>
+    <ID>NoNullableLambdaWithDefaultNull:AuroraHeaderControls.kt:onTextLayout: ((TextLayoutResult) -&gt; Unit)? = null</ID>
+    <ID>NoNullableLambdaWithDefaultNull:AuroraMarkdownContent.kt:onTextLayout: ((TextLayoutResult) -&gt; Unit)? = null</ID>
+    <ID>NoNullableLambdaWithDefaultNull:AuroraPanes.kt:onMarkClick: (() -&gt; Unit)? = null</ID>
+    <ID>NoNullableLambdaWithDefaultNull:AuroraPanes.kt:onSaveEditedImage: ((ImageEditResult) -&gt; Unit)? = null</ID>
+    <ID>NoNullableLambdaWithDefaultNull:AuroraProjectSelector.kt:onTextLayout: ((TextLayoutResult) -&gt; Unit)? = null</ID>
+    <ID>NoNullableLambdaWithDefaultNull:AuroraReferenceCards.kt:onRemove: (() -&gt; Unit)? = null</ID>
+    <ID>NoNullableLambdaWithDefaultNull:AuroraSourceBlock.kt:onExpand: (() -&gt; Unit)? = null</ID>
+    <ID>NoNullableLambdaWithDefaultNull:AuroraTypography.kt:onTextLayout: ((TextLayoutResult) -&gt; Unit)? = null</ID>
+    <ID>NoNullableLambdaWithDefaultNull:AuroraUnavailableFileRow.kt:onRemove: (() -&gt; Unit)? = null</ID>
+    <ID>NoNullableLambdaWithDefaultNull:DesktopAttachmentPreview.kt:onSaveEditedImage: ((ImageEditResult) -&gt; Unit)? = null</ID>
+    <ID>NoNullableLambdaWithDefaultNull:ImageEditorToolbars.kt:optionLeading: (@Composable (T) -&gt; Unit)? = null</ID>
+    <ID>NoNullableLambdaWithDefaultNull:PlantUmlDialogs.kt:secondary: (@Composable () -&gt; Unit)? = null</ID>
+    <ID>NoNullableLambdaWithDefaultNull:PlantUmlPanels.kt:onExpand: (() -&gt; Unit)? = null</ID>
+    <ID>ParameterNaming:ArtifactSaveLauncher.android.kt:onFinished: (failed: Boolean) -&gt; Unit</ID>
+    <ID>ParameterNaming:ArtifactSaveLauncher.desktop.kt:onFinished: (failed: Boolean) -&gt; Unit</ID>
+    <ID>ParameterNaming:ArtifactSaveLauncher.kt:onFinished: (failed: Boolean) -&gt; Unit</ID>
+    <ID>ParameterNaming:AttachmentClipboard.desktop.kt:onFinished: (failed: Boolean) -&gt; Unit</ID>
+    <ID>ParameterNaming:AttachmentCopyLauncher.android.kt:onFinished: (failed: Boolean) -&gt; Unit</ID>
+    <ID>ParameterNaming:AttachmentCopyLauncher.kt:onFinished: (failed: Boolean) -&gt; Unit</ID>
+    <ID>ParameterNaming:AuroraAttachmentDialog.kt:onImageEdited: ((ImageEditResult) -&gt; Unit)? = null</ID>
+    <ID>ParameterNaming:AuroraMarkdownViewer.kt:onRestored: () -&gt; Unit</ID>
+    <ID>ParameterNaming:AuroraWorkspace.kt:onInitialComposerFocusRequested: () -&gt; Unit</ID>
+    <ID>ParameterNaming:MarkdownViewerPreview.kt:onRestored: () -&gt; Unit</ID>
+    <ID>ParameterNaming:PlantUmlCanvas.kt:onFitChanged: (Float) -&gt; Unit</ID>
+    <ID>ParameterNaming:PlantUmlCanvas.kt:onFitChanged: (Float) -&gt; Unit = {}</ID>
+    <ID>ReturnCount:AttachmentInput.desktop.kt:&lt;no name provided&gt;$override fun onDrop: Boolean</ID>
+    <ID>ReturnCount:AttachmentInput.desktop.kt:private fun Transferable.clipboardAttachment: AiStudioAction.ImportAttachments?</ID>
+    <ID>ReturnCount:AttachmentInput.desktop.kt:private fun Transferable.fileReferences: List&lt;String&gt;</ID>
+    <ID>ReturnCount:AuroraDraftAttachments.kt:@Composable @Suppress("InjectDispatcher") // Tiles must not depend on thumbnails decimated by older imports. private fun rememberDraftTileBitmap: ImageBitmap?</ID>
+    <ID>ReturnCount:AuroraHistory.kt:@Composable private fun rememberArchiveReveal: ArchiveReveal?</ID>
+    <ID>ReturnCount:AuroraHistoryReflow.kt:AuroraHistoryReflow$fun activeWorkViewportOffset: Float</ID>
+    <ID>ReturnCount:AuroraHistoryReflow.kt:AuroraHistoryReflow$fun beforeHtmlResize</ID>
+    <ID>ReturnCount:AuroraHistoryReflow.kt:AuroraHistoryReflow$fun commitReplyHeight</ID>
+    <ID>ReturnCount:AuroraHistoryReflow.kt:AuroraHistoryReflow$fun preCompensateWorkGrowth</ID>
+    <ID>ReturnCount:AuroraHistoryReflow.kt:AuroraHistoryReflow$fun stageResizingBeforeMeasure</ID>
+    <ID>ReturnCount:AuroraHistoryReflow.kt:AuroraHistoryReflow$private fun projectStreamingStage</ID>
+    <ID>ReturnCount:AuroraHtmlViewport.kt:fun dimensions: IntSize?</ID>
+    <ID>ReturnCount:AuroraQuoteEditorBuffer.kt:AuroraQuoteEditorBuffer$fun insertAtQuoteEdge: TextFieldValue</ID>
+    <ID>ReturnCount:AuroraQuoteEditorBuffer.kt:AuroraQuoteEditorBuffer$fun removeEmptyQuoteRow: TextFieldValue</ID>
+    <ID>ReturnCount:AuroraReferenceInteraction.kt:AuroraReferenceRow$fun selected: AuroraReferenceSelection?</ID>
+    <ID>ReturnCount:AuroraReferenceRegion.kt:AuroraReferenceTextFragment$fun offsetAt: Int?</ID>
+    <ID>ReturnCount:AuroraReferenceRegion.kt:AuroraReferenceTextFragment$fun selectionRange: AuroraReferenceSelection.Range?</ID>
+    <ID>ReturnCount:AuroraReplyPromotion.kt:AuroraReplyPromotion$fun startingHeights: Heights?</ID>
+    <ID>ReturnCount:AuroraReplyReveal.kt:ReplyReveal$private fun answerWordRanges: List&lt;RevealRange&gt;</ID>
+    <ID>ReturnCount:AuroraSecurityMode.kt:@Composable internal fun AuroraSecurityMode</ID>
+    <ID>ReturnCount:AuroraSourceBlock.kt:@Composable private fun diagramPreview: Preview</ID>
+    <ID>ReturnCount:AuroraTailFollow.kt:AuroraTailFollow$fun observeReplyHeight</ID>
+    <ID>ReturnCount:AuroraTailFollow.kt:AuroraTailFollow$fun waitsForReplyArrival: Boolean</ID>
+    <ID>ReturnCount:AuroraThinkingBody.kt:@Composable internal fun rememberSharedThinkingCaption: ReplyDocument?</ID>
+    <ID>ReturnCount:AuroraWorkTimeline.kt:@Composable private fun stageEntrance: Modifier</ID>
+    <ID>ReturnCount:ComposerMarkdownDecorations.kt:ComposerMarkdownDecorations$private fun ReplyBlock.fence: Fence?</ID>
+    <ID>ReturnCount:ComposerMarkdownDecorations.kt:ComposerMarkdownDecorations$private fun updateFence: Boolean</ID>
+    <ID>ReturnCount:ComposerPaste.kt:internal fun TextFieldValue.insertPasted: TextFieldValue</ID>
+    <ID>ReturnCount:ComposerPaste.kt:private fun TextFieldBuffer.preserveClosingFenceBreak</ID>
+    <ID>ReturnCount:ComposerPaste.kt:private fun TextFieldBuffer.preserveOpeningFenceBreak: Boolean</ID>
+    <ID>ReturnCount:HtmlBrowserSurface.kt:HtmlBrowserSurface$private fun render</ID>
+    <ID>ReturnCount:HtmlSandboxPage.android.kt:&lt;no name provided&gt;$override fun onConsoleMessage: Boolean</ID>
+    <ID>ReturnCount:HtmlSandboxPage.desktop.kt:HtmlBrowserSession.&lt;no name provided&gt;$override fun onConsoleMessage: Boolean</ID>
+    <ID>ReturnCount:HtmlSandboxPage.desktop.kt:private fun CefBrowser.handleHtmlEditShortcut: Boolean</ID>
+    <ID>ReturnCount:ImageCropAspect.kt:ImageCropAspect$fun resize: IntRect</ID>
+    <ID>ReturnCount:MarkdownFragment.kt:internal fun markdownFragment: String</ID>
+    <ID>ReturnCount:MarkdownOpeningLineCode.kt:internal fun ReplyBlock.Code.openingFenceInfo: String?</ID>
+    <ID>ReturnCount:MarkdownOpeningLineCode.kt:internal fun ReplyBlock.Code.openingLineCodeRange: IntRange?</ID>
+    <ID>ReturnCount:PlantUmlVectorText.desktop.kt:private fun Element.shapeBounds: Rect?</ID>
+    <ID>ReturnCount:PromptLinkTransformation.kt:PromptLinkTransformation$fun editAtBoundary: TextFieldValue?</ID>
+    <ID>ReturnCount:PromptReferenceQuery.kt:private fun TextFieldValue.referenceQuery: PromptReferenceQuery?</ID>
+    <ID>ReturnCount:RichTextMarkdown.kt:internal fun htmlToMarkdown: String</ID>
+    <ID>ReturnCount:RichTextMarkdown.kt:private fun Element.codeMarkdown: String?</ID>
+    <ID>ReturnValueOfLetMustBeUsed:AuroraComposer.kt:let { file -&gt; key(referenceDraftId, file.id) { AuroraDraftAttachmentEditor( file, onDismiss = { editedAttachmentId = null }, onSave = { name, description, deferred, edit, thumbnail -&gt; onAction(AiStudioAction.UpdateDraftAttachment(referenceDraftId, file.id, name, description, deferred, edit, thumbnail)) editedAttachmentId = null }, ) } }</ID>
+    <ID>ReturnValueOfLetMustBeUsed:AuroraDiagramRenderer.desktop.kt:DesktopDiagramRenderer$let { return it }</ID>
+    <ID>ReturnValueOfLetMustBeUsed:AuroraHistoryReflow.kt:AuroraHistoryReflow$let { releaseWhenSettled(it, scope) }</ID>
+    <ID>ReturnValueOfLetMustBeUsed:AuroraHtmlMarkup.kt:let { at -&gt; val font = editor.settings.font.fontFamily() HtmlMarkupCard("Текст") { val settings = editor.settings val style = labelStyle.copy( color = settings.textColor.color, fontFamily = font, fontSize = settings.textSize.sp, ) HtmlMarkupInput( "Подпись", onCancel = { textAt = null }, onSave = { value -&gt; editor.draft.add(ImageEditAnnotation.Label(at, measurer.measure(AnnotatedString(value), style))) textAt = null }, ) } }</ID>
+    <ID>ReturnValueOfLetMustBeUsed:AuroraMarkdownViewer.kt:let { MarkdownCopyDialog(level.id, it, document.writing, onAction) }</ID>
+    <ID>ReturnValueOfLetMustBeUsed:AuroraPreparedDocument.kt:let { addReferenceOffsets(it.first, it.last + 1, start, length) }</ID>
+    <ID>ReturnValueOfLetMustBeUsed:AuroraReferenceInteraction.kt:AuroraReferenceInteraction$let(selectionStates::add)</ID>
+    <ID>ReturnValueOfLetMustBeUsed:AuroraThinkingBody.kt:let { return AnnotatedString(it) }</ID>
+    <ID>ReturnValueOfLetMustBeUsed:HtmlMarkupEditor.kt:HtmlMarkupDraft$let { drawings[it] = drawing }</ID>
+    <ID>ReturnValueOfLetMustBeUsed:ImageCropAspect.kt:ImageCropAspect$let { aspect -&gt; w = maxOf(w, h * aspect).coerceAtMost(minOf(maxWidth, maxHeight * aspect)) h = w / aspect }</ID>
+    <ID>ReturnValueOfLetMustBeUsed:ImageEditRendering.kt:let { drawOval(it, topLeft, size) }</ID>
+    <ID>ReturnValueOfLetMustBeUsed:ImageEditRendering.kt:let { drawRect(it, topLeft, size) }</ID>
+    <ID>ReturnValueOfLetMustBeUsed:MarkdownFragment.kt:let { block -&gt; val selected = source.substring(start0, end0).replace("\r\n", "\n").removeSuffix("\n") if (selected.isNotBlank()) { return if ('\n' in selected) selected.asFencedMarkdownCode(block.language) else selected.asInlineMarkdownCode() } }</ID>
+    <ID>ReturnValueOfLetMustBeUsed:MarkdownOutputTransformation.kt:MarkdownOutputTransformation$let { addStyle(it, start, end) }</ID>
+    <ID>ReturnValueOfLetMustBeUsed:RichClipboardHtml.kt:let { html.append("&lt;a href=\"").append(escapeAttribute(it)).append("\"&gt;") }</ID>
+    <ID>ReturnValueOfLetMustBeUsed:RichTextMarkdown.kt:let { return it }</ID>
+    <ID>ReusedModifierInstance:AuroraMessageAttachment.kt:AuroraMessageAttachmentContent(file, onAction, onOpen, modifier, measureTimestampTail)</ID>
+    <ID>ReusedModifierInstance:DesktopAttachmentPreview.kt:AuroraHeaderButton( label, onClick, modifier.then(state), verticalInset = Dp.Hairline, enabled = enabled, fill = selectedBackground(selected == true), ) { Box(Modifier.size(Layout.DesktopTarget), contentAlignment = Alignment.Center) { ViewerIcon(icon, glyphSize) } }</ID>
+    <ID>StateParam:AuroraHistory.kt:readingBottom: State&lt;Float&gt;</ID>
+    <ID>StateParam:AuroraWorkAccess.kt:disclosure: State&lt;Float&gt;? = rememberAuroraWorkDisclosure(reply, expanded, finalResize, promotion != null)</ID>
+    <ID>StateParam:AuroraWorkAccess.kt:finishCollapse: State&lt;Float&gt;? = null</ID>
+    <ID>StateParam:AuroraWorkAccess.kt:workDisclosure: State&lt;Float&gt;? = null</ID>
+    <ID>StateParam:AuroraWorkEvent.kt:hoverProgress: State&lt;Float&gt;</ID>
+    <ID>StateParam:AuroraWorkEvent.kt:visibility: State&lt;Boolean&gt;</ID>
+    <ID>TooGenericExceptionCaught:AttachmentFolderOpener.android.kt:AttachmentFolderOpenerImpl$failure: Exception</ID>
+    <ID>TooGenericExceptionCaught:AttachmentFolderOpener.desktop.kt:AttachmentFolderOpenerImpl$failure: Exception</ID>
+    <ID>TooGenericExceptionCaught:AttachmentFolderOpener.desktop.kt:failure: Exception</ID>
+    <ID>TooGenericExceptionCaught:AttachmentFolderOpener.desktop.kt:fallbackFailure: Exception</ID>
+    <ID>TooGenericExceptionCaught:AuroraDiagramEditor.kt:failure: Exception</ID>
+    <ID>TooGenericExceptionCaught:AuroraDiagramPreviews.kt:AuroraDiagramPreviews$failure: Exception</ID>
+    <ID>TooGenericExceptionCaught:AuroraDiagramRenderer.desktop.kt:DesktopDiagramRenderer$failure: Throwable</ID>
+    <ID>TooGenericExceptionCaught:AuroraImageEditDialog.kt:error: Exception</ID>
+    <ID>TooGenericExceptionCaught:AuroraSourceBlock.kt:failure: Exception</ID>
+    <ID>TooGenericExceptionCaught:HtmlSandboxPage.desktop.kt:HtmlBrowserSession$failure: Throwable</ID>
+    <ID>TooManyFunctions:AuroraAttachmentDialog.kt:io.github.aequicor.heartbeat.features.aistudio.ui.components.AuroraAttachmentDialog.kt</ID>
+    <ID>TooManyFunctions:AuroraChatEngineParameters.kt:io.github.aequicor.heartbeat.features.aistudio.ui.components.AuroraChatEngineParameters.kt</ID>
+    <ID>TooManyFunctions:AuroraDesktopHeader.kt:io.github.aequicor.heartbeat.features.aistudio.ui.components.AuroraDesktopHeader.kt</ID>
+    <ID>TooManyFunctions:AuroraHistory.kt:io.github.aequicor.heartbeat.features.aistudio.ui.components.AuroraHistory.kt</ID>
+    <ID>TooManyFunctions:AuroraHistoryReflow.kt:AuroraHistoryReflow : NestedScrollConnection</ID>
+    <ID>TooManyFunctions:AuroraMessageMenu.kt:io.github.aequicor.heartbeat.features.aistudio.ui.components.AuroraMessageMenu.kt</ID>
+    <ID>TooManyFunctions:AuroraPanes.kt:io.github.aequicor.heartbeat.features.aistudio.ui.components.AuroraPanes.kt</ID>
+    <ID>TooManyFunctions:AuroraReferenceInteraction.kt:AuroraReferenceInteraction</ID>
+    <ID>TooManyFunctions:AuroraReplyAnswer.kt:io.github.aequicor.heartbeat.features.aistudio.ui.components.AuroraReplyAnswer.kt</ID>
+    <ID>TooManyFunctions:AuroraReplyPromotion.kt:AuroraReplyPromotion$Heights</ID>
+    <ID>TooManyFunctions:AuroraReplyReveal.kt:io.github.aequicor.heartbeat.features.aistudio.ui.components.AuroraReplyReveal.kt</ID>
+    <ID>TooManyFunctions:AuroraSourceBlock.kt:io.github.aequicor.heartbeat.features.aistudio.ui.components.AuroraSourceBlock.kt</ID>
+    <ID>TooManyFunctions:AuroraTailFollow.kt:AuroraTailFollow</ID>
+    <ID>TooManyFunctions:AuroraThinkingBody.kt:io.github.aequicor.heartbeat.features.aistudio.ui.components.AuroraThinkingBody.kt</ID>
+    <ID>TooManyFunctions:AuroraWorkAccess.kt:io.github.aequicor.heartbeat.features.aistudio.ui.components.AuroraWorkAccess.kt</ID>
+    <ID>TooManyFunctions:AuroraWorkEvent.kt:io.github.aequicor.heartbeat.features.aistudio.ui.components.AuroraWorkEvent.kt</ID>
+    <ID>TooManyFunctions:AuroraWorkTimeline.kt:io.github.aequicor.heartbeat.features.aistudio.ui.components.AuroraWorkTimeline.kt</ID>
+    <ID>TooManyFunctions:AuroraWorkspace.kt:io.github.aequicor.heartbeat.features.aistudio.ui.components.AuroraWorkspace.kt</ID>
+    <ID>TooManyFunctions:ComposerPaste.kt:io.github.aequicor.heartbeat.features.aistudio.ui.components.ComposerPaste.kt</ID>
+    <ID>TooManyFunctions:HtmlBrowserSurface.kt:HtmlBrowserSurface : Canvas</ID>
+    <ID>TooManyFunctions:ImageEditorForms.kt:io.github.aequicor.heartbeat.features.aistudio.ui.components.imageeditor.ImageEditorForms.kt</ID>
+    <ID>TooManyFunctions:RichTextMarkdown.kt:io.github.aequicor.heartbeat.features.aistudio.ui.components.RichTextMarkdown.kt</ID>
+    <ID>TopLevelComposableFunctions:AuroraFloatingBackdrop.kt:AuroraFloatingBackdrop$@Composable fun blurBehind: Modifier</ID>
+    <ID>TopLevelComposableFunctions:AuroraReplyPromotion.kt:AuroraReplyPromotion.MovableBody$@Composable fun show</ID>
+    <ID>TopLevelComposableFunctions:AuroraReplyWorkDividerTest.kt:AuroraReplyWorkDividerTest$@Composable private fun ReplyFixture</ID>
+    <ID>TopLevelComposableFunctions:AuroraWorkMenu.kt:AuroraWorkMenu$@Composable fun region: Modifier</ID>
+    <ID>TopLevelComposableFunctions:AuroraWorkResultSelections.kt:AuroraWorkResultSelections$@Composable fun keepSelectedRevision: Reply</ID>
+    <ID>TopLevelComposableFunctions:HtmlLivePage.kt:HtmlLivePage$@Composable fun Bind</ID>
+    <ID>TopLevelComposableFunctions:ImageEditorFont.kt:ImageEditorFont$@Composable fun fontFamily: FontFamily</ID>
+    <ID>TopLevelPropertyNaming:AuroraDiagramRenderer.desktop.kt:private const val stageTimeoutMillis = 100_000L</ID>
+    <ID>UnnecessaryEventHandlerParameter:ImageEditorForms.kt:onSave: (String, String) -&gt; Unit</ID>
+    <ID>UnnecessaryLaunchedEffect:AiStudioComposeRenderer.kt:AiStudioComposeRenderer$LaunchedEffect</ID>
+    <ID>UnnecessaryLaunchedEffect:AiStudioScreen.kt:LaunchedEffect</ID>
+    <ID>UnnecessaryLaunchedEffect:AuroraAttachmentLayer.kt:LaunchedEffect</ID>
+    <ID>UnnecessaryLaunchedEffect:AuroraChatEngineParameters.kt:LaunchedEffect</ID>
+    <ID>UnnecessaryLaunchedEffect:AuroraComposer.kt:LaunchedEffect</ID>
+    <ID>UnnecessaryLaunchedEffect:AuroraComposerField.kt:LaunchedEffect</ID>
+    <ID>UnnecessaryLaunchedEffect:AuroraHtmlAttachment.kt:LaunchedEffect</ID>
+    <ID>UnnecessaryLaunchedEffect:AuroraImageEditDialog.kt:LaunchedEffect</ID>
+    <ID>UnnecessaryLaunchedEffect:AuroraMarkdownViewer.kt:LaunchedEffect</ID>
+    <ID>UnnecessaryLaunchedEffect:AuroraPromptReferencePopup.kt:LaunchedEffect</ID>
+    <ID>UnnecessaryLaunchedEffect:AuroraReferenceEditor.kt:LaunchedEffect</ID>
+    <ID>UnnecessaryLaunchedEffect:AuroraSecurityMode.kt:LaunchedEffect</ID>
+    <ID>UnnecessaryLaunchedEffect:AuroraSourceBlock.kt:LaunchedEffect</ID>
+    <ID>UnnecessaryLaunchedEffect:AuroraWorkAccess.kt:LaunchedEffect</ID>
+    <ID>UnnecessaryLaunchedEffect:AuroraWorkTimeline.kt:LaunchedEffect</ID>
+    <ID>UnnecessaryLaunchedEffect:AuroraWorkspace.kt:LaunchedEffect</ID>
+    <ID>UnnecessaryLaunchedEffect:DesktopAttachmentPreview.kt:LaunchedEffect</ID>
+    <ID>UnnecessaryLaunchedEffect:HtmlWidgetThemeTokens.kt:LaunchedEffect</ID>
+    <ID>UnnecessaryLaunchedEffect:MarkdownCopyDialog.kt:LaunchedEffect</ID>
+    <ID>UnnecessaryLaunchedEffect:MarkdownViewerPreview.kt:LaunchedEffect</ID>
+    <ID>UnnecessaryLaunchedEffect:PlantUmlCanvas.kt:LaunchedEffect</ID>
+    <ID>UnnecessaryLaunchedEffect:PlantUmlPanels.kt:LaunchedEffect</ID>
+    <ID>UnnecessarySafeCall:AuroraMessageMenu.kt:referenceRow?.regions</ID>
+    <ID>UnusedPrivateProperty:MarkdownOutputTransformation.kt:private const val ComposerCodeInset = "$ComposerCodeInsetChar"</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:AttachmentInput.desktop.kt:emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:AttachmentSearchHits.kt:AttachmentSearchHits.Companion$emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:AttachmentSourceInspector.kt:emptySet()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:AuroraAttachmentDialog.kt:emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:AuroraChatEngineParameters.kt:emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:AuroraCodeLineNumbersTest.kt:AuroraCodeLineNumbersTest$emptySet()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:AuroraComposerKeyboardTest.kt:AuroraComposerKeyboardTest$emptyMap()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:AuroraDiagramEditor.kt:emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:AuroraManualStageAnchorTest.kt:AuroraManualStageAnchorTest$emptySet()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:AuroraMarkdownContent.kt:emptyMap()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:AuroraMessageMenu.kt:MessageMenuState$emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:AuroraMessageMenu.kt:MessageMenuState$emptyList&lt;HbMenuAction&gt;()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:AuroraMessageMenu.kt:emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:AuroraMessageTimestamp.kt:emptyMap()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:AuroraReferenceEditor.kt:emptyList&lt;Int&gt;()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:AuroraReferenceInteraction.kt:AuroraReferenceInteraction$emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:AuroraReferenceInteraction.kt:AuroraReferenceInteraction$emptyList&lt;AuroraReferenceSelection&gt;()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:AuroraReferenceRegion.kt:AuroraReferenceTextFragment$emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:AuroraReplyAnswer.kt:emptyMap()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:AuroraReplyPromotion.kt:AuroraReplyPromotion.MovableBody$emptyMap()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:AuroraReplyPromotionMotionTest.kt:AuroraReplyPromotionMotionTest$emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:AuroraReplyPromotionMotionTest.kt:AuroraReplyPromotionMotionTest$emptySet()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:AuroraReplyReveal.kt:ReplyReveal$emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:AuroraReplyReveal.kt:emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:AuroraReplyWorkDividerTest.kt:AuroraReplyWorkDividerTest$emptySet()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:AuroraStageHandoffTest.kt:AuroraStageHandoffTest$emptySet()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:AuroraThinkingBody.kt:emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:AuroraToolOutputDividerTest.kt:AuroraToolOutputDividerTest$emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:AuroraToolOutputDividerTest.kt:AuroraToolOutputDividerTest$emptySet()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:AuroraToolTitleSpaceTest.kt:AuroraToolTitleSpaceTest$emptySet()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:AuroraToolTitleTest.kt:AuroraToolTitleTest$emptySet()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:AuroraUserMarkdown.kt:emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:AuroraWorkHeaderDisclosureTest.kt:AuroraWorkHeaderDisclosureTest$emptySet()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:AuroraWorkLabelRewriteTest.kt:AuroraWorkLabelRewriteTest$emptySet()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:AuroraWorkResultSelectionsTest.kt:AuroraWorkResultSelectionsTest$emptySet()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:AuroraWorkResultSpacingTest.kt:AuroraWorkResultSpacingTest$emptySet()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:AuroraWorkTimeline.kt:emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:ComposerFencePreviewTest.kt:ComposerFencePreviewTest$emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:ComposerMarkdownDecorations.kt:ComposerMarkdownDecorations$emptyList&lt;Fence&gt;()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:ComposerMarkdownDecorations.kt:ComposerMarkdownDecorations$emptyList&lt;MarkdownDecoration&gt;()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:DesktopAttachmentText.kt:AttachmentPreviewDocument.Unavailable$emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:DesktopAttachmentText.kt:emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:HtmlMarkupBrowser.kt:HtmlMarkupReport$emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:HtmlMarkupEditor.kt:HtmlMarkupDraft$emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:HtmlMarkupEditor.kt:HtmlMarkupDraft.Drawing$emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:HtmlMarkupEditor.kt:HtmlMarkupEditor$emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:HtmlMarkupEditor.kt:HtmlMarkupEditor$emptyMap()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:HtmlViewportUiTest.kt:HtmlViewportUiTest$emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:ImageEditDocument.kt:ImageEditDocument$emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:ImageEditHistory.kt:ImageEditHistory$emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:ImageEditorToolbars.kt:emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:MarkdownOpeningLineCode.kt:emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:MarkdownOutputTransformation.kt:MarkdownDecoration$emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:MarkdownOutputTransformation.kt:emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:MarkdownOutputTransformation.kt:emptyMap()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:PlantUmlCanvas.kt:emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:PlantUmlPanels.kt:emptyList&lt;Int&gt;()</ID>
+    <ID>UseOrEmpty:AuroraSourceBlock.kt:preview.error?.let { ": $it" } ?: ""</ID>
+    <ID>VarsWithoutStateBacking:AuroraSecurityMode.kt:var group: String? = null</ID>
+    <ID>VarsWithoutStateBacking:AuroraWorkTimeline.kt:var previousHandoff: StageHandoff? = null</ID>
+    <ID>WildcardImport:AuroraChatEngineParameters.kt:import androidx.compose.foundation.layout.*</ID>
+    <ID>WildcardImport:AuroraChatEngineParameters.kt:import androidx.compose.runtime.*</ID>
+    <ID>WildcardImport:AuroraChatEngineParameters.kt:import androidx.compose.ui.input.key.*</ID>
+    <ID>WildcardImport:AuroraChatEngineParameters.kt:import androidx.compose.ui.unit.*</ID>
+    <ID>WildcardImport:AuroraSecurityMode.kt:import androidx.compose.foundation.layout.*</ID>
+    <ID>WildcardImport:AuroraSecurityMode.kt:import androidx.compose.runtime.*</ID>
+  </CurrentIssues>
+</SmellBaseline>

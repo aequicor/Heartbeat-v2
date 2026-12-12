@@ -1,0 +1,11 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:SessionBackgroundTurn.kt:SessionBackgroundTurn$emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:SessionQuestionnaire.kt:SessionQuestionnaire.Field$emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:SessionSettings.kt:SessionSettings$emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:SessionSettings.kt:SessionSettings.Option$emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:SessionState.kt:SessionState$emptyList()</ID>
+  </CurrentIssues>
+</SmellBaseline>

@@ -1,0 +1,16 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>LongParameterList:McpConnectionSettings.kt:McpConnectionSettings</ID>
+    <ID>MagicNumber:McpConnectionSettings.kt:McpConnectionSettings.Duration.FifteenMinutes$900</ID>
+    <ID>MagicNumber:McpConnectionSettings.kt:McpConnectionSettings.Duration.FiveMinutes$300</ID>
+    <ID>MagicNumber:McpConnectionSettings.kt:McpConnectionSettings.Duration.OneHour$3600</ID>
+    <ID>MagicNumber:McpConnectionSettings.kt:McpConnectionSettings.Duration.SixHours$21600</ID>
+    <ID>MagicNumber:McpConnectionSettings.kt:McpConnectionSettings.Duration.ThirtyMinutes$1800</ID>
+    <ID>MagicNumber:McpConnectionSettings.kt:McpConnectionSettings.Duration.ThreeHours$10800</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:McpDelegatedLaunchDetails.kt:McpDelegatedLaunchDetails.Prefix.Executable$emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:McpDelegatedLaunchDetails.kt:McpDelegatedLaunchDetails.Prefix.Npx$emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:McpDelegatedLaunchDetails.kt:McpDelegatedLaunchDetails.Prefix.Uvx$emptyList()</ID>
+  </CurrentIssues>
+</SmellBaseline>

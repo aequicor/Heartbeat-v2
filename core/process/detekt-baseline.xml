@@ -1,0 +1,90 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>CyclomaticComplexMethod:WindowsAppContainerNetworkPolicy.kt:WindowsAppContainerNetworkPolicy$@Throwable(WindowsIsolationException::class) fun verify</ID>
+    <ID>LoopWithTooManyJumpStatements:WindowsLaunchArtifacts.kt:WindowsLaunchArtifacts.Companion$while</ID>
+    <ID>MagicNumber:WindowsAuthenticode.kt:WindowsAuthenticode$0xff</ID>
+    <ID>MagicNumber:WindowsAuthenticode.kt:WindowsAuthenticode$260</ID>
+    <ID>MagicNumber:WindowsAuthenticode.kt:WindowsAuthenticode$4</ID>
+    <ID>MagicNumber:WindowsAuthenticode.kt:WindowsAuthenticode$64</ID>
+    <ID>MagicNumber:WindowsHandleSource.kt:WindowsHandleSource.Companion$4</ID>
+    <ID>MagicNumber:WindowsIsolationException.kt:WindowsIsolationException$16</ID>
+    <ID>MagicNumber:WindowsJobObject.kt:WindowsJobObject$4</ID>
+    <ID>MagicNumber:WindowsJobObject.kt:WindowsJobObject$8</ID>
+    <ID>MagicNumber:WindowsJobObject.kt:WindowsJobObject.Companion$4</ID>
+    <ID>MagicNumber:WindowsJobObject.kt:WindowsJobObject.Companion$8</ID>
+    <ID>MagicNumber:WindowsLaunchArtifacts.kt:WindowsLaunchArtifacts.Companion$3</ID>
+    <ID>MagicNumber:WindowsLaunchArtifacts.kt:WindowsLaunchArtifacts.Companion$4</ID>
+    <ID>MagicNumber:WindowsLaunchArtifacts.kt:WindowsLaunchArtifacts.Companion$4L</ID>
+    <ID>MagicNumber:WindowsLaunchArtifacts.kt:WindowsLaunchArtifacts.Companion$8</ID>
+    <ID>MagicNumber:WindowsPipeInputStream.kt:WindowsPipeInputStream$0xff</ID>
+    <ID>MagicNumber:WindowsProcessAttributes.kt:WindowsProcessAttributes.Companion$5</ID>
+    <ID>MagicNumber:WindowsProcessAttributes.kt:WindowsProcessAttributes.Companion$8</ID>
+    <ID>MagicNumber:WindowsStdioPipes.kt:WindowsStdioPipes.Companion$3</ID>
+    <ID>MaxLineLength:WindowsAuthenticode.kt:WindowsAuthenticode$if</ID>
+    <ID>MaxLineLength:WindowsHandleSource.kt:WindowsHandleSource.Companion$throw WindowsIsolationException("CreateProcessW for stdio handle source", Native.getLastError())</ID>
+    <ID>MaxLineLength:WindowsImageHelpApi.kt:WindowsImageHelpApi$fun ImageEnumerateCertificates: Boolean</ID>
+    <ID>MaxLineLength:WindowsLaunchArtifacts.kt:WindowsLaunchArtifacts.Companion$if</ID>
+    <ID>MaxLineLength:WindowsLaunchArtifacts.kt:WindowsLaunchArtifacts.Companion$if (information.NumberOfLinks != 1) throw WindowsIsolationException("Verify project file has one hard link", 0)</ID>
+    <ID>MaxLineLength:WindowsLaunchArtifacts.kt:WindowsLaunchArtifacts.Companion$if (information.getInt(0) != 0) throw WindowsIsolationException("Verify artifact directory case policy", 0)</ID>
+    <ID>MaxLineLength:WindowsLaunchArtifacts.kt:WindowsLaunchArtifacts.Companion$if (length &lt;= 0 || length &gt;= path.size) throw WindowsIsolationException("Resolve launch artifact", Native.getLastError())</ID>
+    <ID>MaxLineLength:WindowsLaunchArtifacts.kt:WindowsLaunchArtifacts.Companion$private</ID>
+    <ID>MaxLineLength:WindowsLaunchArtifacts.kt:WindowsLaunchArtifacts.Companion$require(path.none { segment -&gt; segment.toString().let { it.endsWith('.') || it.endsWith(' ') || ':' in it } })</ID>
+    <ID>MaxLineLength:WindowsLaunchArtifacts.kt:WindowsLaunchArtifacts.Companion$require(source.none { segment -&gt; segment.toString().let { it.endsWith('.') || it.endsWith(' ') || ':' in it } })</ID>
+    <ID>MaxLineLength:WindowsLaunchArtifacts.kt:WindowsLaunchArtifacts.Companion$val directory = openHandle(kernel, childPath(parent, source.getName(index).toString()), true, handles)</ID>
+    <ID>MaxLineLength:WindowsLocalLaunchPlan.kt:WindowsLocalLaunchPlan.Companion$return WindowsLocalLaunchPlan(executable, parent, commandArguments, fingerprint, childEnvironment, readOnlyProject)</ID>
+    <ID>MaxLineLength:WindowsPrivateArtifactDirectory.kt:WindowsPrivateArtifactDirectory$if</ID>
+    <ID>MaxLineLength:WindowsPrivateArtifactDirectory.kt:WindowsPrivateArtifactDirectory$val access = if (executableFiles) "(A;OICI;GRGX;;;$container)" else "(A;CI;GRGX;;;$container)(A;OIIO;GR;;;$container)"</ID>
+    <ID>MaxLineLength:WindowsProcessAttributes.kt:WindowsProcessAttributes$handles.forEachIndexed { index, handle -&gt; value.setPointer(index.toLong() * Native.POINTER_SIZE, handle.pointer) }</ID>
+    <ID>MaxLineLength:WindowsProcessAttributes.kt:WindowsProcessAttributes.Companion$if (success || status != errorInsufficientBuffer) throw WindowsIsolationException("Size process attributes", status)</ID>
+    <ID>MaxLineLength:WindowsProcessAttributes.kt:WindowsProcessAttributes.Companion$private</ID>
+    <ID>MaxLineLength:WindowsProjectSnapshot.kt:WindowsProjectSnapshot.Companion$fun</ID>
+    <ID>MaxLineLength:WindowsProjectSnapshot.kt:WindowsProjectSnapshot.Companion$remaining -= WindowsLaunchArtifacts.copyProjectFile(project.root.resolve(file), destination, remaining)</ID>
+    <ID>MaxLineLength:WindowsStagedArtifacts.kt:WindowsStagedArtifacts$)</ID>
+    <ID>MaxLineLength:WindowsStagedArtifacts.kt:WindowsStagedArtifacts.Companion$val artifacts = WindowsLaunchArtifacts.open(stagedExecutable, stagedFingerprint.keys - stagedExecutable)</ID>
+    <ID>MaxLineLength:WindowsSuspendedProcess.kt:WindowsSuspendedProcess$if (!api.IsProcessInJob(process, job, inJob)) throw WindowsIsolationException("IsProcessInJob", Native.getLastError())</ID>
+    <ID>MaxLineLength:WindowsSuspendedProcess.kt:WindowsSuspendedProcess.Companion$api</ID>
+    <ID>MaxLineLength:WindowsSuspendedProcess.kt:WindowsSuspendedProcess.Companion$createChild(api, kernel, executable, command, workingDirectory, block, sid, jobHandle, source, pipes)</ID>
+    <ID>MaxLineLength:WindowsSuspendedProcess.kt:WindowsSuspendedProcess.Companion$sorted.entries.joinToString(separator = "\u0000", postfix = "\u0000\u0000") { (key, value) -&gt; "$key=$value" }</ID>
+    <ID>MaxLineLength:WindowsTrustApi.kt:WindowsTrustApi$fun CryptCATAdminEnumCatalogFromHash: Pointer?</ID>
+    <ID>ReturnCount:WindowsAuthenticode.kt:WindowsAuthenticode$@Throwable(WindowsIsolationException::class) fun verify: WindowsArtifactSignature</ID>
+    <ID>ReturnValueOfLetMustBeUsed:WindowsAppContainerNetworkPolicy.kt:WindowsAppContainerNetworkPolicy$let { kernel.HeapFree(heap, 0, it) }</ID>
+    <ID>ReturnValueOfLetMustBeUsed:WindowsAppContainerProfile.kt:WindowsAppContainerProfile$let { address -&gt; if (sidApi.FreeSid(address) != null) { val freeFailure = WindowsIsolationException("FreeSid", Native.getLastError()) if (deletionFailure == null) throw freeFailure deletionFailure.addSuppressed(freeFailure) } else { sid = null } }</ID>
+    <ID>ReturnValueOfLetMustBeUsed:WindowsAppContainerProfile.kt:WindowsAppContainerProfile$let { throw it }</ID>
+    <ID>ReturnValueOfLetMustBeUsed:WindowsLaunchArtifacts.kt:WindowsLaunchArtifacts.Companion$let { throw it }</ID>
+    <ID>ReturnValueOfLetMustBeUsed:WindowsLocalProcess.kt:WindowsLocalProcess$let { throw IOException("Could not release the Windows process resources", it) }</ID>
+    <ID>ReturnValueOfLetMustBeUsed:WindowsLocalProcess.kt:WindowsLocalProcess$let(cleanup::addSuppressed)</ID>
+    <ID>ReturnValueOfLetMustBeUsed:WindowsProjectSnapshot.kt:WindowsProjectSnapshot.Companion$let { throw it }</ID>
+    <ID>ReturnValueOfLetMustBeUsed:WindowsStdioPipes.kt:WindowsStdioPipes.Companion$let { throw it }</ID>
+    <ID>ReturnValueOfLetMustBeUsed:WindowsSuspendedProcess.kt:WindowsSuspendedProcess$let { handle -&gt; if (kernel.WaitForSingleObject(handle, 0) != WAIT_OBJECT_0) { val terminationError = if (kernel.TerminateProcess(handle, 1)) null else Native.getLastError() // Closing the job can already have initiated termination while the process is still unsignalled. val exit = kernel.WaitForSingleObject(handle, shutdownWaitMillis) if (exit == WAIT_FAILED) throw WindowsIsolationException("Wait for child exit", Native.getLastError()) if (exit != WAIT_OBJECT_0) { if (terminationError != null) throw WindowsIsolationException("TerminateProcess", terminationError) throw WindowsIsolationException("Wait for child exit", exit) } } }</ID>
+    <ID>ThrowsCount:WindowsAppContainerNetworkPolicy.kt:WindowsAppContainerNetworkPolicy$@Throwable(WindowsIsolationException::class) fun verify</ID>
+    <ID>ThrowsCount:WindowsAuthenticode.kt:WindowsAuthenticode$private fun verifyCatalog: Boolean</ID>
+    <ID>ThrowsCount:WindowsAuthenticode.kt:WindowsAuthenticode$private fun verifyCatalogMember: Boolean</ID>
+    <ID>ThrowsCount:WindowsChildToken.kt:WindowsChildToken$@Throwable(WindowsIsolationException::class) fun verify</ID>
+    <ID>ThrowsCount:WindowsHandleSource.kt:WindowsHandleSource.Companion$@Throwable(WindowsIsolationException::class) fun create: WindowsHandleSource</ID>
+    <ID>ThrowsCount:WindowsJobObject.kt:WindowsJobObject.Companion$private fun create: WindowsJobObject</ID>
+    <ID>ThrowsCount:WindowsLaunchArtifacts.kt:WindowsLaunchArtifacts.Companion$@Throwable(WindowsIsolationException::class) fun open: WindowsLaunchArtifacts</ID>
+    <ID>ThrowsCount:WindowsLaunchArtifacts.kt:WindowsLaunchArtifacts.Companion$@Throwable(WindowsIsolationException::class, IOException::class) fun copyProjectFile: Long</ID>
+    <ID>ThrowsCount:WindowsLaunchArtifacts.kt:WindowsLaunchArtifacts.Companion$private fun copyPinnedProjectFile</ID>
+    <ID>ThrowsCount:WindowsLaunchArtifacts.kt:WindowsLaunchArtifacts.Companion$private fun openHandle: HANDLE</ID>
+    <ID>ThrowsCount:WindowsLocalLaunchPlan.kt:WindowsLocalLaunchPlan$@Throwable(WindowsIsolationException::class, IOException::class) fun start: WindowsLocalProcess</ID>
+    <ID>ThrowsCount:WindowsPrivateArtifactDirectory.kt:WindowsPrivateArtifactDirectory$@Throwable(WindowsIsolationException::class) fun create</ID>
+    <ID>ThrowsCount:WindowsSuspendedProcess.kt:WindowsSuspendedProcess$@Synchronized @Throwable(WindowsIsolationException::class) override fun close</ID>
+    <ID>ThrowsCount:WindowsSuspendedProcess.kt:WindowsSuspendedProcess$private fun verify</ID>
+    <ID>TooGenericExceptionCaught:WindowsHandleSource.kt:WindowsHandleSource.Companion$failure: Exception</ID>
+    <ID>TooGenericExceptionCaught:WindowsJobObject.kt:WindowsJobObject.Companion$failure: Exception</ID>
+    <ID>TooGenericExceptionCaught:WindowsLaunchArtifacts.kt:WindowsLaunchArtifacts$failure: Exception</ID>
+    <ID>TooGenericExceptionCaught:WindowsLaunchArtifacts.kt:WindowsLaunchArtifacts.Companion$cleanup: Exception</ID>
+    <ID>TooGenericExceptionCaught:WindowsLaunchArtifacts.kt:WindowsLaunchArtifacts.Companion$failure: Exception</ID>
+    <ID>TooGenericExceptionCaught:WindowsLocalLaunchPlan.kt:WindowsLocalLaunchPlan$cleanup: Exception</ID>
+    <ID>TooGenericExceptionCaught:WindowsLocalLaunchPlan.kt:WindowsLocalLaunchPlan$failure: Exception</ID>
+    <ID>TooGenericExceptionCaught:WindowsLocalProcess.kt:WindowsLocalProcess$cleanup: Exception</ID>
+    <ID>TooGenericExceptionCaught:WindowsProcessAttributes.kt:WindowsProcessAttributes.Companion$failure: Exception</ID>
+    <ID>TooGenericExceptionCaught:WindowsProjectSnapshot.kt:WindowsProjectSnapshot.Companion$failure: Exception</ID>
+    <ID>TooGenericExceptionCaught:WindowsStagedArtifacts.kt:WindowsStagedArtifacts.Companion$failure: Exception</ID>
+    <ID>TooGenericExceptionCaught:WindowsStdioPipes.kt:WindowsStdioPipes.Companion$failure: Exception</ID>
+    <ID>TooGenericExceptionCaught:WindowsSuspendedProcess.kt:WindowsSuspendedProcess.Companion$cleanup: Exception</ID>
+    <ID>TooGenericExceptionCaught:WindowsSuspendedProcess.kt:WindowsSuspendedProcess.Companion$failure: Exception</ID>
+  </CurrentIssues>
+</SmellBaseline>

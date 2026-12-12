@@ -1,0 +1,860 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>ComplexCondition:AgentAttachmentMapping.kt:fileName != null &amp;&amp; mime?.startsWith("image/", ignoreCase = true) == true &amp;&amp; fileName.isGeneratedImageStorageName() &amp;&amp; title != null &amp;&amp; !title.isGeneratedImageStorageName()</ID>
+    <ID>ComplexCondition:AgentAttachmentMapping.kt:kind == ToolCallKind.EDIT &amp;&amp; status == ToolCallStatus.COMPLETED &amp;&amp; output.scope == ToolOutput.DiffScope.File &amp;&amp; output.oldText == null</ID>
+    <ID>ComplexCondition:AgentAttachmentMapping.kt:path != null &amp;&amp; kind == ToolCallKind.READ &amp;&amp; artifact.uri == null &amp;&amp; artifact.mimeType?.startsWith("image/", ignoreCase = true) == true</ID>
+    <ID>ComplexCondition:AuroraWorkspace.kt:AuroraChat$text == draft &amp;&amp; files == attachments &amp;&amp; body == messageBody &amp;&amp; selectionStart == draftSelectionStart &amp;&amp; selectionEnd == draftSelectionEnd</ID>
+    <ID>ComplexCondition:BootstrapEnginePicker.kt:BootstrapEnginePicker$bootstrap != null &amp;&amp; settingsEngine != null &amp;&amp; settingsId != null &amp;&amp; preparation != null</ID>
+    <ID>ComplexCondition:ChatCreationDraftImpl.kt:ChatCreationDraftImpl$confirm &amp;&amp; next.canConfirm &amp;&amp; options.model.matches(selection.model?.id) &amp;&amp; options.reasoning.matches(selection.level?.id)</ID>
+    <ID>ComplexCondition:ChatCreationDraftImpl.kt:ChatCreationDraftImpl$confirm &amp;&amp; reasoning != null &amp;&amp; selectedLevel != null &amp;&amp; reasoning.current != selectedLevel.id</ID>
+    <ID>ComplexCondition:ChatSecurityMode.kt:ChatSecurityMode.Companion$pending != null || previous?.requiresUserChoice == true || !selector.currentConfirmed || !available || !known</ID>
+    <ID>ComplexCondition:DefaultAiStudioStore.kt:DefaultAiStudioStore$!action.completion.isActive || state.chat?.id != action.sessionId || source?.openId != action.fileId || !source.isHtml || source.htmlVersionEvicted || !hasAttachmentDraft(action.sessionId) || (source.storedAttachmentId == null &amp;&amp; source.attachmentLocation() == null) || (action.png == null &amp;&amp; action.markers.isEmpty())</ID>
+    <ID>ComplexCondition:DefaultAiStudioStore.kt:DefaultAiStudioStore$current.isChangingAgentSetting(id) || id in current.applyingSecurityModeFor || current.sessionBootstrap?.picker?.let { it.securityModeBusy || it.step != null } == true || current.chatEnginePicker?.loading == true || remoteTurns?.isRunning(id) == true</ID>
+    <ID>ComplexCondition:DefaultAiStudioStore.kt:DefaultAiStudioStore$draft.chatId != chatId || !draft.replacesFailedMessage || remote == null || remote.isRunning(chatId)</ID>
+    <ID>ComplexCondition:DefaultAiStudioStore.kt:DefaultAiStudioStore$edit == null || edit.targetMessageId != draft.editingMessageId || !draft.body().canSend(edit.attachments.isNotEmpty(), hasActiveTurn = false) || hasPendingAttachmentWork(chatId) || screen.value.isPromptBlockedBySecurityMode(chat(chatId).summary) || screen.value.attachments.any { it.hasInvalidImageExtension() }</ID>
+    <ID>ComplexCondition:DefaultAiStudioStore.kt:DefaultAiStudioStore$edit.text != draft.text || edit.body != body || edit.selectionStart != draft.selectionStart || edit.selectionEnd != draft.selectionEnd</ID>
+    <ID>ComplexCondition:DefaultAiStudioStore.kt:DefaultAiStudioStore$file.htmlVersion != null || !oversized &amp;&amp; (file.canPreview || file.isHtml)</ID>
+    <ID>ComplexCondition:DefaultAiStudioStore.kt:DefaultAiStudioStore$label.isEmpty() || label.any(Char::isISOControl) || deferredReading &amp;&amp; !canDeferReading</ID>
+    <ID>ComplexCondition:DefaultAiStudioStore.kt:DefaultAiStudioStore$opened is AttachmentViewerState.Preview &amp;&amp; opened.file.isHtml &amp;&amp; chatId != null &amp;&amp; stagedHtmlMarkup.isNotEmpty() &amp;&amp; hasAttachmentDraft(chatId)</ID>
+    <ID>ComplexCondition:DefaultAiStudioStore.kt:DefaultAiStudioStore$persistence != null &amp;&amp; (source?.revisionId != base || original == null || original.delivery != ChatHistoryEntry.Delivery.Failed)</ID>
+    <ID>ComplexCondition:DefaultAiStudioStore.kt:DefaultAiStudioStore$previous.draft != draft.text || previous.messageBody != body || previous.draftSelectionStart != draft.selectionStart || previous.draftSelectionEnd != draft.selectionEnd</ID>
+    <ID>ComplexCondition:DefaultAiStudioStore.kt:DefaultAiStudioStore$snapshot != null &amp;&amp; snapshot.draftId == draftId &amp;&amp; snapshot.engineId == configuration.engine.id &amp;&amp; sessionBootstrap?.mcpServers?.value?.containsKey(id) != true</ID>
+    <ID>ComplexCondition:MarkdownViewerInteractorImpl.kt:MarkdownViewerInteractorImpl$!isMarkdownAttachment(label) || label.length &gt; 255 || label.substringBeforeLast('.').isBlank() || label.any { it.isISOControl() || it in InvalidNameCharacters } || label.substringBefore('.').trim().uppercase() in ReservedNames</ID>
+    <ID>ComplexCondition:MermaidDiagramEditor.kt:MermaidDiagramEditor.Companion$sequence &amp;&amp; (aliases.size != nodes.size || relations.any { it.from !in aliases || it.to !in aliases } || notes.any { it.anchorId !in aliases })</ID>
+    <ID>ComplexCondition:MessageEditDraftStorage.kt:oldFiles.size == files.size &amp;&amp; oldFiles.zip(files).withIndex().all { (position, pair) -&gt; val (old, file) = pair old.file_id == file.id &amp;&amp; old.snapshot_id == draft.attachments[position].storageId &amp;&amp; old.transfer_mode == (if (file.deferredReading) "resource_link" else "resource") &amp;&amp; old.original_uri == file.originalUri &amp;&amp; old.managed_path == file.managedCopyPath &amp;&amp; old.presentation == file.storedAttachmentHeader() }</ID>
+    <ID>ComplexCondition:ReadLinkedAttachment.kt:file.sizeBytes?.let { it &gt; limit } == true || pdf || mime == "inode/directory" || media &amp;&amp; ChatImage.forMimeType(mime) == null</ID>
+    <ID>ComplexCondition:SendChatMessageUseCaseImpl.kt:SendChatMessageUseCaseImpl$accepted || withdrawsSavedContent || firstContent || firstAnswerText || receivedArtifact || (changed &amp;&amp; remaining &lt;= Duration.ZERO)</ID>
+    <ID>ComplexCondition:SendChatMessageUseCaseImpl.kt:SendChatMessageUseCaseImpl$snapshot is SentMessageAttachment.ResourceLink &amp;&amp; !snapshot.uri.startsWith("edited-image:") &amp;&amp; !snapshot.uri.startsWith("diagram-copy:") &amp;&amp; (!editBinding || attachment.transferMode == AttachmentTransferMode.ResourceLink)</ID>
+    <ID>ComplexCondition:StudioWorkspacePersistence.kt:used != null &amp;&amp; used &gt;= 0 &amp;&amp; size != null &amp;&amp; size &gt; 0</ID>
+    <ID>CyclomaticComplexMethod:AgentAttachmentMapping.kt:@Throwable(CancellationException::class) private suspend fun ChatAttachmentDataSource.receiveArtifact: ChatAttachment?</ID>
+    <ID>CyclomaticComplexMethod:AgentAttachmentMapping.kt:@Throwable(CancellationException::class) private suspend fun ChatAttachmentDataSource.receiveReference: ChatAttachment?</ID>
+    <ID>CyclomaticComplexMethod:AiStudioAttachmentMigration.kt:AiStudioAttachmentMigration$private fun migrateHistory</ID>
+    <ID>CyclomaticComplexMethod:BootstrapEnginePicker.kt:BootstrapEnginePicker$fun handle</ID>
+    <ID>CyclomaticComplexMethod:BootstrapEnginePicker.kt:BootstrapEnginePicker$private fun pickerState: ChatEnginePickerState</ID>
+    <ID>CyclomaticComplexMethod:ChatConversationDaoImpl.kt:ChatConversationDaoImpl$@Throwable(DaoException::class, CancellationException::class) override suspend fun commitEditedRetry: ChatEntryRecord?</ID>
+    <ID>CyclomaticComplexMethod:ChatCreationDraftImpl.kt:ChatCreationDraftImpl$@Throwable(CancellationException::class) override suspend fun chooseSecurityMode: Result&lt;Unit&gt;</ID>
+    <ID>CyclomaticComplexMethod:ChatCreationDraftImpl.kt:ChatCreationDraftImpl$private suspend fun configure</ID>
+    <ID>CyclomaticComplexMethod:ChatEngineConversationDataSourceImpl.kt:ChatEngineConversationDataSourceImpl$@Throwable(Exception::class, CancellationException::class) override suspend fun observeBackground</ID>
+    <ID>CyclomaticComplexMethod:ChatEngineConversationDataSourceImpl.kt:ChatEngineConversationDataSourceImpl$@Throwable(Exception::class, CancellationException::class) override suspend fun send</ID>
+    <ID>CyclomaticComplexMethod:ChatEngineConversationDataSourceImpl.kt:ChatEngineConversationDataSourceImpl.TurnOutput$suspend fun read: ChatEngineTurn</ID>
+    <ID>CyclomaticComplexMethod:ChatEngineConversationDataSourceImpl.kt:internal fun List&lt;SessionTimelineItem&gt;.toChatTurn: ChatEngineTurn</ID>
+    <ID>CyclomaticComplexMethod:ChatEngineConversationDataSourceImpl.kt:private fun SessionTimelineItem.ToolCall.toToolEvent: ChatHistoryEntry.Event</ID>
+    <ID>CyclomaticComplexMethod:ChatEngineDataSourceImpl.kt:ChatEngineDataSourceImpl$@Throwable(Exception::class, CancellationException::class) override suspend fun selectSecurityMode</ID>
+    <ID>CyclomaticComplexMethod:ChatEngineDataSourceImpl.kt:ChatEngineDataSourceImpl$private suspend fun observeUsage: Unit</ID>
+    <ID>CyclomaticComplexMethod:ChatHistoryMapping.kt:internal fun ChatEntryRecord.Attachment.toDomain: ChatAttachment</ID>
+    <ID>CyclomaticComplexMethod:ChatHistoryMapping.kt:internal fun ChatEntryRecord.toDomain: ChatHistoryEntry</ID>
+    <ID>CyclomaticComplexMethod:ChatHistoryMapping.kt:private fun List&lt;ChatHistoryEntry.Step&gt;.groupLegacyWork: List&lt;ChatHistoryEntry.Step&gt;</ID>
+    <ID>CyclomaticComplexMethod:ChatMessageParts.kt:internal fun ChatQueries.writeParts</ID>
+    <ID>CyclomaticComplexMethod:ChatReferenceSnapshots.kt:internal fun ChatHistoryEntry.snapshot: ChatSourceSnapshot?</ID>
+    <ID>CyclomaticComplexMethod:ChatReferenceSnapshots.kt:internal fun List&lt;AuroraReferenceSelection&gt;.mergeReferenceSelections: List&lt;AuroraReferenceSelection&gt;</ID>
+    <ID>CyclomaticComplexMethod:ChatSecurityMode.kt:ChatSecurityMode.Companion$fun reconcile: ChatSecurityMode?</ID>
+    <ID>CyclomaticComplexMethod:ChatToolDiff.kt:internal fun List&lt;ToolOutput&gt;.toChatToolDiff: ChatToolDiff?</ID>
+    <ID>CyclomaticComplexMethod:ChatTurnMessageMapping.kt:private fun ChatAttachment.toPart: Part</ID>
+    <ID>CyclomaticComplexMethod:ChatTurnMessageMapping.kt:private fun ChatHistoryEntry.Message.parts: List&lt;Part&gt;</ID>
+    <ID>CyclomaticComplexMethod:DefaultAiStudioStore.kt:DefaultAiStudioStore$@Throwable(CancellationException::class) private suspend fun saveHtmlMarkup</ID>
+    <ID>CyclomaticComplexMethod:DefaultAiStudioStore.kt:DefaultAiStudioStore$internal fun finish</ID>
+    <ID>CyclomaticComplexMethod:DefaultAiStudioStore.kt:DefaultAiStudioStore$override fun dispatch</ID>
+    <ID>CyclomaticComplexMethod:DefaultAiStudioStore.kt:DefaultAiStudioStore$private fun rememberDraft</ID>
+    <ID>CyclomaticComplexMethod:DefaultAiStudioStore.kt:DefaultAiStudioStore$private fun renderBackgroundTurn</ID>
+    <ID>CyclomaticComplexMethod:DefaultAiStudioStore.kt:DefaultAiStudioStore$private fun retry</ID>
+    <ID>CyclomaticComplexMethod:DefaultAiStudioStore.kt:DefaultAiStudioStore$private fun selectSecurityMode</ID>
+    <ID>CyclomaticComplexMethod:DefaultAiStudioStore.kt:DefaultAiStudioStore$private fun setAgentSetting</ID>
+    <ID>CyclomaticComplexMethod:DefaultAiStudioStore.kt:DefaultAiStudioStore$private fun startEngineTurn</ID>
+    <ID>CyclomaticComplexMethod:DefaultAiStudioStore.kt:DefaultAiStudioStore$private suspend fun editMatchesOriginal: Boolean</ID>
+    <ID>CyclomaticComplexMethod:DefaultAiStudioStore.kt:DefaultAiStudioStore$private suspend fun openBootstrappedSession</ID>
+    <ID>CyclomaticComplexMethod:DefaultAiStudioStore.kt:DefaultAiStudioStore$private suspend fun openChat</ID>
+    <ID>CyclomaticComplexMethod:DefaultAiStudioStore.kt:DefaultAiStudioStore$private suspend fun performMessageEdit</ID>
+    <ID>CyclomaticComplexMethod:DefaultAiStudioStore.kt:DefaultAiStudioStore$private suspend fun sendSubmission</ID>
+    <ID>CyclomaticComplexMethod:DefaultAiStudioStore.kt:DefaultAiStudioStore$private suspend fun showChat</ID>
+    <ID>CyclomaticComplexMethod:DiagramEditorInteractorImpl.kt:DiagramEditorInteractorImpl$override fun apply: Result&lt;DiagramDocument&gt;</ID>
+    <ID>CyclomaticComplexMethod:DiagramEditorInteractorImpl.kt:DiagramEditorInteractorImpl$override fun read: Result&lt;DiagramDocument&gt;</ID>
+    <ID>CyclomaticComplexMethod:DiagramEditorOutline.kt:DiagramEditorOutline$public suspend fun apply: Result&lt;String&gt;</ID>
+    <ID>CyclomaticComplexMethod:ManagedAttachmentFiles.kt:ManagedAttachmentFiles$fun store: AttachmentFile</ID>
+    <ID>CyclomaticComplexMethod:MarkdownViewerDataSourceImpl.kt:MarkdownViewerDataSourceImpl$@Throwable(MarkdownViewerException::class, CancellationException::class) override suspend fun resolveLinkedFile: AttachmentLinkContent?</ID>
+    <ID>CyclomaticComplexMethod:MarkdownViewerStoreImpl.kt:MarkdownViewerStoreImpl$@Throwable(CancellationException::class) override suspend fun dispatch</ID>
+    <ID>CyclomaticComplexMethod:MermaidDiagramEditor.kt:MermaidDiagramEditor$fun changeRelation: String</ID>
+    <ID>CyclomaticComplexMethod:MermaidDiagramEditor.kt:MermaidDiagramEditor.Companion$fun read: MermaidDiagramEditor?</ID>
+    <ID>CyclomaticComplexMethod:MessageEditDraftStorage.kt:internal fun ChatDraftQueries.saveMessageEditDraft</ID>
+    <ID>CyclomaticComplexMethod:PlantUmlNavigation.kt:PlantUmlNavigation.Companion$public fun read: PlantUmlNavigation</ID>
+    <ID>CyclomaticComplexMethod:ProjectsSessionsStoreImpl.kt:ProjectsSessionsStoreImpl$private suspend fun PagesDraft.updateProject: ProjectsSessionsState</ID>
+    <ID>CyclomaticComplexMethod:ProjectsSessionsStoreImpl.kt:ProjectsSessionsStoreImpl$private suspend fun PagesDraft.updateSession: ProjectsSessionsState</ID>
+    <ID>CyclomaticComplexMethod:PromptImageAttachments.kt:@Throwable(CancellationException::class) internal suspend fun FindPromptReferencesUseCase.importPromptImages: List&lt;File&gt;</ID>
+    <ID>CyclomaticComplexMethod:QuoteMarkdown.kt:private fun List&lt;ReplyBlock&gt;.clipMarkdown: String?</ID>
+    <ID>CyclomaticComplexMethod:ReadLinkedAttachment.kt:@Throwable(Exception::class, CancellationException::class) internal suspend fun ChatAttachmentDataSource.readLinkedAttachment: AttachmentLinkContent</ID>
+    <ID>CyclomaticComplexMethod:RemoteChatTurns.kt:RemoteChatTurns$fun start</ID>
+    <ID>CyclomaticComplexMethod:RemoteChatTurns.kt:RemoteChatTurns$suspend fun answerQuestionnaire</ID>
+    <ID>CyclomaticComplexMethod:RemoteQuestionnaire.kt:internal fun Field.readAnswer: Value?</ID>
+    <ID>CyclomaticComplexMethod:SendChatMessageUseCaseImpl.kt:SendChatMessageUseCaseImpl$@Throwable(AttachmentTransferException::class, CancellationException::class) private suspend fun prepareAttachment: SentMessageAttachment</ID>
+    <ID>CyclomaticComplexMethod:SendChatMessageUseCaseImpl.kt:SendChatMessageUseCaseImpl$private suspend fun deliver</ID>
+    <ID>CyclomaticComplexMethod:SendChatMessageUseCaseImpl.kt:private fun ChatTurn.updated: ChatTurn</ID>
+    <ID>CyclomaticComplexMethod:StoredMessageContent.kt:internal suspend fun MutableStateFlow&lt;AiStudioScreenState&gt;.setWorkExpanded</ID>
+    <ID>DestructuringDeclarationWithTooManyEntries:DiagramEditorInteractorImpl.kt:DiagramEditorInteractorImpl$val (from, arrow, to, label) = relation.destructured</ID>
+    <ID>DestructuringDeclarationWithTooManyEntries:DiagramEditorInteractorImpl.kt:DiagramEditorInteractorImpl$val (type, quoted, bare, alias, stereotype, color, opens) = element.destructured</ID>
+    <ID>DestructuringDeclarationWithTooManyEntries:ImageMarkDescription.kt:ImageMarkDescription.Companion$val (name, x, y, description) = match.destructured</ID>
+    <ID>DestructuringDeclarationWithTooManyEntries:PlantUmlNavigation.kt:PlantUmlNavigation.Companion$val (from, arrow, to, label) = match.destructured</ID>
+    <ID>DestructuringDeclarationWithTooManyEntries:PlantUmlNavigation.kt:PlantUmlNavigation.Companion$val (type, quoted, bare, alias) = matched.destructured</ID>
+    <ID>DoNotStaticallyImportObjectFunctions:AiStudioAttachmentMigration.kt:import okio.ByteString.Companion.encodeUtf8</ID>
+    <ID>DoNotStaticallyImportObjectFunctions:StudioWorkspacePersistence.kt:import okio.ByteString.Companion.encodeUtf8</ID>
+    <ID>InjectDispatcher:AttachmentLinkTest.kt:AttachmentLinkTest$IO</ID>
+    <ID>InjectDispatcher:ChatAttachmentThumbnailTest.kt:ChatAttachmentThumbnailTest$IO</ID>
+    <ID>InjectDispatcher:DiagramEditorOutline.kt:DiagramEditorOutline$Default</ID>
+    <ID>InjectDispatcher:DiagramEditorOutline.kt:DiagramEditorOutline.Companion$Default</ID>
+    <ID>InjectDispatcher:DraftAttachmentImageLoaderTest.kt:DraftAttachmentImageLoaderTest$IO</ID>
+    <ID>InjectDispatcher:MarkdownViewerFilesTest.kt:MarkdownViewerFilesTest$IO</ID>
+    <ID>InjectDispatcher:StudioInteractorTestGraph.kt:StudioInteractorTestGraph$Unconfined</ID>
+    <ID>InstanceOfCheckForException:SendChatMessageUseCaseImpl.kt:SendChatMessageUseCaseImpl$failure is AttachmentTransferException</ID>
+    <ID>InstanceOfCheckForException:SendChatMessageUseCaseImpl.kt:SendChatMessageUseCaseImpl$failure is McpExecutableUnavailableException</ID>
+    <ID>InstanceOfCheckForException:SendChatMessageUseCaseImpl.kt:SendChatMessageUseCaseImpl$failure is StudioRepositoryException</ID>
+    <ID>InvalidPackageDeclaration:DefaultAiStudioStoreTest.kt:package io.github.aequicor.heartbeat.features.aistudio.presentation.chat</ID>
+    <ID>InvalidPackageDeclaration:MarkdownDemoTest.kt:package io.github.aequicor.heartbeat.features.aistudio.presentation.chat</ID>
+    <ID>InvalidPackageDeclaration:MockTokenStreamTest.kt:package io.github.aequicor.heartbeat.features.aistudio.presentation.chat</ID>
+    <ID>InvalidPackageDeclaration:ReplyMarkdownParserTest.kt:package io.github.aequicor.heartbeat.features.aistudio.presentation.chat</ID>
+    <ID>InvalidPackageDeclaration:ReplyRenderStreamTest.kt:package io.github.aequicor.heartbeat.features.aistudio.presentation.chat</ID>
+    <ID>LargeClass:DefaultAiStudioStore.kt:DefaultAiStudioStore : AiStudioStore</ID>
+    <ID>LargeClass:DefaultAiStudioStoreTest.kt:DefaultAiStudioStoreTest</ID>
+    <ID>LargeClass:StudioWorkspaceIntegrationTest.kt:StudioWorkspaceIntegrationTest</ID>
+    <ID>LongMethod:AgentAttachmentMapping.kt:@Throwable(CancellationException::class) private suspend fun ChatAttachmentDataSource.receiveArtifact: ChatAttachment?</ID>
+    <ID>LongMethod:BootstrapEnginePicker.kt:BootstrapEnginePicker$fun handle</ID>
+    <ID>LongMethod:ChatEngineConversationDataSourceImpl.kt:ChatEngineConversationDataSourceImpl$@Throwable(Exception::class, CancellationException::class) override suspend fun send</ID>
+    <ID>LongMethod:ChatReferenceSnapshots.kt:internal fun ChatHistoryEntry.snapshot: ChatSourceSnapshot?</ID>
+    <ID>LongMethod:ChatToolDiff.kt:internal fun List&lt;ToolOutput&gt;.toChatToolDiff: ChatToolDiff?</ID>
+    <ID>LongMethod:DefaultAiStudioStore.kt:DefaultAiStudioStore$@Suppress("CyclomaticComplexMethod") private suspend fun handle</ID>
+    <ID>LongMethod:DefaultAiStudioStore.kt:DefaultAiStudioStore$override fun dispatch</ID>
+    <ID>LongMethod:DefaultAiStudioStore.kt:DefaultAiStudioStore$private suspend fun openBootstrappedSession</ID>
+    <ID>LongMethod:DefaultAiStudioStore.kt:DefaultAiStudioStore$private suspend fun performMessageEdit</ID>
+    <ID>LongMethod:DefaultAiStudioStore.kt:DefaultAiStudioStore$private suspend fun showChat</ID>
+    <ID>LongMethod:DiagramEditorInteractorImpl.kt:DiagramEditorInteractorImpl$override fun apply: Result&lt;DiagramDocument&gt;</ID>
+    <ID>LongMethod:EditedRetryTransactionTest.kt:EditedRetryTransactionTest$@Test fun editedAttachmentIsPreparedCommittedAndSentToEngine</ID>
+    <ID>LongMethod:MermaidDiagramEditor.kt:MermaidDiagramEditor.Companion$fun read: MermaidDiagramEditor?</ID>
+    <ID>LongMethod:MessageEditDraftStorage.kt:internal fun ChatDraftQueries.saveMessageEditDraft</ID>
+    <ID>LongMethod:PlantUmlNavigation.kt:PlantUmlNavigation.Companion$public fun read: PlantUmlNavigation</ID>
+    <ID>LongMethod:RemoteChatTurns.kt:RemoteChatTurns$fun start</ID>
+    <ID>LongMethod:SendChatMessageUseCaseImpl.kt:SendChatMessageUseCaseImpl$@Throwable(AttachmentTransferException::class, CancellationException::class) private suspend fun prepareAttachment: SentMessageAttachment</ID>
+    <ID>LongMethod:SendChatMessageUseCaseImpl.kt:SendChatMessageUseCaseImpl$private suspend fun deliver</ID>
+    <ID>LongParameterList:BootstrapEnginePicker.kt:BootstrapEnginePicker</ID>
+    <ID>LongParameterList:ChatEngineDataSourceImpl.kt:ChatEngineDataSourceImpl</ID>
+    <ID>LongParameterList:DefaultAiStudioStoreFactory.kt:DefaultAiStudioStoreFactory</ID>
+    <ID>LongParameterList:MarkdownViewerDataSourceImpl.kt:MarkdownViewerDataSourceImpl</ID>
+    <ID>LoopWithTooManyJumpStatements:AiStudioAttachmentMigration.kt:AiStudioAttachmentMigration$while</ID>
+    <ID>LoopWithTooManyJumpStatements:AttachmentReferenceResolver.kt:for</ID>
+    <ID>LoopWithTooManyJumpStatements:ChatEngineConversationDataSourceImpl.kt:ChatEngineConversationDataSourceImpl.TurnOutput$for</ID>
+    <ID>LoopWithTooManyJumpStatements:ChatReferenceSnapshots.kt:for</ID>
+    <ID>LoopWithTooManyJumpStatements:DefaultAiStudioStore.kt:DefaultAiStudioStore$for</ID>
+    <ID>LoopWithTooManyJumpStatements:FindPromptReferencesUseCaseImpl.kt:FindPromptReferencesUseCaseImpl$for</ID>
+    <ID>LoopWithTooManyJumpStatements:ManagedAttachmentFiles.kt:ManagedAttachmentFiles$for</ID>
+    <ID>LoopWithTooManyJumpStatements:PromptImageAttachments.kt:for</ID>
+    <ID>LoopWithTooManyJumpStatements:PromptReferenceDataSourceImpl.kt:PromptReferenceDataSourceImpl$while</ID>
+    <ID>LoopWithTooManyJumpStatements:PromptReferenceScanner.kt:PromptReferenceScanner$for</ID>
+    <ID>LoopWithTooManyJumpStatements:QuoteMarkdown.kt:for</ID>
+    <ID>MagicNumber:AgentAttachmentMapping.kt:180</ID>
+    <ID>MagicNumber:AgentAttachmentMapping.kt:3</ID>
+    <ID>MagicNumber:AgentAttachmentMapping.kt:4</ID>
+    <ID>MagicNumber:AiStudioAttachmentMigration.kt:AiStudioAttachmentMigration$14</ID>
+    <ID>MagicNumber:AiStudioAttachmentMigration.kt:AiStudioAttachmentMigration$15</ID>
+    <ID>MagicNumber:AiStudioScreenState.kt:AiStudioScreenState.File$3</ID>
+    <ID>MagicNumber:AiStudioScreenState.kt:AiStudioScreenState.File$4</ID>
+    <ID>MagicNumber:AttachmentCutoverQueries.kt:AttachmentCutoverQueries$3</ID>
+    <ID>MagicNumber:AttachmentCutoverQueries.kt:AttachmentCutoverQueries$4</ID>
+    <ID>MagicNumber:AttachmentCutoverQueries.kt:AttachmentCutoverQueries$5</ID>
+    <ID>MagicNumber:AttachmentCutoverQueries.kt:AttachmentCutoverQueries$6</ID>
+    <ID>MagicNumber:AttachmentCutoverQueries.kt:AttachmentCutoverQueries$7</ID>
+    <ID>MagicNumber:AttachmentCutoverQueries.kt:AttachmentCutoverQueries$8</ID>
+    <ID>MagicNumber:AttachmentPreviewLimits.kt:0xff</ID>
+    <ID>MagicNumber:AttachmentPreviewLimits.kt:16</ID>
+    <ID>MagicNumber:AttachmentPreviewLimits.kt:20</ID>
+    <ID>MagicNumber:AttachmentPreviewLimits.kt:24</ID>
+    <ID>MagicNumber:AttachmentPreviewLimits.kt:4</ID>
+    <ID>MagicNumber:AttachmentPreviewLimits.kt:8</ID>
+    <ID>MagicNumber:ChatAttachmentDataSourceImpl.kt:ChatAttachmentDataSourceImpl$100</ID>
+    <ID>MagicNumber:ChatHistoryMapping.kt:10</ID>
+    <ID>MagicNumber:ChatHistoryMapping.kt:11</ID>
+    <ID>MagicNumber:ChatHistoryMapping.kt:16</ID>
+    <ID>MagicNumber:ChatHistoryMapping.kt:4</ID>
+    <ID>MagicNumber:ChatHistoryMapping.kt:5</ID>
+    <ID>MagicNumber:ChatHistoryMapping.kt:7</ID>
+    <ID>MagicNumber:ChatHistoryMapping.kt:8</ID>
+    <ID>MagicNumber:ChatImage.kt:ChatImage$3</ID>
+    <ID>MagicNumber:ChatImage.kt:ChatImage$4</ID>
+    <ID>MagicNumber:ChatPng.kt:ChatPng$0x49484452</ID>
+    <ID>MagicNumber:ChatPng.kt:ChatPng$0xff</ID>
+    <ID>MagicNumber:ChatPng.kt:ChatPng$12</ID>
+    <ID>MagicNumber:ChatPng.kt:ChatPng$13</ID>
+    <ID>MagicNumber:ChatPng.kt:ChatPng$3</ID>
+    <ID>MagicNumber:ChatPng.kt:ChatPng$4</ID>
+    <ID>MagicNumber:ChatPng.kt:ChatPng$8</ID>
+    <ID>MagicNumber:DefaultAiStudioStore.kt:DefaultAiStudioStore$1_000</ID>
+    <ID>MagicNumber:DefaultAiStudioStore.kt:DefaultAiStudioStore$4</ID>
+    <ID>MagicNumber:DefaultAiStudioStore.kt:DefaultAiStudioStore$5</ID>
+    <ID>MagicNumber:FileLinkPath.kt:FileLinkPath$16</ID>
+    <ID>MagicNumber:FileLinkPath.kt:FileLinkPath$3</ID>
+    <ID>MagicNumber:ManagedAttachmentFiles.kt:ManagedAttachmentFiles$4</ID>
+    <ID>MagicNumber:ManagedAttachmentFiles.kt:ManagedAttachmentFiles$5</ID>
+    <ID>MagicNumber:MarkdownViewerInteractorImpl.kt:MarkdownViewerInteractorImpl$255</ID>
+    <ID>MagicNumber:MermaidDiagramEditor.kt:MermaidDiagramEditor.Companion$3</ID>
+    <ID>MagicNumber:MermaidDiagramEditor.kt:MermaidDiagramEditor.Companion$32_768</ID>
+    <ID>MagicNumber:MermaidDiagramEditor.kt:MermaidDiagramEditor.Companion$4</ID>
+    <ID>MagicNumber:MermaidDiagramEditor.kt:MermaidDiagramEditor.Companion$5</ID>
+    <ID>MagicNumber:PromptReferenceDataSourceImpl.kt:PromptReferenceDataSourceImpl$3</ID>
+    <ID>MagicNumber:PromptReferenceSearch.kt:PromptReferenceSearch$16</ID>
+    <ID>MagicNumber:PromptSnippet.kt:PromptSnippet.AcceptanceChecklist$9</ID>
+    <ID>MagicNumber:PromptSnippet.kt:PromptSnippet.Comparison$5</ID>
+    <ID>MagicNumber:PromptSnippet.kt:PromptSnippet.Editing$7</ID>
+    <ID>MagicNumber:PromptSnippet.kt:PromptSnippet.Examples$6</ID>
+    <ID>MagicNumber:PromptSnippet.kt:PromptSnippet.Review$3</ID>
+    <ID>MagicNumber:PromptSnippet.kt:PromptSnippet.Summary$4</ID>
+    <ID>MagicNumber:PromptSnippet.kt:PromptSnippet.TestScenarios$8</ID>
+    <ID>MagicNumber:ReferencedPrompt.kt:16</ID>
+    <ID>MagicNumber:ReferencedPrompt.kt:4</ID>
+    <ID>MagicNumber:SendChatMessageUseCaseImpl.kt:SendChatMessageUseCaseImpl$5</ID>
+    <ID>MagicNumber:StagedHtmlMarkup.kt:100</ID>
+    <ID>MagicNumber:StudioWorkspacePersistence.kt:0x3F</ID>
+    <ID>MagicNumber:StudioWorkspacePersistence.kt:0x80</ID>
+    <ID>MagicNumber:StudioWorkspacePersistence.kt:6</ID>
+    <ID>MagicNumber:StudioWorkspacePersistence.kt:8</ID>
+    <ID>MaxLineLength:AcpSubagentHistoryMapping.kt:SessionSubagents.Activity.Running, SessionSubagents.Activity.RequiresAction -&gt; ChatHistoryEntry.StepStatus.Current</ID>
+    <ID>MaxLineLength:AcpSubagentHistoryMapping.kt:scenario = ChatHistoryEntry.Scenario.Standard</ID>
+    <ID>MaxLineLength:AcpSubagentHistoryMapping.kt:status = if (isRunning) ChatHistoryEntry.ReplyStatus.Working else ChatHistoryEntry.ReplyStatus.Completed</ID>
+    <ID>MaxLineLength:AgentAttachmentMapping.kt:internal</ID>
+    <ID>MaxLineLength:AgentAttachmentMapping.kt:println("heartbeat.aistudio: не удалось создать миниатюру вложения агента «$uri»: ${failure.message ?: failure}")</ID>
+    <ID>MaxLineLength:AgentAttachmentMapping.kt:println("heartbeat.aistudio: некорректный каталог агента «$baseValue»: ${failure.message ?: failure}")</ID>
+    <ID>MaxLineLength:AgentAttachmentMapping.kt:val target = if (content.uri.startsWith("file:", ignoreCase = true)) content.uri.replace(" ", "%20") else content.uri</ID>
+    <ID>MaxLineLength:AiStudioAction.kt:AiStudioAction$AnswerPermission : AiStudioAction</ID>
+    <ID>MaxLineLength:AiStudioAttachmentMigration.kt:AiStudioAttachmentMigration$owner?.projectId ?: ProjectId.Ungrouped.value.toString()</ID>
+    <ID>MaxLineLength:AiStudioAttachmentMigration.kt:AiStudioAttachmentMigration$val bytes = if (file.base64Encoded || file.image != null) Base64.decode(file.content) else file.content.encodeToByteArray()</ID>
+    <ID>MaxLineLength:AiStudioScreenState.kt:AiStudioScreenState$(sessionBootstrap?.id == chatId &amp;&amp; (sessionBootstrap.picker.securityModeBusy || sessionBootstrap.picker.step != null))</ID>
+    <ID>MaxLineLength:AiStudioScreenState.kt:AiStudioScreenState$else -&gt; navigation.firstOrNull { it.kind == NavigationKind.Project &amp;&amp; it.title == chat.project }?.project</ID>
+    <ID>MaxLineLength:AiStudioScreenState.kt:private fun ImageMark.display: AiStudioScreenState.ImageEditor.Mark</ID>
+    <ID>MaxLineLength:ApplyChatConfigurationUseCaseImpl.kt:ApplyChatConfigurationUseCaseImpl$val previousEngineSettings = ChatConfiguration(previous.engineId, settings.model?.current, settings.reasoning?.current)</ID>
+    <ID>MaxLineLength:AttachmentLinkTest.kt:AttachmentLinkTest$assertEquals("# Project", useCase.readAttachmentLink("${note.toUri()}#title", null).getOrThrow().file.content)</ID>
+    <ID>MaxLineLength:AttachmentLinkTest.kt:AttachmentLinkTest$assertEquals("read once", useCase.readAttachmentLink("literal%2520.txt", ProjectId).getOrThrow().file.content)</ID>
+    <ID>MaxLineLength:AttachmentLinkTest.kt:AttachmentLinkTest.&lt;no name provided&gt;$override suspend fun list: Result&lt;List&lt;StudioLocalProjectCatalog.LocalProject&gt;&gt;</ID>
+    <ID>MaxLineLength:AttachmentLinkTest.kt:AttachmentLinkTest.Companion$const val Png = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEklEQVR4nGP4z8DAAMIM/4EAAB/uBfsL2WiLAAAAAElFTkSuQmCC"</ID>
+    <ID>MaxLineLength:AuroraDraftReferences.kt:copy(content = content.mapIndexed { part, node -&gt; if (part == index &amp;&amp; node is Node.Text) Node.Text(value) else node })</ID>
+    <ID>MaxLineLength:AuroraDraftReferences.kt:return copy(content = content.take((index - 1).coerceAtLeast(0)) + Node.Text(before + after) + content.drop(index + 2))</ID>
+    <ID>MaxLineLength:AuroraFileGroups.kt:private val MediaExtensions = setOf("png", "jpg", "jpeg", "webp", "gif", "mp3", "m4a", "wav", "ogg", "flac", "mp4", "mov", "webm", "mkv")</ID>
+    <ID>MaxLineLength:AuroraMessageReference.kt:AuroraMessageReference.Fragment$public val markdown: ReplyHistoryContent? = text.takeIf { format == Format.Markdown }?.let { ReplyHistoryContent(it, markdown = true) }</ID>
+    <ID>MaxLineLength:BackgroundChatHistoryTest.kt:BackgroundChatHistoryTest$val history = ChatConversationDaoImpl(connection, StandardTestDispatcher(testScheduler), Mutex(), UntrackedChatDraftOwnership)</ID>
+    <ID>MaxLineLength:BootstrapEnginePicker.kt:BootstrapEnginePicker$confirmed = existingConfiguration ?: state.confirmed?.display()?.let(configurationLabels)</ID>
+    <ID>MaxLineLength:BootstrapEnginePicker.kt:BootstrapEnginePicker$if</ID>
+    <ID>MaxLineLength:BootstrapEnginePicker.kt:BootstrapEnginePicker$if (onReady == null) publish(ChatEnginePickerState(confirmed = configuration, step = openAt, loading = openAt != null))</ID>
+    <ID>MaxLineLength:BootstrapEnginePicker.kt:BootstrapEnginePicker$securityMode = state.securityMode?.display()</ID>
+    <ID>MaxLineLength:BootstrapEnginePicker.kt:BootstrapEnginePicker$val</ID>
+    <ID>MaxLineLength:BootstrapEnginePicker.kt:BootstrapEnginePicker$val failed = ChatEnginePickerState(confirmed = existingConfiguration, step = step, failure = Failure.LoadOptions)</ID>
+    <ID>MaxLineLength:BootstrapSessionActions.kt:AiStudioAction.SubmitSessionBootstrap</ID>
+    <ID>MaxLineLength:ChatAttachmentDataSource.kt:ChatAttachmentDataSource$suspend</ID>
+    <ID>MaxLineLength:ChatAttachmentDataSourceImpl.kt:ChatAttachmentDataSourceImpl$System.err.println("heartbeat.aistudio: некорректный путь вложения «${location.reference}»: ${failure.message}")</ID>
+    <ID>MaxLineLength:ChatAttachmentDataSourceImpl.kt:ChatAttachmentDataSourceImpl$eligible &amp;&amp; it.segments.size &gt;= root.segments.size &amp;&amp; it.segments.take(root.segments.size) == root.segments</ID>
+    <ID>MaxLineLength:ChatAttachmentDataSourceImpl.kt:ChatAttachmentDataSourceImpl$managed</ID>
+    <ID>MaxLineLength:ChatAttachmentDataSourceImpl.kt:ChatAttachmentDataSourceImpl$mimeType = MimeTypeMap.getSingleton().getMimeTypeFromExtension(path.name.substringAfterLast('.', "").lowercase())</ID>
+    <ID>MaxLineLength:ChatAttachmentDataSourceImpl.kt:ChatAttachmentDataSourceImpl$override</ID>
+    <ID>MaxLineLength:ChatAttachmentDataSourceImpl.kt:ChatAttachmentDataSourceImpl$path.fileName.toString() to Files.newInputStream(path).source().buffer().use { it.readAttachmentBytes(maxBytes) }</ID>
+    <ID>MaxLineLength:ChatAttachmentDataSourceImpl.kt:ChatAttachmentDataSourceImpl$require(options.outMimeType == format.mimeType &amp;&amp; ChatImage.acceptsDimensions(options.outWidth, options.outHeight))</ID>
+    <ID>MaxLineLength:ChatAttachmentDataSourceImpl.kt:ChatAttachmentDataSourceImpl$return@withContext path.name to FileSystem.SYSTEM.source(path).buffer().use { it.readAttachmentBytes(maxBytes) }</ID>
+    <ID>MaxLineLength:ChatAttachmentRows.kt:ChatEntryRecord.Attachment(id, size, header, null, mime, mode, uri, originalUri = original, managedPath = managed)</ID>
+    <ID>MaxLineLength:ChatAttachmentRows.kt:val</ID>
+    <ID>MaxLineLength:ChatConversationDao.kt:ChatConversationDao$suspend</ID>
+    <ID>MaxLineLength:ChatConversationDaoImpl.kt:ChatConversationDaoImpl$check(edit.body.isNotBlank() || decodeChatMessageBody(edit.message_body)?.hasQuotes == true || files.isNotEmpty())</ID>
+    <ID>MaxLineLength:ChatConversationDaoImpl.kt:ChatConversationDaoImpl$check(edit.body.trim() == message.parts.firstOrNull { it.kind == "text" &amp;&amp; it.title == null }?.body.orEmpty())</ID>
+    <ID>MaxLineLength:ChatConversationDaoImpl.kt:ChatConversationDaoImpl$check(files.map { it.file_id } == fileIds &amp;&amp; files.map { it.snapshot_id } == submittedFiles.map { it.existingId })</ID>
+    <ID>MaxLineLength:ChatConversationDaoImpl.kt:ChatConversationDaoImpl$check(queries.setChatSecurityMode(snapshot, chatId, engineId, engineSessionId, chat.securityModeJson).value == 1L)</ID>
+    <ID>MaxLineLength:ChatConversationDaoImpl.kt:ChatConversationDaoImpl$override</ID>
+    <ID>MaxLineLength:ChatConversationDaoImpl.kt:ChatConversationDaoImpl$val edit = drafts.selectEditDraft(sessionId).executeAsOneOrNull() ?: return@transactionWithResult null</ID>
+    <ID>MaxLineLength:ChatConversationDaoImpl.kt:ChatConversationDaoImpl$val fileIds = submittedFiles.map { Json.parseToJsonElement(it.header).jsonObject.getValue("id").jsonPrimitive.content }</ID>
+    <ID>MaxLineLength:ChatConversationDaoImpl.kt:insertFirstRevision(message.role, message.status, Clock.System.now().toEpochMilliseconds(), message.id, header, chatId)</ID>
+    <ID>MaxLineLength:ChatConversationDaoImpl.kt:val header = if (message.status == "draft" &amp;&amp; owner != null) message.header.withDraftOwner(owner) else message.header</ID>
+    <ID>MaxLineLength:ChatConversationDaoImpl.kt:val submittedFileIds = submittedFiles.map { Json.parseToJsonElement(it.header).jsonObject.getValue("id").jsonPrimitive.content }</ID>
+    <ID>MaxLineLength:ChatConversationDataSource.kt:ChatConversationDataSource$suspend</ID>
+    <ID>MaxLineLength:ChatConversationDataSourceImpl.kt:ChatConversationDataSourceImpl$ChatConversationRecord(old?.engineId, old?.model, old?.reasoning, expected.engineSessionId, if (expected.contextStale) 1 else 0)</ID>
+    <ID>MaxLineLength:ChatConversationDataSourceImpl.kt:ChatConversationDataSourceImpl$val usage = if (record.used != null &amp;&amp; record.size != null) ContextWindowUsage(record.used, record.size) else null</ID>
+    <ID>MaxLineLength:ChatCreationDraftImpl.kt:ChatCreationDraftImpl$check</ID>
+    <ID>MaxLineLength:ChatCreationDraftImpl.kt:ChatCreationDraftImpl$check(securityMode?.requiresUserChoice != true &amp;&amp; current.value.securityModeError == null) { "Выберите режим агента" }</ID>
+    <ID>MaxLineLength:ChatCreationDraftImpl.kt:ChatCreationDraftImpl$current.value = current.value.copy(engines = choices, confirmed = selection, securityMode = saved.securityMode)</ID>
+    <ID>MaxLineLength:ChatCreationDraftImpl.kt:ChatCreationDraftImpl$override suspend</ID>
+    <ID>MaxLineLength:ChatCreationDraftImpl.kt:ChatCreationDraftImpl$println("heartbeat.aistudio: не удалось прочитать сохранённую конфигурацию: ${failure.message ?: failure}")</ID>
+    <ID>MaxLineLength:ChatCreationDraftImpl.kt:ChatCreationDraftImpl$securityMode = if (session === accepted) reconcileSecurityMode(session, draft.securityMode) else draft.securityMode</ID>
+    <ID>MaxLineLength:ChatCreationDraftImpl.kt:ChatCreationDraftImpl$val</ID>
+    <ID>MaxLineLength:ChatDraftRecovery.kt:"error" to JsonPrimitive(if (beforeDispatch) "Отправка прервана до передачи агенту" else labels.sendError)</ID>
+    <ID>MaxLineLength:ChatDraftRecovery.kt:internal</ID>
+    <ID>MaxLineLength:ChatEngineConversationDataSourceImpl.kt:ChatEngineConversationDataSourceImpl$BackgroundChatTurn(background.id, permission = permission?.toChatPermission(), questionnaire = questionnaire)</ID>
+    <ID>MaxLineLength:ChatEngineConversationDataSourceImpl.kt:ChatEngineConversationDataSourceImpl$SessionTurn.Failure.ImageUnsupported -&gt; progress.copy(rejection = ChatEngineTurn.Rejection.ImageUnsupported)</ID>
+    <ID>MaxLineLength:ChatEngineConversationDataSourceImpl.kt:ChatEngineConversationDataSourceImpl$SessionTurn.Failure.RateLimited -&gt; progress.copy(failure = ChatHistoryEntry.ReplyFailure.RateLimited)</ID>
+    <ID>MaxLineLength:ChatEngineConversationDataSourceImpl.kt:ChatEngineConversationDataSourceImpl$if</ID>
+    <ID>MaxLineLength:ChatEngineConversationDataSourceImpl.kt:ChatEngineConversationDataSourceImpl$val progress = outputs.getOrPut(turn.id) { TurnOutput() }.read(turn.items, ChatEngineTurn.Status.Completed)</ID>
+    <ID>MaxLineLength:ChatEngineConversationDataSourceImpl.kt:ChatEngineConversationDataSourceImpl.TurnOutput$htmlEdits[key]</ID>
+    <ID>MaxLineLength:ChatEngineConversationDataSourceImpl.kt:ChatEngineTurn.Status.Rejected, ChatEngineTurn.Status.SendFailed, ChatEngineTurn.Status.Failed -&gt; ChatHistoryEntry.StepStatus.Failed</ID>
+    <ID>MaxLineLength:ChatEngineConversationDataSourceImpl.kt:is SentMessageAttachment.Resource.Content.Text -&gt; SessionEvent.PromptFile.Resource.Content.Text(content.value)</ID>
+    <ID>MaxLineLength:ChatEngineConversationDataSourceImpl.kt:val details = diff?.body ?: read?.groupValues?.get(3) ?: textOutput.joinToString("\n", transform = ToolOutput::display)</ID>
+    <ID>MaxLineLength:ChatEngineConversationDataSourceImpl.kt:val lastWork = indexOfLast { it is SessionTimelineItem.ToolCall || it is SessionTimelineItem.AgentMessage &amp;&amp; it.reasoning }</ID>
+    <ID>MaxLineLength:ChatEngineConversationDataSourceTest.kt:ChatEngineConversationDataSourceTest$backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) { conversation.observeBackground { updates.add(it) } }</ID>
+    <ID>MaxLineLength:ChatEngineConversationDataSourceTest.kt:ChatEngineConversationDataSourceTest.ImmediateSession$messages = current.messages.copy(items = current.messages.items + user + answer + unsolicited.flatMap { it.items })</ID>
+    <ID>MaxLineLength:ChatEngineDataSource.kt:ChatEngineDataSource$suspend</ID>
+    <ID>MaxLineLength:ChatEngineDataSourceImpl.kt:ChatEngineDataSourceImpl$binding?.takeIf { (engineId, _) -&gt; engines.any { it.id == engineId &amp;&amp; it.connection == AiEngineConnection.ACP } }</ID>
+    <ID>MaxLineLength:ChatEngineDataSourceImpl.kt:ChatEngineDataSourceImpl$chatId</ID>
+    <ID>MaxLineLength:ChatEngineDataSourceImpl.kt:ChatEngineDataSourceImpl$if</ID>
+    <ID>MaxLineLength:ChatEngineDataSourceImpl.kt:ChatEngineDataSourceImpl$if (!observer.preferencesUnreadable) return@withLock applyPendingSecurityMode(chatId, session, observer.preferences)</ID>
+    <ID>MaxLineLength:ChatEngineDataSourceImpl.kt:ChatEngineDataSourceImpl$if (expectedSessionId != null &amp;&amp; expectedSessionId != sessionId) throw ChatTurnException("Сессия движка изменилась")</ID>
+    <ID>MaxLineLength:ChatEngineDataSourceImpl.kt:ChatEngineDataSourceImpl$if (observers[chatId]?.session === session) mutableMcpServers.update { it + (chatId to state.mcpServers) }</ID>
+    <ID>MaxLineLength:ChatEngineDataSourceImpl.kt:ChatEngineDataSourceImpl$if (securityMode?.requiresUserChoice == true) throw ChatTurnException("Выберите доступный режим агента", notDispatched = true)</ID>
+    <ID>MaxLineLength:ChatEngineDataSourceImpl.kt:ChatEngineDataSourceImpl$prepared = prepared ?: previous.prepared</ID>
+    <ID>MaxLineLength:ChatEngineDataSourceImpl.kt:ChatEngineDataSourceImpl$private</ID>
+    <ID>MaxLineLength:ChatEngineDataSourceImpl.kt:ChatEngineDataSourceImpl$private suspend</ID>
+    <ID>MaxLineLength:ChatEngineDataSourceImpl.kt:ChatEngineDataSourceImpl$val session = engine.getOrCreateSession(SessionConfig(directory, projectId.takeUnless { it == ProjectId.Ungrouped }?.value?.toString()))</ID>
+    <ID>MaxLineLength:ChatEngineDataSourceImpl.kt:ChatEngineDataSourceImpl.&lt;no name provided&gt;$override val settingsPreparation get() = preparation.inspectPrepared(session.state.value.settings, report.value)</ID>
+    <ID>MaxLineLength:ChatEngineDataSourceImpl.kt:ChatEngineDataSourceImpl.&lt;no name provided&gt;$override val settingsUpdates = session.state.map { it.settings }.distinctUntilChanged().map { it.toDomain() }</ID>
+    <ID>MaxLineLength:ChatEngineDataSourceImpl.kt:id</ID>
+    <ID>MaxLineLength:ChatHistoryDao.kt:ChatHistoryDao$suspend</ID>
+    <ID>MaxLineLength:ChatHistoryDaoImpl.kt:ChatHistoryDaoImpl$id</ID>
+    <ID>MaxLineLength:ChatHistoryDaoImpl.kt:ChatHistoryDaoImpl$override</ID>
+    <ID>MaxLineLength:ChatHistoryDaoImpl.kt:if (length &lt;= ReasoningPreviewLength) this else take(ReasoningPreviewLength - 1).trimEnd { it.isHighSurrogate() } + "…"</ID>
+    <ID>MaxLineLength:ChatHistoryDataSourceImpl.kt:ChatHistoryDataSourceImpl$override</ID>
+    <ID>MaxLineLength:ChatHistoryDataSourceImpl.kt:ChatHistoryDataSourceImpl$return@accessStudioRepository readLinkedAttachment(file, files.reference(checkNotNull(file.source).location))</ID>
+    <ID>MaxLineLength:ChatHistoryDataSourceImpl.kt:ChatHistoryDataSourceImpl$val</ID>
+    <ID>MaxLineLength:ChatHistoryDataSourceImpl.kt:private val interruptionLabels = ChatInterruptionLabels(InterruptedSendError, InterruptedReasoningTitle, InterruptedToolSummary)</ID>
+    <ID>MaxLineLength:ChatHistoryInteractorImpl.kt:ChatHistoryInteractorImpl$override</ID>
+    <ID>MaxLineLength:ChatHistoryMapping.kt:if (events.all { it.kind == ChatHistoryEntry.EventKind.Thinking }) "Размышления" else "Работа по запросу"</ID>
+    <ID>MaxLineLength:ChatHistoryMapping.kt:meta.string("detailLabel")</ID>
+    <ID>MaxLineLength:ChatHistoryMapping.kt:private inline fun &lt;reified T : Enum&lt;T&gt;&gt; JsonObject.enumOrNull: T?</ID>
+    <ID>MaxLineLength:ChatHistoryMapping.kt:}</ID>
+    <ID>MaxLineLength:ChatMessageBodyDto.kt:ChatSourceSnapshot.Fragment(it.text, ChatSourceSnapshot.Fragment.Format.valueOf(it.format), it.formattedMarkdown)</ID>
+    <ID>MaxLineLength:ChatMessageBodyDto.kt:body?.takeIf { it.reply != null || it.hasQuotes || it.htmlMarkup.isNotEmpty() }?.let { Json.encodeToString(it.toDto()) }</ID>
+    <ID>MaxLineLength:ChatMessageBodyDto.kt:source.messageId</ID>
+    <ID>MaxLineLength:ChatMessageBodyDto.kt:versionId</ID>
+    <ID>MaxLineLength:ChatMessageReader.kt:private</ID>
+    <ID>MaxLineLength:ChatPng.kt:ChatPng$(offset until offset + Int.SIZE_BYTES).fold(0) { value, index -&gt; (value shl 8) or (this[index].toInt() and 0xff) }</ID>
+    <ID>MaxLineLength:ChatReferenceSnapshots.kt:ChatHistoryEntry.EventKind.valueOf(event.kind.name)</ID>
+    <ID>MaxLineLength:ChatReferenceSnapshots.kt:block(event.details.ifBlank { event.summary }, event.detailsFormat?.let { Format.valueOf(it.name) } ?: Format.Plain)</ID>
+    <ID>MaxLineLength:ChatReferenceSnapshots.kt:content.isEmpty() &amp;&amp; (storageId == null || transferMode == AttachmentTransferMode.ResourceLink &amp;&amp; size != 0L) -&gt; null</ID>
+    <ID>MaxLineLength:ChatReferenceSnapshots.kt:error</ID>
+    <ID>MaxLineLength:ChatReferenceSnapshots.kt:event?.let { listOfNotNull(it.title, it.summary, it.command, it.details).filter(String::isNotBlank).distinct().joinToString("\n") }</ID>
+    <ID>MaxLineLength:ChatSecurityMode.kt:ChatSecurityMode.Companion$return</ID>
+    <ID>MaxLineLength:ChatSecurityMode.kt:ChatSecurityMode.Preference$data</ID>
+    <ID>MaxLineLength:ChatSecurityModeDisplay.kt:options = options.map { SecurityMode.Option(it.id, it.name.ifBlank { it.id }, it.description, it.groupName ?: it.group) }</ID>
+    <ID>MaxLineLength:ChatTurnInteractorImpl.kt:ChatTurnInteractorImpl$override</ID>
+    <ID>MaxLineLength:ChatTurnInteractorImpl.kt:ChatTurnInteractorImpl$send: suspend (suspend (ChatEngineConversationDataSource) -&gt; Boolean, suspend (ChatTurn) -&gt; Unit) -&gt; Result&lt;Unit&gt;</ID>
+    <ID>MaxLineLength:ChatTurnMessageMapping.kt:add(Part("step", body = step.details, title = step.title, status = step.status.name, header = step.header()))</ID>
+    <ID>MaxLineLength:ChatTurnMessageMapping.kt:private const val MessageSerialPrefix = "io.github.aequicor.heartbeat.features.aistudio.presentation.contract.AiStudioScreenState"</ID>
+    <ID>MaxLineLength:ChatTurnMessageMapping.kt:replacesBackgroundReply = this is ChatHistoryEntry.Reply &amp;&amp; promptId == null &amp;&amp; id.startsWith(BackgroundReplyIdPrefix)</ID>
+    <ID>MaxLineLength:ChatTurnMessageMapping.kt:val mimeType = mimeType ?: image?.mimeType ?: if (isMarkdownAttachment(name, kind)) "text/markdown" else "text/plain"</ID>
+    <ID>MaxLineLength:DefaultAiStudioInteractorBindings.kt:DefaultAiStudioInteractorBindings.Companion$)</ID>
+    <ID>MaxLineLength:DefaultAiStudioInteractorBindings.kt:DefaultAiStudioInteractorBindings.Companion$internal</ID>
+    <ID>MaxLineLength:DefaultAiStudioStore.kt:DefaultAiStudioStore$!draft.body().canSend(edit.attachments.isNotEmpty(), hasActiveTurn = false)</ID>
+    <ID>MaxLineLength:DefaultAiStudioStore.kt:DefaultAiStudioStore$(current.transferMode == io.github.aequicor.heartbeat.features.aistudio.domain.model.AttachmentTransferMode.ResourceLink) == file.deferredReading</ID>
+    <ID>MaxLineLength:DefaultAiStudioStore.kt:DefaultAiStudioStore$(source?.revisionId != savedEdit.baseRevisionId || (source.message as? ChatHistoryEntry.User)?.delivery != ChatHistoryEntry.Delivery.Failed)</ID>
+    <ID>MaxLineLength:DefaultAiStudioStore.kt:DefaultAiStudioStore$AgentSettings.EditError(action.target, action.key, setting.name, it.message ?: "Не удалось изменить настройку")</ID>
+    <ID>MaxLineLength:DefaultAiStudioStore.kt:DefaultAiStudioStore$AiStudioAction.ConfirmEditSwitch -&gt; screen.value.pendingEditMessageId?.let { editMessage(it, discardCurrent = true) }</ID>
+    <ID>MaxLineLength:DefaultAiStudioStore.kt:DefaultAiStudioStore$BootstrapEnginePicker(it, scope, defaultDispatcher, screen, ::enqueue, ::configurationApplied, ::configurationLabels)</ID>
+    <ID>MaxLineLength:DefaultAiStudioStore.kt:DefaultAiStudioStore$activity = remoteTurns?.activity(chatId) ?: Activity.Idle</ID>
+    <ID>MaxLineLength:DefaultAiStudioStore.kt:DefaultAiStudioStore$child.title ?: "Субагент"</ID>
+    <ID>MaxLineLength:DefaultAiStudioStore.kt:DefaultAiStudioStore$draftId in screen.value.importingAttachmentsFor || screen.value.pendingAttachments[draftId].orEmpty().isNotEmpty()</ID>
+    <ID>MaxLineLength:DefaultAiStudioStore.kt:DefaultAiStudioStore$draftSelectionEnd = if (sameBody) 0 else chat.draftSelectionEnd.coerceAtMost(body?.selectionLength() ?: text.length)</ID>
+    <ID>MaxLineLength:DefaultAiStudioStore.kt:DefaultAiStudioStore$draftSelectionStart = if (sameBody) 0 else chat.draftSelectionStart.coerceAtMost(body?.selectionLength() ?: text.length)</ID>
+    <ID>MaxLineLength:DefaultAiStudioStore.kt:DefaultAiStudioStore$edit.attachments.map { it.display().copy(catalogSnapshotId = it.storageId, description = edit.attachmentDescriptions[it.id]) }</ID>
+    <ID>MaxLineLength:DefaultAiStudioStore.kt:DefaultAiStudioStore$editReferenceDraft(chatId) { it.withBody(it.body().insertQuotes(action.textIndex, action.offset, quotes)) }</ID>
+    <ID>MaxLineLength:DefaultAiStudioStore.kt:DefaultAiStudioStore$editor.value = Draft(chatId, edit.text, edit.body?.displayReferences(), id, true, edit.selectionStart, edit.selectionEnd)</ID>
+    <ID>MaxLineLength:DefaultAiStudioStore.kt:DefaultAiStudioStore$else</ID>
+    <ID>MaxLineLength:DefaultAiStudioStore.kt:DefaultAiStudioStore$if</ID>
+    <ID>MaxLineLength:DefaultAiStudioStore.kt:DefaultAiStudioStore$if (edit.text != original.text || edit.body != original.references?.body || edit.attachments.size != original.files.size) return false</ID>
+    <ID>MaxLineLength:DefaultAiStudioStore.kt:DefaultAiStudioStore$if (failure == null) failedSecurityModeSelections.remove(id) else failedSecurityModeSelections[id] = value</ID>
+    <ID>MaxLineLength:DefaultAiStudioStore.kt:DefaultAiStudioStore$if (id != screen.value.chat?.id || id in screen.value.applyingSecurityModeFor || remoteTurns?.isRunning(id) == true) return</ID>
+    <ID>MaxLineLength:DefaultAiStudioStore.kt:DefaultAiStudioStore$if (it.chat?.id == id &amp;&amp; remote.isStopping(id)) it.copy(activity = Activity.Stopping, request = null) else it</ID>
+    <ID>MaxLineLength:DefaultAiStudioStore.kt:DefaultAiStudioStore$is AiStudioAction.EditDraft</ID>
+    <ID>MaxLineLength:DefaultAiStudioStore.kt:DefaultAiStudioStore$is AiStudioAction.ImportAttachment</ID>
+    <ID>MaxLineLength:DefaultAiStudioStore.kt:DefaultAiStudioStore$is AiStudioAction.MessageReference.DismissUnavailable -&gt; screen.update { it.copy(referenceUnavailable = false) }</ID>
+    <ID>MaxLineLength:DefaultAiStudioStore.kt:DefaultAiStudioStore$is DiagramSourceSaveException.Conflict -&gt; "Исходник изменился вне редактора. Правки остались в редакторе."</ID>
+    <ID>MaxLineLength:DefaultAiStudioStore.kt:DefaultAiStudioStore$it.copy(messages = withUncommitted(chatId, history(loaded)), olderMessagesBefore = loaded.olderBefore)</ID>
+    <ID>MaxLineLength:DefaultAiStudioStore.kt:DefaultAiStudioStore$it.key == action.key &amp;&amp; it.placement == AgentSettings.Placement.Menu &amp;&amp; it.owner == AgentSettings.Owner.InChat</ID>
+    <ID>MaxLineLength:DefaultAiStudioStore.kt:DefaultAiStudioStore$loading = false</ID>
+    <ID>MaxLineLength:DefaultAiStudioStore.kt:DefaultAiStudioStore$merged.mapNotNull { selection -&gt; messages[selection.messageId to selection.revisionId]?.snapshot(selection, agent) }</ID>
+    <ID>MaxLineLength:DefaultAiStudioStore.kt:DefaultAiStudioStore$println("heartbeat.aistudio: не удалось загрузить MCP-серверы движка: ${failure.message ?: failure}")</ID>
+    <ID>MaxLineLength:DefaultAiStudioStore.kt:DefaultAiStudioStore$private</ID>
+    <ID>MaxLineLength:DefaultAiStudioStore.kt:DefaultAiStudioStore$referenceJump = AuroraReferenceJump((it.referenceJump?.sequence ?: 0) + 1, target, opensSubagentChat = true)</ID>
+    <ID>MaxLineLength:DefaultAiStudioStore.kt:DefaultAiStudioStore$replacesFailedMessage = uncommitted(selected.summary.id).any { item -&gt; item.id == id &amp;&amp; item.delivery == Delivery.Failed }</ID>
+    <ID>MaxLineLength:DefaultAiStudioStore.kt:DefaultAiStudioStore$return copy(name = label, description = description?.trim()?.takeIf(String::isNotEmpty), deferredReading = deferredReading)</ID>
+    <ID>MaxLineLength:DefaultAiStudioStore.kt:DefaultAiStudioStore$screen.update { if (it.attachmentViewer === preview) it.copy(attachmentViewer = AttachmentViewerState.Preview(loaded)) else it }</ID>
+    <ID>MaxLineLength:DefaultAiStudioStore.kt:DefaultAiStudioStore$screen.update { if (it.attachmentViewer === preview) it.copy(attachmentViewer = preview.copy(copyError = true)) else it }</ID>
+    <ID>MaxLineLength:DefaultAiStudioStore.kt:DefaultAiStudioStore$screen.update { if (it.storageError == WorkspaceSaveError) it.copy(storageError = null) else it }</ID>
+    <ID>MaxLineLength:DefaultAiStudioStore.kt:DefaultAiStudioStore$screen.update { if (it.storageError == null) it.copy(storageError = WorkspaceSaveError) else it }</ID>
+    <ID>MaxLineLength:DefaultAiStudioStore.kt:DefaultAiStudioStore$screen.update { it.copy(agentSettingOperations = it.agentSettingOperations + (request.target to request), agentSettingError = null) }</ID>
+    <ID>MaxLineLength:DefaultAiStudioStore.kt:DefaultAiStudioStore$screen.update { it.copy(applyingSecurityModeFor = it.applyingSecurityModeFor + id, securityModeErrors = it.securityModeErrors - id) }</ID>
+    <ID>MaxLineLength:DefaultAiStudioStore.kt:DefaultAiStudioStore$screen.update { it.copy(attachments = chat(chatId).activeAttachments(), pendingEditMessageId = null, conflictedEditText = null) }</ID>
+    <ID>MaxLineLength:DefaultAiStudioStore.kt:DefaultAiStudioStore$screen.update { it.copy(expandedWork = it.expandedWork + source, expandedSteps = it.expandedSteps + "$source/${target.stepId}") }</ID>
+    <ID>MaxLineLength:DefaultAiStudioStore.kt:DefaultAiStudioStore$screen.update { it.copy(messages = withUncommitted(chatId, history(loaded)), olderMessagesBefore = loaded.olderBefore) }</ID>
+    <ID>MaxLineLength:DefaultAiStudioStore.kt:DefaultAiStudioStore$screen.update { state -&gt; state.copy(messages = state.messages.map { if (it === current) historical else it }) }</ID>
+    <ID>MaxLineLength:DefaultAiStudioStore.kt:DefaultAiStudioStore$screen.update { withProjectsSessions(withoutSessionBootstrap(it).copy(chat = target.summary, referenceJump = null, openProtocolSubagentId = null)) }</ID>
+    <ID>MaxLineLength:DefaultAiStudioStore.kt:DefaultAiStudioStore$selected</ID>
+    <ID>MaxLineLength:DefaultAiStudioStore.kt:DefaultAiStudioStore$selectionEnd = chat.draftSelectionEnd.coerceIn(0, chat.messageBody?.selectionLength() ?: chat.draft.length)</ID>
+    <ID>MaxLineLength:DefaultAiStudioStore.kt:DefaultAiStudioStore$selectionEnd = target.draftSelectionEnd.coerceIn(0, target.messageBody?.selectionLength() ?: target.draft.length)</ID>
+    <ID>MaxLineLength:DefaultAiStudioStore.kt:DefaultAiStudioStore$selectionStart = chat.draftSelectionStart.coerceIn(0, chat.messageBody?.selectionLength() ?: chat.draft.length)</ID>
+    <ID>MaxLineLength:DefaultAiStudioStore.kt:DefaultAiStudioStore$selectionStart = target.draftSelectionStart.coerceIn(0, target.messageBody?.selectionLength() ?: target.draft.length)</ID>
+    <ID>MaxLineLength:DefaultAiStudioStore.kt:DefaultAiStudioStore$text = draft.text</ID>
+    <ID>MaxLineLength:DefaultAiStudioStore.kt:DefaultAiStudioStore$uncommittedMessages.update { it + (chatId to (listOf(pending) + it[chatId].orEmpty().filterNot { message -&gt; message.id == pending.id })) }</ID>
+    <ID>MaxLineLength:DefaultAiStudioStore.kt:DefaultAiStudioStore$updateChat(chatId) { it.copy(messageEditDraft = previous, messageEditConflict = previous != null &amp;&amp; screen.value.conflictedEditText != null) }</ID>
+    <ID>MaxLineLength:DefaultAiStudioStore.kt:DefaultAiStudioStore$val</ID>
+    <ID>MaxLineLength:DefaultAiStudioStore.kt:DefaultAiStudioStore$val activeTurn = chatId in turns || remoteTurns?.isRunning(chatId) == true || remoteTurns?.request(chatId) != null</ID>
+    <ID>MaxLineLength:DefaultAiStudioStore.kt:DefaultAiStudioStore$val attachment = AttachmentFile(file.id, file.name, location, file.description, file.mimeType, file.sourceSizeBytes)</ID>
+    <ID>MaxLineLength:DefaultAiStudioStore.kt:DefaultAiStudioStore$val bootstrap = screen.value.sessionBootstrap?.takeIf { it.id == action.chatId } ?: return@enqueue</ID>
+    <ID>MaxLineLength:DefaultAiStudioStore.kt:DefaultAiStudioStore$val completed = reply.steps.filter { it.status != StepStatus.Current &amp;&amp; it.result != null &amp;&amp; it.events.isNotEmpty() }</ID>
+    <ID>MaxLineLength:DefaultAiStudioStore.kt:DefaultAiStudioStore$val draft = if (saved.isEmpty()) ProjectComposerDraft() else Json.decodeFromString&lt;ProjectComposerDraft&gt;(saved)</ID>
+    <ID>MaxLineLength:DefaultAiStudioStore.kt:DefaultAiStudioStore$val entry = persistence?.let { screen.readStored { it.referenceSource(edit.sessionId, edit.targetMessageId, edit.baseRevisionId) } }</ID>
+    <ID>MaxLineLength:DefaultAiStudioStore.kt:DefaultAiStudioStore$val failed = uncommitted(chatId).firstOrNull { it.id == draft.editingMessageId &amp;&amp; it.delivery == Delivery.Failed }</ID>
+    <ID>MaxLineLength:DefaultAiStudioStore.kt:DefaultAiStudioStore$val file = findEditedCopyDraft(action.sessionId, action.id)?.let { loadEditedCopyDraft(it) } ?: return</ID>
+    <ID>MaxLineLength:DefaultAiStudioStore.kt:DefaultAiStudioStore$val imported = withContext(defaultDispatcher) { useCase(references.single(), target).getOrThrow() }.display()</ID>
+    <ID>MaxLineLength:DefaultAiStudioStore.kt:DefaultAiStudioStore$val original = preview.file.takeIf { state.chat?.id == action.sessionId &amp;&amp; it.openId == action.fileId } ?: return</ID>
+    <ID>MaxLineLength:DefaultAiStudioStore.kt:DefaultAiStudioStore$val placed = withContext(defaultDispatcher) { useCase.copyToSession(location, target) }.getOrNull() ?: return file</ID>
+    <ID>MaxLineLength:DefaultAiStudioStore.kt:DefaultAiStudioStore$val queued = messages.lastOrNull { it.resumeQueuedSend &amp;&amp; it.retryAllowed &amp;&amp; it.delivery == Delivery.Failed } ?: return</ID>
+    <ID>MaxLineLength:DefaultAiStudioStore.kt:DefaultAiStudioStore$val quotes = readReferenceSnapshots(chatId, action.sources)?.map { ChatMessageBody.Node.Quote(it) } ?: return</ID>
+    <ID>MaxLineLength:DefaultAiStudioStore.kt:DefaultAiStudioStore$val submittedSelection = current.copy(selectionStart = draft.selectionStart, selectionEnd = draft.selectionEnd)</ID>
+    <ID>MaxLineLength:DefaultAiStudioStore.kt:DefaultAiStudioStore$val target = AttachmentCopyTarget(projectId, sessionId, isDraft = false, generatedImage = location.originalUri == null)</ID>
+    <ID>MaxLineLength:DefaultAiStudioStoreTest.kt:DefaultAiStudioStoreTest$data</ID>
+    <ID>MaxLineLength:DefaultAndroidChatAttachmentBindings.kt:DefaultAndroidChatAttachmentBindings.Companion$internal</ID>
+    <ID>MaxLineLength:DefaultDesktopChatAttachmentBindings.kt:DefaultDesktopChatAttachmentBindings.Companion$internal</ID>
+    <ID>MaxLineLength:DefaultSessionsDataSource.kt:DefaultSessionsDataSource$ChatConfigRecord(config.engineId, config.model, config.reasoning, config.securityMode?.let { securityMode -&gt; Json.encodeToString(securityMode) })</ID>
+    <ID>MaxLineLength:DefaultSessionsDataSource.kt:DefaultSessionsDataSource$val preference = ChatSecurityMode.Preference(securityMode.configId, securityMode.options, requireNotNull(securityMode.selectedValue))</ID>
+    <ID>MaxLineLength:DiagramEdit.kt:DiagramEdit$AddRelation : DiagramEdit</ID>
+    <ID>MaxLineLength:DiagramEditorInteractorImpl.kt:DiagramEditorInteractorImpl$lines[index] = previous.takeWhile { it == ' ' || it == '\t' } + text + if (previous.endsWith('\r')) "\r" else ""</ID>
+    <ID>MaxLineLength:DiagramEditorInteractorImpl.kt:DiagramEditorInteractorImpl$require</ID>
+    <ID>MaxLineLength:DiagramEditorInteractorImpl.kt:DiagramEditorInteractorImpl$val text = if (closing == null) inline else lines.subList(index + 1, closing).joinToString("\n") { it.trim() }</ID>
+    <ID>MaxLineLength:DiagramEditorInteractorImpl.kt:DiagramEditorInteractorImpl.Companion$"""(participant|actor|boundary|control|entity|database|collections|queue|class|interface|enum|state|activity|component|package|rectangle|object|node)\s+(?:"((?:\\.|[^"])*)"|([\w.]+))(?:\s+as\s+([\w.]+))?(?:\s+(&lt;&lt;[^&gt;]+&gt;&gt;))?(?:\s+(#[\w]+))?\s*(\{)?"""</ID>
+    <ID>MaxLineLength:DiagramEditorInteractorImpl.kt:DiagramEditorInteractorImpl.Companion$val notePattern = Regex("""note\s+(over|left of|right of)\s+([\w.]+)(?:\s*:\s*(.*))?""", RegexOption.IGNORE_CASE)</ID>
+    <ID>MaxLineLength:DiagramEditorInteractorImpl.kt:DiagramEditorInteractorImpl.Companion$val relationPattern = Regex("""([\w.]+)\s*([&lt;ox*|]?(?:[-.=]+)(?:\[[^\]]+])?(?:[-.=]*)(?:[&lt;&gt;ox*|]+)?)\s*([\w.]+)(?:\s*:\s*(.*))?""")</ID>
+    <ID>MaxLineLength:DiagramEditorOutline.kt:DiagramEditorOutline.Edit.ChangeRelation$val current: Relation?</ID>
+    <ID>MaxLineLength:DiagramEditorOutline.kt:DiagramEditorOutline.Relation$override val line: Int</ID>
+    <ID>MaxLineLength:DraftAttachmentImageLoaderImpl.kt:DraftAttachmentImageLoaderImpl$println("heartbeat.aistudio: не удалось загрузить оригинал вложения «${file.name}»: ${failure.message ?: failure}")</ID>
+    <ID>MaxLineLength:DraftAttachmentImageLoaderTest.kt:DraftAttachmentImageLoaderTest.&lt;no name provided&gt;$override suspend fun list: Result&lt;List&lt;StudioLocalProjectCatalog.LocalProject&gt;&gt;</ID>
+    <ID>MaxLineLength:EditedImageCopyDao.kt:EditedImageCopyDao$suspend</ID>
+    <ID>MaxLineLength:EditedImageCopyDaoImpl.kt:EditedImageCopyDaoImpl$sessionId: String</ID>
+    <ID>MaxLineLength:EditedImageCopyDataSource.kt:EditedImageCopyDataSource$suspend</ID>
+    <ID>MaxLineLength:EditedImageCopyDataSourceImpl.kt:EditedImageCopyDataSourceImpl$?:</ID>
+    <ID>MaxLineLength:EditedImageCopyDataSourceImpl.kt:EditedImageCopyDataSourceImpl$dao.save(sessionId, file.id, file.name, file.description, path, png.size.toLong(), header.toString(), "image/png", diagramCopy = false)</ID>
+    <ID>MaxLineLength:EditedImageCopyDataSourceImpl.kt:EditedImageCopyDataSourceImpl$files.listOrNull(draftDirectory(sessionId)).orEmpty().filter { it.name.endsWith(".json") }</ID>
+    <ID>MaxLineLength:EditedImageCopyDataSourceImpl.kt:EditedImageCopyDataSourceImpl$private</ID>
+    <ID>MaxLineLength:EditedImageCopyDataSourceImpl.kt:EditedImageCopyDataSourceImpl$val target = AttachmentCopyTarget(ProjectId.Ungrouped.value.toString(), scopeId, isDraft = false, generatedImage = false)</ID>
+    <ID>MaxLineLength:EditedImageCopyDraftDto.kt:EditedImageCopyDraftDto.Companion$file.id</ID>
+    <ID>MaxLineLength:EditedRetryTransactionTest.kt:EditedRetryTransactionTest$ChatHistoryEntry.Scenario.Standard</ID>
+    <ID>MaxLineLength:EditedRetryTransactionTest.kt:EditedRetryTransactionTest$Result.failure(io.github.aequicor.heartbeat.features.aistudio.domain.exception.AttachmentTransferException("Unsupported"))</ID>
+    <ID>MaxLineLength:EditedRetryTransactionTest.kt:EditedRetryTransactionTest$Result.failure(io.github.aequicor.heartbeat.features.aistudio.domain.exception.ChatTurnException("Restart not expected"))</ID>
+    <ID>MaxLineLength:EditedRetryTransactionTest.kt:EditedRetryTransactionTest$assertEquals("new description", db.chatQueries.selectSentAttachment(newSnapshotId).executeAsOne().description)</ID>
+    <ID>MaxLineLength:EditedRetryTransactionTest.kt:EditedRetryTransactionTest$assertEquals("old description", db.chatQueries.selectSentAttachment(originalSnapshotId).executeAsOne().description)</ID>
+    <ID>MaxLineLength:EditedRetryTransactionTest.kt:EditedRetryTransactionTest$assertEquals(AttachmentTransferMode.ResourceLink, db.chatDraftQueries.readMessageEditDraft("session")?.attachments?.single()?.transferMode)</ID>
+    <ID>MaxLineLength:EditedRetryTransactionTest.kt:EditedRetryTransactionTest$dao.save("session", listOf(first.toTurnRecord(), first.copy(id = "second", text = "second text").toTurnRecord()))</ID>
+    <ID>MaxLineLength:EditedRetryTransactionTest.kt:EditedRetryTransactionTest$db.chatDraftQueries.saveMessageEditDraft(db.chatQueries, "session", replacement.copy(baseRevisionId = firstRevision), edit)</ID>
+    <ID>MaxLineLength:EditedRetryTransactionTest.kt:EditedRetryTransactionTest$db.chatDraftQueries.transaction { db.chatDraftQueries.saveMessageEditDraft(db.chatQueries, "session", edit, null) }</ID>
+    <ID>MaxLineLength:EditedRetryTransactionTest.kt:EditedRetryTransactionTest$db.chatDraftQueries.transaction { db.chatDraftQueries.saveMessageEditDraft(db.chatQueries, "session", replacement, edit) }</ID>
+    <ID>MaxLineLength:EditedRetryTransactionTest.kt:EditedRetryTransactionTest$db.chatQueries.recoverInterruptedDrafts(chatId, ownership, ChatInterruptionLabels("unknown", "stopped", "stopped"))</ID>
+    <ID>MaxLineLength:EditedRetryTransactionTest.kt:EditedRetryTransactionTest$val</ID>
+    <ID>MaxLineLength:EditedRetryTransactionTest.kt:EditedRetryTransactionTest$val changedFile = file.copy(name = "new.txt", storageId = originalSnapshotId, source = source.copy(name = "new.txt", description = "new description"))</ID>
+    <ID>MaxLineLength:EditedRetryTransactionTest.kt:EditedRetryTransactionTest$val changedSnapshot = oldSnapshot.copy(metadata = oldSnapshot.metadata.copy(name = "new.txt", description = "new description"))</ID>
+    <ID>MaxLineLength:EditedRetryTransactionTest.kt:EditedRetryTransactionTest$val edit = MessageEditDraft("session", "first", firstRevision, "edit-1", "first text", null, emptyList(), 0, 0, 1, 1)</ID>
+    <ID>MaxLineLength:EditedRetryTransactionTest.kt:EditedRetryTransactionTest$val edit = MessageEditDraft("session", "message", base, "edit-1", "first edit", null, listOf(file), 1, 4, 1, 1)</ID>
+    <ID>MaxLineLength:EditedRetryTransactionTest.kt:EditedRetryTransactionTest$val editedFile = file.copy(name = "new.txt", storageId = originalId, transferMode = AttachmentTransferMode.ResourceLink)</ID>
+    <ID>MaxLineLength:EditedRetryTransactionTest.kt:EditedRetryTransactionTest$val file = ChatAttachment("file", "file.txt", "Text", "", null, null, 4, source = source, mimeType = "text/plain")</ID>
+    <ID>MaxLineLength:EditedRetryTransactionTest.kt:EditedRetryTransactionTest$val file = ChatAttachment("file", "file.txt", "Text", "data", null, null, 4, source = source, mimeType = "text/plain")</ID>
+    <ID>MaxLineLength:EditedRetryTransactionTest.kt:EditedRetryTransactionTest$val file = ChatAttachment("file", "old.txt", "Text", "data", null, null, 4, source = source, mimeType = "text/plain")</ID>
+    <ID>MaxLineLength:EditedRetryTransactionTest.kt:EditedRetryTransactionTest$val newId = db.chatQueries.selectParts(committed.revision).executeAsList().first { it.kind == "attachment" }.sent_attachment_id!!</ID>
+    <ID>MaxLineLength:EditedRetryTransactionTest.kt:EditedRetryTransactionTest$val newSnapshotId = db.chatQueries.selectParts(committed.revision).executeAsList().first { it.kind == "attachment" }.sent_attachment_id!!</ID>
+    <ID>MaxLineLength:EditedRetryTransactionTest.kt:EditedRetryTransactionTest$val original = SentMessageAttachment.Resource(metadata, "file:///file.txt", SentMessageAttachment.Resource.Content.Text("data"))</ID>
+    <ID>MaxLineLength:EditedRetryTransactionTest.kt:EditedRetryTransactionTest$val originalId = db.chatQueries.selectParts(base).executeAsList().first { it.kind == "attachment" }.sent_attachment_id!!</ID>
+    <ID>MaxLineLength:EditedRetryTransactionTest.kt:EditedRetryTransactionTest$val originalSnapshotId = db.chatQueries.selectParts(base).executeAsList().first { it.kind == "attachment" }.sent_attachment_id!!</ID>
+    <ID>MaxLineLength:EditedRetryTransactionTest.kt:EditedRetryTransactionTest$val replacement = edit.copy(targetMessageId = "second", baseRevisionId = secondRevision, revision = "edit-2", text = "second text")</ID>
+    <ID>MaxLineLength:EditedRetryTransactionTest.kt:EditedRetryTransactionTest$val source = AttachmentFile("file", "file.txt", AttachmentLocation.Original("file:///file.txt"), null, "text/plain", 4)</ID>
+    <ID>MaxLineLength:EditedRetryTransactionTest.kt:EditedRetryTransactionTest$val source = AttachmentFile("file", "old.txt", AttachmentLocation.Original("file:///file.txt"), "old", "text/plain", 4)</ID>
+    <ID>MaxLineLength:EditedRetryTransactionTest.kt:EditedRetryTransactionTest$val source = AttachmentFile("file", "old.txt", AttachmentLocation.Original("file:///old.txt"), "old description", "text/plain", 4)</ID>
+    <ID>MaxLineLength:FileLinkPath.kt:FileLinkPath$else -&gt; isRelative(path) &amp;&amp; (':' !in target.substringBefore('#').substringBefore('?') || path.any { it in "./\\" })</ID>
+    <ID>MaxLineLength:HtmlMarkupHistoryTest.kt:HtmlMarkupHistoryTest$val restored = assertIs&lt;ChatHistoryEntry.User&gt;(history.source("session", user.id, null)?.toDomain()?.message)</ID>
+    <ID>MaxLineLength:ImageMarkDescription.kt:ImageMarkDescription.Companion$add(ImageMark(x.toIntOrNull() ?: return null, y.toIntOrNull() ?: return null, unquoted.first, unquoted.second))</ID>
+    <ID>MaxLineLength:ImportChatAttachmentUseCase.kt:ImportChatAttachmentUseCase$suspend</ID>
+    <ID>MaxLineLength:ImportChatAttachmentUseCaseImpl.kt:ImportChatAttachmentUseCaseImpl$override</ID>
+    <ID>MaxLineLength:ImportChatAttachmentUseCaseImpl.kt:ImportChatAttachmentUseCaseImpl$println("heartbeat.aistudio: не удалось создать миниатюру «${file.name}»: ${failure.message ?: failure}")</ID>
+    <ID>MaxLineLength:ImportChatAttachmentUseCaseImpl.kt:ImportChatAttachmentUseCaseImpl$val file = if (copyTarget != null) attachments.copyClipboard(reference, copyTarget) else attachments.inspect(reference)</ID>
+    <ID>MaxLineLength:LocalPromptLink.kt:LocalPromptLink$public data</ID>
+    <ID>MaxLineLength:ManagedAttachmentFiles.kt:ManagedAttachmentFiles$fun</ID>
+    <ID>MaxLineLength:ManagedAttachmentFiles.kt:ManagedAttachmentFiles$val location = AttachmentLocation.ManagedCopy(file.relativeTo(root).segments.joinToString("/"), originalUri = null)</ID>
+    <ID>MaxLineLength:MarkdownViewerAction.kt:MarkdownViewerAction$OpenLink : MarkdownViewerAction</ID>
+    <ID>MaxLineLength:MarkdownViewerAction.kt:MarkdownViewerAction$SelectMode : MarkdownViewerAction</ID>
+    <ID>MaxLineLength:MarkdownViewerDaoImpl.kt:ChatEntryRecord.Attachment(id, size, header, null, mime, mode, uri, originalUri = original, managedPath = managed)</ID>
+    <ID>MaxLineLength:MarkdownViewerDaoImpl.kt:MarkdownViewerDaoImpl$queries.insertAttachment(file.id, file.name, file.mimeType, size, null, location.relativePath, header.toString())</ID>
+    <ID>MaxLineLength:MarkdownViewerDaoImpl.kt:MarkdownViewerDaoImpl$val chatId = queries.chatForSession(sessionId).executeAsOneOrNull() ?: return@accessStudioDatabase emptyList()</ID>
+    <ID>MaxLineLength:MarkdownViewerDataSource.kt:MarkdownViewerDataSource$suspend</ID>
+    <ID>MaxLineLength:MarkdownViewerDataSourceImpl.kt:MarkdownViewerDataSourceImpl$AttachmentLocation.Original(path.toString())</ID>
+    <ID>MaxLineLength:MarkdownViewerDataSourceImpl.kt:MarkdownViewerDataSourceImpl$if (source !is AttachmentLocation.ManagedCopy) throw MarkdownViewerException.Unavailable(failure)</ID>
+    <ID>MaxLineLength:MarkdownViewerDataSourceImpl.kt:MarkdownViewerDataSourceImpl$return@withContext linked.copy(file = linked.file.copy(id = stored.id, storageId = record.id, source = source))</ID>
+    <ID>MaxLineLength:MarkdownViewerDataSourceImpl.kt:MarkdownViewerDataSourceImpl$val location = checkedWorkingPath(root, checkNotNull(parentPath.parent) / relative, allowDirectory = true)</ID>
+    <ID>MaxLineLength:MarkdownViewerDataSourceImpl.kt:MarkdownViewerDataSourceImpl$val target = AttachmentCopyTarget(ProjectId.Ungrouped.value.toString(), scopeId, isDraft = false, generatedImage = false)</ID>
+    <ID>MaxLineLength:MarkdownViewerFilesTest.kt:MarkdownViewerFilesTest$assertEquals("diagram.puml", sources.resolveLinkedFile("current", "protocol", location, "./diagram.puml")?.file?.name)</ID>
+    <ID>MaxLineLength:MarkdownViewerFilesTest.kt:MarkdownViewerFilesTest$return MarkdownViewerDataSourceImpl(dao, history, attachments, catalog, project.toString(), Dispatchers.IO, Mutex())</ID>
+    <ID>MaxLineLength:MarkdownViewerFilesTest.kt:MarkdownViewerFilesTest.&lt;no name provided&gt;$override suspend fun copy: ChatEntryRecord.Attachment?</ID>
+    <ID>MaxLineLength:MarkdownViewerFilesTest.kt:MarkdownViewerFilesTest.&lt;no name provided&gt;$override suspend fun list: Result&lt;List&lt;StudioLocalProjectCatalog.LocalProject&gt;&gt;</ID>
+    <ID>MaxLineLength:MarkdownViewerFilesTest.kt:MarkdownViewerFilesTest.&lt;no name provided&gt;$override suspend fun registerCopy: Boolean</ID>
+    <ID>MaxLineLength:MarkdownViewerInteractor.kt:MarkdownViewerInteractor$suspend</ID>
+    <ID>MaxLineLength:MarkdownViewerStoreImpl.kt:MarkdownViewerStoreImpl$Uuid.random().toString()</ID>
+    <ID>MaxLineLength:MarkdownViewerStoreImpl.kt:MarkdownViewerStoreImpl$if (level.id != levelId || level.document == null) level else level.copy(document = transform(level.document))</ID>
+    <ID>MaxLineLength:MarkdownViewerStoreImpl.kt:MarkdownViewerStoreImpl$state.sessionId</ID>
+    <ID>MaxLineLength:MarkdownViewerStoreTest.kt:MarkdownViewerStoreTest.TestMarkdownInteractor$Result.success(AttachmentLinkContent(testFile(target, "linked"), previewAvailable = !target.endsWith(".pdf")))</ID>
+    <ID>MaxLineLength:MarkdownViewerStoreTest.kt:MarkdownViewerStoreTest.TestMarkdownInteractor$override suspend</ID>
+    <ID>MaxLineLength:MermaidDiagramOutlineTest.kt:MermaidDiagramOutlineTest$val</ID>
+    <ID>MaxLineLength:MessageEditDraftSchemaTest.kt:MessageEditDraftSchemaTest$assertEquals(1L, drafts.insertEditDraft("session", "message", 42, "edit-1", "original", null, 8, 8, 1, 1).value)</ID>
+    <ID>MaxLineLength:MessageEditDraftStorage.kt:check</ID>
+    <ID>MaxLineLength:MessageEditDraftStorage.kt:draft.targetMessageId</ID>
+    <ID>MaxLineLength:MessageEditDraftStorage.kt:if</ID>
+    <ID>MaxLineLength:MessageEditDraftStorage.kt:insertEditDraftFile(sessionId, position.toLong(), file.id, attachmentId, mode, snapshot, file.storedAttachmentHeader())</ID>
+    <ID>MaxLineLength:MessageEditStoreTest.kt:MessageEditStoreTest$Preferences</ID>
+    <ID>MaxLineLength:MessageEditStoreTest.kt:MessageEditStoreTest$storage.saved = storage.saved.copy(chats = storage.saved.chats.map { it.copy(draft = "flushed before restore") })</ID>
+    <ID>MaxLineLength:MessageEditStoreTest.kt:MessageEditStoreTest$val store = DefaultAiStudioStore(Preferences, backgroundScope, persistence = storage, defaultDispatcher = StandardTestDispatcher(testScheduler))</ID>
+    <ID>MaxLineLength:MessageEditStoreTest.kt:MessageEditStoreTest.FailingTurn$override suspend fun answerPermission: Result&lt;Unit&gt;</ID>
+    <ID>MaxLineLength:MessageEditStoreTest.kt:MessageEditStoreTest.FailingTurn$override suspend fun answerQuestionnaire: Result&lt;Unit&gt;</ID>
+    <ID>MaxLineLength:MessageEditStoreTest.kt:MessageEditStoreTest.FailingTurn$override suspend fun applyConfiguration: Result&lt;Unit&gt;</ID>
+    <ID>MaxLineLength:MessageEditStoreTest.kt:MessageEditStoreTest.FailingTurn$override suspend fun observeBackground: Result&lt;Unit&gt;</ID>
+    <ID>MaxLineLength:MessageEditStoreTest.kt:MessageEditStoreTest.Storage$if (failSaves || saveCount == failAtSave) throw StudioRepositoryException("unavailable", IllegalStateException())</ID>
+    <ID>MaxLineLength:MessageEditStoreTest.kt:MessageEditStoreTest.Storage$override suspend</ID>
+    <ID>MaxLineLength:MessageEditStoreTest.kt:MessageEditStoreTest.Storage$val entries = mutableMapOf("first" to entry("first", "first text", 1), "second" to entry("second", "second text", 2))</ID>
+    <ID>MaxLineLength:NativeOwnerLock.mingw.kt:val handle = CreateFileW(ownerPath(database, owner), GENERIC_WRITE.toUInt(), 0u, null, CREATE_NEW.toUInt(), FILE_ATTRIBUTE_NORMAL.toUInt(), null)</ID>
+    <ID>MaxLineLength:NativeOwnerLock.mingw.kt:val handle = CreateFileW(ownerPath(database, owner), GENERIC_WRITE.toUInt(), 0u, null, OPEN_EXISTING.toUInt(), FILE_ATTRIBUTE_NORMAL.toUInt(), null)</ID>
+    <ID>MaxLineLength:PlantUmlNavigation.kt:PlantUmlNavigation.Companion$"""^(actor|usecase|node|component|package|rectangle|entity|map|class|interface|object|state|database|folder|artifact|frame|cloud)\s+(?:"([^"]+)"|([\w.]+))(?:\s+as\s+([\w.]+))?"""</ID>
+    <ID>MaxLineLength:PlantUmlNavigation.kt:PlantUmlNavigation.Companion$if (first.row.reference?.substringBefore('.') == second.row.reference?.substringBefore('.')) return@mapNotNull null</ID>
+    <ID>MaxLineLength:PlantUmlNavigation.kt:PlantUmlNavigation.Companion$if (starts.size &gt; 1 || starts.any { !it.equals("uml", true) } || mixedDirective.containsMatchIn(source)) return true</ID>
+    <ID>MaxLineLength:PlantUmlNavigation.kt:PlantUmlNavigation.Companion$parent.addField(label, Regex("&lt;&lt;(PK|FK)&gt;&gt;").find(type)?.groupValues?.get(1) ?: type.trim(), index)</ID>
+    <ID>MaxLineLength:PlantUmlNavigation.kt:PlantUmlNavigation.Companion$relation.matchEntire(text)?.takeUnless { "[hidden]" in it.groupValues[2] }?.let { relations.add(index to it) }</ID>
+    <ID>MaxLineLength:PlantUmlNavigation.kt:PlantUmlNavigation.Companion$val</ID>
+    <ID>MaxLineLength:PlantUmlNavigation.kt:PlantUmlNavigation.Companion$val kinds = source.lineSequence().mapNotNull { declaration.find(it.trim())?.groupValues?.get(1)?.lowercase() }.toSet()</ID>
+    <ID>MaxLineLength:PlantUmlNavigation.kt:PlantUmlNavigation.Companion$val starts = source.lineSequence().map { it.trimStart() }.mapNotNull { block.find(it)?.groupValues?.get(1) }.toList()</ID>
+    <ID>MaxLineLength:ProjectsSessionsState.kt:ProjectsSessionsState$val sessions = if (collapsed) project.sessions.take(ProjectsSessionsInteractor.SessionPageSize) else project.sessions</ID>
+    <ID>MaxLineLength:ProjectsSessionsStoreImpl.kt:ProjectsSessionsStoreImpl$is Project.CollapseSessions -&gt; current.copy(collapsedSessionPages = current.collapsedSessionPages + action.projectId)</ID>
+    <ID>MaxLineLength:ProjectsSessionsStoreImpl.kt:ProjectsSessionsStoreImpl$println("heartbeat.aistudio: некорректный идентификатор проекта «${action.id}»: ${failure.message ?: failure}")</ID>
+    <ID>MaxLineLength:ProjectsSessionsStoreImpl.kt:ProjectsSessionsStoreImpl$println("heartbeat.aistudio: некорректный идентификатор проекта «${action.projectId}»: ${failure.message ?: failure}")</ID>
+    <ID>MaxLineLength:ProjectsSessionsStoreImpl.kt:ProjectsSessionsStoreImpl$println("heartbeat.aistudio: некорректный идентификатор сессии «${action.id}»: ${failure.message ?: failure}")</ID>
+    <ID>MaxLineLength:ProjectsSessionsStoreImpl.kt:ProjectsSessionsStoreImpl$println("heartbeat.aistudio: некорректный идентификатор сессии «${action.parentId}»: ${failure.message ?: failure}")</ID>
+    <ID>MaxLineLength:PromptReferenceDataSourceImpl.kt:PromptReferenceDataSourceImpl$scanner.search(project, Uri.fromFile(File(context.filesDir, ".agents/skills")).toString(), query, skillsOnly)</ID>
+    <ID>MaxLineLength:PromptReferenceDataSourceImpl.kt:PromptReferenceDataSourceImpl$val path = DocumentsContract.buildChildDocumentsUriUsingTree(directory, DocumentsContract.getDocumentId(directory))</ID>
+    <ID>MaxLineLength:PromptReferenceScanner.kt:PromptReferenceScanner$for</ID>
+    <ID>MaxLineLength:PromptReferenceScanner.kt:PromptReferenceScanner$matches[name] = PromptReference(PromptReference.Category.Skill, name, skill.uri, description = description)</ID>
+    <ID>MaxLineLength:PromptReferenceScanner.kt:PromptReferenceScanner$suspend</ID>
+    <ID>MaxLineLength:PromptReferenceSearch.kt:PromptReferenceSearch$PromptReferences.Entry(PromptReferences.Category.SessionFile, file.name, uri, file.sizeLabel, file.image)</ID>
+    <ID>MaxLineLength:PromptReferenceSearch.kt:PromptReferenceSearch$return Lookup(request, query, state.chat?.id.takeIf { bootstrap == null }, bootstrap?.attachments ?: state.attachments)</ID>
+    <ID>MaxLineLength:PromptReferenceSearch.kt:PromptReferenceSearch$screen.update { if (it.promptReferences?.draftId == action.draftId) it.copy(promptReferences = null) else it }</ID>
+    <ID>MaxLineLength:PromptReferenceSearch.kt:return draftId == bootstrap.id &amp;&amp; projectId == (bootstrap.project as? SessionBootstrapState.Project.Existing)?.id</ID>
+    <ID>MaxLineLength:QuoteMarkdown.kt:val body = rows.map { row -&gt; row.map { it.clipInlines(source, range) } }.filter { row -&gt; row.any(String::isNotBlank) }</ID>
+    <ID>MaxLineLength:ReadLinkedAttachment.kt:content = Base64.encode(bytes)</ID>
+    <ID>MaxLineLength:ReadLinkedAttachment.kt:text != null -&gt; AttachmentLinkContent(metadata.copy(content = text, base64Encoded = false), previewAvailable = true)</ID>
+    <ID>MaxLineLength:ReadSubagentHistoryUseCaseImpl.kt:ReadSubagentHistoryUseCaseImpl$emitAll(observe(chatId, engineId, parentId, chatDirectory(chatId, sessions, projects)).map { Result.success(it) })</ID>
+    <ID>MaxLineLength:ReadSubagentHistoryUseCaseImpl.kt:ReadSubagentHistoryUseCaseImpl$private val observe: suspend (chatId: String, engineId: String, parentId: String, directory: String?) -&gt; Flow&lt;List&lt;Subagent&gt;&gt;</ID>
+    <ID>MaxLineLength:RemoteChatTurns.kt:RemoteChatTurns$chatId</ID>
+    <ID>MaxLineLength:RemoteChatTurns.kt:RemoteChatTurns$submission.files.map(File::forTurn)</ID>
+    <ID>MaxLineLength:RemoteChatTurns.kt:RemoteChatTurns$val questionnaire = current[chatId]?.questionnaire ?: backgroundRequests[chatId]?.questionnaire ?: return</ID>
+    <ID>MaxLineLength:ReplyMarkdownReader.kt:escapedHtmlCharacter.replace(EntityConverter.replaceEntities(text, true, true)) { htmlCharacters.getValue(it.value) }</ID>
+    <ID>MaxLineLength:SaveEditedImageCopyUseCase.kt:SaveEditedImageCopyUseCase$suspend</ID>
+    <ID>MaxLineLength:SaveEditedImageCopyUseCaseImpl.kt:SaveEditedImageCopyUseCaseImpl$internal</ID>
+    <ID>MaxLineLength:SaveEditedImageCopyUseCaseImpl.kt:SaveEditedImageCopyUseCaseImpl$override</ID>
+    <ID>MaxLineLength:SendChatImageAutoFixTest.kt:SendChatImageAutoFixTest$source = AttachmentFile("file", "file.png", AttachmentLocation.Original("file:///file.png"), null, "image/png", 10)</ID>
+    <ID>MaxLineLength:SendChatMessageUseCaseImpl.kt:ChatEngineTurn.Status.SendFailed</ID>
+    <ID>MaxLineLength:SendChatMessageUseCaseImpl.kt:SendChatMessageUseCaseImpl$AttachmentFile(attachment.id, attachment.name, AttachmentLocation.Original(it.uri), description, attachment.mimeType, attachment.size)</ID>
+    <ID>MaxLineLength:SendChatMessageUseCaseImpl.kt:SendChatMessageUseCaseImpl$SentMessageAttachment.Resource(metadata.copy(mimeType = mimeType, sizeBytes = bytes.size.toLong()), uri, content)</ID>
+    <ID>MaxLineLength:SendChatMessageUseCaseImpl.kt:SendChatMessageUseCaseImpl$error = null</ID>
+    <ID>MaxLineLength:SendChatMessageUseCaseImpl.kt:SendChatMessageUseCaseImpl$failure is McpExecutableUnavailableException || failure is AttachmentTransferException -&gt; failure.message.orEmpty()</ID>
+    <ID>MaxLineLength:SendChatMessageUseCaseImpl.kt:SendChatMessageUseCaseImpl$finishTurn(turn.interrupted(error, ChatHistoryEntry.ReplyStatus.Failed, retryAllowed = notDispatched), save, update)</ID>
+    <ID>MaxLineLength:SendChatMessageUseCaseImpl.kt:SendChatMessageUseCaseImpl$if</ID>
+    <ID>MaxLineLength:SendChatMessageUseCaseImpl.kt:SendChatMessageUseCaseImpl$prepareAttachment(draft.sessionId, it, conversation, editBinding = true, description = draft.attachmentDescriptions[it.id])</ID>
+    <ID>MaxLineLength:SendChatMessageUseCaseImpl.kt:SendChatMessageUseCaseImpl$val accepted = turn.user.delivery == ChatHistoryEntry.Delivery.Sent &amp;&amp; savedUser != turn.user</ID>
+    <ID>MaxLineLength:SendChatMessageUseCaseImpl.kt:SendChatMessageUseCaseImpl$val mimeType = image?.mimeType ?: file.mimeType ?: if (text != null) "text/plain" else "application/octet-stream"</ID>
+    <ID>MaxLineLength:SendChatMessageUseCaseImpl.kt:SendChatMessageUseCaseImpl$val prompt = text.withHtmlMarkupYaml(context?.htmlMarkup.orEmpty(), user.sentAttachments.map { it.metadata })</ID>
+    <ID>MaxLineLength:SendChatMessageUseCaseImpl.kt:SendChatMessageUseCaseImpl$val transferMode = if (snapshot == null || editBinding) attachment.transferMode else AttachmentTransferMode.Resource</ID>
+    <ID>MaxLineLength:SessionBootstrapInteractorImpl.kt:SessionBootstrapInteractorImpl$override</ID>
+    <ID>MaxLineLength:SessionBootstrapInteractorImpl.kt:SessionBootstrapInteractorImpl$override suspend</ID>
+    <ID>MaxLineLength:SqlDelightSessionDao.kt:SqlDelightSessionDao$chats.configureNewChat(config.engineId, config.model, config.reasoning, conversation.engineSessionId, id)</ID>
+    <ID>MaxLineLength:SqlDelightSessionDao.kt:SqlDelightSessionDao$chats.setChatSecurityMode(Json.encodeToString(securityMode), id, config.engineId, conversation.engineSessionId, null)</ID>
+    <ID>MaxLineLength:SqlDelightSessionDao.kt:SqlDelightSessionDao$val preference = chats.lastSecurityModePreference(config.engineId).executeAsOneOrNull()?.security_config_json</ID>
+    <ID>MaxLineLength:StoredMessageContent.kt:expandedEvents = if (action.expanded) state.expandedEvents + eventKeys else state.expandedEvents - eventKeys</ID>
+    <ID>MaxLineLength:StoredMessageContent.kt:messages = if (displayed === reply) state.messages else state.messages.map { if (it === reply) displayed else it }</ID>
+    <ID>MaxLineLength:StudioRepositoryIntegrationTest.kt:StudioRepositoryIntegrationTest$val duplicate = graph.sessionBootstrap.registerProject(ProjectDirectory.Local("/other/Alpha".toPath())).getOrThrow()</ID>
+    <ID>MaxLineLength:StudioWorkspaceIntegrationTest.kt:StudioWorkspaceIntegrationTest$assertEquals(AiStudioScreenState.McpServer.Status.Connected, store.screenState.value.mcpServers.single().status)</ID>
+    <ID>MaxLineLength:StudioWorkspaceIntegrationTest.kt:StudioWorkspaceIntegrationTest$assertEquals(AiStudioScreenState.McpServer.Status.Disconnected, store.screenState.value.bootstrapMcpServers.single().status)</ID>
+    <ID>MaxLineLength:StudioWorkspaceIntegrationTest.kt:StudioWorkspaceIntegrationTest$fun revision</ID>
+    <ID>MaxLineLength:StudioWorkspaceIntegrationTest.kt:StudioWorkspaceIntegrationTest$val collapse = store.screenState.value.navigation.single { it.kind == AiStudioScreenState.NavigationKind.Collapse }</ID>
+    <ID>MaxLineLength:StudioWorkspaceIntegrationTest.kt:StudioWorkspaceIntegrationTest$val configured = MutableStateFlow(SessionMcpServer("catalog", "Catalog", SessionMcpConnectionState.Disconnected))</ID>
+    <ID>MaxLineLength:StudioWorkspaceIntegrationTest.kt:StudioWorkspaceIntegrationTest$val expected = listOf(AiStudioScreenState.McpServer("Catalog", AiStudioScreenState.McpServer.Status.Connected))</ID>
+    <ID>MaxLineLength:StudioWorkspaceIntegrationTest.kt:StudioWorkspaceIntegrationTest$val oldDao = ChatConversationDaoImpl(connection, StandardTestDispatcher(testScheduler), Mutex(), previousProcess)</ID>
+    <ID>MaxLineLength:StudioWorkspacePersistence.kt:StudioWorkspacePersistence$history.saveHistory(history.chatForSession(summary.id).executeAsOne(), archived, previous = null)</ID>
+    <ID>MaxLineLength:StudioWorkspacePersistence.kt:StudioWorkspacePersistence$if (chat.payloadLoaded &amp;&amp; !chat.summary.workState.isActive &amp;&amp; chat.summary.configuration == null) return@withContext chat</ID>
+    <ID>MaxLineLength:StudioWorkspacePersistence.kt:StudioWorkspacePersistence$if (workspaceQueries.initializeWorkspaceMetadata(Json.encodeToString(metadata)).value == 0L) return@transaction</ID>
+    <ID>MaxLineLength:StudioWorkspacePersistence.kt:StudioWorkspacePersistence$payload = Json.encodeToString(imported.withoutDraft().copy(messages = emptyList(), interrupted = null))</ID>
+    <ID>MaxLineLength:StudioWorkspacePersistence.kt:StudioWorkspacePersistence$query.executeAsOneOrNull()?.let { row -&gt; contextUsage(row.context_used_tokens, row.context_size_tokens) }</ID>
+    <ID>MaxLineLength:StudioWorkspacePersistence.kt:StudioWorkspacePersistence$workspaceOperation("Observe chat context usage") { ChatQueries(connection.driver).chatContextUsage(sessionId) }</ID>
+    <ID>MaxLineLength:SubagentIndicatorTest.kt:SubagentIndicatorTest$assertEquals("Первый фрагмент", assertIs&lt;Reply&gt;(store.screenState.value.subagentConversation?.messages?.single()).text)</ID>
+    <ID>MaxLineLength:SubagentIndicatorTest.kt:SubagentIndicatorTest$val event = WorkEvent("spawn", "spawn_agent", "", "", WorkEventKind.Check, StepStatus.Current, detailLabel = "math-qa")</ID>
+    <ID>MaxLineLength:WorkspaceFiles.kt:WorkspaceFiles$FileLinkPath.normalizeSeparators(FileLinkPath.decode(FileLinkPath.withoutLocation(target))).removePrefix("./")</ID>
+    <ID>MaxLineLength:WorkspaceFiles.kt:WorkspaceFiles$val</ID>
+    <ID>MaxLineLength:WorkspaceFiles.kt:WorkspaceFiles$}</ID>
+    <ID>MaxLineLength:WorkspaceHistory.kt:WorkspaceHistory$val page = withContext(defaultDispatcher) { history.page(chat.summary.id, anchor = saved.anchor.messageId) }.getOrThrow()</ID>
+    <ID>MaxLineLength:WorkspaceHistory.kt:detailLabel</ID>
+    <ID>MaxLineLength:WorkspaceHistory.kt:error</ID>
+    <ID>MaxLineLength:WorkspaceHistory.kt:is ChatHistoryEntry.User</ID>
+    <ID>MaxLineLength:WorkspaceHistory.kt:val</ID>
+    <ID>MayBeConstant:MermaidDiagramEditor.kt:MermaidDiagramEditor.Companion$private val label = """"[^"\r\n]*"|[^\[\](){}"&lt;&gt;|;]+"""</ID>
+    <ID>NoExtensionFunctionOnNullableReceiver:ChatCreationDraftImpl.kt:private fun ChatEngineOptions.Selector?.choice: Choice?</ID>
+    <ID>NoNameShadowing:DefaultAiStudioStore.kt:DefaultAiStudioStore${ AttachmentViewerState.Markdown(it) }</ID>
+    <ID>NoNameShadowing:DefaultAiStudioStore.kt:DefaultAiStudioStore${ AttachmentViewerState.Preview(it, htmlPreviewSize = htmlPreviewSize) }</ID>
+    <ID>NoNameShadowing:DefaultAiStudioStore.kt:DefaultAiStudioStore${ it.toScreen() }</ID>
+    <ID>NoNonPrivateGlobalVariables:AttachmentPreviewLimits.kt:internal const val EditedImageKindPrefix = "PNG · "</ID>
+    <ID>NoNonPrivateGlobalVariables:AttachmentPreviewLimits.kt:internal const val MaxAttachmentHtmlPreviewBytes = 8 * 1024 * 1024</ID>
+    <ID>NoNonPrivateGlobalVariables:AttachmentPreviewLimits.kt:internal const val MaxAttachmentImagePreviewBytes = 16 * 1024 * 1024</ID>
+    <ID>NoNonPrivateGlobalVariables:BackgroundChatTurn.kt:internal const val BackgroundReplyIdPrefix = "background-"</ID>
+    <ID>NoNonPrivateGlobalVariables:ChatHistoryEntry.kt:internal const val ImageSessionRestoredNotice = "Движок потерял изображения в этой сессии — сессия пересоздана, сообщение отправлено заново"</ID>
+    <ID>NoNonPrivateGlobalVariables:ChatHistoryEntry.kt:internal const val InterruptedReasoningTitle = "Размышления прерваны"</ID>
+    <ID>NoNonPrivateGlobalVariables:ChatHistoryEntry.kt:internal const val InterruptedSendError = "Результат отправки неизвестен"</ID>
+    <ID>NoNonPrivateGlobalVariables:ChatHistoryEntry.kt:internal const val InterruptedToolSummary = "Остановлено"</ID>
+    <ID>NoNonPrivateGlobalVariables:ChatMessageBodyDto.kt:internal const val ChatMessageBodyPart = "quote-reply"</ID>
+    <ID>NoNonPrivateGlobalVariables:ChatTurnMessageMapping.kt:internal const val AgentArtifactPart = """{"role":"agent_artifact"}"""</ID>
+    <ID>NoNonPrivateGlobalVariables:HtmlAttachmentVersion.kt:internal const val HtmlAttachmentMimeType = "text/html"</ID>
+    <ID>NoNonPrivateGlobalVariables:ManagedAttachmentFiles.kt:internal const val HtmlDirectoryPrefix = "html-"</ID>
+    <ID>NoNonPrivateGlobalVariables:PromptReferenceScanner.kt:internal const val SkillHeaderBytes = 32_768L</ID>
+    <ID>NoNullableLambdaWithDefaultNull:BootstrapEnginePicker.kt:BootstrapEnginePicker$onReady: ((ChatEnginePickerState) -&gt; Unit)? = null</ID>
+    <ID>NoNullableLambdaWithDefaultNull:ChatCreationDraftImpl.kt:ChatCreationDraftImpl$private val applyToChat: (suspend (ChatConfiguration) -&gt; Unit)? = null</ID>
+    <ID>RedundantSuspendModifier:MarkdownViewerDataSourceImpl.kt:MarkdownViewerDataSourceImpl$suspend</ID>
+    <ID>ReturnCount:AgentAttachmentMapping.kt:@Throwable(CancellationException::class) internal suspend fun ChatAttachmentDataSource.receiveWorkspaceHtml: ChatAttachment?</ID>
+    <ID>ReturnCount:AgentAttachmentMapping.kt:@Throwable(CancellationException::class) private suspend fun ChatAttachmentDataSource.agentFileReference: String</ID>
+    <ID>ReturnCount:AgentAttachmentMapping.kt:@Throwable(CancellationException::class) private suspend fun ChatAttachmentDataSource.receiveArtifact: ChatAttachment?</ID>
+    <ID>ReturnCount:AgentAttachmentMapping.kt:@Throwable(CancellationException::class) private suspend fun ChatAttachmentDataSource.receiveReference: ChatAttachment?</ID>
+    <ID>ReturnCount:AgentAttachmentMapping.kt:@Throwable(CancellationException::class) private suspend fun ChatAttachmentDataSource.thumbnailForReference: ChatAttachment.Image?</ID>
+    <ID>ReturnCount:AiStudioScreenState.kt:AiStudioScreenState.File$public fun hasInvalidImageExtension: Boolean</ID>
+    <ID>ReturnCount:AiStudioScreenState.kt:AiStudioScreenState.File$public fun imageBytes: ByteArray?</ID>
+    <ID>ReturnCount:AndroidChatDraftOwnership.kt:AndroidChatDraftOwnership$override fun ended: Boolean</ID>
+    <ID>ReturnCount:BootstrapEnginePicker.kt:BootstrapEnginePicker$fun handle</ID>
+    <ID>ReturnCount:BootstrapSessionActions.kt:internal suspend fun submitSessionBootstrap</ID>
+    <ID>ReturnCount:ChatAttachmentRows.kt:internal fun ChatQueries.writeAttachmentSnapshot: String</ID>
+    <ID>ReturnCount:ChatConversationDaoImpl.kt:private fun ChatQueries.writeEditedAttachmentSnapshot: String</ID>
+    <ID>ReturnCount:ChatDraftOwnership.jvm.kt:DesktopChatDraftOwnership$override fun ended: Boolean</ID>
+    <ID>ReturnCount:ChatEngineDataSourceImpl.kt:ChatEngineDataSourceImpl$@Throwable(Exception::class, CancellationException::class) internal suspend fun observeSubagents: Flow&lt;List&lt;Subagent&gt;&gt;</ID>
+    <ID>ReturnCount:ChatEngineDataSourceImpl.kt:ChatEngineDataSourceImpl$private suspend fun readPreferences: Result&lt;AcpPreferences&gt;</ID>
+    <ID>ReturnCount:ChatHistory.kt:private fun ChatQueries.saveMessage</ID>
+    <ID>ReturnCount:ChatHistoryDaoImpl.kt:private fun ChatQueries.withLegacySubagentName: Message_part</ID>
+    <ID>ReturnCount:ChatHistoryMapping.kt:private fun ChatEntryRecord.Part.toUserAttachment: ChatAttachment?</ID>
+    <ID>ReturnCount:ChatReferenceSnapshots.kt:internal fun ChatHistoryEntry.snapshot: ChatSourceSnapshot?</ID>
+    <ID>ReturnCount:ChatReferenceSnapshots.kt:private fun String.resolveRange: ChatSourceReference.Range?</ID>
+    <ID>ReturnCount:ChatSecurityMode.kt:ChatSecurityMode.Companion$fun reconcile: ChatSecurityMode?</ID>
+    <ID>ReturnCount:ChatToolDiff.kt:private fun matchingLines: Array&lt;IntArray&gt;?</ID>
+    <ID>ReturnCount:DefaultAiStudioStore.kt:DefaultAiStudioStore$@Suppress("CyclomaticComplexMethod") private suspend fun handle</ID>
+    <ID>ReturnCount:DefaultAiStudioStore.kt:DefaultAiStudioStore$@Throwable(CancellationException::class) private suspend fun confirmAttachment</ID>
+    <ID>ReturnCount:DefaultAiStudioStore.kt:DefaultAiStudioStore$@Throwable(CancellationException::class) private suspend fun importEditedImage: File?</ID>
+    <ID>ReturnCount:DefaultAiStudioStore.kt:DefaultAiStudioStore$@Throwable(CancellationException::class) private suspend fun saveOpenedDiagramCopy: String?</ID>
+    <ID>ReturnCount:DefaultAiStudioStore.kt:DefaultAiStudioStore$@Throwable(CancellationException::class) private suspend fun saveOpenedDiagramSource: String?</ID>
+    <ID>ReturnCount:DefaultAiStudioStore.kt:DefaultAiStudioStore$@Throwable(CancellationException::class) private suspend fun saveViewedImageCopy</ID>
+    <ID>ReturnCount:DefaultAiStudioStore.kt:DefaultAiStudioStore$@Throwable(CancellationException::class) private suspend fun updateDraftAttachment</ID>
+    <ID>ReturnCount:DefaultAiStudioStore.kt:DefaultAiStudioStore$override fun dispatch</ID>
+    <ID>ReturnCount:DefaultAiStudioStore.kt:DefaultAiStudioStore$private fun AiStudioScreenState.collapseWorkAfterInterim: AiStudioScreenState</ID>
+    <ID>ReturnCount:DefaultAiStudioStore.kt:DefaultAiStudioStore$private fun discardAttachmentCopy</ID>
+    <ID>ReturnCount:DefaultAiStudioStore.kt:DefaultAiStudioStore$private fun handleEnginePicker</ID>
+    <ID>ReturnCount:DefaultAiStudioStore.kt:DefaultAiStudioStore$private fun rememberDraft</ID>
+    <ID>ReturnCount:DefaultAiStudioStore.kt:DefaultAiStudioStore$private fun renderBackgroundTurn</ID>
+    <ID>ReturnCount:DefaultAiStudioStore.kt:DefaultAiStudioStore$private fun resumeQueuedSend</ID>
+    <ID>ReturnCount:DefaultAiStudioStore.kt:DefaultAiStudioStore$private fun retry</ID>
+    <ID>ReturnCount:DefaultAiStudioStore.kt:DefaultAiStudioStore$private fun selectSecurityMode</ID>
+    <ID>ReturnCount:DefaultAiStudioStore.kt:DefaultAiStudioStore$private fun setAgentSetting</ID>
+    <ID>ReturnCount:DefaultAiStudioStore.kt:DefaultAiStudioStore$private fun submitChatDraft</ID>
+    <ID>ReturnCount:DefaultAiStudioStore.kt:DefaultAiStudioStore$private fun syncSubagentWorkState</ID>
+    <ID>ReturnCount:DefaultAiStudioStore.kt:DefaultAiStudioStore$private fun unconfirmedMessage: User?</ID>
+    <ID>ReturnCount:DefaultAiStudioStore.kt:DefaultAiStudioStore$private suspend fun attachCatalogFile</ID>
+    <ID>ReturnCount:DefaultAiStudioStore.kt:DefaultAiStudioStore$private suspend fun cancelMessageEdit</ID>
+    <ID>ReturnCount:DefaultAiStudioStore.kt:DefaultAiStudioStore$private suspend fun discardConflictedEdit</ID>
+    <ID>ReturnCount:DefaultAiStudioStore.kt:DefaultAiStudioStore$private suspend fun editMatchesOriginal: Boolean</ID>
+    <ID>ReturnCount:DefaultAiStudioStore.kt:DefaultAiStudioStore$private suspend fun handleMessageReference</ID>
+    <ID>ReturnCount:DefaultAiStudioStore.kt:DefaultAiStudioStore$private suspend fun jumpToEditedMessage</ID>
+    <ID>ReturnCount:DefaultAiStudioStore.kt:DefaultAiStudioStore$private suspend fun loadAttachment: File?</ID>
+    <ID>ReturnCount:DefaultAiStudioStore.kt:DefaultAiStudioStore$private suspend fun openChat</ID>
+    <ID>ReturnCount:DefaultAiStudioStore.kt:DefaultAiStudioStore$private suspend fun performMessageEdit</ID>
+    <ID>ReturnCount:DefaultAiStudioStore.kt:DefaultAiStudioStore$private suspend fun placeAttachmentInSession: File</ID>
+    <ID>ReturnCount:DefaultAiStudioStore.kt:DefaultAiStudioStore$private suspend fun reconcileFailedEdit</ID>
+    <ID>ReturnCount:DefaultAiStudioStore.kt:DefaultAiStudioStore$private suspend fun restoreBackgroundQueue</ID>
+    <ID>ReturnCount:DefaultAiStudioStore.kt:DefaultAiStudioStore$private suspend fun sendSubmission</ID>
+    <ID>ReturnCount:DefaultAiStudioStore.kt:DefaultAiStudioStore$private suspend fun sendToEngine</ID>
+    <ID>ReturnCount:DefaultAiStudioStore.kt:DefaultAiStudioStore$private suspend fun submitEditedDraft</ID>
+    <ID>ReturnCount:FileLinkPath.kt:FileLinkPath$fun withoutLocation: String</ID>
+    <ID>ReturnCount:HtmlAttachmentPublication.kt:HtmlAttachmentPublication$private fun publish: String</ID>
+    <ID>ReturnCount:HtmlMarkupPrompt.kt:internal fun String.withHtmlMarkupYaml: String</ID>
+    <ID>ReturnCount:ImageMarkDescription.kt:ImageMarkDescription.Companion$fun decode: ImageMarkDescription</ID>
+    <ID>ReturnCount:ImportChatAttachmentUseCaseImpl.kt:ImportChatAttachmentUseCaseImpl$private suspend fun resolveLink: String</ID>
+    <ID>ReturnCount:MarkdownViewerDataSourceImpl.kt:MarkdownViewerDataSourceImpl$private fun checkedWorkingPath: Path?</ID>
+    <ID>ReturnCount:MarkdownViewerDataSourceImpl.kt:MarkdownViewerDataSourceImpl$private fun workingParent: Path?</ID>
+    <ID>ReturnCount:MarkdownViewerDataSourceImpl.kt:private fun String.localAbsolutePath: Path?</ID>
+    <ID>ReturnCount:MarkdownViewerStoreImpl.kt:MarkdownViewerStoreImpl$@Throwable(CancellationException::class) override suspend fun dispatch</ID>
+    <ID>ReturnCount:MermaidDiagramEditor.kt:MermaidDiagramEditor.Companion$fun read: MermaidDiagramEditor?</ID>
+    <ID>ReturnCount:MessageEditDraftStorage.kt:internal fun ChatDraftQueries.saveMessageEditDraft</ID>
+    <ID>ReturnCount:NativeChatDraftOwnership.kt:NativeChatDraftOwnership$override fun claim: Uuid?</ID>
+    <ID>ReturnCount:NativeChatDraftOwnership.kt:NativeChatDraftOwnership$override fun ended: Boolean</ID>
+    <ID>ReturnCount:NativeOwnerLock.unix.kt:internal actual fun createNativeOwnerLock: NativeOwnerLock?</ID>
+    <ID>ReturnCount:PrepareChatContextUseCaseImpl.kt:private suspend fun restoreOption</ID>
+    <ID>ReturnCount:PromptReferenceScanner.kt:PromptReferenceScanner$@Throwable(CancellationException::class) private suspend fun thumbnail: ChatAttachment.Image?</ID>
+    <ID>ReturnCount:PromptReferenceScanner.kt:internal fun skillFrontmatter: String?</ID>
+    <ID>ReturnCount:PromptReferenceSearch.kt:PromptReferenceSearch$private fun lookup: Lookup?</ID>
+    <ID>ReturnCount:QuoteMarkdown.kt:internal fun String.formatQuoteMarkdown: String?</ID>
+    <ID>ReturnCount:QuoteMarkdown.kt:private fun String.clipCode: String?</ID>
+    <ID>ReturnCount:ReadLinkedAttachment.kt:@Throwable(Exception::class, CancellationException::class) internal suspend fun ChatAttachmentDataSource.readLinkedAttachment: AttachmentLinkContent</ID>
+    <ID>ReturnCount:RemoteChatTurns.kt:RemoteChatTurns$fun activity: AiStudioScreenState.Activity?</ID>
+    <ID>ReturnCount:RemoteChatTurns.kt:RemoteChatTurns$fun reply: Reply?</ID>
+    <ID>ReturnCount:RemoteChatTurns.kt:RemoteChatTurns$suspend fun answerQuestionnaire</ID>
+    <ID>ReturnCount:ReplyMarkdownReader.kt:ReplyMarkdownReader$private fun link: List&lt;ReplyInline&gt;</ID>
+    <ID>ReturnCount:SendChatMessageUseCaseImpl.kt:SendChatMessageUseCaseImpl$@Throwable(AttachmentTransferException::class, CancellationException::class) private suspend fun prepareAttachment: SentMessageAttachment</ID>
+    <ID>ReturnCount:SendChatMessageUseCaseImpl.kt:private fun ChatHistoryEntry.Reply.withdrawsContentFrom: Boolean</ID>
+    <ID>ReturnCount:SendChatMessageUseCaseImpl.kt:private fun ChatTurn.updated: ChatTurn</ID>
+    <ID>ReturnCount:StoredMessageContent.kt:internal suspend fun MutableStateFlow&lt;AiStudioScreenState&gt;.setWorkExpanded</ID>
+    <ID>ReturnCount:StudioWorkspacePersistence.kt:StudioWorkspacePersistence$private fun readChatMetadata: AuroraChat</ID>
+    <ID>ReturnCount:StudioWorkspacePersistence.kt:private fun ChatDraftQueries.saveDraft</ID>
+    <ID>ReturnCount:WorkspaceFiles.kt:WorkspaceFiles$fun findByName: File?</ID>
+    <ID>ReturnCount:WorkspaceFiles.kt:WorkspaceFiles$suspend fun removeUnavailable</ID>
+    <ID>ReturnCount:WorkspaceHistory.kt:WorkspaceHistory$@Throwable(StudioRepositoryException::class, CancellationException::class) override suspend fun loadThrough: AuroraChat</ID>
+    <ID>ReturnValueOfLetMustBeUsed:AgentAttachmentMapping.kt:let { return it }</ID>
+    <ID>ReturnValueOfLetMustBeUsed:AgentAttachmentMapping.kt:let { uri -&gt; val link = receiveReference(SessionContent.Resource(uri, declaredType, null), directory) if (link?.image != null) return link }</ID>
+    <ID>ReturnValueOfLetMustBeUsed:ChatMessageParts.kt:let { filePart(it) }</ID>
+    <ID>ReturnValueOfLetMustBeUsed:DefaultAiStudioStore.kt:DefaultAiStudioStore$let { draft -&gt; state.pendingAttachments[draft.id].orEmpty().forEach(::discardAttachmentCopy) }</ID>
+    <ID>ReturnValueOfLetMustBeUsed:DefaultAiStudioStore.kt:DefaultAiStudioStore$let { editMessage(it, discardCurrent = true) }</ID>
+    <ID>ReturnValueOfLetMustBeUsed:DefaultAiStudioStore.kt:DefaultAiStudioStore$let { file -&gt; val original = loadEditedCopyDraft(file) ?: return persistEditedImageCopy(action.sessionId, original, openOnSuccess = false) }</ID>
+    <ID>ReturnValueOfLetMustBeUsed:DefaultAiStudioStore.kt:DefaultAiStudioStore$let { id -&gt; enqueue { answerPermission(id, action) } }</ID>
+    <ID>ReturnValueOfLetMustBeUsed:DefaultAiStudioStore.kt:DefaultAiStudioStore$let { openViewer(it, action.htmlPreviewSize) }</ID>
+    <ID>ReturnValueOfLetMustBeUsed:DefaultAiStudioStore.kt:DefaultAiStudioStore$let { rejectUncommitted(id, it.id, "Отправка отменена") }</ID>
+    <ID>ReturnValueOfLetMustBeUsed:DefaultAiStudioStore.kt:DefaultAiStudioStore$let { rejectUncommitted(id, it.id, SaveError) }</ID>
+    <ID>ReturnValueOfLetMustBeUsed:DefaultAiStudioStore.kt:DefaultAiStudioStore$let { rejectUncommitted(id, it.id, sendFailureReason(failure)) }</ID>
+    <ID>ReturnValueOfLetMustBeUsed:DefaultAiStudioStore.kt:DefaultAiStudioStore$let { remote -&gt; if (message is User &amp;&amp; message.delivery == Delivery.Failed &amp;&amp; !message.answers) { val revisionId = expectedFailedRevisionId ?: return if (message.revisionId != revisionId) return startEngineTurn(remote, workspace.selectedId, RemoteChatTurns.Submission.Retry(id, revisionId)) } return }</ID>
+    <ID>ReturnValueOfLetMustBeUsed:DefaultAiStudioStore.kt:DefaultAiStudioStore$let { restoreEditedCopyDrafts(it) }</ID>
+    <ID>ReturnValueOfLetMustBeUsed:DefaultAiStudioStore.kt:DefaultAiStudioStore$let { workspaceFiles.removeUnavailable(screen, it, action.sessionId, action.id) }</ID>
+    <ID>ReturnValueOfLetMustBeUsed:DefaultAiStudioStore.kt:DefaultAiStudioStore$let(::discardAttachmentCopy)</ID>
+    <ID>ReturnValueOfLetMustBeUsed:DefaultAiStudioStore.kt:DefaultAiStudioStore$let(::reportChatSaveError)</ID>
+    <ID>ReturnValueOfLetMustBeUsed:DefaultAiStudioStore.kt:DefaultAiStudioStore$let(::requestExternalFileOpen)</ID>
+    <ID>ReturnValueOfLetMustBeUsed:DefaultAiStudioStore.kt:DefaultAiStudioStore$let(::requestTurnCancellation)</ID>
+    <ID>ReturnValueOfLetMustBeUsed:DefaultAiStudioStore.kt:DefaultAiStudioStore$let(::submitChatDraft)</ID>
+    <ID>ReturnValueOfLetMustBeUsed:NativeChatDraftOwnership.kt:NativeChatDraftOwnership$let { return it.id }</ID>
+    <ID>ReturnValueOfLetMustBeUsed:PromptImageAttachments.kt:let(existing::add)</ID>
+    <ID>ReturnValueOfLetMustBeUsed:QuoteMarkdown.kt:let { formatted = "[$formatted](&lt;$it&gt;)" }</ID>
+    <ID>SuspendFunWithFlowReturnType:ChatEngineDataSourceImpl.kt:ChatEngineDataSourceImpl$suspend</ID>
+    <ID>SwallowedException:DefaultAiStudioStore.kt:DefaultAiStudioStore$failure: StudioRepositoryException</ID>
+    <ID>ThrowsCount:AdditionalAgentSetting.kt:internal fun SessionSettingsPreparation.additionalSettingId: String</ID>
+    <ID>ThrowsCount:AndroidChatDraftOwnership.kt:AndroidChatDraftOwnership.Companion$fun lockOwner: LockedOwner</ID>
+    <ID>ThrowsCount:ChatEngineConversationDataSourceImpl.kt:ChatEngineConversationDataSourceImpl$@Throwable(AttachmentTransferException::class, CancellationException::class) override suspend fun resolveAttachmentUri: String</ID>
+    <ID>ThrowsCount:ChatEngineConversationDataSourceImpl.kt:ChatEngineConversationDataSourceImpl$@Throwable(Exception::class, CancellationException::class) override suspend fun send</ID>
+    <ID>ThrowsCount:ChatEngineDataSourceImpl.kt:ChatEngineDataSourceImpl$@Throwable(Exception::class, CancellationException::class) override suspend fun selectSecurityMode</ID>
+    <ID>ThrowsCount:EditedImageCopyDataSourceImpl.kt:EditedImageCopyDataSourceImpl$@Throwable(EditedImageCopySaveException::class, CancellationException::class) override suspend fun saveDiagramCopy: String</ID>
+    <ID>ThrowsCount:MarkdownViewerDataSourceImpl.kt:MarkdownViewerDataSourceImpl$private suspend fun writablePath: Path</ID>
+    <ID>ThrowsCount:PrepareChatContextUseCaseImpl.kt:PrepareChatContextUseCaseImpl$private suspend fun openEngineSession: ChatEngineConversationDataSource</ID>
+    <ID>ThrowsCount:PrepareChatContextUseCaseImpl.kt:internal suspend fun chatDirectory: String?</ID>
+    <ID>ThrowsCount:ReferencedPrompt.kt:@Throwable(AttachmentTransferException::class, CancellationException::class) internal suspend fun ChatMessageBody.referenceAttachments: List&lt;SentMessageAttachment&gt;</ID>
+    <ID>ThrowsCount:SendChatMessageUseCaseImpl.kt:SendChatMessageUseCaseImpl$@Throwable(AttachmentTransferException::class, CancellationException::class) private suspend fun prepareAttachment: SentMessageAttachment</ID>
+    <ID>TooGenericExceptionCaught:AgentAttachmentMapping.kt:failure: Exception</ID>
+    <ID>TooGenericExceptionCaught:AndroidChatDraftOwnership.kt:AndroidChatDraftOwnership.Companion$failure: Exception</ID>
+    <ID>TooGenericExceptionCaught:ApplyChatConfigurationUseCaseImpl.kt:ApplyChatConfigurationUseCaseImpl$closeFailure: Exception</ID>
+    <ID>TooGenericExceptionCaught:ApplyChatConfigurationUseCaseImpl.kt:ApplyChatConfigurationUseCaseImpl$failure: Exception</ID>
+    <ID>TooGenericExceptionCaught:ChatAttachmentDataSourceImpl.kt:ChatAttachmentDataSourceImpl$failure: Exception</ID>
+    <ID>TooGenericExceptionCaught:ChatConversationDaoImpl.kt:ChatConversationDaoImpl$failure: Exception</ID>
+    <ID>TooGenericExceptionCaught:ChatCreationDraftImpl.kt:ChatCreationDraftImpl$failure: Exception</ID>
+    <ID>TooGenericExceptionCaught:ChatEngineConversationDataSourceImpl.kt:ChatEngineConversationDataSourceImpl$failure: Exception</ID>
+    <ID>TooGenericExceptionCaught:ChatEngineDataSourceImpl.kt:ChatEngineDataSourceImpl$closeFailure: Exception</ID>
+    <ID>TooGenericExceptionCaught:ChatEngineDataSourceImpl.kt:ChatEngineDataSourceImpl$failure: Exception</ID>
+    <ID>TooGenericExceptionCaught:ChatHistoryDataSourceImpl.kt:ChatHistoryDataSourceImpl$failure: Exception</ID>
+    <ID>TooGenericExceptionCaught:DefaultAiStudioStore.kt:DefaultAiStudioStore$failure: Exception</ID>
+    <ID>TooGenericExceptionCaught:ManagedAttachmentFiles.kt:ManagedAttachmentFiles$cleanup: Exception</ID>
+    <ID>TooGenericExceptionCaught:ManagedAttachmentFiles.kt:ManagedAttachmentFiles$failure: Exception</ID>
+    <ID>TooGenericExceptionCaught:MarkdownViewerDataSourceImpl.kt:MarkdownViewerDataSourceImpl$failure: Exception</ID>
+    <ID>TooGenericExceptionCaught:PrepareChatContextUseCaseImpl.kt:PrepareChatContextUseCaseImpl$closeFailure: Exception</ID>
+    <ID>TooGenericExceptionCaught:PrepareChatContextUseCaseImpl.kt:PrepareChatContextUseCaseImpl$failure: Exception</ID>
+    <ID>TooGenericExceptionCaught:PrepareChatContextUseCaseImpl.kt:rollbackFailure: Exception</ID>
+    <ID>TooGenericExceptionCaught:RestartEngineSessionUseCaseImpl.kt:RestartEngineSessionUseCaseImpl$closeFailure: Exception</ID>
+    <ID>TooGenericExceptionCaught:RestartEngineSessionUseCaseImpl.kt:RestartEngineSessionUseCaseImpl$failure: Exception</ID>
+    <ID>TooGenericExceptionCaught:SendChatMessageUseCaseImpl.kt:SendChatMessageUseCaseImpl$failure: Exception</ID>
+    <ID>TooGenericExceptionCaught:StudioLocalProjectCatalogImpl.kt:StudioLocalProjectCatalogImpl$failure: Exception</ID>
+    <ID>TooManyFunctions:AgentAttachmentMapping.kt:io.github.aequicor.heartbeat.features.aistudio.data.datasource.AgentAttachmentMapping.kt</ID>
+    <ID>TooManyFunctions:AttachmentCutoverQueries.kt:AttachmentCutoverQueries</ID>
+    <ID>TooManyFunctions:BootstrapEnginePicker.kt:BootstrapEnginePicker</ID>
+    <ID>TooManyFunctions:ChatAttachmentDataSourceImpl.kt:ChatAttachmentDataSourceImpl : ChatAttachmentDataSource</ID>
+    <ID>TooManyFunctions:ChatCreationDraftImpl.kt:ChatCreationDraftImpl : ChatCreationDraft</ID>
+    <ID>TooManyFunctions:ChatEngineConversationDataSourceImpl.kt:io.github.aequicor.heartbeat.features.aistudio.data.datasource.ChatEngineConversationDataSourceImpl.kt</ID>
+    <ID>TooManyFunctions:ChatEngineDataSourceImpl.kt:ChatEngineDataSourceImpl : ChatEngineDataSource</ID>
+    <ID>TooManyFunctions:ChatHistoryDaoImpl.kt:ChatHistoryDaoImpl : ChatHistoryDao</ID>
+    <ID>TooManyFunctions:ChatHistoryDataSourceImpl.kt:ChatHistoryDataSourceImpl : ChatHistoryDataSource</ID>
+    <ID>TooManyFunctions:ChatHistoryMapping.kt:io.github.aequicor.heartbeat.features.aistudio.data.datasource.ChatHistoryMapping.kt</ID>
+    <ID>TooManyFunctions:ChatTurnInteractor.kt:ChatTurnInteractor</ID>
+    <ID>TooManyFunctions:ChatTurnInteractorImpl.kt:ChatTurnInteractorImpl : ChatTurnInteractor</ID>
+    <ID>TooManyFunctions:DefaultAiStudioInteractorBindings.kt:DefaultAiStudioInteractorBindings$Companion</ID>
+    <ID>TooManyFunctions:RemoteChatTurns.kt:RemoteChatTurns</ID>
+    <ID>TooManyFunctions:SqlDelightSessionDao.kt:SqlDelightSessionDao : SessionDao</ID>
+    <ID>TooManyFunctions:StudioWorkspacePersistence.kt:StudioWorkspacePersistence : StudioWorkspaceMetadata</ID>
+    <ID>UnsafeCallOnNullableType:MermaidDiagramEditor.kt:MermaidDiagramEditor.Companion$link.groups[1]!!</ID>
+    <ID>UnsafeCallOnNullableType:MermaidDiagramEditor.kt:MermaidDiagramEditor.Companion$link.groups[6]!!</ID>
+    <ID>UnsafeCallOnNullableType:MermaidDiagramEditor.kt:MermaidDiagramEditor.Companion$node.groups[0]!!</ID>
+    <ID>UnusedVariable:DefaultAiStudioStore.kt:DefaultAiStudioStore$val chat = screen.value.chat ?: return</ID>
+    <ID>UnusedVariable:StudioWorkspaceIntegrationTest.kt:StudioWorkspaceIntegrationTest$val projectsSessions = assertNotNull(store.projectsSessionsStore)</ID>
+    <ID>UseCheckNotNull:MessageEditDraftStorage.kt:check(history.failedUserMessage(chatId, draft.targetMessageId, draft.baseRevisionId).executeAsOneOrNull() != null) { "Исходное сообщение недоступно или изменилось" }</ID>
+    <ID>UseFirstOrNullInsteadOfFind:StoredMessageContent.kt:chat.messages.find { it.id == action.replyId }</ID>
+    <ID>UseFirstOrNullInsteadOfFind:StoredMessageContent.kt:value.messages.find { it.id == action.replyId }</ID>
+    <ID>UseFirstOrNullInsteadOfFind:WorkspaceFiles.kt:WorkspaceFiles$stored?.find { it.openId == snapshotId }</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:AcpSubagentHistoryMapping.kt:emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:AiStudioScreenState.kt:AiStudioScreenState$emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:AiStudioScreenState.kt:AiStudioScreenState$emptyMap()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:AiStudioScreenState.kt:AiStudioScreenState$emptySet()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:AiStudioScreenState.kt:AiStudioScreenState.ChatEnginePickerState$emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:AiStudioScreenState.kt:AiStudioScreenState.FileRow$emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:AiStudioScreenState.kt:AiStudioScreenState.Question$emptyMap()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:AiStudioScreenState.kt:AiStudioScreenState.SessionBootstrapState$emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:AttachmentLinkTest.kt:AttachmentLinkTest.&lt;no name provided&gt;$emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:BackgroundChatHistoryTest.kt:BackgroundChatHistoryTest$emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:ChatDraftState.kt:ChatDraftState$emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:ChatEngineConversationDataSourceImpl.kt:emptyMap()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:ChatEngineConversationDataSourceImpl.kt:emptySet()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:ChatEngineConversationDataSourceTest.kt:ChatEngineConversationDataSourceTest$emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:ChatEngineConversationDataSourceTest.kt:ChatEngineConversationDataSourceTest.ImmediateSession$emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:ChatEngineDataSourceImpl.kt:ChatEngineDataSourceImpl$emptyMap()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:ChatEngineDataSourceImpl.kt:ChatEngineDataSourceImpl.UsageObserver$emptyMap()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:ChatEngineTurn.kt:ChatEngineTurn$emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:ChatHistoryEntry.kt:ChatHistoryEntry.Event$emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:ChatHistoryEntry.kt:ChatHistoryEntry.Reply$emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:ChatHistoryEntry.kt:ChatHistoryEntry.User$emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:ChatHistoryMapping.kt:emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:ChatMessageBody.kt:ChatMessageBody$emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:ChatMessageBodyDto.kt:ChatMessageBodyDto$emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:ChatMessageBodyDto.kt:ChatMessageBodyDto.Snapshot$emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:ChatMessageParts.kt:emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:ChatReferenceSnapshots.kt:emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:ChatSecurityMode.kt:ChatSecurityMode.Companion$emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:ChatSessionPreparationImpl.kt:ChatSessionPreparationImpl$emptyMap()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:ChatSourceSnapshot.kt:ChatSourceSnapshot$emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:ChatToolDiff.kt:emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:ChatTurnMessageMapping.kt:emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:DefaultAiStudioStore.kt:DefaultAiStudioStore$emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:DefaultAiStudioStore.kt:DefaultAiStudioStore$emptyMap()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:DefaultAiStudioStore.kt:DefaultAiStudioStore$emptySet()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:DraftAttachmentImageLoaderTest.kt:DraftAttachmentImageLoaderTest.&lt;no name provided&gt;$emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:EditedRetryTransactionTest.kt:EditedRetryTransactionTest$emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:FindPromptReferencesUseCaseImpl.kt:FindPromptReferencesUseCaseImpl$emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:ImageMarkDescription.kt:ImageMarkDescription.Companion$emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:MarkdownViewerDaoImpl.kt:MarkdownViewerDaoImpl$emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:MarkdownViewerFilesTest.kt:MarkdownViewerFilesTest.&lt;no name provided&gt;$emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:MarkdownViewerState.kt:MarkdownViewerState.Document$emptyMap()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:MermaidDiagramEditor.kt:MermaidDiagramEditor.Companion$emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:MessageEditDraft.kt:MessageEditDraft$emptyMap()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:MessageEditStoreTest.kt:MessageEditStoreTest$emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:MessageEditStoreTest.kt:MessageEditStoreTest.FailingTurn$emptyList&lt;ChatAttachment&gt;()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:MessageEditStoreTest.kt:MessageEditStoreTest.Storage$emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:MessageEditStoreTest.kt:MessageEditStoreTest.Storage.Companion$emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:NativeChatDraftOwnership.kt:NativeChatDraftOwnership.Companion$emptyMap()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:PlantUmlNavigation.kt:PlantUmlNavigation.Row$emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:ProjectComposerDraft.kt:ProjectComposerDraft$emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:ProjectComposerDraft.kt:ProjectComposerDraft$emptyMap()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:ProjectsSessionsState.kt:ProjectsSessionsState$emptySet()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:PromptImageAttachments.kt:emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:PromptReferenceDataSourceImpl.kt:PromptReferenceDataSourceImpl$emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:PromptReferenceScanner.kt:PromptReferenceScanner$emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:PromptReferenceSearch.kt:PromptReferenceSearch$emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:RemoteChatTurns.kt:RemoteChatTurns$emptyMap()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:SendChatImageAutoFixTest.kt:SendChatImageAutoFixTest$emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:SendChatMessageUseCaseImpl.kt:SendChatMessageUseCaseImpl$emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:StoredMessageContent.kt:emptySet()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:StudioInteractorTestGraph.kt:StudioInteractorTestGraph.&lt;no name provided&gt;$emptyMap()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:StudioWorkspaceIntegrationTest.kt:StudioWorkspaceIntegrationTest$emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:StudioWorkspaceIntegrationTest.kt:StudioWorkspaceIntegrationTest$emptyMap()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:StudioWorkspaceMetadata.kt:StudioWorkspaceMetadata$emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:StudioWorkspacePersistence.kt:StudioWorkspacePersistence$emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:StudioWorkspacePersistence.kt:emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:SubagentIndicatorTest.kt:SubagentIndicatorTest$emptyList()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:WorkspaceFiles.kt:WorkspaceFiles$emptySet()</ID>
+    <ID>UseOfCollectionInsteadOfEmptyCollection:WorkspaceHistory.kt:WorkspaceHistory$emptyList()</ID>
+    <ID>UseOrEmpty:DiagramEditorInteractorImpl.kt:DiagramEditorInteractorImpl$color?.let { " " + it } ?: ""</ID>
+    <ID>UseOrEmpty:DiagramEditorInteractorImpl.kt:DiagramEditorInteractorImpl$element.stereotype?.let { " " + it } ?: ""</ID>
+  </CurrentIssues>
+</SmellBaseline>
