@@ -28,11 +28,13 @@ class HeartbeatDatabaseTest {
         val database = HeartbeatDatabase(driver)
 
         database.noteQueries.upsert("n1", "Заголовок", "Содержимое")
-        database.chatQueries.insert("c1", "Чат")
+        database.studioProjectQueries.insertProject("p", "Project", "/project", 1, 0)
+        database.studioSessionQueries.insertSession("c1", "p", "Чат", 1, 0, null)
         database.preferencesQueries.upsert("ai-studio", "avatar_visible", "boolean", "false")
 
         assertEquals("Заголовок", database.noteQueries.selectById("n1").executeAsOneOrNull()?.title)
-        assertEquals("Чат", database.chatQueries.selectById("c1").executeAsOneOrNull()?.title)
+        assertEquals("c1", database.chatQueries.chatForSession("c1").executeAsOne())
+        assertEquals("Чат", database.studioSessionQueries.selectSessionById("c1").executeAsOneOrNull()?.title)
         assertEquals(
             "false",
             database.preferencesQueries.selectByKey("ai-studio", "avatar_visible")
@@ -62,7 +64,7 @@ class HeartbeatDatabaseTest {
         )
         val database = HeartbeatDatabase(second)
 
-        assertEquals(8L, HeartbeatDatabase.Schema.version)
+        assertEquals(25L, HeartbeatDatabase.Schema.version)
         assertEquals("Before restart", database.noteQueries.selectById("n1").executeAsOneOrNull()?.title)
         assertNull(database.noteQueries.selectById("missing").executeAsOneOrNull())
         second.close()
@@ -138,19 +140,33 @@ class HeartbeatDatabaseTest {
             projects.insertProject("imported-project", "Imported project", "", 0, 0)
             sessions.insertSession("imported-root", "imported-project", "Imported root", 0, 0, null)
             sessions.insertSession("imported-child", "imported-project", "Reply", 1, 0, "imported-root")
-            database.studioWorkspaceQueries.updateWorkspaceSession("payload", "summary", "imported-child")
+            // The version 5 schema predates work_state_owner used by the current workspace query.
+            driver.execute(
+                null,
+                "UPDATE studio_session SET workspace_payload = 'payload', workspace_summary = 'summary' " +
+                    "WHERE id = 'imported-child'",
+                0,
+            )
 
             HeartbeatDatabase.Schema.migrate(driver, 5, 7)
 
             assertNull(projects.selectProjectById("imported-project").executeAsOneOrNull())
-            assertEquals(systemId, sessions.selectSessionById("imported-root").executeAsOne().project_id)
-            val importedChild = sessions.selectSessionById("imported-child").executeAsOne()
-            assertEquals(systemId, importedChild.project_id)
-            assertEquals("imported-root", importedChild.parent_session_id)
-            assertEquals("payload", importedChild.workspace_payload)
-            assertEquals("ACTIVE", importedChild.status)
-            assertEquals("Idle", importedChild.work_state)
-            assertEquals("user", sessions.selectSessionById("named").executeAsOne().project_id)
+            assertEquals(systemId, driver.legacySessionLocation("imported-root").projectId)
+            assertEquals(systemId, driver.legacySessionLocation("imported-child").projectId)
+            assertEquals("imported-root", driver.legacySessionLocation("imported-child").parentSessionId)
+            driver.executeQuery(
+                identifier = null,
+                sql = "SELECT workspace_payload, status, work_state FROM studio_session WHERE id = 'imported-child'",
+                mapper = { cursor ->
+                    check(cursor.next().value)
+                    assertEquals("payload", cursor.getString(0))
+                    assertEquals("ACTIVE", cursor.getString(1))
+                    assertEquals("Idle", cursor.getString(2))
+                    QueryResult.Value(Unit)
+                },
+                parameters = 0,
+            ).value
+            assertEquals("user", driver.legacySessionLocation("named").projectId)
             assertEquals(0L, projects.selectProjectById(systemId).executeAsOne().is_expanded)
         }
     }

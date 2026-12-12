@@ -1,6 +1,8 @@
 package io.github.aequicor.heartbeat.storage.database
 
 import io.github.aequicor.heartbeat.core.database.JvmSqlDriverFactory
+import io.github.aequicor.heartbeat.features.aistudio.data.workspace.AiStudioAttachmentMigration
+import kotlinx.coroutines.Dispatchers
 import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertFailsWith
@@ -12,7 +14,7 @@ class DatabaseInitializerTest {
     @Test
     fun connectionFailsBeforeInitializationAndAfterClose() {
         val directory = Files.createTempDirectory("heartbeat-initializer").toString()
-        val initializer = DatabaseInitializer(JvmSqlDriverFactory(directory))
+        val initializer = initializer(directory)
         val connection = DefaultDatabaseConnection(initializer)
 
         assertFailsWith<IllegalStateException> { connection.driver }
@@ -27,7 +29,7 @@ class DatabaseInitializerTest {
     @Test
     fun initializationIsIdempotent() {
         val directory = Files.createTempDirectory("heartbeat-initializer-idempotent").toString()
-        val initializer = DatabaseInitializer(JvmSqlDriverFactory(directory))
+        val initializer = initializer(directory)
 
         initializer.initialize()
         val first = initializer.requireDriver()
@@ -37,4 +39,10 @@ class DatabaseInitializerTest {
         assertNotNull(initializer.requireDriver())
         initializer.close()
     }
+
+    private fun initializer(directory: String) = DatabaseInitializer(
+        JvmSqlDriverFactory(directory),
+        AiStudioAttachmentMigration(directory),
+        Dispatchers.IO,
+    )
 }
