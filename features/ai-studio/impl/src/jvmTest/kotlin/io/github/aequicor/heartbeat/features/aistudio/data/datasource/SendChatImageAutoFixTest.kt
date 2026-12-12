@@ -29,6 +29,7 @@ import java.lang.reflect.Proxy
 import java.util.Collections
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -89,7 +90,7 @@ class SendChatImageAutoFixTest {
     @Test
     fun plainTurnWithoutImagesNeverRestarts() = runTest {
         JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).use { driver ->
-            val dao = chatDao(driver)
+            val dao = chatDao(driver, withImage = false)
             val first = FakeConversation(dropsImages = true)
             val second = FakeConversation(dropsImages = false)
             val restarts = Collections.synchronizedList(mutableListOf<ChatEngineConversationDataSource>())
@@ -131,16 +132,16 @@ class SendChatImageAutoFixTest {
         )
     }
 
-    private fun chatDao(driver: JdbcSqliteDriver): ChatConversationDaoImpl {
+    private fun TestScope.chatDao(driver: JdbcSqliteDriver, withImage: Boolean = true): ChatConversationDaoImpl {
         HeartbeatDatabase.Schema.create(driver)
         val db = HeartbeatDatabase(driver)
         db.studioSessionQueries.insertSession("session", "00000000-0000-0000-0000-000000000000", "Chat", 0, 0, null)
         db.chatQueries.insertAttachment("draft-file", "file.png", "image/png", 10, "file:///file.png", null, "{}")
         db.chatDraftQueries.insertDraft("session", "input-1", "look at the image")
-        db.chatDraftQueries.insertDraftFile("session", 0, "file", "draft-file", "resource")
+        if (withImage) db.chatDraftQueries.insertDraftFile("session", 0, "file", "draft-file", "resource")
         return ChatConversationDaoImpl(
             object : DatabaseConnection { override val driver = driver },
-            StandardTestDispatcher(), Mutex(), UntrackedChatDraftOwnership,
+            StandardTestDispatcher(testScheduler), Mutex(), UntrackedChatDraftOwnership,
         )
     }
 

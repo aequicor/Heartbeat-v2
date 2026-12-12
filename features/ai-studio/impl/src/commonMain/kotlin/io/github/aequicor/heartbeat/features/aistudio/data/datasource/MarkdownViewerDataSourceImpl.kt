@@ -259,5 +259,5 @@ private fun String.localAbsolutePath(): Path? {
     if (uriPath.startsWith("//") && !uriPath.startsWith("///")) return null
     val path = FileLinkPath.decode(uriPath.removePrefix("//"))
     val local = if (path.getOrNull(2) == ':' && path.startsWith('/')) path.drop(1) else path
-    return local.toPath().takeIf(Path::isAbsolute)
+    return local.replace("/", Path.DIRECTORY_SEPARATOR).toPath().takeIf(Path::isAbsolute)
 }

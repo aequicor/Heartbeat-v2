@@ -64,6 +64,8 @@ import io.github.aequicor.heartbeat.features.aistudio.domain.usecase.FindPromptR
 import io.github.aequicor.heartbeat.features.aistudio.domain.usecase.ImportChatAttachmentUseCaseImpl
 import io.github.aequicor.heartbeat.features.aistudio.domain.usecase.PrepareChatContextUseCase
 import io.github.aequicor.heartbeat.features.aistudio.domain.usecase.PrepareChatContextUseCaseImpl
+import io.github.aequicor.heartbeat.features.aistudio.domain.usecase.RestartEngineSessionUseCase
+import io.github.aequicor.heartbeat.features.aistudio.domain.usecase.RestartEngineSessionUseCaseImpl
 import io.github.aequicor.heartbeat.features.aistudio.domain.usecase.SendChatMessageUseCase
 import io.github.aequicor.heartbeat.features.aistudio.domain.usecase.SendChatMessageUseCaseImpl
 import io.github.aequicor.heartbeat.features.aistudio.domain.datasource.ChatEngineDataSource
@@ -200,6 +202,11 @@ public interface DefaultAiStudioInteractorBindings {
             engines: ChatEngineDataSourceImpl,
         ): ReadSubagentHistoryUseCase =
             ReadSubagentHistoryUseCaseImpl(conversations, sessions, projects, engines::observeSubagents)
+
+        @Provides
+        internal fun provideRestartEngineSessionUseCase(
+            impl: RestartEngineSessionUseCaseImpl,
+        ): RestartEngineSessionUseCase = impl
 
         @Provides
         internal fun provideSendChatMessageUseCase(impl: SendChatMessageUseCaseImpl): SendChatMessageUseCase = impl

@@ -623,10 +623,11 @@ private fun AuroraReplyStatus(reply: Reply, touch: Boolean) {
     val alignWithMarker = if (touch) Modifier else {
         Modifier.offset(x = AuroraLayout.Space - AuroraLayout.DesktopMessageHorizontalInset)
     }
+    val notice = reply.notice
     when (reply.status) {
         ReplyStatus.Completed -> when {
-            reply.notice != null -> AuroraText(
-                reply.notice, alignWithMarker,
+            notice != null -> AuroraText(
+                notice, alignWithMarker,
                 small = true, color = AuroraColors.MessageMuted,
             )
             reply.text.isBlank() && !reply.hasFiles -> AuroraText(
