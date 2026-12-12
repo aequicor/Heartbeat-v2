@@ -14,8 +14,8 @@ import io.github.aequicor.heartbeat.features.aienginefacade.api.AcpSettingKey
 import io.github.aequicor.heartbeat.features.aiengine.api.session.ToolCallKind
 import io.github.aequicor.heartbeat.features.aiengine.api.session.ToolCallStatus
 import io.github.aequicor.heartbeat.features.aiengine.api.session.ToolOutput
-import io.github.aequicor.heartbeat.features.aistudio.isSubagentToolName
-import io.github.aequicor.heartbeat.features.aistudio.subagentNameFromOutput
+import io.github.aequicor.heartbeat.features.aistudio.domain.util.isSubagentToolName
+import io.github.aequicor.heartbeat.features.aistudio.domain.util.subagentNameFromOutput
 import io.github.aequicor.heartbeat.features.aistudio.data.dao.reasoningPreview
 import io.github.aequicor.heartbeat.features.aistudio.domain.datasource.ChatAttachmentDataSource
 import io.github.aequicor.heartbeat.features.aistudio.domain.datasource.ChatEngineConversationDataSource

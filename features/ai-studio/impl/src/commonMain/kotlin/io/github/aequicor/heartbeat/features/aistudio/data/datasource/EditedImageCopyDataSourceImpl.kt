@@ -2,7 +2,7 @@ package io.github.aequicor.heartbeat.features.aistudio.data.datasource
 
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.Named
-import io.github.aequicor.heartbeat.features.aistudio.editedPngKind
+import io.github.aequicor.heartbeat.features.aistudio.domain.util.editedPngKind
 import io.github.aequicor.heartbeat.features.aistudio.data.dto.EditedImageCopyDraftDto
 import io.github.aequicor.heartbeat.features.aistudio.data.workspace.attachmentFileSystem
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatAttachment

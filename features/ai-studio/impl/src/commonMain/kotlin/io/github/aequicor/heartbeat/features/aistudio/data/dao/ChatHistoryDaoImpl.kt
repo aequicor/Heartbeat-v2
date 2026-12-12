@@ -1,7 +1,7 @@
 package io.github.aequicor.heartbeat.features.aistudio.data.dao
 
-import io.github.aequicor.heartbeat.features.aistudio.isSubagentToolName
-import io.github.aequicor.heartbeat.features.aistudio.subagentNameFromOutput
+import io.github.aequicor.heartbeat.features.aistudio.domain.util.isSubagentToolName
+import io.github.aequicor.heartbeat.features.aistudio.domain.util.subagentNameFromOutput
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive

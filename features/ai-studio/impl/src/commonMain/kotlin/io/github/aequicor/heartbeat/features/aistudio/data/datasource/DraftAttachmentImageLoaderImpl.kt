@@ -2,7 +2,7 @@ package io.github.aequicor.heartbeat.features.aistudio.data.datasource
 
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.Named
-import io.github.aequicor.heartbeat.features.aistudio.attachmentImagePreviewLimit
+import io.github.aequicor.heartbeat.features.aistudio.domain.util.attachmentImagePreviewLimit
 import io.github.aequicor.heartbeat.features.aistudio.domain.datasource.ChatAttachmentDataSource
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatImage
 import io.github.aequicor.heartbeat.features.aistudio.domain.util.rethrowCancellation

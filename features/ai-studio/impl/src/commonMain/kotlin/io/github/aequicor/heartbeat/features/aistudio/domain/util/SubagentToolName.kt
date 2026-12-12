@@ -1,4 +1,4 @@
-package io.github.aequicor.heartbeat.features.aistudio
+package io.github.aequicor.heartbeat.features.aistudio.domain.util
 
 internal fun String.isSubagentToolName(): Boolean {
     val name = trim().lowercase()

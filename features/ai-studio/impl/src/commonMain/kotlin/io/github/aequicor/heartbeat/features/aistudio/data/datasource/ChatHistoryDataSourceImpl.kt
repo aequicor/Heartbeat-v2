@@ -1,8 +1,8 @@
 package io.github.aequicor.heartbeat.features.aistudio.data.datasource
 
 import dev.zacsweers.metro.Inject
-import io.github.aequicor.heartbeat.features.aistudio.MaxAttachmentHtmlPreviewBytes
-import io.github.aequicor.heartbeat.features.aistudio.attachmentImagePreviewLimit
+import io.github.aequicor.heartbeat.features.aistudio.domain.util.MaxAttachmentHtmlPreviewBytes
+import io.github.aequicor.heartbeat.features.aistudio.domain.util.attachmentImagePreviewLimit
 import io.github.aequicor.heartbeat.features.aistudio.data.dao.ChatHistoryDao
 import io.github.aequicor.heartbeat.features.aistudio.data.model.ChatEntryRecord
 import io.github.aequicor.heartbeat.features.aistudio.data.model.ChatInterruptionLabels

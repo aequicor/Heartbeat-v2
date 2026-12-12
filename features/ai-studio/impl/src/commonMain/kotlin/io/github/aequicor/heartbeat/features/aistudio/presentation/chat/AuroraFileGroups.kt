@@ -1,6 +1,6 @@
 package io.github.aequicor.heartbeat.features.aistudio.presentation.chat
 
-import io.github.aequicor.heartbeat.features.aistudio.EditedImageKindPrefix
+import io.github.aequicor.heartbeat.features.aistudio.domain.util.EditedImageKindPrefix
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.File
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.FileDate
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.FileGroup

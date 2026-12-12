@@ -1,7 +1,7 @@
 package io.github.aequicor.heartbeat.features.aistudio.domain.model
 
-import io.github.aequicor.heartbeat.features.aistudio.MaxAttachmentHtmlPreviewBytes
-import io.github.aequicor.heartbeat.features.aistudio.MaxAttachmentImagePreviewBytes
+import io.github.aequicor.heartbeat.features.aistudio.domain.util.MaxAttachmentHtmlPreviewBytes
+import io.github.aequicor.heartbeat.features.aistudio.domain.util.MaxAttachmentImagePreviewBytes
 
 internal data class AttachmentLinkContent(val file: ChatAttachment, val previewAvailable: Boolean)
 

@@ -1,6 +1,6 @@
 package io.github.aequicor.heartbeat.features.aistudio.presentation.chat
 
-import io.github.aequicor.heartbeat.features.aistudio.attachmentImagePreviewLimit
+import io.github.aequicor.heartbeat.features.aistudio.domain.util.attachmentImagePreviewLimit
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.BackgroundReplyIdPrefix
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatImage
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatPng

@@ -1,4 +1,4 @@
-package io.github.aequicor.heartbeat.features.aistudio
+package io.github.aequicor.heartbeat.features.aistudio.domain.util
 
 internal const val MaxAttachmentImagePreviewBytes = 16 * 1024 * 1024
 internal const val MaxAttachmentHtmlPreviewBytes = 8 * 1024 * 1024

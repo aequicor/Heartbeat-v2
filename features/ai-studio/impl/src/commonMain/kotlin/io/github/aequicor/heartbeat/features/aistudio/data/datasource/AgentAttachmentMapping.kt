@@ -5,8 +5,8 @@ import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionTimelin
 import io.github.aequicor.heartbeat.features.aiengine.api.session.ToolCallKind
 import io.github.aequicor.heartbeat.features.aiengine.api.session.ToolCallStatus
 import io.github.aequicor.heartbeat.features.aiengine.api.session.ToolOutput
-import io.github.aequicor.heartbeat.features.aistudio.MaxAttachmentHtmlPreviewBytes
-import io.github.aequicor.heartbeat.features.aistudio.MaxAttachmentImagePreviewBytes
+import io.github.aequicor.heartbeat.features.aistudio.domain.util.MaxAttachmentHtmlPreviewBytes
+import io.github.aequicor.heartbeat.features.aistudio.domain.util.MaxAttachmentImagePreviewBytes
 import io.github.aequicor.heartbeat.features.aistudio.domain.datasource.ChatAttachmentDataSource
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.AttachmentFile
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.AttachmentLocation

@@ -2,8 +2,8 @@
 
 package io.github.aequicor.heartbeat.features.aistudio.presentation.chat
 
-import io.github.aequicor.heartbeat.features.aistudio.EditedImageKindPrefix
-import io.github.aequicor.heartbeat.features.aistudio.editedPngKind
+import io.github.aequicor.heartbeat.features.aistudio.domain.util.EditedImageKindPrefix
+import io.github.aequicor.heartbeat.features.aistudio.domain.util.editedPngKind
 import io.github.aequicor.heartbeat.features.aistudio.domain.exception.AttachmentTransferException
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatHistoryEntry
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatMessageBody
@@ -1255,10 +1255,7 @@ internal class DefaultAiStudioStore(
         val file = screen.value.pendingAttachments[action.draftId]?.firstOrNull() ?: return
         if (file.id != action.fileId) return
         val details = file.withAttachmentDetails(action.name, action.description, action.deferredReading) ?: return
-        val updated = if (action.editedImage != null) {
-            if (details.image == null) return
-            importEditedImage(action.draftId, details, action.editedImage, pngCopyName(details.name), action.editedThumbnail) ?: return
-        } else details
+        val updated = applyDraftImageEdit(action.draftId, details, action.editedImage, action.editedThumbnail) ?: return
         addAttachment(action.draftId, updated)
         consumePendingAttachment(action.draftId, action.fileId)
     }
@@ -1274,10 +1271,7 @@ internal class DefaultAiStudioStore(
         val file = files.firstOrNull { it.id == action.fileId } ?: return
         if (file.catalogSnapshotId != null && selected.messageEditDraft == null) return
         val details = file.withAttachmentDetails(action.name, action.description, action.deferredReading) ?: return
-        val updated = if (action.editedImage != null) {
-            if (details.image == null) return
-            importEditedImage(action.draftId, details, action.editedImage, pngCopyName(details.name), action.editedThumbnail) ?: return
-        } else details
+        val updated = applyDraftImageEdit(action.draftId, details, action.editedImage, action.editedThumbnail) ?: return
         val updatedFiles = files.map { if (it.id == file.id) updated else it }
         if (bootstrap == null) {
             attachments(updatedFiles)
@@ -1287,6 +1281,18 @@ internal class DefaultAiStudioStore(
                     .clearAttachmentError(action.draftId)
             }
         }
+    }
+
+    @Throwable(CancellationException::class)
+    private suspend fun applyDraftImageEdit(
+        draftId: String,
+        details: File,
+        editedImage: AttachmentImportSource?,
+        thumbnail: String?,
+    ): File? = when {
+        editedImage == null -> details
+        details.image == null -> null
+        else -> importEditedImage(draftId, details, editedImage, pngCopyName(details.name), thumbnail)
     }
 
     @Throwable(CancellationException::class)
