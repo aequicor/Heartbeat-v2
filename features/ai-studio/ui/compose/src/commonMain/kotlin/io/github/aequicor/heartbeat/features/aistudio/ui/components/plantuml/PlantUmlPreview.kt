@@ -11,6 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.unit.IntOffset
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as Colors
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
@@ -40,7 +41,7 @@ internal fun PlantUmlPreview(
     editedMark: Pair<Int?, Mark>?,
     onSelectMark: (Pair<Int?, Mark>?) -> Unit,
     onMarks: (List<Mark>) -> Unit,
-    modifier: Modifier,
+    modifier: Modifier = Modifier,
 ) {
     Box(
         modifier.fillMaxSize().background(Editor.PreviewSurface).padding(Editor.PreviewInset),
@@ -73,27 +74,7 @@ internal fun PlantUmlPreview(
                 modifier = Modifier.fillMaxSize(),
             ) { bounds, _ ->
                 if (editedMark != null && bounds.width > 0f) {
-                    val (index, mark) = editedMark
-                    val close = { onSelectMark(null) }
-                    AttachmentOverlayBackHandler(close)
-                    ImageEditorMarkForm(
-                        anchor = bounds.pixelCenter(mark.x, mark.y, document.size),
-                        mark = mark,
-                        editing = index != null,
-                        onSave = { edit ->
-                            onMarks(if (index == null) marks + edit else marks.mapIndexed { i, old -> if (i == index) edit else old })
-                            close()
-                        },
-                        onDelete = {
-                            onMarks(marks.filterIndexed { i, _ -> i != index })
-                            close()
-                        },
-                        onCancel = close,
-                        displayedPixel = IntOffset(
-                            (mark.x * preview.logicalSize.width / document.size.width).roundToInt(),
-                            (mark.y * preview.logicalSize.height / document.size.height).roundToInt(),
-                        ),
-                    )
+                    PlantUmlMarkForm(editedMark, bounds, document, preview, onMarks) { onSelectMark(null) }
                 }
             }
         }
@@ -116,4 +97,39 @@ internal fun PlantUmlPreview(
             }
         }
     }
+}
+
+@Composable
+private fun PlantUmlMarkForm(
+    editedMark: Pair<Int?, Mark>,
+    bounds: Rect,
+    document: ImageEditDocument,
+    preview: RenderedDiagram,
+    onMarks: (List<Mark>) -> Unit,
+    onClose: () -> Unit,
+) {
+    val (index, mark) = editedMark
+    val marks = document.description.marks
+    AttachmentOverlayBackHandler(onClose)
+    ImageEditorMarkForm(
+        anchor = bounds.pixelCenter(mark.x, mark.y, document.size),
+        mark = mark,
+        editing = index != null,
+        onSave = { edit ->
+            val updated = if (index == null) marks + edit else marks.mapIndexed { i, old ->
+                if (i == index) edit else old
+            }
+            onMarks(updated)
+            onClose()
+        },
+        onDelete = {
+            onMarks(marks.filterIndexed { i, _ -> i != index })
+            onClose()
+        },
+        onCancel = onClose,
+        displayedPixel = IntOffset(
+            (mark.x * preview.logicalSize.width / document.size.width).roundToInt(),
+            (mark.y * preview.logicalSize.height / document.size.height).roundToInt(),
+        ),
+    )
 }

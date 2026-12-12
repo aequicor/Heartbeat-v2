@@ -122,8 +122,8 @@ internal fun PlantUmlTool(
     onClick: () -> Unit,
 ) {
     val tint = if (enabled) ink else Colors.DesktopWorkMuted.copy(alpha = .55f)
-    HbTooltip(label) {
-        AuroraHeaderButton(label, onClick, modifier, verticalInset = Dp.Hairline, enabled = enabled,
+    HbTooltip(label, modifier) {
+        AuroraHeaderButton(label, onClick, verticalInset = Dp.Hairline, enabled = enabled,
             fill = fill,
                 contentPadding = PaddingValues(horizontal = if (showText) Layout.Space else Layout.ControlGap)) {
             if (asset != null) PlantUmlGlyph(asset, if (enabled) null else tint)

@@ -1,5 +1,6 @@
 package io.github.aequicor.heartbeat.features.aistudio.ui.components.plantuml
 
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraPlantUmlEditor
 import kotlin.time.TimeMark
@@ -11,8 +12,8 @@ import kotlin.time.TimeSource
  */
 internal data class PlantUmlEditHistory(
     val value: TextFieldValue,
-    private val undoStack: List<TextFieldValue> = emptyList(),
-    private val redoStack: List<TextFieldValue> = emptyList(),
+    private val undoStack: List<TextFieldValue> = listOf(),
+    private val redoStack: List<TextFieldValue> = listOf(),
     private val lastEdit: TimeMark? = null,
 ) {
 
@@ -33,7 +34,7 @@ internal data class PlantUmlEditHistory(
         } else {
             (undoStack + value.copy(composition = null)).takeLast(HbAuroraPlantUmlEditor.HistoryLimit)
         }
-        return copy(value = next, undoStack = undo, redoStack = emptyList(), lastEdit = now.takeUnless { force })
+        return copy(value = next, undoStack = undo, redoStack = listOf(), lastEdit = now.takeUnless { force })
     }
 
     fun undo(): PlantUmlEditHistory {
@@ -60,13 +61,54 @@ internal data class PlantUmlEditHistory(
 private fun isSingleCharacterEdit(previous: TextFieldValue, next: TextFieldValue): Boolean {
     if (!previous.selection.collapsed || !next.selection.collapsed) return false
     val at = previous.selection.end
-    if (next.text.length == previous.text.length + 1 && next.selection.end == at + 1) {
-        return next.text.regionMatches(0, previous.text, 0, at) &&
+    val caret = next.selection.end
+    return when (next.text.length - previous.text.length) {
+        1 -> caret == at + 1 && next.text.regionMatches(0, previous.text, 0, at) &&
             next.text.regionMatches(at + 1, previous.text, at, previous.text.length - at)
+        -1 -> caret in (at - 1)..at && caret in previous.text.indices &&
+            previous.text.removeRange(caret, caret + 1) == next.text
+        else -> false
     }
-    if (next.text.length != previous.text.length - 1) return false
-    if (next.selection.end != at - 1 && next.selection.end != at) return false
-    val removed = if (next.selection.end == at - 1) at - 1 else at
-    return removed in 0 until previous.text.length &&
-        previous.text.removeRange(removed, removed + 1) == next.text
 }
+
+/** Inserts [snippet] as a separate line and keeps the surrounding text intact. */
+internal fun TextFieldValue.insertPlantUml(snippet: PlantUmlSnippet): TextFieldValue {
+    val start = if (selection.collapsed) insertionPoint() else selection.min
+    val end = if (selection.collapsed) start else selection.max
+    val before = text.substring(0, start)
+    val after = text.substring(end)
+    val leading = if (before.isEmpty() || before.endsWith('\n')) "" else "\n"
+    val trailing = if (after.startsWith('\n')) "" else "\n"
+    val snippetStart = before.length + leading.length
+    val caret = (snippetStart + snippet.caretOffset.coerceIn(0, snippet.text.length))
+    val selectionEnd = (snippetStart + snippet.selectionEndOffset.coerceIn(0, snippet.text.length))
+        .coerceAtLeast(caret)
+    return copy(
+        text = before + leading + snippet.text + trailing + after,
+        selection = TextRange(caret, selectionEnd),
+        composition = null,
+    )
+}
+
+internal fun initialPlantUmlValue(source: String): TextFieldValue {
+    val text = normalizePlantUmlSource(source)
+    val caret = PlantUmlEnd.find(text)?.range?.first ?: text.length
+    return TextFieldValue(text, TextRange(caret))
+}
+
+private fun TextFieldValue.insertionPoint(): Int {
+    val caret = selection.start
+    val lineStart = text.lastIndexOf('\n', caret - 1) + 1
+    val lineEnd = text.indexOf('\n', caret).takeUnless { it == -1 } ?: text.length
+    val closing = PlantUmlEnd.find(text)?.range?.first
+    return when {
+        closing != null && caret >= closing -> closing
+        caret == lineStart -> caret
+        else -> lineEnd
+    }
+}
+
+/** Line endings are normalized before editing: the editor always produces a single line-feed dialect. */
+internal fun normalizePlantUmlSource(source: String): String = source.replace("\r\n", "\n").replace('\r', '\n')
+
+private val PlantUmlEnd = Regex("""(?im)^[ \t]*@end\w+\b""")

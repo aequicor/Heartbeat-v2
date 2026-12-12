@@ -1,8 +1,5 @@
 package io.github.aequicor.heartbeat.features.aistudio.ui.components.plantuml
 
-import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.input.TextFieldValue
-
 /** Source text of one inserted element plus the caret and selection it should leave behind. */
 internal data class PlantUmlSnippet(
     val text: String,
@@ -127,50 +124,13 @@ internal fun classSnippet(kind: PlantUmlClassKind, name: String): PlantUmlSnippe
         "  $marker$member"
     }
     val text = "$header\n$members\n}"
-    val start = header.length + 3 + marker.length
+    val start = header.length + "\n  ".length + marker.length
     return PlantUmlSnippet(text, caretOffset = start, selectionEndOffset = start + member.length)
 }
 
 internal fun commentSnippet(text: String): PlantUmlSnippet {
     val commented = text.trim().lines().joinToString("\n") { "' $it" }
     return PlantUmlSnippet(commented)
-}
-
-/** Inserts [snippet] as a separate line and keeps the surrounding text intact. */
-internal fun TextFieldValue.insertPlantUml(snippet: PlantUmlSnippet): TextFieldValue {
-    val start = if (selection.collapsed) insertionPoint() else selection.min
-    val end = if (selection.collapsed) start else selection.max
-    val before = text.substring(0, start)
-    val after = text.substring(end)
-    val leading = if (before.isEmpty() || before.endsWith('\n')) "" else "\n"
-    val trailing = if (after.startsWith('\n')) "" else "\n"
-    val snippetStart = before.length + leading.length
-    val caret = (snippetStart + snippet.caretOffset.coerceIn(0, snippet.text.length))
-    val selectionEnd = (snippetStart + snippet.selectionEndOffset.coerceIn(0, snippet.text.length))
-        .coerceAtLeast(caret)
-    return copy(
-        text = before + leading + snippet.text + trailing + after,
-        selection = TextRange(caret, selectionEnd),
-        composition = null,
-    )
-}
-
-internal fun initialPlantUmlValue(source: String): TextFieldValue {
-    val text = normalizePlantUmlSource(source)
-    val caret = PlantUmlEnd.find(text)?.range?.first ?: text.length
-    return TextFieldValue(text, TextRange(caret))
-}
-
-private fun TextFieldValue.insertionPoint(): Int {
-    val caret = selection.start
-    val lineStart = text.lastIndexOf('\n', caret - 1) + 1
-    val lineEnd = text.indexOf('\n', caret).takeUnless { it == -1 } ?: text.length
-    val closing = PlantUmlEnd.find(text)?.range?.first
-    return when {
-        closing != null && caret >= closing -> closing
-        caret == lineStart -> caret
-        else -> lineEnd
-    }
 }
 
 /** Participant aliases declared in the source, so message and note forms can offer real names. */
@@ -181,21 +141,16 @@ internal fun plantUmlParticipants(source: String): List<String> =
         .take(MaxParticipants)
         .toList()
 
-/** Line endings are normalized before editing: the editor always produces a single line-feed dialect. */
-internal fun normalizePlantUmlSource(source: String): String = source.replace("\r\n", "\n").replace('\r', '\n')
-
 private fun participantName(line: String): String? {
     val match = ParticipantDeclaration.find(line) ?: return null
-    return match.groupValues[3].takeIf { it.isNotEmpty() }
-        ?: match.groupValues[1].takeIf { it.isNotEmpty() }
-        ?: match.groupValues[2].takeIf { it.isNotEmpty() }
+    val (quoted, plain, alias) = match.destructured
+    return alias.ifEmpty { quoted.ifEmpty { plain } }.ifEmpty { null }
 }
 
 private fun String.plantUmlReference(): String =
     if (isEmpty() || all { it.isLetterOrDigit() || it == '_' }) this else "\"${replace("\"", "\\\"")}\""
 
 private const val MaxParticipants = 16
-private val PlantUmlEnd = Regex("""(?im)^[ \t]*@end\w+\b""")
 private val ParticipantDeclaration = Regex(
     """^\s*(?:participant|actor|boundary|control|entity|database|collections|queue)\s+""" +
         """(?:"([^"]*)"|([^\s#\[]+))(?:\s+as\s+([^\s#\[]+))?""",

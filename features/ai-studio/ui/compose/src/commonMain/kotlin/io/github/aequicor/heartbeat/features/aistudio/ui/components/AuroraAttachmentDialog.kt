@@ -265,9 +265,9 @@ private fun AuroraAttachmentDetails(
 @Composable
 private fun AttachmentDetailsCard(modifier: Modifier, maxWidth: Dp, content: @Composable ColumnScope.() -> Unit) {
     val shape = RoundedCornerShape(FileStyle.DialogRadius)
-    Box(Modifier.padding(AuroraLayout.Space).pointerInput(Unit) { detectTapGestures { } }) {
+    Box(modifier.padding(AuroraLayout.Space).pointerInput(Unit) { detectTapGestures { } }) {
         Column(
-            modifier.widthIn(max = maxWidth).fillMaxWidth()
+            Modifier.widthIn(max = maxWidth).fillMaxWidth()
                 .dropShadow(shape, Shadow(FileStyle.ShadowBlur, FileStyle.Shadow,
                     offset = DpOffset(Dp.Hairline, FileStyle.ShadowOffset)))
                 .clip(shape).background(AuroraColors.DesktopCanvas).border(AuroraLayout.Stroke, AuroraColors.Line, shape)

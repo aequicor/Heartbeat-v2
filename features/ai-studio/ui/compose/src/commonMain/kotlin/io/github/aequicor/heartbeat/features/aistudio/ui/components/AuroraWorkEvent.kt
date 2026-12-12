@@ -201,7 +201,7 @@ internal fun AuroraWorkEvent(
     else Modifier.drawBehind { drawRect(tint, alpha = opacity?.value ?: 1f) }
     var wasExpanded by remember { mutableStateOf(expanded) }
     SideEffect { wasExpanded = expanded }
-    val thinkingWidth = if (thinking) Modifier.widthIn(min = ExpandedThinkingMinWidth * HbTheme.textScale)
+    val thinkingWidth = if (thinking) Modifier.widthIn(min = Chrome.ThinkingMinWidth * HbTheme.textScale)
     else Modifier
     val streamingThought = thinking && event.status == StepStatus.Current
     var streamedThought by remember(event.id) { mutableStateOf(streamingThought) }
@@ -274,7 +274,7 @@ internal fun AuroraWorkEvent(
         // The row has one readable width in both disclosure states. Its expanded text wraps
         // to that width without contributing an unwrapped intrinsic size of its own.
         val panelSize = if (thinking) WorkMarkdownIntrinsicSize.fillMaxWidth()
-        else Modifier.fillMaxWidth().widthIn(min = ExpandedThinkingMinWidth * HbTheme.textScale)
+        else Modifier.fillMaxWidth().widthIn(min = Chrome.ThinkingMinWidth * HbTheme.textScale)
         val panel = outgoing.then(fade).then(panelSize)
             .then(if (touch) Modifier else Modifier.padding(end = AuroraLayout.Space))
             .clip(shape).background(AuroraColors.WorkAccess)
@@ -912,8 +912,6 @@ private fun AuroraWorkCopy(output: String, modifier: Modifier = Modifier) {
         }
     }
 }
-
-internal val ExpandedThinkingMinWidth = Chrome.ThinkingMinWidth
 
 private val WorkEvent.shellName: String?
     get() = title?.takeIf { it.lowercase() in ShellToolTitles }

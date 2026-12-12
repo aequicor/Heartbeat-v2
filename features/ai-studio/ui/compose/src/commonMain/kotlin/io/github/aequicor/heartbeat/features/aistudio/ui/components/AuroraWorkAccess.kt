@@ -84,6 +84,7 @@ import io.github.aequicor.heartbeat.designsystem.foundation.HbMotionPreference
 import io.github.aequicor.heartbeat.designsystem.foundation.HbMotions
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as AuroraColors
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as AuroraLayout
+import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraWorkspace as Chrome
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioAction
@@ -216,7 +217,7 @@ internal fun AuroraReplyWork(
     }
     // Keep streaming thoughts readable even before their Markdown contributes an intrinsic width.
     val hasThinking = reply.steps.any { step -> step.events.any { it.kind == WorkEventKind.Thinking } }
-    val minWidth = if (hasThinking) ExpandedThinkingMinWidth * HbTheme.textScale else Dp.Hairline
+    val minWidth = if (hasThinking) Chrome.ThinkingMinWidth * HbTheme.textScale else Dp.Hairline
     val dividerColor = AuroraColors.MessageDivider
     val hasDivider = finished && hasWork
     val divider = if (!hasDivider) Modifier else Modifier.drawWithContent {

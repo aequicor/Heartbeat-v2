@@ -191,7 +191,7 @@ internal fun AuroraReferenceEditor(
                             if (focused && renderedField.selection.collapsed && caretBand == index) {
                                 val x = if (renderedField.selection.end == quote.offset) Dp.Hairline else
                                     rightEdge + caretGap
-                                AuroraQuoteCaret(Modifier.align(Alignment.BottomStart).offset(x = x), caretHeight)
+                                AuroraQuoteCaret(x, caretHeight, Modifier.align(Alignment.BottomStart))
                             }
                         }
                     }
@@ -374,15 +374,15 @@ private fun AuroraQuoteCaretTarget(x: Dp, width: Dp, onClick: () -> Unit) {
 }
 
 @Composable
-private fun AuroraQuoteCaret(modifier: Modifier, height: Dp) {
-    var visible by remember(modifier) { mutableStateOf(true) }
-    LaunchedEffect(modifier) {
+private fun AuroraQuoteCaret(x: Dp, height: Dp, modifier: Modifier = Modifier) {
+    var visible by remember(x) { mutableStateOf(true) }
+    LaunchedEffect(x) {
         while (true) {
             delay(500)
             visible = !visible
         }
     }
     if (visible) {
-        Box(modifier.size(HbAuroraLayout.Stroke, height).background(HbAuroraColors.Primary))
+        Box(modifier.offset(x = x).size(HbAuroraLayout.Stroke, height).background(HbAuroraColors.Primary))
     }
 }

@@ -19,6 +19,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -34,6 +35,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
@@ -96,8 +98,100 @@ private enum class PlantUmlView(val label: String) {
     Diagram("Диаграмма"),
 }
 
+private const val ZoomStep = 1.25f
+private const val PercentScale = 100
+
+private class PlantUmlEditorState(source: String, touch: Boolean) {
+
+    var history by mutableStateOf(PlantUmlEditHistory(initialPlantUmlValue(source)))
+    var view by mutableStateOf(if (touch) PlantUmlView.Diagram else PlantUmlView.Split)
+    var tool by mutableStateOf<PlantUmlTool?>(null)
+    var marking by mutableStateOf(false)
+    var editedMark by mutableStateOf<Pair<Int?, Mark>?>(null)
+    var viewport by mutableStateOf(ImageEditorViewport(fitUpscale = true))
+    var saveMenu by mutableStateOf(false)
+    var showExport by mutableStateOf(false)
+    var description by mutableStateOf(ImageEditor("", listOf()))
+    var focusAfterInsert by mutableStateOf(false)
+    val sourceFocus = FocusRequester()
+    val initialFocus = FocusRequester()
+
+    private var rendered by mutableStateOf<RenderedDiagram?>(null)
+    private var completedSource by mutableStateOf<String?>(null)
+    private var renderFailed by mutableStateOf(false)
+    private var retry by mutableIntStateOf(0)
+
+    val text: String get() = history.value.text
+    val preview: RenderedDiagram? get() = rendered.takeIf { text.isNotBlank() && text.length <= Editor.MaxSourceLength }
+    val canRetry: Boolean get() = completedSource == text && renderFailed
+    val status: String?
+        get() = when {
+            text.isBlank() -> "Введите исходник PlantUML"
+            text.length > Editor.MaxSourceLength -> "Исходник длиннее ${Editor.MaxSourceLength} символов"
+            completedSource != text -> if (rendered == null) "Подготавливаю диаграмму…" else "Обновляю диаграмму…"
+            renderFailed -> "Не удалось отобразить диаграмму. Проверьте исходник."
+            else -> null
+        }
+
+    fun retryRender() {
+        completedSource = null
+        retry++
+    }
+
+    @OptIn(FlowPreview::class)
+    suspend fun renderChanges(previews: AuroraDiagramPreviews) {
+        snapshotFlow { text to retry }
+            .debounce(Editor.SourceRefreshDelayMs)
+            .conflate()
+            .collect { (candidate) ->
+                if (candidate.isNotBlank() && candidate.length <= Editor.MaxSourceLength) {
+                    render(previews, candidate)
+                }
+            }
+    }
+
+    private suspend fun render(previews: AuroraDiagramPreviews, candidate: String) {
+        try {
+            val next = previews.preview("PlantUML", candidate, Editor.PreviewBasePixelScale)
+            val previous = rendered
+            if (previous != null) description = description.resizeMarks(previous.rasterSize(), next.rasterSize())
+            if (previous?.bitmap != next.bitmap) editedMark = null
+            rendered = next
+            renderFailed = false
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            renderFailed = true
+        }
+        completedSource = candidate
+    }
+
+    fun handleKey(event: KeyEvent, onClose: () -> Unit): Boolean {
+        val shortcut = event.isCtrlPressed || event.isMetaPressed
+        val editShortcut = tool == null && shortcut
+        when {
+            event.key == Key.Escape -> dismiss(onClose)
+            shortcut && event.key == Key.S -> {
+                if (text.isNotBlank()) saveMenu = true
+            }
+            editShortcut && event.key == Key.Z -> history = if (event.isShiftPressed) history.redo() else history.undo()
+            editShortcut && event.key == Key.Y -> history = history.redo()
+            else -> return false
+        }
+        return true
+    }
+
+    private fun dismiss(onClose: () -> Unit) {
+        when {
+            editedMark != null -> editedMark = null
+            tool != null -> tool = null
+            marking -> marking = false
+            else -> onClose()
+        }
+    }
+}
+
 @Composable
-@OptIn(FlowPreview::class)
 internal fun AuroraPlantUmlAttachmentEditor(
     file: File,
     source: String,
@@ -106,97 +200,58 @@ internal fun AuroraPlantUmlAttachmentEditor(
     onSaveImage: ((ImageEditResult) -> Unit)?,
     imageSaveFailed: Boolean,
     onClose: () -> Unit,
-) = key(file.openId) {
-    val initial = remember(source) { initialPlantUmlValue(source) }
-    var history by remember(initial) { mutableStateOf(PlantUmlEditHistory(initial)) }
-    var retry by remember(initial) { mutableIntStateOf(0) }
-    var rendered by remember(initial) { mutableStateOf<RenderedDiagram?>(null) }
-    var completedSource by remember(initial) { mutableStateOf<String?>(null) }
-    var renderFailed by remember(initial) { mutableStateOf(false) }
-    var saveFailed by remember { mutableStateOf(false) }
-    var description by remember(initial) { mutableStateOf(ImageEditor("", emptyList())) }
-    var showExport by remember { mutableStateOf(false) }
-    val save = rememberArtifactSaveLauncher { saveFailed = it }
-    val text = history.value.text
-
-    // The main window owns the render; the overlay consumes the finished bitmap.
-    LaunchedEffect(previews, initial) {
-        snapshotFlow { history.value.text to retry }
-            .debounce(Editor.SourceRefreshDelayMs)
-            .conflate()
-            .collect { (candidate) ->
-                if (candidate.isBlank() || candidate.length > Editor.MaxSourceLength) return@collect
-                try {
-                    val next = previews.preview("PlantUML", candidate, Editor.PreviewBasePixelScale)
-                    rendered?.let { previous -> description = description.resizeMarks(previous.rasterSize(), next.rasterSize()) }
-                    rendered = next
-                    renderFailed = false
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
-                    renderFailed = true
-                }
-                completedSource = candidate
-            }
-    }
-    val status = when {
-        text.isBlank() -> "Введите исходник PlantUML"
-        text.length > Editor.MaxSourceLength -> "Исходник длиннее ${Editor.MaxSourceLength} символов"
-        completedSource != text -> if (rendered == null) "Подготавливаю диаграмму…" else "Обновляю диаграмму…"
-        renderFailed -> "Не удалось отобразить диаграмму. Проверьте исходник."
-        else -> null
-    }
-    val preview = rendered.takeIf { text.isNotBlank() && text.length <= Editor.MaxSourceLength }
-    val document = remember(preview, description) { preview?.let { ImageEditDocument(it.rasterSize(), description) } }
-    AuroraAttachmentLayer(onClose) {
-        PlantUmlEditorContent(
-            name = file.name,
-            touch = touch,
-            history = history,
-            onEdit = { history = it },
-            preview = preview,
-            document = document,
-            previewStatus = status,
-            onMarks = { description = description.copy(marks = it) },
-            onRetry = if (completedSource == text && renderFailed) {
-                {
-                    completedSource = null
-                    retry++
-                }
-            } else null,
-            onSaveSource = {
-                saveFailed = false
-                save(file.copy(
-                    name = "${file.name.substringBeforeLast('.')} — копия.${file.name.substringAfterLast('.')}",
-                    content = text,
-                    base64Encoded = false,
-                ))
-            },
-            onSaveImage = if (onSaveImage != null && status == null && document != null) {
-                { showExport = true }
-            } else null,
-            saveError = when {
-                saveFailed -> "Не удалось сохранить копию PlantUML"
-                imageSaveFailed -> "Не удалось сохранить копию изображения"
-                else -> null
-            },
-            onClose = onClose,
-        )
-        if (showExport && onSaveImage != null && preview != null && document != null) {
-            ImageEditorExport(
-                original = preview.bitmap,
+) {
+    key(file.openId) {
+        val editor = remember(source) { PlantUmlEditorState(source, touch) }
+        var saveFailed by remember { mutableStateOf(false) }
+        val save = rememberArtifactSaveLauncher { saveFailed = it }
+        // The main window owns the render; the overlay consumes the finished bitmap.
+        LaunchedEffect(previews, editor) { editor.renderChanges(previews) }
+        val preview = editor.preview
+        val document = remember(preview, editor.description) {
+            preview?.let { ImageEditDocument(it.rasterSize(), editor.description) }
+        }
+        val canExport = onSaveImage != null && editor.status == null && document != null
+        AuroraAttachmentLayer(onClose) {
+            PlantUmlEditorContent(
+                name = file.name,
+                touch = touch,
+                editor = editor,
                 document = document,
-                file = file,
-                draft = false,
-                edited = true,
-                onCancel = { showExport = false },
-                onSave = {
-                    showExport = false
-                    onSaveImage(it)
+                onSaveSource = {
+                    saveFailed = false
+                    save(file.copy(
+                        name = "${file.name.substringBeforeLast('.')} — копия.${file.name.substringAfterLast('.')}",
+                        content = editor.text,
+                        base64Encoded = false,
+                    ))
                 },
-                bakeMarks = true,
-                onMarks = { description = it },
+                onSaveImage = if (canExport) { { editor.showExport = true } } else null,
+                saveError = when {
+                    saveFailed -> "Не удалось сохранить копию PlantUML"
+                    imageSaveFailed -> "Не удалось сохранить копию изображения"
+                    else -> null
+                },
+                onClose = onClose,
             )
+            if (editor.showExport && onSaveImage != null) {
+                if (preview != null && document != null) {
+                    ImageEditorExport(
+                        original = preview.bitmap,
+                        document = document,
+                        file = file,
+                        draft = false,
+                        edited = true,
+                        onCancel = { editor.showExport = false },
+                        onSave = {
+                            editor.showExport = false
+                            onSaveImage(it)
+                        },
+                        bakeMarks = true,
+                        onMarks = { editor.description = it },
+                    )
+                }
+            }
         }
     }
 }
@@ -204,184 +259,192 @@ internal fun AuroraPlantUmlAttachmentEditor(
 private fun RenderedDiagram.rasterSize() = IntSize(bitmap.width, bitmap.height)
 
 @Composable
-@Suppress("DEPRECATION") // The viewer uses the common clipboard API on Android and Desktop.
 private fun PlantUmlEditorContent(
     name: String,
     touch: Boolean,
-    history: PlantUmlEditHistory,
-    onEdit: (PlantUmlEditHistory) -> Unit,
-    preview: RenderedDiagram?,
+    editor: PlantUmlEditorState,
     document: ImageEditDocument?,
-    previewStatus: String?,
-    onMarks: (List<Mark>) -> Unit,
-    onRetry: (() -> Unit)?,
     onSaveSource: () -> Unit,
     onSaveImage: (() -> Unit)?,
     saveError: String?,
     onClose: () -> Unit,
 ) {
-    var view by remember { mutableStateOf(if (touch) PlantUmlView.Diagram else PlantUmlView.Split) }
-    var tool by remember { mutableStateOf<PlantUmlTool?>(null) }
-    var marking by remember { mutableStateOf(false) }
-    var editedMark by remember(preview?.bitmap) { mutableStateOf<Pair<Int?, Mark>?>(null) }
-    var viewport by remember { mutableStateOf(ImageEditorViewport(fitUpscale = true)) }
-    var saveMenu by remember { mutableStateOf(false) }
-    val sourceFocus = remember { FocusRequester() }
-    val initialFocus = remember { FocusRequester() }
-    var focusAfterInsert by remember { mutableStateOf(false) }
-    val clipboard = LocalClipboardManager.current
-    val value = history.value
-
     BoxWithConstraints(Modifier.fillMaxSize().background(Colors.ViewerSurface)) {
         val wide = maxWidth >= Editor.HeaderBreakpoint
-        val mode = if (view == PlantUmlView.Split && !wide) PlantUmlView.Diagram else view
-        LaunchedEffect(initialFocus) {
-            if (!touch) initialFocus.requestFocus()
+        val mode = if (editor.view == PlantUmlView.Split && !wide) PlantUmlView.Diagram else editor.view
+        SideEffect(editor) {
+            if (!touch) editor.initialFocus.requestFocus()
         }
-        LaunchedEffect(mode, focusAfterInsert) {
-            if (focusAfterInsert && mode != PlantUmlView.Diagram) {
+        LaunchedEffect(mode, editor.focusAfterInsert) {
+            if (editor.focusAfterInsert && mode != PlantUmlView.Diagram) {
                 // The updated selection must be measured before Compose starts the input session.
                 withFrameNanos { }
-                sourceFocus.requestFocus()
-                focusAfterInsert = false
+                editor.sourceFocus.requestFocus()
+                editor.focusAfterInsert = false
             }
         }
         Column(
-            Modifier.fillMaxSize().semantics { paneTitle = "Редактор PlantUML" }.onPreviewKeyEvent { event ->
-                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                val shortcut = event.isCtrlPressed || event.isMetaPressed
-                when {
-                    event.key == Key.Escape -> {
-                        when {
-                            editedMark != null -> editedMark = null
-                            tool != null -> tool = null
-                            marking -> marking = false
-                            else -> onClose()
-                        }
-                        true
-                    }
-                    shortcut && event.key == Key.S -> {
-                        if (value.text.isNotBlank()) saveMenu = true
-                        true
-                    }
-                    tool == null && shortcut && event.key == Key.Z -> {
-                        onEdit(if (event.isShiftPressed) history.redo() else history.undo())
-                        true
-                    }
-                    tool == null && shortcut && event.key == Key.Y -> {
-                        onEdit(history.redo())
-                        true
-                    }
-                    else -> false
-                }
-            },
+            Modifier.fillMaxSize().semantics { paneTitle = "Редактор PlantUML" }
+                .onPreviewKeyEvent { it.type == KeyEventType.KeyDown && editor.handleKey(it, onClose) },
         ) {
-            Row(
-                Modifier.fillMaxWidth().height(Editor.HeaderHeight).padding(horizontal = Layout.ContentInset),
-                horizontalArrangement = Arrangement.spacedBy(Layout.Space),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                BasicText(
-                    name, Modifier.weight(1f), HbTypography.Label.copy(color = Colors.DesktopInk),
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
-                HbMenu(
-                    expanded = saveMenu,
-                    onDismissRequest = { saveMenu = false },
-                    actions = listOf(
-                        HbMenuAction("Сохранить копию исходника", onSaveSource),
-                        HbMenuAction("Сохранить как изображение", { onSaveImage?.invoke() }, enabled = onSaveImage != null),
-                    ),
-                    presentation = HbMenuPresentation.AuroraFileActions,
-                    alignEnd = true,
-                ) { trigger ->
-                    ImageEditorPrimary(
-                        "Сохранить", { saveMenu = !saveMenu }, enabled = value.text.isNotBlank(),
-                        icon = Res.drawable.image_editor_save, modifier = trigger,
-                    )
-                }
-                ImageEditorIconButton(
-                    "Закрыть редактор", Res.drawable.image_editor_close, onClose, modifier = Modifier.focusRequester(initialFocus),
-                )
-            }
+            EditorHeader(name, editor, onSaveSource, onSaveImage, onClose)
             PlantUmlDivider()
-            PlantUmlToolbar {
-                PlantUmlTool.entries.forEach { choice ->
-                    ImageEditorIconButton(
-                        choice.label, choice.icon,
-                        onClick = {
-                            editedMark = null
-                            marking = false
-                            tool = choice.takeUnless { tool == it }
-                        },
-                        active = tool == choice,
-                        tooltip = choice.hint,
-                    )
-                }
-                ImageEditorIconButton(
-                    "Метка", Res.drawable.image_editor_mark,
-                    onClick = {
-                        marking = !marking
-                        tool = null
-                        if (mode == PlantUmlView.Source) view = if (wide) PlantUmlView.Split else PlantUmlView.Diagram
-                    },
-                    enabled = preview != null && previewStatus == null,
-                    active = marking,
-                    tooltip = "Поставить метку на диаграмме",
-                )
-            }
-            tool?.let { chosen ->
-                key(chosen) {
-                    val participants = remember(value.text) { plantUmlParticipants(value.text) }
-                    PlantUmlToolForm(chosen, participants, value.text.substring(value.selection.min, value.selection.max)) { snippet ->
-                        onEdit(history.edit(value.insertPlantUml(snippet), force = true))
-                        tool = null
-                        if (mode == PlantUmlView.Diagram) view = if (wide) PlantUmlView.Split else PlantUmlView.Source
-                        focusAfterInsert = true
-                    }
-                }
-            }
+            EditorTools(editor, mode, wide)
             PlantUmlDivider()
-            PlantUmlToolbar {
-                PlantUmlView.entries.filter { wide || it != PlantUmlView.Split }.forEach { choice ->
-                    PlantUmlButton(choice.label, mode == choice) {
-                        view = choice
-                        if (choice == PlantUmlView.Source) editedMark = null
-                    }
-                }
-                PlantUmlButton("Копировать исходник") { clipboard.setText(AnnotatedString(value.text)) }
-            }
+            EditorViewOptions(editor, mode, wide)
             PlantUmlDivider()
             saveError?.let { AuroraText(it, Modifier.padding(Layout.ContentInset), color = Colors.Error) }
             Row(Modifier.fillMaxWidth().weight(1f)) {
                 if (mode != PlantUmlView.Diagram) PlantUmlSource(
-                    value, { onEdit(history.edit(it)) }, Modifier.weight(1f).focusRequester(sourceFocus),
+                    editor.history.value, { editor.history = editor.history.edit(it) },
+                    Modifier.weight(1f).focusRequester(editor.sourceFocus),
                 )
                 if (mode == PlantUmlView.Split) {
                     Spacer(Modifier.fillMaxHeight().width(Layout.Stroke).background(Colors.Line))
                 }
                 if (mode != PlantUmlView.Source) {
                     PlantUmlPreview(
-                        preview, document, previewStatus, onRetry, viewport, { viewport = it },
-                        marking, editedMark, { editedMark = it }, onMarks, Modifier.weight(1f),
+                        editor.preview, document, editor.status, if (editor.canRetry) editor::retryRender else null,
+                        editor.viewport, { editor.viewport = it }, editor.marking, editor.editedMark,
+                        { editor.editedMark = it }, { editor.description = editor.description.copy(marks = it) },
+                        Modifier.weight(1f),
                     )
                 }
             }
             PlantUmlDivider()
-            PlantUmlToolbar {
-                ImageEditorIconButton("Отменить правку", Res.drawable.image_editor_undo, { onEdit(history.undo()) }, enabled = history.canUndo)
-                ImageEditorIconButton("Повторить правку", Res.drawable.image_editor_redo, { onEdit(history.redo()) }, enabled = history.canRedo)
-                if (mode != PlantUmlView.Source) {
-                    ImageEditorIconButton("Уменьшить", Res.drawable.attachment_viewer_zoom_out, { viewport = viewport.zoomAround(0.8f, Offset.Zero) })
-                    AuroraText("${(viewport.zoom * 100).roundToInt()}%", small = true)
-                    ImageEditorIconButton("Увеличить", Res.drawable.attachment_viewer_zoom_in, { viewport = viewport.zoomAround(1.25f, Offset.Zero) })
-                    ImageEditorIconButton("Уместить диаграмму", Res.drawable.attachment_viewer_center, {
-                        viewport = ImageEditorViewport(fitUpscale = true)
-                    })
+            EditorFooter(editor, mode)
+        }
+    }
+}
+
+@Composable
+private fun EditorHeader(
+    name: String,
+    editor: PlantUmlEditorState,
+    onSaveSource: () -> Unit,
+    onSaveImage: (() -> Unit)?,
+    onClose: () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().height(Editor.HeaderHeight).padding(horizontal = Layout.ContentInset),
+        horizontalArrangement = Arrangement.spacedBy(Layout.Space),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        BasicText(
+            name, Modifier.weight(1f), HbTypography.Label.copy(color = Colors.DesktopInk),
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+        HbMenu(
+            expanded = editor.saveMenu,
+            onDismissRequest = { editor.saveMenu = false },
+            actions = listOf(
+                HbMenuAction("Сохранить копию исходника", onSaveSource),
+                HbMenuAction("Сохранить как изображение", { onSaveImage?.invoke() }, enabled = onSaveImage != null),
+            ),
+            presentation = HbMenuPresentation.AuroraFileActions,
+            alignEnd = true,
+        ) { trigger ->
+            ImageEditorPrimary(
+                "Сохранить", { editor.saveMenu = !editor.saveMenu }, enabled = editor.text.isNotBlank(),
+                icon = Res.drawable.image_editor_save, modifier = trigger,
+            )
+        }
+        ImageEditorIconButton(
+            "Закрыть редактор", Res.drawable.image_editor_close, onClose,
+            modifier = Modifier.focusRequester(editor.initialFocus),
+        )
+    }
+}
+
+@Composable
+private fun EditorTools(editor: PlantUmlEditorState, mode: PlantUmlView, wide: Boolean) {
+    PlantUmlToolbar {
+        PlantUmlTool.entries.forEach { choice ->
+            ImageEditorIconButton(
+                choice.label, choice.icon,
+                onClick = {
+                    editor.editedMark = null
+                    editor.marking = false
+                    editor.tool = choice.takeUnless { editor.tool == it }
+                },
+                active = editor.tool == choice,
+                tooltip = choice.hint,
+            )
+        }
+        ImageEditorIconButton(
+            "Метка", Res.drawable.image_editor_mark,
+            onClick = {
+                editor.marking = !editor.marking
+                editor.tool = null
+                if (mode == PlantUmlView.Source) {
+                    editor.view = if (wide) PlantUmlView.Split else PlantUmlView.Diagram
                 }
-                AuroraText("${value.text.count { it == '\n' } + 1} строк · ${value.text.length} симв.", small = true, color = Colors.DesktopWorkMuted)
+            },
+            enabled = editor.preview != null && editor.status == null,
+            active = editor.marking,
+            tooltip = "Поставить метку на диаграмме",
+        )
+    }
+    val chosen = editor.tool
+    if (chosen != null) {
+        key(chosen) {
+            val value = editor.history.value
+            val participants = remember(value.text) { plantUmlParticipants(value.text) }
+            val selection = value.text.substring(value.selection.min, value.selection.max)
+            PlantUmlToolForm(chosen, participants, selection) { snippet ->
+                editor.history = editor.history.edit(value.insertPlantUml(snippet), force = true)
+                editor.tool = null
+                if (mode == PlantUmlView.Diagram) editor.view = if (wide) PlantUmlView.Split else PlantUmlView.Source
+                editor.focusAfterInsert = true
             }
         }
+    }
+}
+
+@Composable
+@Suppress("DEPRECATION") // The viewer uses the common clipboard API on Android and Desktop.
+private fun EditorViewOptions(editor: PlantUmlEditorState, mode: PlantUmlView, wide: Boolean) {
+    val clipboard = LocalClipboardManager.current
+    PlantUmlToolbar {
+        PlantUmlView.entries.filter { wide || it != PlantUmlView.Split }.forEach { choice ->
+            PlantUmlButton(choice.label, mode == choice) {
+                editor.view = choice
+                if (choice == PlantUmlView.Source) editor.editedMark = null
+            }
+        }
+        PlantUmlButton("Копировать исходник") { clipboard.setText(AnnotatedString(editor.text)) }
+    }
+}
+
+@Composable
+private fun EditorFooter(editor: PlantUmlEditorState, mode: PlantUmlView) {
+    val history = editor.history
+    val viewport = editor.viewport
+    PlantUmlToolbar {
+        ImageEditorIconButton(
+            "Отменить правку", Res.drawable.image_editor_undo,
+            { editor.history = history.undo() }, enabled = history.canUndo,
+        )
+        ImageEditorIconButton(
+            "Повторить правку", Res.drawable.image_editor_redo,
+            { editor.history = history.redo() }, enabled = history.canRedo,
+        )
+        if (mode != PlantUmlView.Source) {
+            ImageEditorIconButton("Уменьшить", Res.drawable.attachment_viewer_zoom_out, {
+                editor.viewport = viewport.zoomAround(1f / ZoomStep, Offset.Zero)
+            })
+            AuroraText("${(viewport.zoom * PercentScale).roundToInt()}%", small = true)
+            ImageEditorIconButton("Увеличить", Res.drawable.attachment_viewer_zoom_in, {
+                editor.viewport = viewport.zoomAround(ZoomStep, Offset.Zero)
+            })
+            ImageEditorIconButton("Уместить диаграмму", Res.drawable.attachment_viewer_center, {
+                editor.viewport = ImageEditorViewport(fitUpscale = true)
+            })
+        }
+        AuroraText(
+            "${editor.text.count { it == '\n' } + 1} строк · ${editor.text.length} симв.",
+            small = true, color = Colors.DesktopWorkMuted,
+        )
     }
 }
 
@@ -400,7 +463,8 @@ internal fun PlantUmlButton(label: String, active: Boolean? = null, enabled: Boo
     AuroraControl(
         onClick, if (active == null) Modifier else Modifier.semantics { selected = active },
         label = label, round = false, enabled = enabled,
-        background = if (active == true) Colors.NavigationHover else Colors.ViewerSurface, hoverBackground = Colors.WorkHover,
+        background = if (active == true) Colors.NavigationHover else Colors.ViewerSurface,
+        hoverBackground = Colors.WorkHover,
     ) { AuroraText(label, color = if (enabled) Colors.DesktopInk else Colors.DesktopWorkMuted, small = true) }
 }
 
@@ -410,7 +474,11 @@ private fun PlantUmlDivider() {
 }
 
 @Composable
-private fun PlantUmlSource(value: TextFieldValue, onEdit: (TextFieldValue) -> Unit, modifier: Modifier) {
+private fun PlantUmlSource(
+    value: TextFieldValue,
+    onEdit: (TextFieldValue) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val style = HbTypography.Code.copy(color = Colors.DesktopInk, fontFamily = auroraCodeFontFamily())
     BasicTextField(
         value, onValueChange = onEdit,

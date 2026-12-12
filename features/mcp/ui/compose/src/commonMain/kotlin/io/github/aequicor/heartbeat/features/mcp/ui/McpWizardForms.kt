@@ -31,6 +31,7 @@ import io.github.aequicor.heartbeat.designsystem.components.HbMenu
 import io.github.aequicor.heartbeat.designsystem.components.HbMenuAction
 import io.github.aequicor.heartbeat.designsystem.components.HbTextField
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout
+import io.github.aequicor.heartbeat.designsystem.theme.HbMcpForm as Form
 import io.github.aequicor.heartbeat.designsystem.theme.HbMcpLayout
 import io.github.aequicor.heartbeat.designsystem.theme.HbShapes
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
@@ -50,7 +51,7 @@ internal fun McpConnectionForm(editor: McpWizardState.Editor, dispatch: (Action)
             modifier = Modifier.widthIn(max = HbMcpLayout.NameWidth).fillMaxWidth(), enabled = enabled)
     }
     McpFieldLabel("Тип подключения")
-    Row(Modifier.fillMaxWidth().clip(HbShapes.Medium).background(McpTransportSurface)) {
+    Row(Modifier.fillMaxWidth().clip(HbShapes.Medium).background(Form.TransportFill)) {
         listOf(
             Transport.Http to "Streamable HTTP",
             Transport.Stdio to "Локально в песочнице",
@@ -59,7 +60,7 @@ internal fun McpConnectionForm(editor: McpWizardState.Editor, dispatch: (Action)
             val available = enabled && (transport != Transport.Stdio || editor.localSandboxAvailable)
             Box(
                 Modifier.weight(1f).height(HbMcpLayout.TransportChoiceHeight)
-                    .background(if (editor.transport == transport) McpTransportSelected else McpTransportSurface)
+                    .background(if (editor.transport == transport) Form.TransportSelected else Form.TransportFill)
                     .selectable(selected = editor.transport == transport, enabled = available, role = Role.RadioButton) {
                         dispatch(Action.Transport(transport))
                     },

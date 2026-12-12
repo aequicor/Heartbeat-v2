@@ -2,6 +2,7 @@ package io.github.aequicor.heartbeat.storage.database
 
 import io.github.aequicor.heartbeat.core.database.JvmSqlDriverFactory
 import io.github.aequicor.heartbeat.features.aistudio.data.workspace.AiStudioAttachmentMigration
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import java.nio.file.Files
 import kotlin.test.Test
@@ -40,9 +41,12 @@ class DatabaseInitializerTest {
         initializer.close()
     }
 
-    private fun initializer(directory: String) = DatabaseInitializer(
+    private fun initializer(
+        directory: String,
+        ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    ) = DatabaseInitializer(
         JvmSqlDriverFactory(directory),
         AiStudioAttachmentMigration(directory),
-        Dispatchers.IO,
+        ioDispatcher,
     )
 }

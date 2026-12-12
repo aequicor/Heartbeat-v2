@@ -385,9 +385,9 @@ internal fun ImageEditorIconButton(
     active: Boolean = false,
     tooltip: String = label,
 ) {
-    HbTooltip(tooltip) {
+    HbTooltip(tooltip, modifier) {
         AuroraControl(
-            onClick, modifier.size(Editor.ToolSize).semantics { selected = active },
+            onClick, Modifier.size(Editor.ToolSize).semantics { selected = active },
             label = label, enabled = enabled, round = false, horizontalPadding = Spacing.None,
             background = if (active) Editor.ToolMenuSelection else Colors.ViewerSurface,
             hoverBackground = if (active) null else Colors.WorkHover,

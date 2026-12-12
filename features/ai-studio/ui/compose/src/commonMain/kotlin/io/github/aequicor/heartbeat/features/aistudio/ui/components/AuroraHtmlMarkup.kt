@@ -131,10 +131,12 @@ internal fun HtmlMarkupFooter(editor: HtmlMarkupEditor) {
         horizontalArrangement = Arrangement.spacedBy(Layout.Space),
     ) {
         ImageEditorIconButton(
-            "Отменить правку", Res.drawable.image_editor_undo, editor.draft::undo, enabled = editor.draft.strokes.isNotEmpty(),
+            "Отменить правку", Res.drawable.image_editor_undo, editor.draft::undo,
+            enabled = editor.draft.strokes.isNotEmpty(),
         )
         ImageEditorIconButton(
-            "Повторить правку", Res.drawable.image_editor_redo, editor.draft::redo, enabled = editor.draft.undone.isNotEmpty(),
+            "Повторить правку", Res.drawable.image_editor_redo, editor.draft::redo,
+            enabled = editor.draft.undone.isNotEmpty(),
         )
         AuroraText(editor.mode.label, small = true)
         when (editor.mode) {
@@ -246,7 +248,8 @@ internal fun BoxScope.HtmlMarkupOverlay(editor: HtmlMarkupEditor) {
             )
         }
     }
-    editor.status?.let { status ->
+    val status = editor.status
+    if (status != null) {
         Box(
             Modifier.align(Alignment.TopCenter).padding(Layout.Space)
                 .background(Colors.ViewerSurface, RoundedCornerShape(Layout.SmallRadius))

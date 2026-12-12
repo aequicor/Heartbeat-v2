@@ -39,74 +39,17 @@ internal fun PlantUmlToolForm(
     selection: String,
     onInsert: (PlantUmlSnippet) -> Unit,
 ) {
-    var text by remember { mutableStateOf("") }
-    var first by remember {
-        val target = when (tool) {
-            PlantUmlTool.Message, PlantUmlTool.Note, PlantUmlTool.Lifecycle -> participants.firstOrNull().orEmpty()
-            else -> ""
-        }
-        mutableStateOf(target)
-    }
-    var second by remember {
-        mutableStateOf(if (tool == PlantUmlTool.Message) participants.getOrNull(1).orEmpty() else "")
-    }
-    var participant by remember { mutableStateOf(PlantUmlParticipantKind.Participant) }
-    var arrow by remember { mutableStateOf(PlantUmlMessageArrow.Solid) }
-    var position by remember { mutableStateOf(PlantUmlNotePosition.Over) }
-    var group by remember { mutableStateOf(PlantUmlGroupKind.Alt) }
-    var lifecycle by remember { mutableStateOf(PlantUmlLifecycleAction.Activate) }
-    var classKind by remember { mutableStateOf(PlantUmlClassKind.Class) }
-    val snippet = when (tool) {
-        PlantUmlTool.Participant -> if (first.isNotBlank() && (second.isBlank() || Alias.matches(second.trim()))) {
-            participantSnippet(participant, first, second)
-        } else null
-        PlantUmlTool.Message -> if (first.isNotBlank() && second.isNotBlank()) messageSnippet(first, second, arrow, text) else null
-        PlantUmlTool.Note -> if (first.isNotBlank()) noteSnippet(position, first, text) else null
-        PlantUmlTool.Group -> groupSnippet(group, text, selection)
-        PlantUmlTool.Lifecycle -> if (first.isNotBlank()) lifecycleSnippet(lifecycle, first) else null
-        PlantUmlTool.Divider -> dividerSnippet(text)
-        PlantUmlTool.Class -> if (first.isNotBlank()) classSnippet(classKind, first) else null
-        PlantUmlTool.Comment -> if (text.isNotBlank()) commentSnippet(text) else null
-    }
+    val fields = remember(tool) { ToolFields(tool, participants) }
+    val snippet = fields.snippet(selection)
     FlowRow(
         Modifier.fillMaxWidth().background(Colors.WorkHover)
-            .heightIn(min = Editor.ToolSettingsHeight).padding(horizontal = Layout.ContentInset, vertical = Layout.Space),
+            .heightIn(min = Editor.ToolSettingsHeight)
+            .padding(horizontal = Layout.ContentInset, vertical = Layout.Space),
         horizontalArrangement = Arrangement.spacedBy(Layout.ContentInset),
         verticalArrangement = Arrangement.spacedBy(Layout.Space),
         itemVerticalAlignment = Alignment.Bottom,
     ) {
-        when (tool) {
-            PlantUmlTool.Participant -> {
-                ImageEditorSelect("Тип", participant, PlantUmlParticipantKind.entries, { it.label }, { participant = it }, Editor.ToolFieldWidth)
-                PlantUmlField("Имя", first, { first = it })
-                PlantUmlField("Псевдоним", second, { second = it })
-            }
-            PlantUmlTool.Message -> {
-                PlantUmlReferenceField("От", first, participants) { first = it }
-                ImageEditorSelect("Стрелка", arrow, PlantUmlMessageArrow.entries, { it.token }, { arrow = it }, Editor.ToolNarrowFieldWidth)
-                PlantUmlReferenceField("Кому", second, participants) { second = it }
-                PlantUmlField("Сообщение", text, { text = it }, Editor.ToolMessageFieldWidth)
-            }
-            PlantUmlTool.Note -> {
-                ImageEditorSelect("Положение", position, PlantUmlNotePosition.entries, { it.label }, { position = it }, Editor.ToolFieldWidth)
-                PlantUmlReferenceField("Участник", first, participants) { first = it }
-                PlantUmlField("Заметка", text, { text = it }, Editor.ToolMessageFieldWidth)
-            }
-            PlantUmlTool.Group -> {
-                ImageEditorSelect("Блок", group, PlantUmlGroupKind.entries, { it.label }, { group = it }, Editor.ToolFieldWidth)
-                PlantUmlField("Подпись", text, { text = it })
-            }
-            PlantUmlTool.Lifecycle -> {
-                ImageEditorSelect("Действие", lifecycle, PlantUmlLifecycleAction.entries, { it.label }, { lifecycle = it }, Editor.ToolFieldWidth)
-                PlantUmlReferenceField("Участник", first, participants) { first = it }
-            }
-            PlantUmlTool.Divider -> PlantUmlField("Подпись", text, { text = it })
-            PlantUmlTool.Class -> {
-                ImageEditorSelect("Тип", classKind, PlantUmlClassKind.entries, { it.label }, { classKind = it }, Editor.ToolFieldWidth)
-                PlantUmlField("Имя", first, { first = it })
-            }
-            PlantUmlTool.Comment -> PlantUmlField("Комментарий", text, { text = it }, Editor.ToolMessageFieldWidth)
-        }
+        PlantUmlToolFields(fields, participants)
         ImageEditorPrimary(
             label = "Вставить",
             onClick = { snippet?.let(onInsert) },
@@ -116,8 +59,107 @@ internal fun PlantUmlToolForm(
     }
 }
 
+private class ToolFields(val tool: PlantUmlTool, participants: List<String>) {
+
+    private val needsParticipant = when (tool) {
+        PlantUmlTool.Message, PlantUmlTool.Note, PlantUmlTool.Lifecycle -> true
+        else -> false
+    }
+
+    var text by mutableStateOf("")
+    var first by mutableStateOf(if (needsParticipant) participants.firstOrNull().orEmpty() else "")
+    var second by mutableStateOf(if (tool == PlantUmlTool.Message) participants.getOrNull(1).orEmpty() else "")
+    var participant by mutableStateOf(PlantUmlParticipantKind.Participant)
+    var arrow by mutableStateOf(PlantUmlMessageArrow.Solid)
+    var position by mutableStateOf(PlantUmlNotePosition.Over)
+    var group by mutableStateOf(PlantUmlGroupKind.Alt)
+    var lifecycle by mutableStateOf(PlantUmlLifecycleAction.Activate)
+    var classKind by mutableStateOf(PlantUmlClassKind.Class)
+
+    private val valid: Boolean
+        get() = when (tool) {
+            PlantUmlTool.Participant -> first.isNotBlank() && (second.isBlank() || Alias.matches(second.trim()))
+            PlantUmlTool.Message -> first.isNotBlank() && second.isNotBlank()
+            PlantUmlTool.Note, PlantUmlTool.Lifecycle, PlantUmlTool.Class -> first.isNotBlank()
+            PlantUmlTool.Comment -> text.isNotBlank()
+            PlantUmlTool.Group, PlantUmlTool.Divider -> true
+        }
+
+    fun snippet(selection: String): PlantUmlSnippet? = if (!valid) null else when (tool) {
+        PlantUmlTool.Participant -> participantSnippet(participant, first, second)
+        PlantUmlTool.Message -> messageSnippet(first, second, arrow, text)
+        PlantUmlTool.Note -> noteSnippet(position, first, text)
+        PlantUmlTool.Group -> groupSnippet(group, text, selection)
+        PlantUmlTool.Lifecycle -> lifecycleSnippet(lifecycle, first)
+        PlantUmlTool.Divider -> dividerSnippet(text)
+        PlantUmlTool.Class -> classSnippet(classKind, first)
+        PlantUmlTool.Comment -> commentSnippet(text)
+    }
+}
+
 @Composable
-private fun PlantUmlReferenceField(title: String, value: String, participants: List<String>, onChange: (String) -> Unit) {
+private fun PlantUmlToolFields(fields: ToolFields, participants: List<String>) {
+    when (fields.tool) {
+        PlantUmlTool.Participant -> {
+            ImageEditorSelect(
+                "Тип", fields.participant, PlantUmlParticipantKind.entries,
+                { it.label }, { fields.participant = it }, Editor.ToolFieldWidth,
+            )
+            PlantUmlField("Имя", fields.first, { fields.first = it })
+            PlantUmlField("Псевдоним", fields.second, { fields.second = it })
+        }
+        PlantUmlTool.Message -> {
+            PlantUmlReferenceField("От", fields.first, participants) { fields.first = it }
+            ImageEditorSelect(
+                "Стрелка", fields.arrow, PlantUmlMessageArrow.entries,
+                { it.token }, { fields.arrow = it }, Editor.ToolNarrowFieldWidth,
+            )
+            PlantUmlReferenceField("Кому", fields.second, participants) { fields.second = it }
+            PlantUmlField("Сообщение", fields.text, { fields.text = it }, Editor.ToolMessageFieldWidth)
+        }
+        PlantUmlTool.Note -> {
+            ImageEditorSelect(
+                "Положение", fields.position, PlantUmlNotePosition.entries,
+                { it.label }, { fields.position = it }, Editor.ToolFieldWidth,
+            )
+            PlantUmlReferenceField("Участник", fields.first, participants) { fields.first = it }
+            PlantUmlField("Заметка", fields.text, { fields.text = it }, Editor.ToolMessageFieldWidth)
+        }
+        PlantUmlTool.Group -> {
+            ImageEditorSelect(
+                "Блок", fields.group, PlantUmlGroupKind.entries,
+                { it.label }, { fields.group = it }, Editor.ToolFieldWidth,
+            )
+            PlantUmlField("Подпись", fields.text, { fields.text = it })
+        }
+        PlantUmlTool.Lifecycle -> {
+            ImageEditorSelect(
+                "Действие", fields.lifecycle, PlantUmlLifecycleAction.entries,
+                { it.label }, { fields.lifecycle = it }, Editor.ToolFieldWidth,
+            )
+            PlantUmlReferenceField("Участник", fields.first, participants) { fields.first = it }
+        }
+        PlantUmlTool.Divider -> PlantUmlField("Подпись", fields.text, { fields.text = it })
+        PlantUmlTool.Class -> {
+            ImageEditorSelect(
+                "Тип", fields.classKind, PlantUmlClassKind.entries,
+                { it.label }, { fields.classKind = it }, Editor.ToolFieldWidth,
+            )
+            PlantUmlField("Имя", fields.first, { fields.first = it })
+        }
+        PlantUmlTool.Comment -> PlantUmlField(
+            "Комментарий", fields.text, { fields.text = it }, Editor.ToolMessageFieldWidth,
+        )
+    }
+}
+
+@Composable
+private fun PlantUmlReferenceField(
+    title: String,
+    value: String,
+    participants: List<String>,
+    onChange: (String) -> Unit,
+) {
     if (participants.isEmpty()) {
         PlantUmlField(title, value, onChange)
     } else {

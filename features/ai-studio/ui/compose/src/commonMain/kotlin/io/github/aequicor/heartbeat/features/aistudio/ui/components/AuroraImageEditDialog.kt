@@ -360,7 +360,6 @@ private fun AuroraImageEditor(
 }
 
 @Composable
-@Suppress("InjectDispatcher") // The full-size render and thumbnail are prepared for this preview.
 internal fun ImageEditorExport(
     original: ImageBitmap,
     document: ImageEditDocument,
@@ -375,58 +374,13 @@ internal fun ImageEditorExport(
     val sourceSide = maxOf(document.size.width, document.size.height)
     var sideInput by remember { mutableStateOf(sourceSide.toString()) }
     var quality by remember { mutableStateOf(Original) }
-    val encoder = remember { Mutex() }
-    val textMeasurer = rememberTextMeasurer()
-    val markStyle = HbTypography.Caption.copy(
-        color = Colors.DesktopOnPrimaryAction,
-        fontSize = Editor.MarkNumber,
-        fontWeight = FontWeight.SemiBold,
-    )
     val outputImage = file.image ?: ImageAttachment("image/png").takeIf { bakeMarks }
-    val target = sideInput.toIntOrNull()?.takeIf { it > 0 }?.let(document.size::withLongSide)
-        ?.takeIf { outputImage?.acceptsDimensions(it.width, it.height) == true }
-    val pixelDocument = remember(document.fromOriginal, document.size, document.layers) { document }
+    val target = document.exportSize(sideInput, outputImage)
     val outputSize = target ?: document.size
     val outputDescription = document.description.resizeMarks(document.size, outputSize)
     val baked = if (bakeMarks) outputDescription.marks else listOf()
-    val export = key(pixelDocument, target, quality, baked) {
-        val prepared by rememberLoadedState {
-            if (target == null) {
-                null
-            } else {
-                withContext(Dispatchers.Default) {
-                    delay(150) // Avoid encoding intermediate values while a custom size is being entered.
-                    encoder.withLock {
-                        try {
-                            val pixels = pixelDocument.render(original, target)
-                            if (baked.isNotEmpty()) pixels.drawMarkNumbers(baked, textMeasurer, markStyle)
-                            val png = if (quality == Original) {
-                                pixels.encodeAttachmentPng()
-                            } else {
-                                pixels.encodeCompactAttachmentPng(quality)
-                            }
-                            val preview = if (quality == Original) pixels else png.decodeToImageBitmap()
-                            val thumbnailSize = target.withLongSide(minOf(96, maxOf(target.width, target.height)))
-                            val thumbnail = ImageEditDocument(target, ImageEditor("", emptyList()))
-                                .render(preview, thumbnailSize).encodeAttachmentPng()
-                            Result.success(ImageEditorPreparedCopy(png, Base64.encode(thumbnail), preview))
-                        } catch (cancelled: CancellationException) {
-                            throw cancelled
-                        } catch (error: Exception) {
-                            Result.failure(error)
-                        }
-                    }
-                }
-            }
-        }
-        prepared
-    }
-    val suffix = when {
-        bakeMarks -> "диаграмма"
-        document.layers.isEmpty() && document.description.marks.isEmpty() -> "кадр"
-        else -> "разметка"
-    }
-    val suggested = "${file.name.substringBeforeLast('.')} — $suffix"
+    val export = rememberImageExport(original, document, target, quality, baked)
+    val suggested = document.exportName(file, bakeMarks)
     val rendered = export?.getOrNull()
     ImageEditorSaveForm(
         original, document, suggested,
@@ -449,16 +403,87 @@ internal fun ImageEditorExport(
         outputDescription = outputDescription,
         onMarks = onMarks,
         onSave = { name, description ->
-            if (rendered != null && target != null) {
-                val stem = if (name.endsWith(".png", ignoreCase = true)) name.dropLast(4) else name
-                onSave(ImageEditResult(
-                    rendered.png, rendered.thumbnail, "$stem.png", target, outputDescription.copy(text = description),
-                ))
-            }
+            saveImageCopy(rendered, target, name, outputDescription.copy(text = description), onSave)
         },
         onCancel = onCancel,
     )
 }
+
+@Composable
+@Suppress("InjectDispatcher") // The full-size render and thumbnail are prepared for this preview.
+private fun rememberImageExport(
+    original: ImageBitmap,
+    document: ImageEditDocument,
+    target: IntSize?,
+    quality: ImageEditorPngQuality,
+    baked: List<Mark>,
+): Result<ImageEditorPreparedCopy>? {
+    val encoder = remember { Mutex() }
+    val textMeasurer = rememberTextMeasurer()
+    val markStyle = HbTypography.Caption.copy(
+        color = Colors.DesktopOnPrimaryAction,
+        fontSize = Editor.MarkNumber,
+        fontWeight = FontWeight.SemiBold,
+    )
+    val pixelDocument = remember(document.fromOriginal, document.size, document.layers) { document }
+    return key(original, pixelDocument, target, quality, baked) {
+        val prepared by rememberLoadedState {
+            if (target == null) {
+                null
+            } else {
+                withContext(Dispatchers.Default) {
+                    delay(150) // Avoid encoding intermediate values while a custom size is being entered.
+                    encoder.withLock {
+                        try {
+                            val pixels = pixelDocument.render(original, target)
+                            if (baked.isNotEmpty()) pixels.drawMarkNumbers(baked, textMeasurer, markStyle)
+                            val png = if (quality == Original) {
+                                pixels.encodeAttachmentPng()
+                            } else {
+                                pixels.encodeCompactAttachmentPng(quality)
+                            }
+                            val preview = if (quality == Original) pixels else png.decodeToImageBitmap()
+                            val thumbnailSize = target.withLongSide(minOf(96, maxOf(target.width, target.height)))
+                            val thumbnail = ImageEditDocument(target, ImageEditor("", listOf()))
+                                .render(preview, thumbnailSize).encodeAttachmentPng()
+                            Result.success(ImageEditorPreparedCopy(png, Base64.encode(thumbnail), preview))
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (error: Exception) {
+                            Result.failure(error)
+                        }
+                    }
+                }
+            }
+        }
+        prepared
+    }
+}
+
+private fun saveImageCopy(
+    rendered: ImageEditorPreparedCopy?,
+    target: IntSize?,
+    name: String,
+    description: ImageEditor,
+    onSave: (ImageEditResult) -> Unit,
+) {
+    if (rendered == null || target == null) return
+    val stem = if (name.endsWith(".png", ignoreCase = true)) name.dropLast(4) else name
+    onSave(ImageEditResult(rendered.png, rendered.thumbnail, "$stem.png", target, description))
+}
+
+private fun ImageEditDocument.exportName(file: File, bakeMarks: Boolean): String {
+    val suffix = when {
+        bakeMarks -> "диаграмма"
+        layers.isEmpty() && description.marks.isEmpty() -> "кадр"
+        else -> "разметка"
+    }
+    return "${file.name.substringBeforeLast('.')} — $suffix"
+}
+
+private fun ImageEditDocument.exportSize(input: String, image: ImageAttachment?): IntSize? =
+    input.toIntOrNull()?.takeIf { it > 0 }?.let(size::withLongSide)
+        ?.takeIf { image?.acceptsDimensions(it.width, it.height) == true }
 
 @Composable
 private fun EditorDivider() {
