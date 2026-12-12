@@ -18,7 +18,6 @@ import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout
 import kotlin.math.roundToInt
@@ -92,7 +91,7 @@ internal fun Modifier.composerCodeGutter(
     marker: Color,
 ): Modifier = drawBehind {
     val layout = layoutProvider() ?: return@drawBehind
-    if (gutter <= 0.dp) return@drawBehind
+    if (gutter <= Dp.Hairline) return@drawBehind
     val text = layout.layoutInput.text
     val scroll = scrollProvider()
     val inset = HbAuroraLayout.SmallGap.toPx()

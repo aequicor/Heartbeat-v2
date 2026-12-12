@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import io.github.aequicor.heartbeat.designsystem.components.HbMenu
 import io.github.aequicor.heartbeat.designsystem.components.HbMenuAction
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as AuroraColors
+import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraHtmlViewer as Html
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as AuroraLayout
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioAction
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.File
@@ -168,7 +169,7 @@ internal fun AuroraHtmlViewer(
                 HtmlViewerZoom(zoom.roundToInt(), !markup.saving, touch) { zoom = it.toFloat() }
             }
             BoxWithConstraints(Modifier.fillMaxWidth()) {
-                val compact = touch || maxWidth < 900.dp
+                val compact = touch || maxWidth < Html.CompactWidth
                 Column {
                     HtmlAttachmentHeader(
                         file, LocalHtmlPreviews.current[request].withCachedPreview(page), touch,

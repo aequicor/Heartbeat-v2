@@ -33,8 +33,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.github.aequicor.heartbeat.designsystem.components.HbIcon
@@ -42,6 +41,8 @@ import io.github.aequicor.heartbeat.designsystem.components.HbMenu
 import io.github.aequicor.heartbeat.designsystem.components.HbMenuAction
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as Colors
+import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
+import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraViewer as Viewer
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.DiagramEditorOutline
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.DiagramEditorOutline.Edit
@@ -137,7 +138,7 @@ internal fun PlantUmlEditDialog(
             PlantUmlEditForm.Color -> PlantUmlField("Код цвета", color, { color = it }, placeholder = "Как в исходнике")
             PlantUmlEditForm.Remove -> AuroraText("Удалить «" + selected?.label.orEmpty() + "»?")
             PlantUmlEditForm.Relation -> {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Layout.ContentInset)) {
                     Box(Modifier.weight(1f)) {
                         PlantUmlChoice("Откуда", from, aliases, enabled = relation == null) { from = it }
                     }
@@ -173,17 +174,21 @@ private fun PlantUmlDialog(
 ) {
     Dialog(onDismissRequest = { if (!pending) dismiss() },
         properties = DialogProperties(dismissOnBackPress = !pending, dismissOnClickOutside = !pending, usePlatformDefaultWidth = false)) {
-        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .22f)).padding(16.dp), contentAlignment = Alignment.Center) {
-            Column(Modifier.widthIn(max = 430.dp).fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(Colors.ViewerSurface)) {
-                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(24.dp),
-                    verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        Box(Modifier.fillMaxSize().background(Viewer.Scrim.copy(alpha = .22f))
+            .padding(Viewer.DialogMargin), contentAlignment = Alignment.Center) {
+            Column(Modifier.widthIn(max = Viewer.DialogWidth).fillMaxWidth()
+                .clip(RoundedCornerShape(Layout.SmallRadius)).background(Colors.ViewerSurface)) {
+                Column(Modifier.weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()).padding(Viewer.DialogInset),
+                    verticalArrangement = Arrangement.spacedBy(Viewer.SectionInset)) {
                     AuroraHeaderText(title, Modifier.semantics { heading() },
-                        style = HbTypography.Label.copy(fontSize = 20.sp, fontWeight = FontWeight.SemiBold))
+                        style = HbTypography.Label.copy(fontSize = Viewer.DialogTitle,
+                            fontWeight = FontWeight.SemiBold))
                     content()
                 }
                 PlantUmlHorizontalLine()
-                Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = Viewer.DialogInset, vertical = Viewer.DialogMargin),
+                    horizontalArrangement = Arrangement.spacedBy(Layout.Space, Alignment.End)) {
                     PlantUmlDialogButton("Отмена", enabled = !pending, onClick = dismiss)
                     secondary?.invoke()
                     PlantUmlDialogButton(confirmLabel, primary = true, enabled = !pending && confirmEnabled, onClick = confirm)
@@ -196,14 +201,17 @@ private fun PlantUmlDialog(
 @Composable
 private fun PlantUmlDialogButton(label: String, primary: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
     val fill = if (primary) Colors.DesktopPrimaryAction else Colors.ViewerSurface
-    AuroraHeaderButton(label, onClick, Modifier.border(1.dp, Colors.ViewerDivider, RoundedCornerShape(5.dp)),
-        height = 36.dp, radius = 5.dp, fill = fill, hoverFill = if (primary) fill.copy(alpha = .86f) else Colors.ViewerToolbar,
-        verticalInset = 0.dp, enabled = enabled, contentPadding = PaddingValues(horizontal = 12.dp)) {
+    AuroraHeaderButton(label, onClick,
+        Modifier.border(Layout.Stroke, Colors.ViewerDivider, RoundedCornerShape(Viewer.FieldRadius)),
+        height = Viewer.ActionHeight, radius = Viewer.FieldRadius, fill = fill,
+            hoverFill = if (primary) fill.copy(alpha = .86f) else Colors.ViewerToolbar,
+        verticalInset = Dp.Hairline, enabled = enabled,
+            contentPadding = PaddingValues(horizontal = Layout.ContentInset)) {
         AuroraHeaderText(label, color = when {
             !enabled -> Colors.DesktopWorkMuted
-            primary -> Color.White
+            primary -> Colors.DesktopOnPrimaryAction
             else -> Colors.DesktopInk
-        }, style = HbTypography.Label.copy(fontSize = 13.sp))
+        }, style = HbTypography.Label.copy(fontSize = Viewer.ActionSize))
     }
 }
 
@@ -212,13 +220,15 @@ private fun PlantUmlField(
     label: String, value: String, update: (String) -> Unit,
     placeholder: String = "", multiline: Boolean = false, enabled: Boolean = true,
 ) {
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Layout.ControlGap)) {
         AuroraHeaderText(label, style = HbTypography.Label.copy(fontWeight = FontWeight.Medium))
         BasicTextField(value, update, Modifier.fillMaxWidth().semantics { contentDescription = label },
             enabled = enabled, singleLine = !multiline, textStyle = HbTypography.Label.copy(color = Colors.DesktopInk),
             cursorBrush = SolidColor(Colors.DesktopInk), decorationBox = { inner ->
-                Box(Modifier.fillMaxWidth().heightIn(min = if (multiline) 60.dp else 40.dp)
-                    .border(1.dp, Colors.ViewerDivider, RoundedCornerShape(5.dp)).padding(12.dp),
+                Box(Modifier.fillMaxWidth()
+                    .heightIn(min = if (multiline) Viewer.MultilineHeight else Viewer.FieldHeight)
+                    .border(Layout.Stroke, Colors.ViewerDivider, RoundedCornerShape(Viewer.FieldRadius))
+                        .padding(Layout.ContentInset),
                     contentAlignment = Alignment.TopStart) {
                     if (value.isEmpty()) AuroraText(placeholder, color = Colors.DesktopWorkMuted)
                     inner()
@@ -232,19 +242,21 @@ private fun <T> PlantUmlChoice(
     label: String, value: T, options: List<Pair<T, String>>, enabled: Boolean = true, change: (T) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Layout.ControlGap)) {
         AuroraHeaderText(label, style = HbTypography.Label.copy(fontWeight = FontWeight.Medium))
         HbMenu(expanded && enabled, { expanded = false }, actions = options.map { (option, description) ->
             HbMenuAction(description, { expanded = false; change(option) }, selected = option == value)
         }, modifier = Modifier.fillMaxWidth()) { modifier ->
             AuroraHeaderButton(label, { expanded = !expanded },
-                modifier.fillMaxWidth().border(1.dp, Colors.ViewerDivider, RoundedCornerShape(5.dp)),
-                height = 40.dp, radius = 5.dp, enabled = enabled, verticalInset = 0.dp,
-                contentPadding = PaddingValues(horizontal = 12.dp)) {
+                modifier.fillMaxWidth()
+                    .border(Layout.Stroke, Colors.ViewerDivider, RoundedCornerShape(Viewer.FieldRadius)),
+                height = Viewer.FieldHeight, radius = Viewer.FieldRadius,
+                    enabled = enabled, verticalInset = Dp.Hairline,
+                contentPadding = PaddingValues(horizontal = Layout.ContentInset)) {
                 AuroraHeaderText(options.firstOrNull { it.first == value }?.second.orEmpty(), Modifier.weight(1f))
                 if (enabled) {
-                    Spacer(Modifier.padding(end = 4.dp))
-                    HbIcon(HbIconGlyph.ChevronDown, tint = Colors.DesktopWorkMuted, size = 16.dp)
+                    Spacer(Modifier.padding(end = Layout.SmallGap))
+                    HbIcon(HbIconGlyph.ChevronDown, tint = Colors.DesktopWorkMuted, size = Layout.Glyph)
                 }
             }
         }

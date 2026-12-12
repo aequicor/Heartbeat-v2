@@ -22,7 +22,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as AuroraLayout
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ReplyBlock
@@ -82,7 +81,7 @@ internal fun AuroraMarkdownContent(
         val limit = if (touch) AuroraLayout.AgentText else AuroraLayout.DesktopAgentText
         val preferred = remember(blocks, measurer, density, style, touch) {
             with(density) {
-                if (blocks == null) 0.dp
+                if (blocks == null) Dp.Hairline
                 else measurer.workResultWidth(blocks, style, touch, limit.roundToPx(), AuroraLayout.ContentInset.roundToPx())
                     .toDp()
             }

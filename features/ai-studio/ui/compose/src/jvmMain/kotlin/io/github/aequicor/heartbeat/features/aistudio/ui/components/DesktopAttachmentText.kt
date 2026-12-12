@@ -31,8 +31,8 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.Dp
+import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraAttachments as FileStyle
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as Colors
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
@@ -144,33 +144,35 @@ private fun AttachmentSourceViewport(
 ) {
     val list = rememberLazyListState()
     val horizontal = rememberScrollState()
-    val style = HbTypography.Code.copy(color = Colors.DesktopInk, fontSize = 14.sp, lineHeight = 20.sp)
-    val numberStyle = style.copy(color = Colors.DesktopWorkMuted, fontSize = 13.sp)
+    val style = HbTypography.Code.copy(color = Colors.DesktopInk,
+        fontSize = FileStyle.CodeSize, lineHeight = FileStyle.CodeLine)
+    val numberStyle = style.copy(color = Colors.DesktopWorkMuted, fontSize = FileStyle.NumberSize)
     val widthMeasurer = rememberTextMeasurer()
     val longest = remember(lines) { lines.maxByOrNull { it.length } }
     val contentWidth = if (!wrap && longest != null) with(LocalDensity.current) {
         widthMeasurer.measure(longest, style, softWrap = false).size.width.toDp()
-    } else 0.dp
+    } else Dp.Hairline
     LaunchedEffect(hit) { hit?.let { list.scrollToItem(it.row) } }
-    BoxWithConstraints(Modifier.fillMaxSize().padding(16.dp)) {
-        val width = maxOf(maxWidth, contentWidth + 84.dp)
+    BoxWithConstraints(Modifier.fillMaxSize().padding(FileStyle.TextInset)) {
+        val width = maxOf(maxWidth, contentWidth + FileStyle.CodePadding)
         val scroller = if (wrap) Modifier else Modifier.horizontalScroll(horizontal)
         SelectionContainer(Modifier.fillMaxSize().then(scroller)) {
             Box(Modifier.width(width).fillMaxHeight()) {
                 Box(Modifier.fillMaxHeight().width(LineNumberWidth).background(Colors.ViewerLineNumbers))
-                LazyColumn(Modifier.fillMaxSize().padding(vertical = 4.dp), state = list) {
+                LazyColumn(Modifier.fillMaxSize().padding(vertical = Layout.SmallGap), state = list) {
                     items(lines.size) { index ->
                         val match = hit?.takeIf { it.row == index }
-                        Row(Modifier.fillMaxWidth().heightIn(min = 20.dp)) {
+                        Row(Modifier.fillMaxWidth().heightIn(min = FileStyle.LineHeight)) {
                             DisableSelection {
                                 BasicText(
-                                    (index + 1).toString(), Modifier.width(LineNumberWidth).padding(start = 18.dp),
+                                    (index + 1).toString(),
+                                        Modifier.width(LineNumberWidth).padding(start = FileStyle.NumberInset),
                                     style = numberStyle,
                                 )
                             }
                             BasicText(
                                 lines[index].showHit(match?.offset, queryLength),
-                                Modifier.weight(1f).padding(start = 14.dp),
+                                Modifier.weight(1f).padding(start = FileStyle.CodeInset),
                                 style = style, softWrap = wrap,
                             )
                         }
@@ -190,7 +192,8 @@ private fun AttachmentMarkdownViewport(
     val list = rememberLazyListState()
     val style = HbTypography.Body.copy(color = Colors.DesktopInk)
     LaunchedEffect(hit) { hit?.let { list.scrollToItem(it.row) } }
-    SelectionContainer(Modifier.widthIn(max = Layout.Composer).fillMaxWidth().fillMaxHeight().padding(24.dp)) {
+    SelectionContainer(Modifier.widthIn(max = Layout.Composer)
+        .fillMaxWidth().fillMaxHeight().padding(FileStyle.PageInset)) {
         LazyColumn(Modifier.fillMaxSize(), state = list) {
             if (document.blocks.isEmpty()) {
                 items(document.plainLines.size) { index ->
@@ -264,5 +267,5 @@ internal fun rememberAttachmentHits(content: AttachmentPreviewDocument?, query: 
     hits
 }
 
-private val LineNumberWidth = 56.dp
+private val LineNumberWidth = FileStyle.NumberWidth
 private val LogLevel = Regex("""\b(?:TRACE|DEBUG|INFO|WARN(?:ING)?|ERROR|FATAL|CRITICAL)\b""", RegexOption.IGNORE_CASE)

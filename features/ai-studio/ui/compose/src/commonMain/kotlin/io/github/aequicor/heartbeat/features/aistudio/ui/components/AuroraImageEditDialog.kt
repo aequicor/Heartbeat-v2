@@ -388,7 +388,7 @@ internal fun ImageEditorExport(
     val pixelDocument = remember(document.fromOriginal, document.size, document.layers) { document }
     val outputSize = target ?: document.size
     val outputDescription = document.description.resizeMarks(document.size, outputSize)
-    val baked = if (bakeMarks) outputDescription.marks else emptyList()
+    val baked = if (bakeMarks) outputDescription.marks else listOf()
     val export = key(pixelDocument, target, quality, baked) {
         val prepared by rememberLoadedState {
             if (target == null) {

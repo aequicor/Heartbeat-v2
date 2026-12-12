@@ -20,10 +20,9 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors
+import io.github.aequicor.heartbeat.designsystem.theme.HbMcpForm as Form
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 
@@ -42,11 +41,12 @@ internal fun McpLineField(
     val colors = HbTheme.colors
     Column(modifier) {
         if (showLabel) McpFieldLabel(label)
-        Box(Modifier.fillMaxWidth().heightIn(min = 43.dp), contentAlignment = Alignment.CenterStart) {
+        Box(Modifier.fillMaxWidth().heightIn(min = Form.LineHeight), contentAlignment = Alignment.CenterStart) {
             BasicTextField(
                 value = value,
                 onValueChange = onValueChange,
-                modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp).semantics { contentDescription = label },
+                modifier = Modifier.fillMaxWidth()
+                    .padding(vertical = HbAuroraLayout.ContentInset).semantics { contentDescription = label },
                 enabled = enabled,
                 singleLine = singleLine,
                 maxLines = if (singleLine) 1 else 4,
@@ -67,7 +67,8 @@ internal fun McpLineField(
 @Composable
 internal fun McpFieldLabel(text: String) {
     val color = HbTheme.colors.text.muted
-    BasicText(text, style = HbTypography.Detail.copy(fontSize = 12.sp, lineHeight = 14.sp), color = { color })
+    BasicText(text, style = HbTypography.Detail.copy(fontSize = Form.LabelSize, lineHeight = Form.LabelLine),
+        color = { color })
 }
 
 @Composable
@@ -81,14 +82,14 @@ internal fun McpTableField(
 ) {
     val colors = HbTheme.colors
     var focused by remember { mutableStateOf(false) }
-    Box(modifier.height(42.dp), contentAlignment = Alignment.CenterStart) {
+    Box(modifier.height(Form.CellHeight), contentAlignment = Alignment.CenterStart) {
         BasicTextField(
             value = value,
             onValueChange = onValueChange,
             enabled = enabled,
             singleLine = true,
             modifier = Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused }
-                .semantics { contentDescription = label }.padding(horizontal = 14.dp),
+                .semantics { contentDescription = label }.padding(horizontal = Form.CellInset),
             textStyle = HbTypography.Body.copy(color = colors.text.primary),
             cursorBrush = SolidColor(colors.text.primary),
             decorationBox = { inner ->
@@ -98,6 +99,7 @@ internal fun McpTableField(
                 }
             },
         )
-        if (focused) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(2.dp).background(HbAuroraColors.DesktopPrimaryAction))
+        if (focused) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth()
+            .height(HbAuroraLayout.FrameStroke).background(HbAuroraColors.DesktopPrimaryAction))
     }
 }

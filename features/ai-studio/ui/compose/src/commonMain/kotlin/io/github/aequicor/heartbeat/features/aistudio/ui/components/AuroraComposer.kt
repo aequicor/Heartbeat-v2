@@ -48,7 +48,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 import io.github.aequicor.heartbeat.designsystem.components.HbIcon
 import io.github.aequicor.heartbeat.designsystem.components.HbButton
 import io.github.aequicor.heartbeat.designsystem.components.HbDialog
@@ -56,6 +55,7 @@ import io.github.aequicor.heartbeat.designsystem.components.HbButtonVariant
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
 import io.github.aequicor.heartbeat.designsystem.foundation.HbMotionPreference
 import io.github.aequicor.heartbeat.designsystem.foundation.HbMotions
+import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraWorkspace as Chrome
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as AuroraColors
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as AuroraLayout
@@ -446,10 +446,11 @@ private fun AuroraComposer(
                     AuroraControl(
                         onOpenEditingMessage, label = "Перейти к исходному сообщению", touch = touch,
                         background = Color.Transparent, hoverBackground = AuroraColors.ComposerSend.copy(alpha = 0.11f),
-                        minimumTarget = 24.dp, horizontalPadding = 8.dp,
+                        minimumTarget = Chrome.EditTarget, horizontalPadding = AuroraLayout.Space,
                     ) {
-                        HbIcon(HbIconGlyph.Pencil, tint = AuroraColors.ComposerSend, size = 16.dp)
-                        AuroraText("Редактирование сообщения", Modifier.padding(start = 7.dp), small = true, color = AuroraColors.Primary)
+                        HbIcon(HbIconGlyph.Pencil, tint = AuroraColors.ComposerSend, size = AuroraLayout.Glyph)
+                        AuroraText("Редактирование сообщения", Modifier.padding(start = Chrome.EditLabelGap),
+                            small = true, color = AuroraColors.Primary)
                     }
                     Box(Modifier.weight(1f))
                 } else Column(Modifier.weight(1f).clickable(onClickLabel = "Перейти к редактируемому сообщению", onClick = onOpenEditingMessage)) {
@@ -463,9 +464,9 @@ private fun AuroraComposer(
                     { onAction(AiStudioAction.CancelMessageEdit) },
                     label = if (replacesFailedMessage) "Отменить редактирование" else "Закрыть указатель сообщения",
                     touch = touch, background = Color.Transparent,
-                    hoverBackground = AuroraColors.ComposerSend.copy(alpha = 0.11f), minimumTarget = 24.dp,
+                    hoverBackground = AuroraColors.ComposerSend.copy(alpha = 0.11f), minimumTarget = Chrome.EditTarget,
                 ) {
-                    HbIcon(HbIconGlyph.Close, tint = AuroraColors.Muted, size = 14.dp)
+                    HbIcon(HbIconGlyph.Close, tint = AuroraColors.Muted, size = AuroraLayout.SmallGlyph)
                 }
             }
         }

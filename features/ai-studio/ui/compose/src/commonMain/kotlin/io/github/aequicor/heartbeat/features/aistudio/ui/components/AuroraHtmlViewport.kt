@@ -50,6 +50,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
@@ -58,6 +59,7 @@ import io.github.aequicor.heartbeat.designsystem.components.HbMenu
 import io.github.aequicor.heartbeat.designsystem.components.HbMenuAction
 import io.github.aequicor.heartbeat.designsystem.components.HbTooltip
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as Colors
+import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraHtmlViewer as Html
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraImageEditor
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as AuroraLayout
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
@@ -133,7 +135,7 @@ internal fun HtmlViewportMenu(
 
 @Composable
 private fun HtmlViewportIcon(mode: HtmlViewportMode, tint: Color) {
-    Canvas(Modifier.size(18.dp)) {
+    Canvas(Modifier.size(AuroraLayout.LargeGlyph)) {
         val (width, height) = when (mode) {
             HtmlViewportMode.Free -> .78f to .78f
             HtmlViewportMode.Phone -> .46f to .9f
@@ -143,8 +145,8 @@ private fun HtmlViewportIcon(mode: HtmlViewportMode, tint: Color) {
         val frame = Size(size.width * width, size.height * height)
         val left = (size.width - frame.width) / 2
         val top = if (mode == HtmlViewportMode.Desktop) size.height * .08f else (size.height - frame.height) / 2
-        val stroke = Stroke(1.4.dp.toPx())
-        drawRoundRect(tint, Offset(left, top), frame, CornerRadius(2.dp.toPx()), style = stroke)
+        val stroke = Stroke(Html.DeviceStroke.toPx())
+        drawRoundRect(tint, Offset(left, top), frame, CornerRadius(Html.DeviceRadius.toPx()), style = stroke)
         when (mode) {
             HtmlViewportMode.Free ->
                 drawLine(tint, Offset(size.width * .36f, size.height * .64f),
@@ -164,7 +166,8 @@ internal fun HtmlViewerZoom(percent: Int, enabled: Boolean, touch: Boolean, onCh
     Row(verticalAlignment = Alignment.CenterVertically) {
         ImageEditorIconButton(
             "Уменьшить масштаб", Res.drawable.attachment_viewer_zoom_out,
-            { onChange((percent - HtmlZoomStep).coerceAtLeast(HtmlZoomMin)) }, enabled && percent > HtmlZoomMin,
+            { onChange((percent - HtmlZoomStep).coerceAtLeast(HtmlZoomMin)) },
+            enabled = enabled && percent > HtmlZoomMin,
         )
         HbTooltip("Сбросить масштаб") {
             AuroraControl(
@@ -175,7 +178,8 @@ internal fun HtmlViewerZoom(percent: Int, enabled: Boolean, touch: Boolean, onCh
         }
         ImageEditorIconButton(
             "Увеличить масштаб", Res.drawable.attachment_viewer_zoom_in,
-            { onChange((percent + HtmlZoomStep).coerceAtMost(HtmlZoomMax)) }, enabled && percent < HtmlZoomMax,
+            { onChange((percent + HtmlZoomStep).coerceAtMost(HtmlZoomMax)) },
+            enabled = enabled && percent < HtmlZoomMax,
         )
     }
 }
@@ -222,11 +226,11 @@ private fun HtmlViewportField(
     enabled: Boolean,
     onApply: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(8.dp)
+    val shape = RoundedCornerShape(AuroraLayout.SmallRadius)
     BasicTextField(
         value = text,
         onValueChange = { if (it.length <= 4 && it.all { char -> char in '0'..'9' }) onChange(it) },
-        modifier = Modifier.width(58.dp).height(30.dp)
+        modifier = Modifier.width(Html.ZoomWidth).height(Html.ZoomHeight)
             .background(Colors.Canvas, shape).border(AuroraLayout.Stroke, Colors.MessageDivider, shape)
             .padding(horizontal = AuroraLayout.Space, vertical = AuroraLayout.SmallGap)
             .semantics { contentDescription = label },
@@ -255,7 +259,7 @@ internal fun FittedHtmlViewport(
     var gestureZoom by remember(zoom) { mutableFloatStateOf(zoom) }
     BoxWithConstraints(
         modifier.clipToBounds().background(if (desktop) Colors.Canvas else HbAuroraImageEditor.Canvas)
-            .padding(if (desktop) 0.dp else 12.dp),
+            .padding(if (desktop) Dp.Hairline else AuroraLayout.ContentInset),
     ) {
         val density = LocalDensity.current
         val available = with(density) { IntSize(maxWidth.roundToPx(), maxHeight.roundToPx()) }
@@ -312,7 +316,7 @@ internal fun FittedHtmlViewport(
                         val pointer = event.changes.firstOrNull { !it.isConsumed } ?: continue
                         val delta = when (event.type) {
                             PointerEventType.PanMove -> pointer.panOffset
-                            PointerEventType.Scroll -> pointer.scrollDelta * 24.dp.toPx()
+                            PointerEventType.Scroll -> pointer.scrollDelta * Html.WheelStep.toPx()
                             else -> continue
                         }
                         val x = if (horizontal.maxValue in 1 until Int.MAX_VALUE) {

@@ -2,6 +2,7 @@
 
 package io.github.aequicor.heartbeat.features.aistudio.ui
 
+import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraWorkspace as Chrome
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.imageeditor.ImageEditResult
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -264,19 +265,20 @@ internal fun AiStudioScreen(
             val source = remember(file, diagram) { diagram?.let { file.previewText() } }
             val close = { onAction(AiStudioAction.CloseViewer) }
             val editSource = attachmentImageEditSource()
-            val usePlantUmlEditor = touch && diagram == ReplyDiagramKind.PlantUml && source != null
+            val plantUmlSource = source?.takeIf { touch && diagram == ReplyDiagramKind.PlantUml }
             val canEdit = attachmentViewer is AttachmentViewerState.Preview && state.allowsFileImport &&
-                (file.image != null || usePlantUmlEditor)
+                (file.image != null || plantUmlSource != null)
             val saveCopy = state.chat?.id?.takeIf { canEdit }?.let { sessionId ->
                 { result: ImageEditResult ->
                     onAction(AiStudioAction.SaveViewedImageCopy(
-                        sessionId, file.openId, editSource(result.png), result.name, result.description.description(), result.thumbnail,
+                        sessionId, file.openId, editSource(result.png), result.name,
+                        result.description.description(), result.thumbnail,
                     ))
                 }
             }
             val copyError = (attachmentViewer as? AttachmentViewerState.Preview)?.copyError == true
-            if (usePlantUmlEditor && source != null) {
-                AuroraPlantUmlAttachmentEditor(file, source, previews, touch, saveCopy, copyError, close)
+            if (plantUmlSource != null) {
+                AuroraPlantUmlAttachmentEditor(file, plantUmlSource, previews, touch, saveCopy, copyError, close)
             } else {
                 if (diagram != null && source != null) {
                     ViewerDiagramRender(file.openId, diagram, source, previews)
@@ -320,7 +322,12 @@ private class AuroraPaneLayout(
 }
 
 @Composable
-private fun ViewerDiagramRender(openId: String, kind: ReplyDiagramKind, source: String, previews: AuroraDiagramPreviews) {
+private fun ViewerDiagramRender(
+    openId: String,
+    kind: ReplyDiagramKind,
+    source: String,
+    previews: AuroraDiagramPreviews,
+) {
     val requestedScale by previews.viewerPixelScale.collectAsState()
     LaunchedEffect(openId, source, kind, requestedScale) {
         val scale = if (requestedScale > 0f) requestedScale else DefaultViewerDiagramScale
@@ -378,7 +385,7 @@ private fun resizePane(preferred: Float, delta: Dp, minimum: Dp, maximum: Dp, dr
     return if (resized == current) preferred else resized.value
 }
 
-private val SidebarMinWidth = 192.dp
+private val SidebarMinWidth = Chrome.SidebarMinWidth
 private val SidebarMaxWidth = HbPaneGeometry.SidebarMax.dp
 private val FilesMinWidth = HbPaneGeometry.InspectorMin.dp
 private val FilesMaxWidth = HbPaneGeometry.InspectorMax.dp

@@ -60,6 +60,7 @@ import io.github.aequicor.heartbeat.designsystem.components.HbIcon
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as AuroraColors
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as AuroraLayout
+import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraWorkspace as Chrome
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.features.aistudio.component.ProjectsSessionsComponent
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioAction
@@ -256,7 +257,7 @@ private fun SidebarTitle(
         if (row.isProjectGroup) {
             SidebarProjectTitle(row, projectActive)
         } else if (row.kind == NavigationKind.Chat) {
-            val ink = if (row.depth > 0) AuroraColors.NavigationMuted else Color.Black
+            val ink = if (row.depth > 0) AuroraColors.NavigationMuted else Chrome.RootProjectInk
             val style = HbTypography.Label.copy(color = ink)
             AuroraFadingText(
                 row.displayTitle(),

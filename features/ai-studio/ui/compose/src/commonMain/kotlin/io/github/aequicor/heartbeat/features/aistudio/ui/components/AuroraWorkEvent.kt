@@ -74,7 +74,6 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -90,6 +89,7 @@ import io.github.aequicor.heartbeat.designsystem.foundation.HbMotionPreference
 import io.github.aequicor.heartbeat.designsystem.foundation.HbMotions
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as AuroraColors
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as AuroraLayout
+import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraWorkspace as Chrome
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.StepStatus
@@ -758,7 +758,7 @@ private fun AuroraWorkDetailsBody(
     AuroraReferenceRegion(source, event.details.ifBlank { event.command.orEmpty() }, selection, modifier) {
         Column(
             modifier = Modifier.fillMaxWidth().then(divider).padding(
-                start = if (fullWidthMarkdown) 0.dp else startInset,
+                start = if (fullWidthMarkdown) Dp.Hairline else startInset,
                 top = if (desktopTool) AuroraLayout.SmallGap else verticalInset,
                 bottom = verticalInset,
             ),
@@ -788,7 +788,7 @@ private fun AuroraWorkDetailsBody(
             }
             SelectionContainer(
                 state = selection,
-                modifier = Modifier.fillMaxWidth().padding(end = if (fullWidthMarkdown) 0.dp else endInset),
+                modifier = Modifier.fillMaxWidth().padding(end = if (fullWidthMarkdown) Dp.Hairline else endInset),
             ) {
                 Column {
                     val metadataInset = if (textInsets != null) Modifier.padding(textInsets) else Modifier
@@ -913,7 +913,7 @@ private fun AuroraWorkCopy(output: String, modifier: Modifier = Modifier) {
     }
 }
 
-internal val ExpandedThinkingMinWidth = 320.dp
+internal val ExpandedThinkingMinWidth = Chrome.ThinkingMinWidth
 
 private val WorkEvent.shellName: String?
     get() = title?.takeIf { it.lowercase() in ShellToolTitles }

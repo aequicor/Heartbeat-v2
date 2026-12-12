@@ -28,8 +28,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import io.github.aequicor.heartbeat.designsystem.components.HbIcon
 import io.github.aequicor.heartbeat.designsystem.components.HbMenu
 import io.github.aequicor.heartbeat.designsystem.components.HbMenuAction
@@ -37,6 +35,9 @@ import io.github.aequicor.heartbeat.designsystem.components.HbMenuPresentation
 import io.github.aequicor.heartbeat.designsystem.components.HbTooltip
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as Colors
+import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
+import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraMarkdown as Doc
+import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraViewer as Viewer
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.designsystem.theme.HbWindowCaption
 import io.github.aequicor.heartbeat.designsystem.theme.HbWindowClientArea
@@ -58,12 +59,14 @@ internal fun MarkdownViewerToolbar(level: MarkdownViewerState.Level, onAction: (
     val reveal = rememberAttachmentRevealAction(level.file)
     Column {
         Row(
-            Modifier.fillMaxWidth().height(39.dp).padding(start = 16.dp + caption.leftInset, end = 6.dp + caption.rightInset),
+            Modifier.fillMaxWidth().height(Doc.ToolbarHeight)
+                .padding(start = Doc.ToolbarInset + caption.leftInset, end = Layout.ControlGap + caption.rightInset),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(Layout.Space),
         ) {
             BasicText(level.file.name, Modifier.weight(1f, fill = true),
-                style = HbTypography.Label.copy(color = Colors.DesktopInk, fontSize = 16.sp, fontWeight = FontWeight.SemiBold),
+                style = HbTypography.Label.copy(color = Colors.DesktopInk,
+                    fontSize = Doc.ToolbarTitle, fontWeight = FontWeight.SemiBold),
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (document != null) {
                 val status = when {
@@ -76,8 +79,9 @@ internal fun MarkdownViewerToolbar(level: MarkdownViewerState.Level, onAction: (
                 }
                 HbWindowClientArea { clientArea ->
                     Row(
-                        clientArea.background(Colors.ViewerToolbar, RoundedCornerShape(5.dp)).padding(2.dp),
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        clientArea.background(Colors.ViewerToolbar, RoundedCornerShape(Viewer.FieldRadius))
+                            .padding(Doc.ModeInset),
+                        horizontalArrangement = Arrangement.spacedBy(Doc.ModeGap),
                     ) {
                         MarkdownModeButton(Mode.Preview, document.mode, "Просмотр", Res.drawable.markdown_mode_preview, level.id, onAction)
                         MarkdownModeButton(Mode.Split, document.mode, "Смешанный режим", Res.drawable.markdown_mode_split, level.id, onAction)
@@ -89,13 +93,13 @@ internal fun MarkdownViewerToolbar(level: MarkdownViewerState.Level, onAction: (
             if (reveal != null) HbWindowClientArea { AttachmentRevealButton(reveal, it) }
             HbWindowClientArea { clientArea ->
                 MarkdownIconButton("Закрыть просмотр", clientArea, onClick = { onAction(Action.CloseTop(level.id)) }) {
-                    HbIcon(HbIconGlyph.Close, size = 18.dp, tint = Colors.DesktopInk)
+                    HbIcon(HbIconGlyph.Close, size = Layout.LargeGlyph, tint = Colors.DesktopInk)
                 }
             }
         }
-        Spacer(Modifier.fillMaxWidth().height(1.dp).background(Colors.ViewerDivider))
+        Spacer(Modifier.fillMaxWidth().height(Layout.Stroke).background(Colors.ViewerDivider))
         (reveal?.error ?: document?.error)?.let {
-            BasicText(it, Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+            BasicText(it, Modifier.padding(horizontal = Doc.ToolbarInset, vertical = Layout.ControlGap),
                 style = HbTypography.Metadata.copy(color = Colors.Error))
         }
     }
@@ -114,7 +118,7 @@ private fun MarkdownModeButton(
         label, Modifier.semantics { selected = mode == current },
         fill = if (mode == current) Colors.HeaderOutline else Color.Transparent,
         onClick = { onAction(Action.SelectMode(id, mode)) },
-    ) { MarkdownViewerIcon(icon, 20.dp) }
+    ) { MarkdownViewerIcon(icon, Doc.ModeIcon) }
 }
 
 @Composable
@@ -126,8 +130,9 @@ internal fun MarkdownIconButton(
     icon: @Composable () -> Unit,
 ) {
     HbTooltip(label, modifier) {
-        AuroraHeaderButton(label, onClick, Modifier.width(36.dp), height = 28.dp, verticalInset = 0.dp,
-            fill = fill, contentPadding = PaddingValues(horizontal = 8.dp)) {
+        AuroraHeaderButton(label, onClick, Modifier.width(Doc.ModeWidth),
+            height = Doc.ModeHeight, verticalInset = Dp.Hairline,
+            fill = fill, contentPadding = PaddingValues(horizontal = Layout.Space)) {
             icon()
         }
     }
@@ -150,19 +155,20 @@ private fun MarkdownSaveButton(
         ),
         presentation = HbMenuPresentation.AuroraAttachment,
         alignEnd = true,
-        popupWidth = 240.dp,
+        popupWidth = Doc.SaveMenuWidth,
         modifier = modifier,
     ) { trigger ->
-        val ink = if (enabled) Color.White else Colors.DesktopWorkMuted
+        val ink = if (enabled) Colors.DesktopOnPrimaryAction else Colors.DesktopWorkMuted
         HbTooltip(if (enabled) "Сохранить" else "Нет изменений для сохранения", trigger) {
             AuroraHeaderButton(
-                "Сохранить", { open = true }, Modifier.width(59.dp), height = 32.dp, verticalInset = 0.dp,
-                enabled = enabled, fill = if (enabled) Color.Black else Colors.HeaderOutline,
-                hoverFill = Colors.DesktopInk, contentPadding = PaddingValues(horizontal = 10.dp),
+                "Сохранить", { open = true }, Modifier.width(Doc.SaveWidth),
+                    height = Doc.SaveHeight, verticalInset = Dp.Hairline,
+                enabled = enabled, fill = if (enabled) Viewer.Primary else Colors.HeaderOutline,
+                hoverFill = Colors.DesktopInk, contentPadding = PaddingValues(horizontal = Layout.ChromeInset),
             ) {
-                MarkdownViewerIcon(Res.drawable.markdown_save, 17.dp, ink)
-                Spacer(Modifier.width(7.dp))
-                HbIcon(HbIconGlyph.ChevronDown, size = 14.dp, tint = ink)
+                MarkdownViewerIcon(Res.drawable.markdown_save, Doc.SaveIcon, ink)
+                Spacer(Modifier.width(Doc.SaveGap))
+                HbIcon(HbIconGlyph.ChevronDown, size = Layout.SmallGlyph, tint = ink)
             }
         }
     }

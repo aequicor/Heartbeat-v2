@@ -21,7 +21,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.FilterQuality
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
@@ -39,16 +38,17 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.unit.dp
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as Colors
+import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraDiagram as Diagram
+import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.imageeditor.ImageEditorViewport
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.imageeditor.imageEditorPlatformZoom
 import org.jetbrains.skia.Data
 import org.jetbrains.skia.svg.SVGDOM
 import kotlin.math.roundToInt
 
-private val DiagramInset = 32.dp
-private val WheelPanStep = 24.dp
+private val DiagramInset = Diagram.CanvasInset
+private val WheelPanStep = Diagram.WheelStep
 
 @Composable
 internal fun PlantUmlCanvas(
@@ -167,17 +167,17 @@ private fun PlantUmlDrawing(
             }
         }
         val scale = bounds.width / rendered.logicalSize.width
-        val accent = Color(0xFF6A488B)
+        val accent = Diagram.Highlight
         for (mark in marks) {
             drawRect(accent, topLeft = bounds.topLeft + mark.topLeft * scale,
-                size = Size(mark.width * scale, mark.height * scale), style = Stroke(2.dp.toPx()))
+                size = Size(mark.width * scale, mark.height * scale), style = Stroke(Layout.FrameStroke.toPx()))
         }
         if (edgePath != null) {
             withTransform({
                 translate(bounds.left, bounds.top)
                 scale(scale, scale, pivot = Offset.Zero)
             }) {
-                drawPath(edgePath, accent, style = Stroke(width = 2.5.dp.toPx() / scale,
+                drawPath(edgePath, accent, style = Stroke(width = Diagram.EdgeStroke.toPx() / scale,
                     pathEffect = if (edge?.dashed == true) PathEffect.dashPathEffect(floatArrayOf(8f, 6f)) else null))
             }
         }

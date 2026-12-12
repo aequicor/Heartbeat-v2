@@ -63,7 +63,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.github.aequicor.heartbeat.designsystem.components.HbAppName
@@ -72,6 +71,7 @@ import io.github.aequicor.heartbeat.designsystem.components.HbDesktopFocusIndica
 import io.github.aequicor.heartbeat.designsystem.components.HbIcon
 import io.github.aequicor.heartbeat.designsystem.components.HbTabs
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
+import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraAttachments as FileStyle
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as AuroraColors
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraImageEditor as Editor
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as AuroraLayout
@@ -280,10 +280,10 @@ private fun AuroraFileList(
                         AuroraFileListRow(file, touch, { onAction(AiStudioAction.OpenFile(file.id)) }, trigger.weight(1f))
                         if (!touch || sessionId != null && file.canRemove) {
                             AuroraHeaderButton(
-                                "Действия файла ${file.name}", openMenu, Modifier.width(32.dp),
-                                contentPadding = PaddingValues(horizontal = 7.dp),
+                                "Действия файла ${file.name}", openMenu, Modifier.width(AuroraLayout.DesktopTarget),
+                                contentPadding = PaddingValues(horizontal = FileStyle.MenuInset),
                             ) {
-                                HbIcon(HbIconGlyph.More, tint = AuroraColors.Muted, size = 18.dp)
+                                HbIcon(HbIconGlyph.More, tint = AuroraColors.Muted, size = AuroraLayout.LargeGlyph)
                             }
                         }
                     }
@@ -296,8 +296,8 @@ private fun AuroraFileList(
 @Composable
 private fun AuroraFileListRow(file: FileRow, touch: Boolean, onOpen: () -> Unit, modifier: Modifier = Modifier) {
     val metadata = HbTypography.Metadata.copy(color = AuroraColors.DesktopWorkMuted)
-    val tile = if (!touch && file.image != null) 52.dp else AuroraLayout.FileTile
-    val height = if (touch) AuroraLayout.FileRow else if (file.image != null) 68.dp else 60.dp
+    val tile = if (!touch && file.image != null) FileStyle.ImageTile else AuroraLayout.FileTile
+    val height = if (touch) AuroraLayout.FileRow else if (file.image != null) FileStyle.ImageRow else FileStyle.TextRow
     AuroraHeaderButton(
         file.accessibilityLabel, onOpen, modifier.fillMaxWidth(),
         height = height, radius = AuroraLayout.ControlGap,
@@ -340,14 +340,14 @@ private fun AuroraFileListRow(file: FileRow, touch: Boolean, onOpen: () -> Unit,
 
 @Composable
 private fun AuroraFilesHeader(projectCatalog: Boolean, searchVisible: Boolean, touch: Boolean, onAction: (AiStudioAction) -> Unit) {
-    val height = if (touch) AuroraLayout.FileViewerHeader else 52.dp
+    val height = if (touch) AuroraLayout.FileViewerHeader else FileStyle.HeaderHeight
     val target = if (touch) AuroraLayout.TouchTarget else AuroraLayout.DesktopTarget
     val glyph = if (touch) AuroraLayout.RequestGlyph else AuroraLayout.Glyph
     val titleStyle = HbTypography.PaneTitle.copy(color = AuroraColors.DesktopInk)
     Row(
         Modifier.fillMaxWidth().heightIn(min = height)
             .fileHeaderDivider()
-            .padding(start = if (touch) AuroraLayout.Space else 18.dp, end = AuroraLayout.Space),
+            .padding(start = if (touch) AuroraLayout.Space else FileStyle.HeaderInset, end = AuroraLayout.Space),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(AuroraLayout.SmallGap),
     ) {

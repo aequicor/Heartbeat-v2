@@ -16,12 +16,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
+import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraQuote as Quote
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AuroraReferenceSelection
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AuroraReferenceSelection.Kind
 import kotlinx.coroutines.flow.filterNotNull
@@ -228,4 +228,4 @@ internal fun AuroraReferenceSelection.replySource(): AuroraReferenceSelection = 
     else -> AuroraReferenceSelection(messageId, Kind.Message, revisionId = revisionId)
 }
 
-private val AuroraSourceHighlight = Color(0xFFDCCCF1)
+private val AuroraSourceHighlight = Quote.SourceHighlight

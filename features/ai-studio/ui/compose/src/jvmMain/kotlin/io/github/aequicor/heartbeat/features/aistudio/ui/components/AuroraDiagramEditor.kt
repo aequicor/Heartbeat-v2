@@ -27,7 +27,6 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
@@ -40,14 +39,15 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import io.github.aequicor.heartbeat.designsystem.components.HbIcon
 import io.github.aequicor.heartbeat.designsystem.components.HbMenu
 import io.github.aequicor.heartbeat.designsystem.components.HbMenuAction
 import io.github.aequicor.heartbeat.designsystem.components.HbMenuPresentation
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as Colors
+import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraDiagram as Diagram
+import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
+import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraViewer as Viewer
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioAction.SaveViewedDiagram
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.File
@@ -65,7 +65,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
-private val NarrowEditorWidth = 1100.dp
+private val NarrowEditorWidth = Diagram.NarrowWidth
 private const val HistoryLimit = 100
 
 @Composable
@@ -112,8 +112,8 @@ internal fun AuroraDiagramEditor(
     var showSource by remember { mutableStateOf(true) }
     var narrowPane by remember { mutableStateOf(PlantUmlPane.Source) }
     var onlyDiagram by remember { mutableStateOf(false) }
-    var treeWidth by remember { mutableStateOf(252.dp) }
-    var sourceWidth by remember { mutableStateOf(396.dp) }
+    var treeWidth by remember { mutableStateOf(Diagram.TreeWidth) }
+    var sourceWidth by remember { mutableStateOf(Diagram.SourceWidth) }
     val dirty = input.text != saved
     val sourceLine = selectedLine ?: input.text.take(input.selection.start).count { it == '\n' }
     val scope = rememberCoroutineScope()
@@ -350,7 +350,7 @@ internal fun AuroraDiagramEditor(
                     if (treeVisible) {
                         panels.SaveableStateProvider("structure") {
                             val width = Modifier.width(treeWidth.coerceAtMost(windowWidth * .36f) -
-                                if (narrow) 0.dp else 7.dp).fillMaxHeight()
+                                if (narrow) Dp.Hairline else Diagram.SplitWidth).fillMaxHeight()
                             val hide = { if (narrow) narrowPane = PlantUmlPane.Hidden else showTree = false }
                             val current = navigation
                             if (current != null) {
@@ -380,7 +380,7 @@ internal fun AuroraDiagramEditor(
                             }
                         }
                         if (narrow) PlantUmlVerticalLine() else PlantUmlDivider { delta ->
-                            treeWidth = (treeWidth + delta).coerceIn(180.dp, 440.dp)
+                            treeWidth = (treeWidth + delta).coerceIn(Diagram.TreeMin, Diagram.TreeMax)
                         }
                     }
                     PlantUmlCanvas(
@@ -397,7 +397,7 @@ internal fun AuroraDiagramEditor(
                     )
                     if (sourceVisible) {
                         if (narrow) PlantUmlVerticalLine() else PlantUmlDivider { delta ->
-                            sourceWidth = (sourceWidth - delta).coerceIn(224.dp, 580.dp)
+                            sourceWidth = (sourceWidth - delta).coerceIn(Diagram.SourceMin, Diagram.SourceMax)
                         }
                         panels.SaveableStateProvider("source") {
                             PlantUmlSource(
@@ -408,8 +408,10 @@ internal fun AuroraDiagramEditor(
                                     update(value)
                                 },
                                 onHide = { if (narrow) narrowPane = PlantUmlPane.Hidden else showSource = false },
-                                modifier = Modifier.width(if (narrow) 320.dp.coerceAtMost(windowWidth * .55f)
-                                    else sourceWidth.coerceAtMost(windowWidth * .46f) - 7.dp).fillMaxHeight(),
+                                modifier = Modifier
+                                    .width(if (narrow) Diagram.NarrowSourceWidth.coerceAtMost(windowWidth * .55f)
+                                    else sourceWidth.coerceAtMost(windowWidth * .46f) - Diagram.SplitWidth)
+                                        .fillMaxHeight(),
                                 revealLine = focused?.line ?: selectedItem?.line.takeIf { mermaid },
                                 revealRequest = if (mermaid) focusRequest else 0,
                                 mermaid = mermaid,
@@ -460,9 +462,11 @@ internal fun AuroraDiagramEditor(
 @Composable
 internal fun PlantUmlPaneHeader(label: String, actions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
     Column {
-        Row(Modifier.fillMaxWidth().height(47.dp).padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            AuroraHeaderText(label, style = HbTypography.Label.copy(fontSize = 16.sp, fontWeight = FontWeight.SemiBold))
+        Row(Modifier.fillMaxWidth().height(Diagram.PaneHeader).padding(horizontal = Layout.ContentInset),
+            verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Layout.SmallGap)) {
+            AuroraHeaderText(label,
+                style = HbTypography.Label.copy(fontSize = Diagram.TitleSize, fontWeight = FontWeight.SemiBold))
             actions()
         }
         PlantUmlHorizontalLine()
@@ -477,21 +481,23 @@ private fun PlantUmlFooter(
 ) {
     Column {
         PlantUmlHorizontalLine()
-        Row(Modifier.fillMaxWidth().height(51.dp).padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            Row(Modifier.width(164.dp).height(36.dp).background(Colors.ViewerToolbar, RoundedCornerShape(4.dp))
-                .padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically,
+        Row(Modifier.fillMaxWidth().height(Diagram.FooterHeight).padding(horizontal = Diagram.ToolbarInset),
+            verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Layout.SmallGap)) {
+            Row(Modifier.width(Diagram.ZoomWidth).height(Viewer.ActionHeight)
+                .background(Colors.ViewerToolbar, RoundedCornerShape(Diagram.ZoomRadius))
+                .padding(horizontal = Layout.SmallGap), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween) {
                 PlantUmlTool("Уменьшить", glyph = HbIconGlyph.Minus) { onZoom(1f / 1.25f) }
                 AuroraHeaderText((zoom * 100).roundToInt().toString() + "%",
-                    style = HbTypography.Code.copy(fontSize = 14.sp))
+                    style = HbTypography.Code.copy(fontSize = Diagram.ZoomSize))
                 PlantUmlTool("Увеличить", glyph = HbIconGlyph.Plus) { onZoom(1.25f) }
             }
             PlantUmlTool("Центрировать", asset = PlantUmlIcon.Center, showText = true, onClick = onCenter)
             Spacer(Modifier.weight(1f))
             PlantUmlTool("Отменить", asset = PlantUmlIcon.Undo, enabled = canUndo, onClick = undo)
             PlantUmlTool("Повторить", asset = PlantUmlIcon.Redo, enabled = canRedo, onClick = redo)
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width(Layout.ContentInset))
             PlantUmlSaveButton(canSave, canExport, save, export, canWrite, allowExportWithoutEdits)
         }
     }
@@ -514,34 +520,35 @@ internal fun PlantUmlSaveButton(
         ),
         presentation = HbMenuPresentation.AuroraAttachment,
         alignEnd = true,
-        popupWidth = 252.dp,
+        popupWidth = Diagram.SaveMenuWidth,
     ) { modifier ->
-        val ink = if (available) Color.White else Color(0xFF6E6E6E)
+        val ink = if (available) Colors.DesktopOnPrimaryAction else Diagram.DisabledInk
         AuroraHeaderButton(
-            "Сохранить", { expanded = !expanded }, modifier.width(125.dp),
-            height = 36.dp, radius = 5.dp, verticalInset = 0.dp, enabled = available,
-            fill = if (available) Color.Black else Color(0xFFE8E8E8), hoverFill = Color(0xFF242424),
-            contentPadding = PaddingValues(start = 17.dp),
+            "Сохранить", { expanded = !expanded }, modifier.width(Diagram.SaveWidth),
+            height = Viewer.ActionHeight, radius = Viewer.FieldRadius, verticalInset = Dp.Hairline, enabled = available,
+            fill = if (available) Viewer.Primary else Diagram.DisabledFill, hoverFill = Diagram.HoverFill,
+            contentPadding = PaddingValues(start = Diagram.SaveInset),
         ) {
-            AuroraHeaderText("Сохранить", color = ink, style = HbTypography.Label.copy(fontSize = 13.sp))
-            Spacer(Modifier.width(8.dp))
-            HbIcon(HbIconGlyph.ChevronDown, size = 14.dp, tint = ink)
+            AuroraHeaderText("Сохранить", color = ink, style = HbTypography.Label.copy(fontSize = Viewer.ActionSize))
+            Spacer(Modifier.width(Layout.Space))
+            HbIcon(HbIconGlyph.ChevronDown, size = Layout.SmallGlyph, tint = ink)
         }
     }
 }
 
 @Composable
 internal fun PlantUmlHorizontalLine() {
-    Spacer(Modifier.fillMaxWidth().height(1.dp).background(Colors.HeaderOutline))
+    Spacer(Modifier.fillMaxWidth().height(Layout.Stroke).background(Colors.HeaderOutline))
 }
 
 @Composable
 internal fun PlantUmlVerticalLine() {
-    Spacer(Modifier.fillMaxHeight().width(1.dp).background(Colors.HeaderOutline))
+    Spacer(Modifier.fillMaxHeight().width(Layout.Stroke).background(Colors.HeaderOutline))
 }
 
 @Composable
 internal fun PlantUmlMessage(message: String, error: Boolean, modifier: Modifier = Modifier) {
-    AuroraText(message, modifier.background(Colors.ViewerSurface).padding(horizontal = 12.dp, vertical = 6.dp),
+    AuroraText(message, modifier.background(Colors.ViewerSurface)
+        .padding(horizontal = Layout.ContentInset, vertical = Layout.ControlGap),
         color = if (error) Colors.Error else Colors.DesktopWorkMuted)
 }

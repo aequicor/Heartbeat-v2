@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionState
+import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraWorkspace as Chrome
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.LiveText
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
@@ -69,7 +70,6 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.dp
 import io.github.aequicor.heartbeat.designsystem.components.HbFocusIndication
 import io.github.aequicor.heartbeat.designsystem.components.HbIcon
 import io.github.aequicor.heartbeat.designsystem.components.HbMenu
@@ -210,7 +210,7 @@ internal fun AuroraMessageMenu(
                     alignEnd = user,
                     restoreTriggerFocus = !touchAtEdge && menu.pointerAnchor == null,
                     pointerAnchor = menu.pointerAnchor,
-                    popupWidth = 224.dp.takeIf { menu.exclusive },
+                    popupWidth = Chrome.MessageMenuWidth.takeIf { menu.exclusive },
                     popupBackground = if (menu.exclusive) {
                         { shape -> Modifier.background(AuroraColors.AgentMessage, shape) }
                     } else null,

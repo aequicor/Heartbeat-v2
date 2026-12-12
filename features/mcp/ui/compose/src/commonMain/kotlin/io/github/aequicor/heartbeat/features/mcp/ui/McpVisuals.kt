@@ -1,6 +1,6 @@
 package io.github.aequicor.heartbeat.features.mcp.ui
 
-import androidx.compose.ui.graphics.Color
+import io.github.aequicor.heartbeat.designsystem.theme.HbMcpForm as Form
 
-internal val McpTransportSurface = Color(0xFFF5F5F7)
-internal val McpTransportSelected = Color(0xFFE2E3E6)
+internal val McpTransportSurface = Form.TransportFill
+internal val McpTransportSelected = Form.TransportSelected

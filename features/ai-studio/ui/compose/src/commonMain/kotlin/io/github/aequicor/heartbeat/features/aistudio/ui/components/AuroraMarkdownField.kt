@@ -66,7 +66,6 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as AuroraColors
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as AuroraLayout
@@ -203,10 +202,10 @@ internal fun AuroraMarkdownField(
         with(density) { codeMeasurer.measure("0", codeStyle).size.width.toDp() }
     }
     val numberStyle = remember(codeStyle) { codeStyle.copy(color = AuroraColors.MessageMuted) }
-    val gutter = if (codeLines.isEmpty()) 0.dp else {
+    val gutter = if (codeLines.isEmpty()) Dp.Hairline else {
         digitWidth * codeLines.maxOf { it.number }.toString().length + AuroraLayout.SmallGap
     }
-    val codeInset = if (displayCode.isEmpty()) 0.dp else AuroraLayout.ContentInset
+    val codeInset = if (displayCode.isEmpty()) Dp.Hairline else AuroraLayout.ContentInset
     val linkIcon = painterResource(Res.drawable.prompt_reference_link)
     val caret = if (query == null) {
         null

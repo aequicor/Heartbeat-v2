@@ -31,13 +31,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.window.Dialog
@@ -51,6 +48,7 @@ import io.github.aequicor.heartbeat.designsystem.components.HbMenuPresentation
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors
+import io.github.aequicor.heartbeat.designsystem.theme.HbMcpForm as Form
 import io.github.aequicor.heartbeat.designsystem.theme.HbMcpLayout
 import io.github.aequicor.heartbeat.designsystem.theme.HbShapes
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
@@ -76,7 +74,8 @@ internal fun McpAgentForm(agent: McpWizardState.Agent, dispatch: (Action) -> Uni
                     if (agent.manualPath) "Использовать PATH" else "Указать путь",
                     Modifier.clickable(enabled = enabled, role = Role.Button) { dispatch(Action.AgentManualPath(!agent.manualPath)) },
                     style = io.github.aequicor.heartbeat.designsystem.theme.HbTypography.Label.copy(
-                        color = HbAuroraColors.DesktopPrimaryAction, fontSize = 12.sp, fontWeight = FontWeight.Medium,
+                        color = HbAuroraColors.DesktopPrimaryAction,
+                            fontSize = Form.LabelSize, fontWeight = FontWeight.Medium,
                     ),
                 )
             }
@@ -113,9 +112,10 @@ internal fun McpAgentForm(agent: McpWizardState.Agent, dispatch: (Action) -> Uni
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(HbAuroraLayout.Space)) {
         McpFieldLabel("Переменные среды")
         Column(Modifier.fillMaxWidth().clip(HbShapes.Medium).border(HbAuroraLayout.Stroke, colors.border.subtle, HbShapes.Medium)) {
-            Row(Modifier.fillMaxWidth().height(40.dp).background(colors.surface.subtle), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().height(Form.RowHeight).background(colors.surface.subtle),
+                verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { McpText("Имя", color = colors.text.muted) }
-                Spacer(Modifier.width(HbAuroraLayout.Stroke).height(40.dp).background(colors.border.subtle))
+                Spacer(Modifier.width(HbAuroraLayout.Stroke).height(Form.RowHeight).background(colors.border.subtle))
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { McpText("Значение", color = colors.text.muted) }
             }
             agent.environment.forEachIndexed { index, item ->
@@ -123,7 +123,8 @@ internal fun McpAgentForm(agent: McpWizardState.Agent, dispatch: (Action) -> Uni
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     McpTableField(item.name, { dispatch(Action.VariableName(index, it)) }, "Имя переменной", "Имя переменной",
                         Modifier.weight(1f), enabled)
-                    Spacer(Modifier.width(HbAuroraLayout.Stroke).height(42.dp).background(colors.border.subtle))
+                    Spacer(Modifier.width(HbAuroraLayout.Stroke)
+                        .height(Form.CellHeight).background(colors.border.subtle))
                     Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                         McpTableField(item.value.orEmpty(), { dispatch(Action.VariableValue(index, it)) }, "Значение переменной",
                             if (item.value == null) "••••••••" else "Введите значение", Modifier.weight(1f), enabled)
@@ -135,7 +136,7 @@ internal fun McpAgentForm(agent: McpWizardState.Agent, dispatch: (Action) -> Uni
             }
             Spacer(Modifier.fillMaxWidth().height(HbAuroraLayout.Stroke).background(colors.border.subtle))
             Box(
-                Modifier.fillMaxWidth().height(40.dp)
+                Modifier.fillMaxWidth().height(Form.RowHeight)
                     .clickable(enabled = enabled, role = Role.Button) { dispatch(Action.AddVariable) },
                 contentAlignment = Alignment.Center,
             ) { McpText("＋  Добавить переменную", color = colors.text.muted) }
@@ -237,19 +238,20 @@ internal fun McpAgentApprovalDialog(
     val cancelFocus = remember { FocusRequester() }
     val colors = HbTheme.colors
     Dialog(onDismissRequest = { dispatch(Action.DeclineAgent) }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxSize().background(Form.Scrim.copy(alpha = 0.55f)), contentAlignment = Alignment.Center) {
             Column(
-                Modifier.padding(horizontal = HbAuroraLayout.Space).widthIn(max = 440.dp).fillMaxWidth()
+                Modifier.padding(horizontal = HbAuroraLayout.Space).widthIn(max = Form.ApprovalWidth).fillMaxWidth()
                     .clip(HbShapes.Large).background(HbTheme.colors.surface.raised)
                     .border(HbAuroraLayout.Stroke, HbTheme.colors.border.subtle, HbShapes.Large)
-                    .padding(start = 24.dp, end = 24.dp, top = 22.dp, bottom = 20.dp),
+                    .padding(start = HbMcpLayout.WizardInset, end = HbMcpLayout.WizardInset,
+                        top = Form.ApprovalTop, bottom = Form.ApprovalBottom),
                 verticalArrangement = Arrangement.spacedBy(HbAuroraLayout.Space),
             ) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     androidx.compose.foundation.text.BasicText(
                         "Разрешить запуск через движки?", Modifier.weight(1f),
                         style = io.github.aequicor.heartbeat.designsystem.theme.HbTypography.Title.copy(
-                            fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
+                            fontSize = Form.ApprovalTitle, fontWeight = FontWeight.SemiBold,
                         ),
                         color = { colors.text.primary },
                     )
@@ -270,13 +272,15 @@ internal fun McpAgentApprovalDialog(
                 } }
                 ApprovalDetail("Запуск", (listOf(command) + details.argv).joinToString(" ", transform = ::quoteArgument))
                 if (details.environmentNames.isNotEmpty()) ApprovalDetail("Переменные", details.environmentNames.joinToString())
-                Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.End,
+                Row(Modifier.fillMaxWidth().padding(top = HbAuroraLayout.ContentInset),
+                    horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.width(84.dp).height(40.dp).focusRequester(cancelFocus)
+                    Box(Modifier.width(Form.CancelWidth).height(Form.ActionHeight).focusRequester(cancelFocus)
                         .clickable(role = Role.Button) { dispatch(Action.DeclineAgent) }, contentAlignment = Alignment.Center) {
                         McpText("Отмена", color = HbAuroraColors.DesktopPrimaryAction)
                     }
-                    Box(Modifier.width(168.dp).height(40.dp).clip(HbShapes.Small).background(HbAuroraColors.DesktopPrimaryAction)
+                    Box(Modifier.width(Form.ApproveWidth).height(Form.ActionHeight)
+                        .clip(HbShapes.Small).background(HbAuroraColors.DesktopPrimaryAction)
                         .clickable(role = Role.Button) { dispatch(Action.ApproveAgent(approval)) }, contentAlignment = Alignment.Center) {
                         McpText("Разрешить", color = HbAuroraColors.DesktopOnPrimaryAction)
                     }
@@ -289,7 +293,7 @@ internal fun McpAgentApprovalDialog(
 @Composable
 private fun ApprovalDetail(label: String, value: String) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(HbAuroraLayout.Space)) {
-        Box(Modifier.width(84.dp)) { McpFieldLabel(label) }
+        Box(Modifier.width(Form.LabelWidth)) { McpFieldLabel(label) }
         McpText(value, Modifier.weight(1f))
     }
 }

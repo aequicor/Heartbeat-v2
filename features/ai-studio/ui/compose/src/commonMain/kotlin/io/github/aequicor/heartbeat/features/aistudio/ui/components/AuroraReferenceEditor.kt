@@ -43,9 +43,9 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout
+import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraQuote as Quote
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioAction
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.PromptReferences
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AuroraDraftReferences
@@ -116,7 +116,7 @@ internal fun AuroraReferenceEditor(
         val measurer = rememberTextMeasurer()
         val caretGap = HbAuroraLayout.SmallGap.coerceAtMost(maxWidth / 8)
         val startInset = caretGap
-        val endInset = 20.dp.coerceAtMost(maxWidth / 4)
+        val endInset = Quote.EndInset.coerceAtMost(maxWidth / 4)
         val marker = remember(maxWidth, startInset, style, density, measurer) {
             val spaceWidth = measurer.measure("\u00A0", style).multiParagraph.maxIntrinsicWidth.coerceAtLeast(1f)
             val width = with(density) { (maxWidth - startInset - HbAuroraLayout.SmallGap).toPx() }
@@ -186,10 +186,11 @@ internal fun AuroraReferenceEditor(
                             selected = quote.offset in renderedField.selection.min until renderedField.selection.max,
                         )
                         Box(Modifier.matchParentSize()) {
-                            AuroraQuoteCaretTarget(0.dp, startInset) { placeCaret(quote.offset, true) }
+                            AuroraQuoteCaretTarget(Dp.Hairline, startInset) { placeCaret(quote.offset, true) }
                             AuroraQuoteCaretTarget(rightEdge, endInset) { placeCaret(quote.offset, false) }
                             if (focused && renderedField.selection.collapsed && caretBand == index) {
-                                val x = if (renderedField.selection.end == quote.offset) 0.dp else rightEdge + caretGap
+                                val x = if (renderedField.selection.end == quote.offset) Dp.Hairline else
+                                    rightEdge + caretGap
                                 AuroraQuoteCaret(Modifier.align(Alignment.BottomStart).offset(x = x), caretHeight)
                             }
                         }
@@ -382,6 +383,6 @@ private fun AuroraQuoteCaret(modifier: Modifier, height: Dp) {
         }
     }
     if (visible) {
-        Box(modifier.size(1.dp, height).background(HbAuroraColors.Primary))
+        Box(modifier.size(HbAuroraLayout.Stroke, height).background(HbAuroraColors.Primary))
     }
 }

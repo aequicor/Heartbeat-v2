@@ -379,8 +379,10 @@ internal fun ImageEditorPrimary(
 
 @Composable
 internal fun ImageEditorIconButton(
-    label: String, icon: DrawableResource, onClick: () -> Unit, enabled: Boolean = true, active: Boolean = false,
+    label: String, icon: DrawableResource, onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    active: Boolean = false,
     tooltip: String = label,
 ) {
     HbTooltip(tooltip) {

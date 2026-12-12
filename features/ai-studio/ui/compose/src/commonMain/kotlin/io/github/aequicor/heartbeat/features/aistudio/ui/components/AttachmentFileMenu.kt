@@ -21,10 +21,10 @@ import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.dp
 import io.github.aequicor.heartbeat.designsystem.components.HbMenu
 import io.github.aequicor.heartbeat.designsystem.components.HbMenuAction
 import io.github.aequicor.heartbeat.designsystem.components.HbMenuPresentation
+import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioAction
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.Res
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.attachment_viewer_copy
@@ -97,10 +97,10 @@ internal fun AuroraAttachmentFileMenu(
 internal fun attachmentFileActions(onCopy: () -> Unit, onSave: () -> Unit): List<HbMenuAction> = listOf(
     attachmentCopyAction(onCopy),
     HbMenuAction("Сохранить", onSave, leadingIcon = {
-        Image(painterResource(Res.drawable.attachment_viewer_save), null, Modifier.size(18.dp))
+        Image(painterResource(Res.drawable.attachment_viewer_save), null, Modifier.size(Layout.LargeGlyph))
     }),
 )
 
 internal fun attachmentCopyAction(onCopy: () -> Unit): HbMenuAction = HbMenuAction("Скопировать", onCopy, leadingIcon = {
-    Image(painterResource(Res.drawable.attachment_viewer_copy), null, Modifier.size(18.dp))
+    Image(painterResource(Res.drawable.attachment_viewer_copy), null, Modifier.size(Layout.LargeGlyph))
 })

@@ -74,7 +74,6 @@ import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import io.github.aequicor.heartbeat.designsystem.components.HbIcon
 import io.github.aequicor.heartbeat.designsystem.components.HbMenu
 import io.github.aequicor.heartbeat.designsystem.components.HbMenuAction
@@ -82,19 +81,22 @@ import io.github.aequicor.heartbeat.designsystem.components.HbMenuPresentation
 import io.github.aequicor.heartbeat.designsystem.components.HbTooltip
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as Colors
+import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraDiagram as Diagram
+import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
+import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraViewer as Viewer
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.DiagramEditorOutline
 import org.jetbrains.compose.resources.painterResource
 import java.awt.Cursor
 
-private val SelectionFill = Color(0xFFE5D9F5)
-private val OutlineEntryHeight = 29.dp
-private val SourceLineHeight = 24.dp
+private val SelectionFill = Diagram.Selection
+private val OutlineEntryHeight = Diagram.OutlineHeight
+private val SourceLineHeight = Diagram.SourceLineHeight
 private val MermaidSyntaxPattern = Regex(
     """(?m)(^\h*(?:%%[^\r\n]*|flowchart\b|graph\b|sequenceDiagram\b|participant\b|actor\b|note\b|subgraph\b|end\b)|-->>|->>|-->|-\.->|==>)|("[^"\r\n]*"|\|[^|\r\n]*\|)|(#[A-Za-z0-9]+)""",
 )
 private val AliasTypo = Regex("""(^\s*\w+\s+"(?:\\.|[^"])*"\s+)(aass)(\s+\w+)""")
-private val SyntaxErrorFill = Color(0xFFF8E2EA)
+private val SyntaxErrorFill = Diagram.SyntaxError
 private const val DiagnosticBlankLines = "\n\n\n\n"
 private val SyntaxPattern = Regex("""(?m)(^\h*(?:@\w+|!\w+|title\b|participant\b|actor\b|class\b|state\b|note\b|end note\b|skinparam\b))|("(?:\\.|[^"])*"|(?<=:)\h*[^\r\n]+)|(#[A-Za-z0-9]+)""")
 
@@ -121,13 +123,14 @@ internal fun PlantUmlTool(
 ) {
     val tint = if (enabled) ink else Colors.DesktopWorkMuted.copy(alpha = .55f)
     HbTooltip(label) {
-        AuroraHeaderButton(label, onClick, modifier, verticalInset = 0.dp, enabled = enabled,
-            fill = fill, contentPadding = PaddingValues(horizontal = if (showText) 8.dp else 6.dp)) {
+        AuroraHeaderButton(label, onClick, modifier, verticalInset = Dp.Hairline, enabled = enabled,
+            fill = fill,
+                contentPadding = PaddingValues(horizontal = if (showText) Layout.Space else Layout.ControlGap)) {
             if (asset != null) PlantUmlGlyph(asset, if (enabled) null else tint)
-            if (glyph != null) HbIcon(glyph, tint = tint, size = 16.dp)
+            if (glyph != null) HbIcon(glyph, tint = tint, size = Layout.Glyph)
             if (showText) {
-                if (asset != null || glyph != null) Spacer(Modifier.width(7.dp))
-                AuroraHeaderText(label, color = tint, style = HbTypography.Label.copy(fontSize = 13.sp))
+                if (asset != null || glyph != null) Spacer(Modifier.width(Diagram.IconGap))
+                AuroraHeaderText(label, color = tint, style = HbTypography.Label.copy(fontSize = Viewer.ActionSize))
             }
         }
     }
@@ -156,17 +159,20 @@ internal fun PlantUmlToolbar(
     val color = outline?.supportsColor == true && (element != null || relation != null)
     var more by remember { mutableStateOf(false) }
     Column {
-        Row(Modifier.fillMaxWidth().height(55.dp).padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.fillMaxWidth().height(Diagram.ToolbarHeight).padding(horizontal = Diagram.ToolbarInset),
+            verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Layout.SmallGap)) {
             PlantUmlGlyph(PlantUmlIcon.FileCode)
-            Column(Modifier.padding(start = 5.dp, end = 8.dp).width(if (narrow) 142.dp else 176.dp)) {
-                AuroraHeaderText(name, style = HbTypography.Label.copy(fontSize = 16.sp, fontWeight = FontWeight.SemiBold))
+            Column(Modifier.padding(start = Diagram.NameInset, end = Layout.Space)
+                .width(if (narrow) Diagram.NarrowNameWidth else Diagram.NameWidth)) {
+                AuroraHeaderText(name,
+                    style = HbTypography.Label.copy(fontSize = Diagram.TitleSize, fontWeight = FontWeight.SemiBold))
                 if (dirty) AuroraText("Есть правки", color = Colors.DesktopWorkMuted, small = true, lines = 1)
             }
             if (sourceMode) {
                 AuroraText("Правка через исходник", color = Colors.DesktopWorkMuted, small = true, lines = 1)
             } else {
-            Spacer(Modifier.width(1.dp).height(28.dp).background(Colors.HeaderOutline))
+            Spacer(Modifier.width(Layout.Stroke).height(Diagram.DividerHeight).background(Colors.HeaderOutline))
             PlantUmlTool("Добавить", glyph = HbIconGlyph.Plus, enabled = add, showText = true,
                 fill = Colors.ViewerToolbar, ink = Colors.DesktopPrimaryAction) { onOpenForm(PlantUmlEditForm.Add) }
             if (!narrow) {
@@ -180,7 +186,7 @@ internal fun PlantUmlToolbar(
                 PlantUmlTool("Удалить", asset = PlantUmlIcon.Delete, enabled = selected != null, showText = true) {
                     onOpenForm(PlantUmlEditForm.Remove)
                 }
-                Spacer(Modifier.width(1.dp).height(28.dp).background(Colors.HeaderOutline))
+                Spacer(Modifier.width(Layout.Stroke).height(Diagram.DividerHeight).background(Colors.HeaderOutline))
             }
             PlantUmlTool("Связь", asset = PlantUmlIcon.Link, enabled = links, showText = true) { onOpenForm(PlantUmlEditForm.Relation) }
             PlantUmlTool("Метка", asset = PlantUmlIcon.Bookmark, enabled = notes, showText = true) { onOpenForm(PlantUmlEditForm.Note) }
@@ -223,7 +229,7 @@ internal fun PlantUmlStructure(
             PlantUmlPanelButton("Скрыть структуру", left = true, active = true, onClick = onHide)
         }
         fun isSelected(item: DiagramEditorOutline.Item) = selectedItem?.let { it == item } ?: (item.line == selectedLine)
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(8.dp)) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Layout.Space)) {
             val elements = outline?.elements.orEmpty()
             val relations = outline?.relations.orEmpty()
             val notes = outline?.notes.orEmpty()
@@ -262,8 +268,9 @@ internal fun PlantUmlStructure(
                 else -> null
             }
             if (color != null) {
-                Spacer(Modifier.height(14.dp))
-                Column(Modifier.fillMaxWidth().background(Colors.ViewerToolbar, RoundedCornerShape(6.dp)).padding(12.dp)) {
+                Spacer(Modifier.height(Diagram.DetailGap))
+                Column(Modifier.fillMaxWidth().background(Colors.ViewerToolbar,
+                    RoundedCornerShape(Diagram.DetailRadius)).padding(Layout.ContentInset)) {
                     PlantUmlProperty("Цвет", color)
                 }
             }
@@ -275,17 +282,18 @@ internal fun PlantUmlStructure(
 private fun PlantUmlProperty(label: String, value: String) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         AuroraText(label, color = Colors.DesktopWorkMuted, small = true, lines = 1)
-        AuroraText(value, Modifier.padding(start = 5.dp), small = true, lines = 1)
+        AuroraText(value, Modifier.padding(start = Diagram.NameInset), small = true, lines = 1)
     }
 }
 
 @Composable
 private fun PlantUmlBranch(label: String, count: Int, expanded: Boolean, toggle: () -> Unit) {
     Row(Modifier.fillMaxWidth().height(OutlineEntryHeight).clickable(role = Role.Button, onClick = toggle)
-        .padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        .padding(horizontal = Layout.SmallGap), verticalAlignment = Alignment.CenterVertically) {
         HbIcon(HbIconGlyph.ChevronDown, Modifier.rotate(if (expanded) 0f else -90f),
-            tint = Colors.DesktopWorkMuted, size = 14.dp)
-        AuroraHeaderText(label, Modifier.weight(1f).padding(start = 5.dp), style = HbTypography.Label.copy(fontWeight = FontWeight.SemiBold))
+            tint = Colors.DesktopWorkMuted, size = Layout.SmallGlyph)
+        AuroraHeaderText(label, Modifier.weight(1f).padding(start = Diagram.NameInset),
+            style = HbTypography.Label.copy(fontWeight = FontWeight.SemiBold))
         AuroraText(count.toString(), color = Colors.DesktopWorkMuted, small = true)
     }
 }
@@ -295,21 +303,22 @@ private fun PlantUmlEntry(
     label: String, detail: String, selected: Boolean, indent: Int, icon: PlantUmlIcon?,
     onClick: () -> Unit, onExpand: (() -> Unit)? = null, expanded: Boolean = true,
 ) {
-    Row(Modifier.fillMaxWidth().height(OutlineEntryHeight).clip(RoundedCornerShape(4.dp))
+    Row(Modifier.fillMaxWidth().height(OutlineEntryHeight).clip(RoundedCornerShape(Diagram.NodeRadius))
         .background(if (selected) SelectionFill else Color.Transparent)
         .semantics { this.selected = selected }.clickable(role = Role.Button, onClick = onClick)
-        .padding(start = indent.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        .padding(start = indent.dp, end = Layout.ControlGap), verticalAlignment = Alignment.CenterVertically) {
         if (onExpand != null) {
-            Box(Modifier.size(18.dp).clickable(role = Role.Button, onClick = onExpand)
+            Box(Modifier.size(Diagram.ExpandTarget).clickable(role = Role.Button, onClick = onExpand)
                 .semantics { contentDescription = if (expanded) "Свернуть ветку" else "Развернуть ветку" },
                 contentAlignment = Alignment.Center) {
                 HbIcon(HbIconGlyph.ChevronDown, Modifier.rotate(if (expanded) 0f else -90f),
-                    tint = Colors.DesktopWorkMuted, size = 14.dp)
+                    tint = Colors.DesktopWorkMuted, size = Layout.SmallGlyph)
             }
-        } else Spacer(Modifier.size(18.dp))
+        } else Spacer(Modifier.size(Diagram.ExpandTarget))
         if (icon != null) PlantUmlGlyph(icon, Colors.DesktopWorkMuted)
-        AuroraText(label, Modifier.weight(1f).padding(horizontal = 6.dp), lines = 1)
-        if (detail.isNotEmpty()) BasicText(detail, style = HbTypography.Code.copy(color = Colors.DesktopWorkMuted, fontSize = 10.sp))
+        AuroraText(label, Modifier.weight(1f).padding(horizontal = Layout.ControlGap), lines = 1)
+        if (detail.isNotEmpty()) BasicText(detail,
+            style = HbTypography.Code.copy(color = Colors.DesktopWorkMuted, fontSize = Diagram.DetailSize))
     }
 }
 
@@ -322,7 +331,8 @@ internal fun PlantUmlSource(
     val clipboard = LocalClipboardManager.current
     val density = LocalDensity.current
     var wrap by rememberSaveable { mutableStateOf(false) }
-    val codeStyle = HbTypography.Code.copy(color = Colors.DesktopInk, fontSize = 13.sp, lineHeight = 24.sp)
+    val codeStyle = HbTypography.Code.copy(color = Colors.DesktopInk,
+        fontSize = Diagram.CodeSize, lineHeight = Diagram.CodeLine)
     val text = input.text
     val cursor = input.selection.start
     val lineStarts = remember(text) {
@@ -371,9 +381,9 @@ internal fun PlantUmlSource(
             PlantUmlPanelButton("Скрыть исходник", left = false, active = true, onClick = onHide)
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            Spacer(Modifier.fillMaxHeight().width(40.dp).background(Colors.ViewerToolbar))
-            Row(Modifier.fillMaxSize().verticalScroll(sourceScroll).padding(top = 8.dp)) {
-                Column(Modifier.width(40.dp)) {
+            Spacer(Modifier.fillMaxHeight().width(Diagram.GutterWidth).background(Colors.ViewerToolbar))
+            Row(Modifier.fillMaxSize().verticalScroll(sourceScroll).padding(top = Layout.Space)) {
+                Column(Modifier.width(Diagram.GutterWidth)) {
                     lineStarts.forEachIndexed { index, offset ->
                         val start = lineTop(offset)
                         val following = lineStarts.getOrNull(index + 1)?.let(::lineTop)
@@ -384,7 +394,8 @@ internal fun PlantUmlSource(
                             selected -> SelectionFill
                             else -> Color.Transparent
                         }), contentAlignment = Alignment.TopCenter) {
-                            BasicText((index + 1).toString(), style = codeStyle.copy(color = Colors.DesktopWorkMuted, fontSize = 12.sp))
+                            BasicText((index + 1).toString(),
+                                style = codeStyle.copy(color = Colors.DesktopWorkMuted, fontSize = Diagram.NumberSize))
                         }
                     }
                 }
@@ -393,7 +404,8 @@ internal fun PlantUmlSource(
                     val horizontal = rememberScrollState()
                     val scroller = if (wrap) Modifier else Modifier.horizontalScroll(horizontal)
                     Column(Modifier.fillMaxWidth().then(scroller)) {
-                        BasicTextField(input, onEdit, Modifier.widthIn(min = sourceWidth).padding(horizontal = 8.dp)
+                        BasicTextField(input, onEdit,
+                            Modifier.widthIn(min = sourceWidth).padding(horizontal = Layout.Space)
                             .semantics { contentDescription = if (mermaid) "Исходник Mermaid" else "Исходник PlantUML" }.heightIn(min = SourceLineHeight),
                             onTextLayout = { layout = it }, textStyle = codeStyle, cursorBrush = SolidColor(Colors.DesktopInk),
                             visualTransformation = transformation,
@@ -405,9 +417,11 @@ internal fun PlantUmlSource(
                             with(density) { it.getLineBottom(it.getLineForOffset(errorLineEnd)).toDp() }
                         }
                         if (top != null) {
-                            Column(Modifier.offset(y = top + 4.dp).fillMaxWidth().padding(horizontal = 8.dp)
-                                .background(SyntaxErrorFill, RoundedCornerShape(4.dp))
-                                .border(1.dp, Colors.Error, RoundedCornerShape(4.dp)).padding(8.dp)) {
+                            Column(Modifier.offset(y = top + Layout.SmallGap)
+                                .fillMaxWidth().padding(horizontal = Layout.Space)
+                                .background(SyntaxErrorFill, RoundedCornerShape(Diagram.ErrorRadius))
+                                .border(Layout.Stroke, Colors.Error, RoundedCornerShape(Diagram.ErrorRadius))
+                                    .padding(Layout.Space)) {
                                 AuroraText("Строка " + (errorLine + 1) + " · " +
                                     if (spelling == null) diagnostic else "ожидается as", color = Colors.Error)
                                 if (spelling != null) {
@@ -423,11 +437,11 @@ internal fun PlantUmlSource(
             }
         }
         PlantUmlHorizontalLine()
-        Row(Modifier.fillMaxWidth().height(32.dp).padding(horizontal = 16.dp),
+        Row(Modifier.fillMaxWidth().height(Diagram.StatusHeight).padding(horizontal = Diagram.ToolbarInset),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
             BasicText("Стр. " + (line + 1) + ", ст. " + column,
-                style = codeStyle.copy(color = Colors.DesktopWorkMuted, fontSize = 11.sp))
-            BasicText("UTF-8", style = codeStyle.copy(color = Colors.DesktopWorkMuted, fontSize = 11.sp))
+                style = codeStyle.copy(color = Colors.DesktopWorkMuted, fontSize = Diagram.StatusSize))
+            BasicText("UTF-8", style = codeStyle.copy(color = Colors.DesktopWorkMuted, fontSize = Diagram.StatusSize))
         }
     }
 }
@@ -440,8 +454,8 @@ private fun styleDiagramSource(
         for (match in (if (mermaid) MermaidSyntaxPattern else SyntaxPattern).findAll(raw.text)) {
             val color = when {
                 match.groups[1] != null -> Colors.DesktopPrimaryAction
-                match.groups[2] != null -> Color(0xFF27623B)
-                else -> Color(0xFFA64F19)
+                match.groups[2] != null -> Diagram.SyntaxString
+                else -> Diagram.SyntaxNumber
             }
             addStyle(SpanStyle(color = color), match.range.first, match.range.last + 1)
         }
@@ -476,12 +490,12 @@ internal fun PlantUmlDivider(onResize: (Dp) -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val drag = rememberDraggableState { onResize(with(density) { it.toDp() }) }
-    Box(Modifier.width(7.dp).fillMaxHeight().semantics { contentDescription = "Изменить ширину панели" }
+    Box(Modifier.width(Diagram.SplitWidth).fillMaxHeight().semantics { contentDescription = "Изменить ширину панели" }
         .onKeyEvent {
             if (it.type != KeyEventType.KeyDown) return@onKeyEvent false
             when (it.key) {
                 Key.DirectionLeft -> onResize((-16).dp)
-                Key.DirectionRight -> onResize(16.dp)
+                Key.DirectionRight -> onResize(Layout.ReadingWidthStep)
                 else -> return@onKeyEvent false
             }
             true
@@ -489,8 +503,9 @@ internal fun PlantUmlDivider(onResize: (Dp) -> Unit) {
         .focusable(interactionSource = interaction).draggable(drag, Orientation.Horizontal)
         .pointerHoverIcon(PointerIcon(Cursor.getPredefinedCursor(Cursor.E_RESIZE_CURSOR))),
         contentAlignment = Alignment.Center) {
-        Spacer(Modifier.fillMaxHeight().width(1.dp).background(Colors.HeaderOutline))
-        Spacer(Modifier.height(30.dp).width(3.dp).background(
-            if (focused) Colors.DesktopPrimaryAction else Colors.DesktopWorkMuted, RoundedCornerShape(2.dp)))
+        Spacer(Modifier.fillMaxHeight().width(Layout.Stroke).background(Colors.HeaderOutline))
+        Spacer(Modifier.height(Diagram.HandleHeight).width(Diagram.HandleWidth).background(
+            if (focused) Colors.DesktopPrimaryAction else Colors.DesktopWorkMuted,
+                RoundedCornerShape(Diagram.HandleRadius)))
     }
 }

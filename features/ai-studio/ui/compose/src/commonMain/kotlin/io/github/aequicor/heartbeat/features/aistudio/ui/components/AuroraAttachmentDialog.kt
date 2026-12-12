@@ -1,5 +1,6 @@
 package io.github.aequicor.heartbeat.features.aistudio.ui.components
 
+import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraAttachments as FileStyle
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.imageeditor.ImageEditResult
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.imageeditor.ImageEditorFooterDescription
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ImageEditor
@@ -61,7 +62,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as AuroraColors
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as AuroraLayout
@@ -130,13 +130,13 @@ internal fun AuroraDraftAttachmentEditor(
         },
         title = "Редактирование вложения",
         confirmLabel = "Сохранить",
-        maxWidth = if (file.image != null) 560.dp else 400.dp,
+        maxWidth = if (file.image != null) FileStyle.ImageDialogWidth else FileStyle.DialogWidth,
         editedImageRequiresLink = editedPreview.value?.exceedsInlineImageLimit == true,
     ) {
         val loaded = rememberDraftAttachmentOriginal(file, loader)
         val preview = editedPreview.value ?: loaded?.getOrNull()
         AttachmentDetailsPreview(
-            if (edited.value == null) file else checkNotNull(preview), preview, height = 240.dp,
+            if (edited.value == null) file else checkNotNull(preview), preview, height = FileStyle.ImageHeight,
             onImageEdited = { edited.value = it },
         )
         if (preview == null && canLoadImage) {
@@ -168,7 +168,7 @@ private fun AuroraAttachmentDetails(
     modifier: Modifier = Modifier,
     title: String = if (file.image != null) "Добавить изображение" else "Добавить файл",
     confirmLabel: String = "Добавить",
-    maxWidth: Dp = 400.dp,
+    maxWidth: Dp = FileStyle.DialogWidth,
     editedImageRequiresLink: Boolean = false,
     preview: @Composable () -> Unit = { AttachmentDetailsPreview(file) },
 ) {
@@ -194,23 +194,27 @@ private fun AuroraAttachmentDetails(
     val background = AuroraColors.DesktopCanvas
     AuroraAttachmentModal(onDismiss, onDefaultAction = submit) {
         AttachmentDetailsCard(modifier, maxWidth) {
-            Row(Modifier.fillMaxWidth().heightIn(min = 26.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().heightIn(min = FileStyle.TitleHeight),
+                verticalAlignment = Alignment.CenterVertically) {
                 BasicText(
                     title,
                     Modifier.weight(1f).semantics { heading() },
-                    HbTypography.Label.copy(fontSize = 18.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold, color = AuroraColors.Ink),
+                    HbTypography.Label.copy(fontSize = FileStyle.TitleSize, lineHeight = FileStyle.TitleLine,
+                        fontWeight = FontWeight.SemiBold, color = AuroraColors.Ink),
                 )
                 AuroraControl(
-                    onDismiss, Modifier.size(24.dp),
-                    label = "Закрыть", round = false, horizontalPadding = 0.dp, minimumTarget = 24.dp,
+                    onDismiss, Modifier.size(FileStyle.CloseTarget),
+                    label = "Закрыть", round = false, horizontalPadding = Dp.Hairline,
+                        minimumTarget = FileStyle.CloseTarget,
                     background = background, hoverBackground = AuroraColors.WorkHover,
                 ) {
-                    Image(painterResource(Res.drawable.attachment_dialog_close), null, Modifier.size(24.dp))
+                    Image(painterResource(Res.drawable.attachment_dialog_close),
+                        null, Modifier.size(FileStyle.CloseTarget))
                 }
             }
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(AuroraLayout.ChromeInset))
             preview()
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(AuroraLayout.ContentInset))
             AttachmentNameField(name, { name = it }, submit)
             if (file.hasInvalidImageExtension(name)) {
                 BasicText(
@@ -218,22 +222,24 @@ private fun AuroraAttachmentDetails(
                     style = detailTextStyle(AuroraColors.FileIssueInk),
                 )
             }
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(AuroraLayout.ContentInset))
             AttachmentDescriptionField(description, { description = it })
             ImageEditorFooterDescription(imageDescription.footer())
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(AuroraLayout.ContentInset))
             AttachmentDeferCheckbox(deferred || editedImageRequiresLink, file.canDeferReading && !editedImageRequiresLink) {
                 deferred = it
             }
             if (editedImageRequiresLink) {
                 AuroraText("Копия больше 1 МиБ и будет отправлена ссылкой", small = true, color = AuroraColors.Muted)
             }
-            Spacer(Modifier.height(25.dp))
+            Spacer(Modifier.height(FileStyle.ActionsGap))
             Row(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(AuroraLayout.Space)) {
                 val border = RoundedCornerShape(AuroraLayout.SmallRadius)
                 AuroraControl(
-                    onDismiss, Modifier.width(92.dp).height(36.dp).border(AuroraLayout.Stroke, AuroraColors.HeaderAccessOutline, border),
-                    round = false, horizontalPadding = 0.dp, background = background, hoverBackground = AuroraColors.WorkHover,
+                    onDismiss, Modifier.width(FileStyle.CancelWidth).height(FileStyle.ActionHeight)
+                        .border(AuroraLayout.Stroke, AuroraColors.HeaderAccessOutline, border),
+                    round = false, horizontalPadding = Dp.Hairline,
+                        background = background, hoverBackground = AuroraColors.WorkHover,
                 ) {
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                         BasicText("Отмена", style = detailTextStyle(AuroraColors.DesktopPrimaryAction, FontWeight.Medium))
@@ -241,7 +247,8 @@ private fun AuroraAttachmentDetails(
                 }
                 AuroraControl(
                     submit,
-                    Modifier.width(96.dp).height(36.dp), enabled = canSubmit, round = false, horizontalPadding = 0.dp,
+                    Modifier.width(FileStyle.SubmitWidth).height(FileStyle.ActionHeight),
+                        enabled = canSubmit, round = false, horizontalPadding = Dp.Hairline,
                     background = if (canSubmit) AuroraColors.DesktopPrimaryAction else AuroraColors.Lavender,
                 ) {
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -257,14 +264,16 @@ private fun AuroraAttachmentDetails(
 
 @Composable
 private fun AttachmentDetailsCard(modifier: Modifier, maxWidth: Dp, content: @Composable ColumnScope.() -> Unit) {
-    val shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape(FileStyle.DialogRadius)
     Box(Modifier.padding(AuroraLayout.Space).pointerInput(Unit) { detectTapGestures { } }) {
         Column(
             modifier.widthIn(max = maxWidth).fillMaxWidth()
-                .dropShadow(shape, Shadow(14.dp, Color(0x30140F1F), offset = DpOffset(0.dp, 8.dp)))
+                .dropShadow(shape, Shadow(FileStyle.ShadowBlur, FileStyle.Shadow,
+                    offset = DpOffset(Dp.Hairline, FileStyle.ShadowOffset)))
                 .clip(shape).background(AuroraColors.DesktopCanvas).border(AuroraLayout.Stroke, AuroraColors.Line, shape)
                 .verticalScroll(rememberScrollState())
-                .padding(start = 20.dp, top = 14.dp, end = 20.dp, bottom = 16.dp),
+                .padding(start = FileStyle.DialogInset, top = FileStyle.TopInset,
+                    end = FileStyle.DialogInset, bottom = FileStyle.BottomInset),
             content = content,
         )
     }
@@ -274,33 +283,38 @@ private fun AttachmentDetailsCard(modifier: Modifier, maxWidth: Dp, content: @Co
 private fun AttachmentDetailsPreview(
     file: File,
     currentImage: File? = null,
-    height: Dp = 154.dp,
+    height: Dp = FileStyle.PreviewHeight,
     onImageEdited: ((ImageEditResult) -> Unit)? = null,
 ) {
     val detail = attachmentTypeAndSize(file)
     if (file.image != null) {
-        val surface = Modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(8.dp)).background(AuroraColors.Canvas)
+        val surface = Modifier.fillMaxWidth().height(height)
+            .clip(RoundedCornerShape(AuroraLayout.SmallRadius)).background(AuroraColors.Canvas)
         if (currentImage != null && onImageEdited != null) {
             AuroraEditableImagePreview(currentImage, onApply = onImageEdited, modifier = surface)
         } else {
             Box(surface, contentAlignment = Alignment.Center) {
                 AuroraAttachmentThumbnail(file.image, Modifier.wrapContentSize()) {
-                    Image(painterResource(Res.drawable.attachment_dialog_file), null, Modifier.size(18.dp))
+                    Image(painterResource(Res.drawable.attachment_dialog_file),
+                        null, Modifier.size(AuroraLayout.LargeGlyph))
                 }
             }
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(AuroraLayout.Space))
         BasicText(detail, style = fieldLabelStyle(12))
     } else {
         Row(
-            Modifier.fillMaxWidth().heightIn(min = 56.dp)
-                .background(Color(0xFFF5F3F7), RoundedCornerShape(10.dp)).padding(8.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
+            Modifier.fillMaxWidth().heightIn(min = FileStyle.TileHeight)
+                .background(FileStyle.TileFill, RoundedCornerShape(FileStyle.TileRadius)).padding(AuroraLayout.Space),
+            horizontalArrangement = Arrangement.spacedBy(AuroraLayout.ChromeInset),
+                verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.size(40.dp).background(AuroraColors.Canvas, RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) {
-                Image(painterResource(Res.drawable.attachment_dialog_file), null, Modifier.size(18.dp))
+            Box(Modifier.size(AuroraLayout.FileTile).background(AuroraColors.Canvas,
+                RoundedCornerShape(AuroraLayout.SmallRadius)), contentAlignment = Alignment.Center) {
+                Image(painterResource(Res.drawable.attachment_dialog_file),
+                    null, Modifier.size(AuroraLayout.LargeGlyph))
             }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(FileStyle.FileDetailGap)) {
                 BasicText(file.name, style = detailTextStyle(weight = FontWeight.Medium),
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                 BasicText(detail, style = fieldLabelStyle(12), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -314,11 +328,12 @@ private fun AttachmentNameField(value: String, onValueChange: (String) -> Unit, 
     val label = "Имя файла"
     var focused by remember { mutableStateOf(false) }
     val border = if (focused) AuroraColors.DesktopPrimaryAction else AuroraColors.Muted
-    Column(Modifier.fillMaxWidth().heightIn(min = 42.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Column(Modifier.fillMaxWidth().heightIn(min = FileStyle.NameFieldHeight),
+        verticalArrangement = Arrangement.spacedBy(FileStyle.LabelGap)) {
         BasicText(label, style = fieldLabelStyle(11, FontWeight.Medium).copy(color = border))
         BasicTextField(
             value, onValueChange,
-            Modifier.fillMaxWidth().heightIn(min = 23.dp).onFocusChanged { focused = it.isFocused }
+            Modifier.fillMaxWidth().heightIn(min = FileStyle.NameLineHeight).onFocusChanged { focused = it.isFocused }
                 .onPreviewKeyEvent { event ->
                     if (!event.isAttachmentConfirmKey()) false
                     else {
@@ -331,7 +346,7 @@ private fun AttachmentNameField(value: String, onValueChange: (String) -> Unit, 
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { onSubmit() }),
         )
-        Box(Modifier.fillMaxWidth().height(1.dp).background(border))
+        Box(Modifier.fillMaxWidth().height(AuroraLayout.Stroke).background(border))
     }
 }
 
@@ -341,7 +356,7 @@ private fun AttachmentDescriptionField(value: String, onValueChange: (String) ->
     var focused by remember { mutableStateOf(false) }
     val showLabel = focused || value.isNotEmpty()
     val borderColor = if (focused) AuroraColors.DesktopPrimaryAction else AuroraColors.Muted
-    val borderWidth = if (focused) 2.dp else 1.dp
+    val borderWidth = if (focused) AuroraLayout.FrameStroke else AuroraLayout.Stroke
     BasicTextField(
         value, onValueChange,
         Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused }.semantics { contentDescription = label },
@@ -349,16 +364,18 @@ private fun AttachmentDescriptionField(value: String, onValueChange: (String) ->
         decorationBox = { input ->
             Box(Modifier.fillMaxWidth()) {
                 Box(
-                    Modifier.fillMaxWidth().padding(top = 7.dp).heightIn(min = 65.dp)
-                        .border(borderWidth, borderColor, RoundedCornerShape(6.dp))
-                        .padding(horizontal = 12.dp, vertical = 12.dp),
+                    Modifier.fillMaxWidth().padding(top = FileStyle.DescriptionGap)
+                        .heightIn(min = FileStyle.DescriptionHeight)
+                        .border(borderWidth, borderColor, RoundedCornerShape(FileStyle.FieldRadius))
+                        .padding(horizontal = AuroraLayout.ContentInset, vertical = AuroraLayout.ContentInset),
                 ) {
                     if (!showLabel) BasicText(label, style = detailTextStyle(AuroraColors.Muted))
                     input()
                 }
                 if (showLabel) BasicText(
                     label,
-                    Modifier.offset(x = 8.dp).background(AuroraColors.DesktopCanvas).padding(horizontal = 4.dp),
+                    Modifier.offset(x = AuroraLayout.Space).background(AuroraColors.DesktopCanvas)
+                        .padding(horizontal = AuroraLayout.SmallGap),
                     fieldLabelStyle(11, FontWeight.Medium).copy(color = borderColor),
                 )
             }
@@ -369,26 +386,29 @@ private fun AttachmentDescriptionField(value: String, onValueChange: (String) ->
 @Composable
 private fun AttachmentDeferCheckbox(checked: Boolean, enabled: Boolean, onCheckedChange: (Boolean) -> Unit) {
     val primary = AuroraColors.DesktopPrimaryAction
-    val shape = RoundedCornerShape(4.dp)
+    val shape = RoundedCornerShape(FileStyle.CheckRadius)
     var focused by remember { mutableStateOf(false) }
     val focusVisible = focused && HbFocusIndication.keyboardNavigation
     val focusOutline = if (focusVisible) Modifier.border(AuroraLayout.Stroke, primary, shape) else Modifier
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 22.dp).then(focusOutline)
+        Modifier.fillMaxWidth().heightIn(min = FileStyle.OptionHeight).then(focusOutline)
             .onFocusChanged { focused = it.isFocused }
             .toggleable(
                 checked, interactionSource = null, indication = null,
                 enabled = enabled, role = Role.Checkbox, onValueChange = onCheckedChange,
             ),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(AuroraLayout.Space),
     ) {
         val ink = if (enabled) AuroraColors.Ink else AuroraColors.Muted
         Box(
-            Modifier.size(18.dp).clip(shape).background(if (checked) primary else AuroraColors.DesktopCanvas)
-                .border(1.dp, if (checked) primary else AuroraColors.Muted, shape),
+            Modifier.size(FileStyle.CheckSize).clip(shape)
+                .background(if (checked) primary else AuroraColors.DesktopCanvas)
+                .border(AuroraLayout.Stroke, if (checked) primary else AuroraColors.Muted, shape),
             contentAlignment = Alignment.Center,
         ) {
-            if (checked) Image(painterResource(Res.drawable.attachment_dialog_check), null, Modifier.size(16.dp))
+            if (checked) Image(painterResource(Res.drawable.attachment_dialog_check),
+                null, Modifier.size(AuroraLayout.Glyph))
         }
         BasicText("Отложенное чтение", style = detailTextStyle(ink, FontWeight.Medium))
     }
@@ -396,7 +416,8 @@ private fun AttachmentDeferCheckbox(checked: Boolean, enabled: Boolean, onChecke
 
 @Composable
 private fun detailTextStyle(color: Color = AuroraColors.Ink, weight: FontWeight = FontWeight.Normal) =
-    HbTypography.Label.copy(color = color, fontSize = 14.sp, lineHeight = 18.sp, fontWeight = weight)
+    HbTypography.Label.copy(color = color, fontSize = FileStyle.LabelSize,
+        lineHeight = FileStyle.LabelLine, fontWeight = weight)
 
 @Composable
 private fun fieldLabelStyle(size: Int, weight: FontWeight = FontWeight.Normal) =

@@ -34,7 +34,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.unit.sp
 import io.github.aequicor.heartbeat.designsystem.components.HbButton
 import io.github.aequicor.heartbeat.designsystem.components.HbButtonVariant
 import io.github.aequicor.heartbeat.designsystem.components.HbIcon
@@ -43,6 +42,7 @@ import io.github.aequicor.heartbeat.designsystem.components.HbTextField
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors
+import io.github.aequicor.heartbeat.designsystem.theme.HbMcpForm as Form
 import io.github.aequicor.heartbeat.designsystem.theme.HbMcpLayout
 import io.github.aequicor.heartbeat.designsystem.theme.HbShapes
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
@@ -94,10 +94,11 @@ private fun McpConnectionList(state: McpWizardState, dispatch: (Action) -> Unit,
         modifier.padding(HbAuroraLayout.ContentInset),
         verticalArrangement = Arrangement.spacedBy(HbAuroraLayout.Space),
     ) {
-        BasicText("Model Context Protocol", style = HbTypography.Title.copy(fontSize = 16.sp, fontWeight = FontWeight.SemiBold),
+        BasicText("Model Context Protocol",
+            style = HbTypography.Title.copy(fontSize = Form.TitleSize, fontWeight = FontWeight.SemiBold),
             color = { colors.text.primary })
         BasicText("Документация", Modifier.clickable { uri.openUri("https://modelcontextprotocol.io/") },
-            style = HbTypography.Label.copy(fontSize = 13.sp, textDecoration = TextDecoration.Underline),
+            style = HbTypography.Label.copy(fontSize = Form.TextSize, textDecoration = TextDecoration.Underline),
             color = { HbAuroraColors.DesktopPrimaryAction })
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f).height(HbAuroraLayout.DesktopTarget).clip(HbShapes.Small)
@@ -151,7 +152,8 @@ private fun McpEditor(editor: McpWizardState.Editor, projects: List<McpWizardSta
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
             BasicText(editor.saved?.name ?: "Добавить MCP-сервер",
-                style = HbTypography.Title.copy(fontSize = 16.sp, fontWeight = FontWeight.SemiBold), color = { colors.text.primary })
+                style = HbTypography.Title.copy(fontSize = Form.TitleSize, fontWeight = FontWeight.SemiBold),
+                    color = { colors.text.primary })
         }
         if (editor.transport != McpConnectionSettings.Transport.Agent || editor.saved != null) Row(Modifier.fillMaxWidth()) {
             val titles = listOf("Подключение", "Доступ к проектам", "Инструменты")
@@ -262,5 +264,6 @@ private fun accessStatus(editor: McpWizardState.Editor): String? {
 
 @Composable
 internal fun McpText(text: String, modifier: Modifier = Modifier, color: Color = HbTheme.colors.text.primary) {
-    BasicText(text, modifier, style = HbTypography.Body.copy(fontSize = 13.sp, lineHeight = 18.sp), color = { color })
+    BasicText(text, modifier,
+        style = HbTypography.Body.copy(fontSize = Form.TextSize, lineHeight = Form.TextLine), color = { color })
 }

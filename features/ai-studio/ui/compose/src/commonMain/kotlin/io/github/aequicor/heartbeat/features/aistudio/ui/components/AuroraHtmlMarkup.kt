@@ -45,10 +45,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.aequicor.heartbeat.designsystem.components.HbTooltip
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as Colors
+import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraHtmlViewer as Html
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraImageEditor as Editor
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
@@ -80,7 +80,7 @@ import org.jetbrains.compose.resources.painterResource
 @Composable
 internal fun HtmlMarkupToolbar(editor: HtmlMarkupEditor) {
     Row(
-        Modifier.widthIn(max = 480.dp).horizontalScroll(rememberScrollState()),
+        Modifier.widthIn(max = Html.ToolbarMaxWidth).horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(Layout.SmallGap),
     ) {
         HtmlMarkupMode.entries.forEach { mode ->
@@ -115,7 +115,7 @@ internal fun HtmlMarkupSave(editor: HtmlMarkupEditor, canSave: Boolean, onSave: 
         ) {
             Image(
                 painterResource(Res.drawable.image_editor_save), null,
-                colorFilter = ColorFilter.tint(if (enabled) Color.White else Colors.Muted),
+                colorFilter = ColorFilter.tint(if (enabled) Colors.DesktopOnPrimaryAction else Colors.Muted),
             )
         }
     }
@@ -130,8 +130,12 @@ internal fun HtmlMarkupFooter(editor: HtmlMarkupEditor) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Layout.Space),
     ) {
-        ImageEditorIconButton("Отменить правку", Res.drawable.image_editor_undo, editor.draft::undo, editor.draft.strokes.isNotEmpty())
-        ImageEditorIconButton("Повторить правку", Res.drawable.image_editor_redo, editor.draft::redo, editor.draft.undone.isNotEmpty())
+        ImageEditorIconButton(
+            "Отменить правку", Res.drawable.image_editor_undo, editor.draft::undo, enabled = editor.draft.strokes.isNotEmpty(),
+        )
+        ImageEditorIconButton(
+            "Повторить правку", Res.drawable.image_editor_redo, editor.draft::redo, enabled = editor.draft.undone.isNotEmpty(),
+        )
         AuroraText(editor.mode.label, small = true)
         when (editor.mode) {
             HtmlMarkupMode.Brush -> {
@@ -215,7 +219,8 @@ internal fun BoxScope.HtmlMarkupOverlay(editor: HtmlMarkupEditor) {
         if (mode == HtmlMarkupMode.Markers) {
             editor.focus?.let { focus -> editor.bounds[focus.selector]?.bounds }?.let { rect ->
                 val pixelsPerCssPixel = density.density * pageScale
-                drawRect(accent, rect.topLeft * pixelsPerCssPixel, rect.size * pixelsPerCssPixel, style = Stroke(2.dp.toPx()))
+                drawRect(accent, rect.topLeft * pixelsPerCssPixel,
+                    rect.size * pixelsPerCssPixel, style = Stroke(Layout.FrameStroke.toPx()))
             }
             editor.draft.marks.forEach { note ->
                 val target = editor.bounds[note.target.selector] ?: return@forEach
@@ -243,8 +248,9 @@ internal fun BoxScope.HtmlMarkupOverlay(editor: HtmlMarkupEditor) {
     }
     editor.status?.let { status ->
         Box(
-            Modifier.align(Alignment.TopCenter).padding(Layout.Space).background(Colors.ViewerSurface, RoundedCornerShape(8.dp))
-                .border(Layout.Stroke, Colors.Line, RoundedCornerShape(8.dp)).padding(Layout.Space),
+            Modifier.align(Alignment.TopCenter).padding(Layout.Space)
+                .background(Colors.ViewerSurface, RoundedCornerShape(Layout.SmallRadius))
+                .border(Layout.Stroke, Colors.Line, RoundedCornerShape(Layout.SmallRadius)).padding(Layout.Space),
         ) { AuroraText(status, small = true) }
     }
 }
@@ -264,7 +270,7 @@ private fun BoxScope.HtmlMarkupPanel(editor: HtmlMarkupEditor) {
         }
         editor.choices.isNotEmpty() -> HtmlMarkupCard("Элементы в точке") {
             AuroraText("От верхнего к нижнему", small = true, color = Colors.Muted)
-            Column(Modifier.heightIn(max = 256.dp).verticalScroll(rememberScrollState())) {
+            Column(Modifier.heightIn(max = Html.MarkListHeight).verticalScroll(rememberScrollState())) {
                 editor.choices.forEach { choice ->
                     AuroraControl(
                         { editor.choose(choice) },
@@ -282,7 +288,7 @@ private fun BoxScope.HtmlMarkupPanel(editor: HtmlMarkupEditor) {
             AuroraControl(editor::dismissPick, round = false) { AuroraText("Отмена", small = true) }
         }
         editor.draft.marks.isNotEmpty() -> HtmlMarkupCard("Черновик версии") {
-            Column(Modifier.heightIn(max = 256.dp).verticalScroll(rememberScrollState())) {
+            Column(Modifier.heightIn(max = Html.MarkListHeight).verticalScroll(rememberScrollState())) {
                 editor.draft.marks.forEach { note ->
                     Row(Modifier.fillMaxWidth().padding(vertical = Layout.SmallGap),
                         horizontalArrangement = Arrangement.spacedBy(Layout.SmallGap)) {
@@ -309,9 +315,9 @@ private fun keyForHtmlMarkup(selector: String, content: @Composable () -> Unit) 
 
 @Composable
 private fun BoxScope.HtmlMarkupCard(title: String, content: @Composable () -> Unit) {
-    val shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape(Html.PanelRadius)
     Column(
-        Modifier.align(Alignment.TopEnd).padding(Layout.ContentInset).widthIn(max = 330.dp)
+        Modifier.align(Alignment.TopEnd).padding(Layout.ContentInset).widthIn(max = Html.PanelWidth)
             .background(Colors.ViewerSurface, shape).border(Layout.Stroke, Colors.Line, shape)
             .padding(Layout.ContentInset),
         verticalArrangement = Arrangement.spacedBy(Layout.SmallGap),
@@ -327,14 +333,15 @@ private fun HtmlMarkupInput(label: String, onCancel: () -> Unit, onSave: (String
     AuroraText(label, small = true)
     BasicTextField(
         value, { value = it.take(2_000) },
-        Modifier.fillMaxWidth().heightIn(min = 72.dp).border(Layout.Stroke, Colors.Line, RoundedCornerShape(8.dp))
+        Modifier.fillMaxWidth().heightIn(min = Html.CommentHeight)
+            .border(Layout.Stroke, Colors.Line, RoundedCornerShape(Layout.SmallRadius))
             .padding(Layout.Space),
         textStyle = HbTypography.Label.copy(color = Colors.Ink),
     )
     Row(horizontalArrangement = Arrangement.spacedBy(Layout.Space)) {
         AuroraControl(onCancel, round = false) { AuroraText("Отмена", small = true) }
         AuroraControl({ onSave(value.trim()) }, enabled = value.isNotBlank(), round = false, background = Colors.Primary) {
-            AuroraText("Сохранить", small = true, color = Color.White)
+            AuroraText("Сохранить", small = true, color = Colors.DesktopOnPrimaryAction)
         }
     }
 }
@@ -345,14 +352,16 @@ private fun DrawScope.drawMarkupBadge(
     accent: Color,
     pageScale: Float,
 ) {
-    val diameter = maxOf(20.dp.toPx(), maxOf(label.size.width, label.size.height) + 6.dp.toPx())
+    val diameter = maxOf(Html.MarkDiameter.toPx(),
+        maxOf(label.size.width, label.size.height) + Layout.ControlGap.toPx())
     val radius = diameter / 2f
     val center = Offset(
         (target.right * density * pageScale + radius / 2f).coerceIn(radius, (size.width - radius).coerceAtLeast(radius)),
         (target.top * density * pageScale + radius).coerceIn(radius, (size.height - radius).coerceAtLeast(radius)),
     )
     drawCircle(accent, radius, center)
-    drawText(label, color = Color.White, topLeft = center - Offset(label.size.width / 2f, label.size.height / 2f))
+    drawText(label, color = Colors.DesktopOnPrimaryAction,
+        topLeft = center - Offset(label.size.width / 2f, label.size.height / 2f))
 }
 
 @Composable

@@ -77,7 +77,6 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.constrainHeight
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.offset
 import io.github.aequicor.heartbeat.designsystem.components.HbAuroraOutline
@@ -217,7 +216,7 @@ internal fun AuroraReplyWork(
     }
     // Keep streaming thoughts readable even before their Markdown contributes an intrinsic width.
     val hasThinking = reply.steps.any { step -> step.events.any { it.kind == WorkEventKind.Thinking } }
-    val minWidth = if (hasThinking) ExpandedThinkingMinWidth * HbTheme.textScale else 0.dp
+    val minWidth = if (hasThinking) ExpandedThinkingMinWidth * HbTheme.textScale else Dp.Hairline
     val dividerColor = AuroraColors.MessageDivider
     val hasDivider = finished && hasWork
     val divider = if (!hasDivider) Modifier else Modifier.drawWithContent {

@@ -40,12 +40,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import io.github.aequicor.heartbeat.designsystem.components.HbFocusIndication
 import io.github.aequicor.heartbeat.designsystem.components.HbIcon
 import io.github.aequicor.heartbeat.designsystem.components.HbTooltip
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as Colors
+import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
+import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraQuote as Quote
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ReplyBlock
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AuroraMessageReference
@@ -68,28 +69,30 @@ internal fun AuroraReplyReference(
     modifier: Modifier = Modifier,
     onRemove: (() -> Unit)? = null,
 ) {
-    Row(modifier.fillMaxWidth().referenceAccent(reference.accent).padding(start = 12.dp),
+    Row(modifier.fillMaxWidth().referenceAccent(reference.accent).padding(start = Layout.ContentInset),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(Layout.Space),
     ) {
         Row(
             Modifier.weight(1f).clickable(role = Role.Button, onClickLabel = "К источнику ответа", onClick = onOpen)
                 .semantics { contentDescription = reference.accessibleSource },
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(Layout.Space),
         ) {
             reference.attachments.firstNotNullOfOrNull { it.image }?.let {
-                AuroraAttachmentThumbnail(it, Modifier.size(32.dp).clip(RoundedCornerShape(4.dp))) {}
+                AuroraAttachmentThumbnail(it,
+                    Modifier.size(Quote.DraftTile).clip(RoundedCornerShape(Quote.TileRadius))) {}
             }
             BasicText(
                 referencePreview(reference, reference.replyPreviewFragment), style = auroraMessageStyle(),
                 modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
-            AuroraReferenceMark(reference.accent, Modifier.align(Alignment.Top).padding(top = 2.dp, end = 4.dp))
+            AuroraReferenceMark(reference.accent,
+                Modifier.align(Alignment.Top).padding(top = Quote.AccentTop, end = Layout.SmallGap))
         }
         if (onRemove != null) {
             AuroraReferenceButton("Удалить ответ", onRemove) {
-                AuroraReferenceIcon(Res.drawable.chat_reference_close, Modifier.size(16.dp))
+                AuroraReferenceIcon(Res.drawable.chat_reference_close, Modifier.size(Layout.Glyph))
             }
         }
     }
@@ -110,26 +113,26 @@ internal fun AuroraQuoteReference(
     val focus by interactions.collectIsFocusedAsState()
     val showFocus = focus && HbFocusIndication.keyboardNavigation
     val surface = when {
-        reference.isUser && showFocus -> Color(0xFFD1E5C8)
-        reference.isUser && hover -> Color(0xFFDDEED5)
-        reference.isUser -> Color(0xFFEAF4E3)
-        showFocus -> Color(0xFFDFD1EF)
-        hover -> Color(0xFFE9DFF3)
-        else -> Color(0xFFF1EBF8)
+        reference.isUser && showFocus -> Quote.UserFocus
+        reference.isUser && hover -> Quote.UserHover
+        reference.isUser -> Quote.UserFill
+        showFocus -> Quote.ReplyFocus
+        hover -> Quote.ReplyHover
+        else -> Quote.ReplyFill
     }
     Row(
-        modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp))
+        modifier.fillMaxWidth().clip(RoundedCornerShape(Quote.CardRadius))
             .background(if (selected) LocalTextSelectionColors.current.backgroundColor.compositeOver(surface) else surface)
             .semantics { if (selected) this.selected = true }
-            .referenceAccent(reference.accent).padding(start = 6.dp, end = 4.dp),
+            .referenceAccent(reference.accent).padding(start = Layout.ControlGap, end = Layout.SmallGap),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(
             Modifier.weight(1f).clickable(
                 interactionSource = interactions, indication = null,
                 role = Role.Button, onClickLabel = "К источнику цитаты", onClick = onOpen,
-            ).semantics { contentDescription = reference.accessibleSource }.padding(vertical = 2.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+            ).semantics { contentDescription = reference.accessibleSource }.padding(vertical = Quote.ContentInset),
+            verticalArrangement = Arrangement.spacedBy(Layout.SmallGap),
         ) {
             if (expanded) {
                 CompositionLocalProvider(LocalAuroraReferenceRegion provides null) { AuroraExpandedQuote(reference, touch) }
@@ -139,9 +142,10 @@ internal fun AuroraQuoteReference(
                 val first = reference.fragments.firstOrNull()
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(Layout.Space),
                 ) {
-                    if (attachment != null) AuroraReferenceIcon(Res.drawable.chat_reference_file, Modifier.size(16.dp))
+                    if (attachment != null) AuroraReferenceIcon(Res.drawable.chat_reference_file,
+                        Modifier.size(Layout.Glyph))
                     val text = if (attachment == null) preview else AnnotatedString(listOfNotNull(attachment.name, attachment.sizeLabel)
                         .joinToString(" · "))
                     BasicText(
@@ -188,11 +192,12 @@ private fun AuroraExpandedQuote(reference: AuroraMessageReference, touch: Boolea
         }
     }
     reference.attachments.forEach {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            AuroraAttachmentThumbnail(it.image, Modifier.size(28.dp).clip(RoundedCornerShape(4.dp))) {
-                HbIcon(HbIconGlyph.Document, tint = reference.accent, size = 16.dp)
+        Row(verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Layout.Space)) {
+            AuroraAttachmentThumbnail(it.image, Modifier.size(Quote.Tile).clip(RoundedCornerShape(Quote.TileRadius))) {
+                HbIcon(HbIconGlyph.Document, tint = reference.accent, size = Layout.Glyph)
             }
-            BasicText(it.name, style = auroraMessageStyle(), modifier = Modifier.heightIn(min = 16.dp))
+            BasicText(it.name, style = auroraMessageStyle(), modifier = Modifier.heightIn(min = Quote.FileLine))
         }
     }
 }
@@ -272,7 +277,7 @@ internal fun AuroraReferenceIcon(icon: DrawableResource, modifier: Modifier = Mo
 @Composable
 private fun AuroraReferenceMark(color: Color, modifier: Modifier = Modifier) {
     Image(painterResource(Res.drawable.chat_reference_quote), contentDescription = null,
-        modifier = modifier.size(14.dp), colorFilter = ColorFilter.tint(color))
+        modifier = modifier.size(Layout.SmallGlyph), colorFilter = ColorFilter.tint(color))
 }
 
 @Composable
@@ -284,7 +289,7 @@ private fun AuroraReferenceButton(
 ) {
     HbTooltip(label, modifier) {
         Box(
-            Modifier.size(28.dp).clickable(indication = null, interactionSource = null, role = Role.Button,
+            Modifier.size(Quote.ActionTarget).clickable(indication = null, interactionSource = null, role = Role.Button,
                 onClickLabel = label, onClick = onClick).semantics { contentDescription = label },
             contentAlignment = Alignment.Center,
         ) {
@@ -294,11 +299,11 @@ private fun AuroraReferenceButton(
 }
 
 private val AuroraMessageReference.accent: Color
-    get() = if (isUser) Color(0xFF2F6B43) else Colors.Primary
+    get() = if (isUser) Quote.UserAccent else Colors.Primary
 
 private val AuroraMessageReference.accessibleSource: String
     get() = if (isUser) "Источник пользователя" else "Источник агента"
 
 private fun Modifier.referenceAccent(color: Color) = drawBehind {
-    drawRect(color, size = Size(2.dp.toPx(), size.height))
+    drawRect(color, size = Size(Quote.AccentWidth.toPx(), size.height))
 }

@@ -70,8 +70,9 @@ import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as Colors
+import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
+import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraMarkdown as Doc
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.MarkdownViewerAction as Action
@@ -146,13 +147,14 @@ private fun MarkdownDocumentWindow(
     ) {
         MarkdownViewerToolbar(level, onAction)
         if (document == null) {
-            BasicText("Не удалось прочитать исходник Markdown", Modifier.padding(24.dp),
+            BasicText("Не удалось прочитать исходник Markdown", Modifier.padding(Doc.PageInset),
                 style = HbTypography.Label.copy(color = Colors.Error))
         } else {
             val splitFocus = remember { FocusRequester() }
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                 val windowWidth = maxWidth
-                val columnWidth = paneLayout.columnWidth.dp.coerceAtMost((windowWidth - 20.dp).coerceAtLeast(1.dp))
+                val columnWidth = paneLayout.columnWidth.dp
+                    .coerceAtMost((windowWidth - Doc.MarginMin).coerceAtLeast(Doc.ColumnMin))
                 val fraction = paneLayout.sourceFraction
                 val sourceWidth = windowWidth * fraction
                 val view: @Composable (Dp) -> Unit = { paneWidth ->
@@ -177,18 +179,23 @@ private fun MarkdownDocumentWindow(
                         }
                         MarkdownSplitHandle(
                             fraction, windowWidth, { paneLayout.sourceFraction = it.coerceIn(.25f, .75f) },
-                            modifier = Modifier.padding(start = (sourceWidth - 5.dp).coerceAtLeast(0.dp))
-                                .width(10.dp).fillMaxHeight().focusRequester(splitFocus),
+                            modifier = Modifier
+                                .padding(start = (sourceWidth - Doc.SplitOffset).coerceAtLeast(Dp.Hairline))
+                                .width(Doc.SplitTarget).fillMaxHeight().focusRequester(splitFocus),
                         )
                     }
                 }
-                if (document.mode != Mode.Split && windowWidth > 400.dp) {
-                    val inset = ((windowWidth - columnWidth) / 2).coerceAtLeast(0.dp)
+                if (document.mode != Mode.Split && windowWidth > Doc.ResizeBreakpoint) {
+                    val inset = ((windowWidth - columnWidth) / 2).coerceAtLeast(Dp.Hairline)
                     val widthChange: (Dp) -> Unit = { paneLayout.columnWidth = it.value.coerceIn(340f, windowWidth.value) }
-                    AuroraResizeHandle(columnWidth, -1, widthChange, { paneLayout.columnWidth = 780f }, PaddingValues(0.dp),
-                        Modifier.align(Alignment.CenterStart).padding(start = (inset - 12.dp).coerceAtLeast(0.dp)))
-                    AuroraResizeHandle(columnWidth, 1, widthChange, { paneLayout.columnWidth = 780f }, PaddingValues(0.dp),
-                        Modifier.align(Alignment.CenterEnd).padding(end = (inset - 12.dp).coerceAtLeast(0.dp)))
+                    AuroraResizeHandle(columnWidth, -1, widthChange,
+                        { paneLayout.columnWidth = 780f }, PaddingValues(Dp.Hairline),
+                        Modifier.align(Alignment.CenterStart)
+                            .padding(start = (inset - Doc.HandleOffset).coerceAtLeast(Dp.Hairline)))
+                    AuroraResizeHandle(columnWidth, 1, widthChange,
+                        { paneLayout.columnWidth = 780f }, PaddingValues(Dp.Hairline),
+                        Modifier.align(Alignment.CenterEnd)
+                            .padding(end = (inset - Doc.HandleOffset).coerceAtLeast(Dp.Hairline)))
                 }
             }
         }
@@ -207,7 +214,7 @@ private fun MarkdownSplitHandle(
     val currentFraction by rememberUpdatedState(fraction)
     val resize by rememberUpdatedState(onResize)
     val widthPixels = with(density) { windowWidth.toPx().coerceAtLeast(1f) }
-    val step = 16.dp / windowWidth
+    val step = Layout.ReadingWidthStep / windowWidth
     var focused by remember { mutableStateOf(false) }
     var dragFraction by remember { mutableFloatStateOf(fraction) }
     Box(
@@ -239,9 +246,9 @@ private fun MarkdownSplitHandle(
         contentAlignment = Alignment.Center,
     ) {
         Box(
-            Modifier.width(4.dp).height(48.dp).background(
+            Modifier.width(Layout.ResizeMarkWidth).height(Layout.ResizeMarkHeight).background(
                 if (focused) HbTheme.colors.focus else Colors.ViewerCloseInk.copy(alpha = .65f),
-                RoundedCornerShape(2.dp),
+                RoundedCornerShape(Doc.HandleRadius),
             ),
         )
     }
@@ -260,7 +267,8 @@ private fun MarkdownSourcePane(
     val focusManager = LocalFocusManager.current
     Box(Modifier.fillMaxSize().background(Colors.ViewerLineNumbers)) {
         Box(Modifier.fillMaxWidth().verticalScroll(scroll), contentAlignment = Alignment.TopCenter) {
-            val style = HbTypography.Code.copy(fontSize = 14.sp, lineHeight = 26.sp, color = Colors.DesktopInk)
+            val style = HbTypography.Code.copy(fontSize = Doc.SourceSize,
+                lineHeight = Doc.SourceLine, color = Colors.DesktopInk)
             var measuredLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
             val starts = remember(text) { buildList {
                 add(0)
@@ -268,15 +276,16 @@ private fun MarkdownSourcePane(
             } }
             val sourceFocus = remember { FocusRequester() }
             val measureNumber = rememberTextMeasurer()
-            val numberStyle = style.copy(color = Colors.DesktopWorkMuted.copy(alpha = .65f), fontSize = 12.sp)
+            val numberStyle = style.copy(color = Colors.DesktopWorkMuted.copy(alpha = .65f), fontSize = Doc.NumberSize)
             LaunchedEffect(sourceFocus) {
                 if (autoFocus) sourceFocus.requestFocus()
             }
-            Box(Modifier.width(columnWidth).padding(start = 16.dp, top = 32.dp, end = 6.dp, bottom = 24.dp)) {
+            Box(Modifier.width(columnWidth).padding(start = Doc.SourceInset,
+                top = Doc.SourceTop, end = Layout.ControlGap, bottom = Doc.PageInset)) {
                 BasicTextField(
                     value = text,
                     onValueChange = onEdit,
-                    modifier = Modifier.fillMaxWidth().padding(start = 40.dp).focusRequester(sourceFocus)
+                    modifier = Modifier.fillMaxWidth().padding(start = Doc.GutterWidth).focusRequester(sourceFocus)
                         .focusProperties { if (splitFocus != null) next = splitFocus }
                         .onPreviewKeyEvent { event ->
                             if (splitFocus == null || event.key != Key.Tab || event.type != KeyEventType.KeyDown) {
@@ -293,14 +302,14 @@ private fun MarkdownSourcePane(
                 )
                 Canvas(Modifier.matchParentSize()) {
                     val positions = measuredLayout?.takeIf { it.layoutInput.text.text == text } ?: return@Canvas
-                    val scrollTop = (scroll.value - 32.dp.toPx()).coerceAtLeast(0f)
+                    val scrollTop = (scroll.value - Doc.SourceTop.toPx()).coerceAtLeast(0f)
                     val visibleStart = positions.getLineForVerticalPosition(scrollTop)
                     val visibleEnd = positions.getLineForVerticalPosition(scrollTop + scroll.viewportSize)
                     for (line in visibleStart..visibleEnd) {
                         val index = starts.binarySearch(positions.getLineStart(line))
                         if (index < 0) continue
                         val number = measureNumber.measure((index + 1).toString(), style = numberStyle)
-                        val x = (24.dp.toPx() - number.size.width).coerceAtLeast(0f)
+                        val x = (Doc.NumberEnd.toPx() - number.size.width).coerceAtLeast(0f)
                         drawText(number, topLeft = Offset(x, positions.getLineTop(line)))
                     }
                 }
@@ -331,7 +340,7 @@ internal fun MarkdownViewerScrollbar(scroll: ScrollState, modifier: Modifier = M
     val scope = rememberCoroutineScope()
     val color = Colors.ViewerCloseInk.copy(alpha = .42f)
     var target by remember { mutableFloatStateOf(0f) }
-    Canvas(modifier.width(6.dp).fillMaxHeight().padding(vertical = 1.dp).draggable(
+    Canvas(modifier.width(Doc.ScrollTarget).fillMaxHeight().padding(vertical = Layout.Stroke).draggable(
         state = rememberDraggableState { delta ->
             val viewport = scroll.viewportSize.toFloat().coerceAtLeast(1f)
             target = (target + delta * (viewport + scroll.maxValue.toFloat()) / viewport)
@@ -346,7 +355,8 @@ internal fun MarkdownViewerScrollbar(scroll: ScrollState, modifier: Modifier = M
         if (maxScroll <= 0 || maxScroll == Int.MAX_VALUE || viewport <= 0) return@Canvas
         val height = size.height * viewport / (viewport + maxScroll.toFloat())
         val top = (size.height - height) * scroll.value / maxScroll
-        val width = 4.dp.toPx()
-        drawRoundRect(color, Offset((size.width - width) / 2f, top), Size(width, height), CornerRadius(2.dp.toPx()))
+        val width = Doc.ScrollWidth.toPx()
+        drawRoundRect(color, Offset((size.width - width) / 2f, top),
+            Size(width, height), CornerRadius(Doc.HandleRadius.toPx()))
     }
 }

@@ -33,6 +33,8 @@ import androidx.compose.ui.unit.dp
 import io.github.aequicor.heartbeat.designsystem.components.HbIcon
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as Colors
+import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraDiagram as Diagram
+import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.PlantUmlNavigation
 
 @Composable
@@ -56,20 +58,22 @@ internal fun PlantUmlNavigationPanel(
             Spacer(Modifier.weight(1f))
             PlantUmlPanelButton("Скрыть структуру", left = true, active = true, onClick = onHide)
         }
-        LazyColumn(Modifier.fillMaxSize().padding(horizontal = 8.dp, vertical = 4.dp)) {
+        LazyColumn(Modifier.fillMaxSize().padding(horizontal = Layout.Space, vertical = Layout.SmallGap)) {
             items(visible, key = { it.first.id }) { (row, depth) ->
                 val expanded = row.id in opened
                 val selected = row.id == selection
                 Row(
-                    Modifier.fillMaxWidth().heightIn(min = if (row.kind == PlantUmlNavigation.Kind.Relation) 36.dp else 26.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(if (selected) Color(0xFFE5D9F5) else Color.Transparent)
+                    Modifier.fillMaxWidth().heightIn(min =
+                        if (row.kind == PlantUmlNavigation.Kind.Relation) Diagram.RelationHeight else
+                            Diagram.NodeHeight)
+                        .clip(RoundedCornerShape(Diagram.NodeRadius))
+                        .background(if (selected) Diagram.Selection else Color.Transparent)
                         .padding(start = (depth.coerceAtMost(7) * 14).dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (row.children.isNotEmpty()) {
                         Box(
-                            Modifier.size(22.dp, 26.dp)
+                            Modifier.size(Diagram.ToggleWidth, Diagram.NodeHeight)
                                 .semantics { contentDescription = (if (expanded) "Свернуть " else "Развернуть ") + row.label }
                                 .clickable(role = Role.Button) {
                                     opened = if (expanded) opened - row.id else opened + row.id
@@ -77,21 +81,21 @@ internal fun PlantUmlNavigationPanel(
                             contentAlignment = Alignment.Center,
                         ) {
                             HbIcon(HbIconGlyph.ChevronDown, Modifier.rotate(if (expanded) 0f else -90f),
-                                tint = Colors.DesktopWorkMuted, size = 14.dp)
+                                tint = Colors.DesktopWorkMuted, size = Layout.SmallGlyph)
                         }
-                    } else Spacer(Modifier.size(22.dp, 26.dp))
+                    } else Spacer(Modifier.size(Diagram.ToggleWidth, Diagram.NodeHeight))
                     Row(
-                        Modifier.weight(1f).heightIn(min = 26.dp).semantics { this.selected = selected }
+                        Modifier.weight(1f).heightIn(min = Diagram.NodeHeight).semantics { this.selected = selected }
                             .clickable(role = Role.Button) {
                                 if (row.line != null) onSelect(row)
                                 else opened = if (expanded) opened - row.id else opened + row.id
-                            }.padding(end = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            }.padding(end = Layout.ControlGap),
+                        horizontalArrangement = Arrangement.spacedBy(Diagram.NodeGap),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         when (row.kind) {
                             PlantUmlNavigation.Kind.Group, PlantUmlNavigation.Kind.Container ->
-                                HbIcon(HbIconGlyph.FolderOpen, size = 14.dp, tint = Colors.DesktopWorkMuted)
+                                HbIcon(HbIconGlyph.FolderOpen, size = Layout.SmallGlyph, tint = Colors.DesktopWorkMuted)
                             PlantUmlNavigation.Kind.Element -> PlantUmlGlyph(PlantUmlIcon.Layers, Colors.DesktopWorkMuted)
                             PlantUmlNavigation.Kind.Relation -> PlantUmlGlyph(PlantUmlIcon.Link, Colors.DesktopWorkMuted)
                             PlantUmlNavigation.Kind.Field -> Unit

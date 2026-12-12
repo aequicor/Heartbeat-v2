@@ -34,7 +34,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 import io.github.aequicor.heartbeat.designsystem.components.HbIcon
 import io.github.aequicor.heartbeat.designsystem.components.HbMenu
 import io.github.aequicor.heartbeat.designsystem.components.HbMenuAction
@@ -44,6 +43,7 @@ import io.github.aequicor.heartbeat.designsystem.components.HbTooltip
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as AuroraColors
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as AuroraLayout
+import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraWorkspace as Chrome
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.designsystem.theme.HbWindowClientArea
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioAction
@@ -176,7 +176,7 @@ internal fun AuroraDesktopHeader(
     }
 }
 
-private val BootstrapEngineParametersWidth = 394.dp
+private val BootstrapEngineParametersWidth = Chrome.EngineParametersWidth
 
 @Composable
 private fun AuroraMcpBadge(servers: List<AiStudioScreenState.McpServer>) {
@@ -229,7 +229,7 @@ private fun AiStudioScreenState.McpServer.Status.dotColor(): Color = when (this)
     AiStudioScreenState.McpServer.Status.Disconnected -> AuroraColors.Error
 }
 
-private val McpStatusDotSize = 7.dp
+private val McpStatusDotSize = Chrome.McpStatusDot
 
 @Composable
 private fun HeaderAccessControl(state: AiStudioScreenState, chat: Chat, onAction: (AiStudioAction) -> Unit) {
