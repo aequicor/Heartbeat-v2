@@ -380,10 +380,12 @@ internal fun ImageEditorPrimary(
 @Composable
 internal fun ImageEditorIconButton(
     label: String, icon: DrawableResource, onClick: () -> Unit, enabled: Boolean = true, active: Boolean = false,
+    modifier: Modifier = Modifier,
+    tooltip: String = label,
 ) {
-    HbTooltip(label) {
+    HbTooltip(tooltip) {
         AuroraControl(
-            onClick, Modifier.size(Editor.ToolSize).semantics { selected = active },
+            onClick, modifier.size(Editor.ToolSize).semantics { selected = active },
             label = label, enabled = enabled, round = false, horizontalPadding = Spacing.None,
             background = if (active) Editor.ToolMenuSelection else Colors.ViewerSurface,
             hoverBackground = if (active) null else Colors.WorkHover,

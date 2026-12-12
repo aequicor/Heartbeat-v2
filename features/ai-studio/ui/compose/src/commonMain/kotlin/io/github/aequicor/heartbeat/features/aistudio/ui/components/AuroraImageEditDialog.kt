@@ -37,6 +37,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntRect
@@ -47,8 +48,10 @@ import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as Colors
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraImageEditor as Editor
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
+import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.File
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ImageEditor
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ImageAttachment
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ImageEditor.Mark
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AttachmentImportSource
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.imageeditor.ImageEditAnnotation
@@ -71,6 +74,7 @@ import io.github.aequicor.heartbeat.features.aistudio.ui.components.imageeditor.
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.imageeditor.withLongSide
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.imageeditor.resizeMarks
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.imageeditor.render
+import io.github.aequicor.heartbeat.features.aistudio.ui.components.imageeditor.drawMarkNumbers
 import org.jetbrains.compose.resources.decodeToImageBitmap
 import kotlin.io.encoding.Base64
 import kotlin.math.floor
@@ -357,7 +361,7 @@ private fun AuroraImageEditor(
 
 @Composable
 @Suppress("InjectDispatcher") // The full-size render and thumbnail are prepared for this preview.
-private fun ImageEditorExport(
+internal fun ImageEditorExport(
     original: ImageBitmap,
     document: ImageEditDocument,
     file: File,
@@ -365,16 +369,27 @@ private fun ImageEditorExport(
     edited: Boolean,
     onCancel: () -> Unit,
     onSave: (ImageEditResult) -> Unit,
+    bakeMarks: Boolean = false,
     onMarks: (ImageEditor) -> Unit,
 ) {
     val sourceSide = maxOf(document.size.width, document.size.height)
     var sideInput by remember { mutableStateOf(sourceSide.toString()) }
     var quality by remember { mutableStateOf(Original) }
     val encoder = remember { Mutex() }
+    val textMeasurer = rememberTextMeasurer()
+    val markStyle = HbTypography.Caption.copy(
+        color = Colors.DesktopOnPrimaryAction,
+        fontSize = Editor.MarkNumber,
+        fontWeight = FontWeight.SemiBold,
+    )
+    val outputImage = file.image ?: ImageAttachment("image/png").takeIf { bakeMarks }
     val target = sideInput.toIntOrNull()?.takeIf { it > 0 }?.let(document.size::withLongSide)
-        ?.takeIf { file.image?.acceptsDimensions(it.width, it.height) == true }
+        ?.takeIf { outputImage?.acceptsDimensions(it.width, it.height) == true }
     val pixelDocument = remember(document.fromOriginal, document.size, document.layers) { document }
-    val export = key(pixelDocument, target, quality) {
+    val outputSize = target ?: document.size
+    val outputDescription = document.description.resizeMarks(document.size, outputSize)
+    val baked = if (bakeMarks) outputDescription.marks else emptyList()
+    val export = key(pixelDocument, target, quality, baked) {
         val prepared by rememberLoadedState {
             if (target == null) {
                 null
@@ -384,6 +399,7 @@ private fun ImageEditorExport(
                     encoder.withLock {
                         try {
                             val pixels = pixelDocument.render(original, target)
+                            if (baked.isNotEmpty()) pixels.drawMarkNumbers(baked, textMeasurer, markStyle)
                             val png = if (quality == Original) {
                                 pixels.encodeAttachmentPng()
                             } else {
@@ -405,11 +421,13 @@ private fun ImageEditorExport(
         }
         prepared
     }
-    val suffix = if (document.layers.isEmpty() && document.description.marks.isEmpty()) "кадр" else "разметка"
+    val suffix = when {
+        bakeMarks -> "диаграмма"
+        document.layers.isEmpty() && document.description.marks.isEmpty() -> "кадр"
+        else -> "разметка"
+    }
     val suggested = "${file.name.substringBeforeLast('.')} — $suffix"
     val rendered = export?.getOrNull()
-    val outputSize = target ?: document.size
-    val outputDescription = document.description.resizeMarks(document.size, outputSize)
     ImageEditorSaveForm(
         original, document, suggested,
         status = when {

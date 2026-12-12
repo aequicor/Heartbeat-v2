@@ -5,11 +5,15 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.unit.IntSize
 
-internal data class ImageEditorViewport(val zoom: Float = 1f, val pan: Offset = Offset.Zero) {
+internal data class ImageEditorViewport(
+    val zoom: Float = 1f,
+    val pan: Offset = Offset.Zero,
+    val fitUpscale: Boolean = false,
+) {
 
     fun bounds(canvas: IntSize, image: IntSize, density: Float): Rect {
-        val fitted = minOf(density, canvas.width.toFloat() / image.width, canvas.height.toFloat() / image.height)
-        val scale = fitted * zoom
+        val fitted = minOf(canvas.width.toFloat() / image.width, canvas.height.toFloat() / image.height)
+        val scale = (if (fitUpscale) fitted else minOf(density, fitted)) * zoom
         val size = Size(image.width * scale, image.height * scale)
         return Rect(center(canvas) - Offset(size.width, size.height) / 2f + pan, size)
     }

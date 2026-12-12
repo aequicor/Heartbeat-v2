@@ -44,6 +44,7 @@ import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudio
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.Draft
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.LiveText
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ReplyDiagramKind
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AttachmentViewerState
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.AuroraBackdrop
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.AuroraAttachmentDialog
@@ -77,6 +78,7 @@ import io.github.aequicor.heartbeat.features.aistudio.ui.components.auroraHeldRe
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.auroraTouchFilesFrame
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.rememberArtifactSaveLauncher
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.rememberAttachmentCopyLauncher
+import io.github.aequicor.heartbeat.features.aistudio.ui.components.plantuml.AuroraPlantUmlAttachmentEditor
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.Res
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.resize_files_pane
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.resize_projects_sessions_pane
@@ -236,23 +238,6 @@ internal fun AiStudioScreen(
                 AuroraFiles(state, touch, onAction, Modifier.padding(top = panes.filesTop).width(panes.filesWidth))
             }
         }
-        // The diagram browser pumps only in the main window, so the previewer's raster requests are
-        // served from here: the first frame at the default scale, then at the exact size the previewer
-        // displays (viewport fit x zoom). Re-rendering that size is what keeps lines from vanishing.
-        val requestedScale by previews.viewerPixelScale.collectAsState()
-        LaunchedEffect(preview, requestedScale) {
-            val file = preview ?: return@LaunchedEffect
-            val kind = file.diagramKind ?: return@LaunchedEffect
-            val text = file.previewText() ?: return@LaunchedEffect
-            val scale = if (requestedScale > 0f) requestedScale else DefaultViewerDiagramScale
-            try {
-                previews.preview(kind.previewFormat(), text, scale)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                // Renderer unavailable: the overlay falls back to a failed/source state.
-            }
-        }
         if (attachmentViewer is AttachmentViewerState.Markdown) {
             AuroraMarkdownViewer(attachmentViewer.document, previews, touch) {
                 onAction(AiStudioAction.MarkdownViewer(it))
@@ -275,8 +260,13 @@ internal fun AiStudioScreen(
                 }
                 return@let
             }
+            val diagram = file.diagramKind?.takeIf { file.image == null }
+            val source = remember(file, diagram) { diagram?.let { file.previewText() } }
+            val close = { onAction(AiStudioAction.CloseViewer) }
             val editSource = attachmentImageEditSource()
-            val canEdit = attachmentViewer is AttachmentViewerState.Preview && state.allowsFileImport && file.image != null
+            val usePlantUmlEditor = touch && diagram == ReplyDiagramKind.PlantUml && source != null
+            val canEdit = attachmentViewer is AttachmentViewerState.Preview && state.allowsFileImport &&
+                (file.image != null || usePlantUmlEditor)
             val saveCopy = state.chat?.id?.takeIf { canEdit }?.let { sessionId ->
                 { result: ImageEditResult ->
                     onAction(AiStudioAction.SaveViewedImageCopy(
@@ -284,11 +274,20 @@ internal fun AiStudioScreen(
                     ))
                 }
             }
-            AuroraAttachmentPreviewWindow(
-                file, previews, saveCopy, (attachmentViewer as? AttachmentViewerState.Preview)?.copyError == true,
-                sessionId = state.chat?.id,
-                onDiagramAction = onAction,
-            ) { onAction(AiStudioAction.CloseViewer) }
+            val copyError = (attachmentViewer as? AttachmentViewerState.Preview)?.copyError == true
+            if (usePlantUmlEditor && source != null) {
+                AuroraPlantUmlAttachmentEditor(file, source, previews, touch, saveCopy, copyError, close)
+            } else {
+                if (diagram != null && source != null) {
+                    ViewerDiagramRender(file.openId, diagram, source, previews)
+                }
+                AuroraAttachmentPreviewWindow(
+                    file, previews, saveCopy, copyError,
+                    sessionId = state.chat?.id,
+                    onDiagramAction = onAction,
+                    onClose = close,
+                )
+            }
         }
         val attachmentDraftId = state.sessionBootstrap?.id ?: state.chat?.id
         if (attachmentDraftId != null) {
@@ -318,6 +317,21 @@ private class AuroraPaneLayout(
     val filesAside get() = filesWidth > Dp.Hairline
     val leading get() = if (sidebar) Dp.Hairline else AuroraLayout.Space
     val filesTop get() = if (captionOnLeft) Dp.Hairline else captionTop
+}
+
+@Composable
+private fun ViewerDiagramRender(openId: String, kind: ReplyDiagramKind, source: String, previews: AuroraDiagramPreviews) {
+    val requestedScale by previews.viewerPixelScale.collectAsState()
+    LaunchedEffect(openId, source, kind, requestedScale) {
+        val scale = if (requestedScale > 0f) requestedScale else DefaultViewerDiagramScale
+        try {
+            previews.preview(kind.previewFormat(), source, scale)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // The viewer reports the render failure supplied by the preview cache.
+        }
+    }
 }
 
 private fun auroraPaneLayout(

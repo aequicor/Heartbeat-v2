@@ -14,9 +14,14 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.IntSize
+import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as Colors
+import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraImageEditor as Editor
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ImageEditor.Mark
 import kotlin.math.roundToInt
 
 internal fun DrawScope.drawImageEdit(
@@ -52,6 +57,20 @@ internal fun ImageEditDocument.render(original: ImageBitmap, target: IntSize = s
         )
     }
     return image
+}
+
+internal fun ImageBitmap.drawMarkNumbers(marks: List<Mark>, textMeasurer: TextMeasurer, style: TextStyle) {
+    val density = Density(1f)
+    CanvasDrawScope().draw(density, LayoutDirection.Ltr, Canvas(this), Size(width.toFloat(), height.toFloat())) {
+        marks.forEachIndexed { index, mark ->
+            val at = Offset(mark.x + 0.5f, mark.y + 0.5f)
+            val number = textMeasurer.measure((index + 1).toString(), style, density = density)
+            val radius = maxOf(Editor.MarkDiameter.toPx() / 2, number.size.width / 2f + 2f)
+            drawCircle(Colors.DesktopOnPrimaryAction, radius, at)
+            drawCircle(Colors.DesktopPrimaryAction, radius - 1f, at)
+            drawText(number, topLeft = at - Offset(number.size.width / 2f, number.size.height / 2f))
+        }
+    }
 }
 
 internal fun IntSize.withLongSide(longSide: Int): IntSize {

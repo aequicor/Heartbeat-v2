@@ -1256,6 +1256,7 @@ internal class DefaultAiStudioStore(
         if (file.id != action.fileId) return
         val details = file.withAttachmentDetails(action.name, action.description, action.deferredReading) ?: return
         val updated = if (action.editedImage != null) {
+            if (details.image == null) return
             importEditedImage(action.draftId, details, action.editedImage, pngCopyName(details.name), action.editedThumbnail) ?: return
         } else details
         addAttachment(action.draftId, updated)
@@ -1274,6 +1275,7 @@ internal class DefaultAiStudioStore(
         if (file.catalogSnapshotId != null && selected.messageEditDraft == null) return
         val details = file.withAttachmentDetails(action.name, action.description, action.deferredReading) ?: return
         val updated = if (action.editedImage != null) {
+            if (details.image == null) return
             importEditedImage(action.draftId, details, action.editedImage, pngCopyName(details.name), action.editedThumbnail) ?: return
         } else details
         val updatedFiles = files.map { if (it.id == file.id) updated else it }
@@ -1297,7 +1299,6 @@ internal class DefaultAiStudioStore(
         onFailure: () -> Unit = { reportAttachmentError(scopeId, "Не удалось сохранить копию изображения") },
     ): File? {
         val useCase = importAttachment ?: return null
-        if (file.image == null) return null
         val target = draftCopyTarget(scopeId, generatedImage = true)
         var copy: File? = null
         try {
@@ -1449,6 +1450,7 @@ internal class DefaultAiStudioStore(
         val state = screen.value
         val preview = state.attachmentViewer as? AttachmentViewerState.Preview ?: return
         val original = preview.file.takeIf { state.chat?.id == action.sessionId && it.openId == action.fileId } ?: return
+        if (original.image == null && original.diagramKind != AiStudioScreenState.ReplyDiagramKind.PlantUml) return
         val name = action.name?.let(::pngCopyName)
         val source = if (name != null) {
             original.withAttachmentDetails(name, action.description, deferredReading = false) ?: return
