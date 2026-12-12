@@ -177,6 +177,23 @@ class VisibilityRulesTest {
     }
 
     @Test
+    fun adapterContractsStayWithinTheirFeatureAndRole() {
+        val studio = "io.github.aequicor.heartbeat.features.aistudio"
+        val chat = "$studio.presentation.chat"
+        Assert.assertNull(violation(chat, "AiStudioScreenState"))
+        Assert.assertNotNull(violation(chat, "DefaultAiStudioStore"))
+        Assert.assertNotNull(violation("$studio.data.dto", "AiStudioScreenState"))
+        Assert.assertNull(violation("$studio.ui.di", "UiBindings", annotations = listOf("ContributesTo")))
+        Assert.assertNotNull(violation("$studio.ui.di", "UiHelper"))
+        Assert.assertNull(violation(component, "EditorWizardComponent", declarationKind = DeclarationKind.INTERFACE))
+        Assert.assertNotNull(violation(component, "EditorWizardComponentImpl"))
+        Assert.assertNull(
+            violation(ui, "DialogHost", declarationKind = DeclarationKind.FUNCTION, annotations = listOf("Composable")),
+        )
+        Assert.assertNotNull(violation(ui, "DialogHost", declarationKind = DeclarationKind.FUNCTION))
+    }
+
+    @Test
     fun declarationsOutsideFeaturesHaveNoVisibilityRule() {
         Assert.assertNull(
             violation("io.github.aequicor.heartbeat.core.platformapi", "PlatformName"),

@@ -232,13 +232,19 @@ object ArchitectureRules {
 
     fun allowedTargets(from: String): Set<Role> = allowedTargetsByRole.getValue(role(from))
 
+    private val adapterDependencies = mapOf(
+        // WorkspaceRegistration exposes the renderer-independent HbIconGlyph token.
+        ":navigation:decompose" to ":designsystem:foundation",
+        // The MCP wizard's Store contracts live in its own implementation. Compose uses the adapter.
+        ":features:mcp:presentation:decompose" to ":features:mcp:impl",
+        ":features:ai-studio:presentation:decompose" to ":features:ai-studio:impl",
+        ":features:ai-studio:ui:compose" to ":features:ai-studio:impl",
+        ":features:ai-engine-facade:settings:presentation:decompose" to ":features:ai-engine-facade:settings:impl",
+        ":features:ai-engine-facade:settings:ui:compose" to ":features:ai-engine-facade:settings:impl",
+    )
+
     fun isAllowedDependency(fromPath: String, toPath: String): Boolean {
-        val owner = toPath.removeSuffix(":impl")
-        if (toPath.endsWith(":impl") && owner in setOf(":features:ai-studio", ":features:ai-engine-facade:settings") &&
-            fromPath in setOf("$owner:presentation:decompose", "$owner:ui:compose")
-        ) {
-            return true
-        }
+        if (adapterDependencies[fromPath] == toPath) return true
         val from = role(fromPath)
         val to = role(toPath)
         if (to !in allowedTargetsByRole.getValue(from)) {

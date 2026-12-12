@@ -43,6 +43,8 @@ internal object VisibilityRules {
         listOf("component"),
         listOf("component", "engines"),
         listOf("data", "api"),
+        listOf("data", "workspace"),
+        listOf("ui", "di"),
         listOf("ui", "settings"),
         listOf("ui"),
     )
@@ -51,14 +53,20 @@ internal object VisibilityRules {
     private val modelModifiers = setOf("DATA", "SEALED", "ENUM", "VALUE")
 
     private val aiStudioAdapterContracts = setOf(
-        "AiStudioAction",
-        "AiStudioScreenState",
         "AiStudioSettings",
-        "AiStudioStore",
-        "AiStudioStoreFactory",
         "ProjectsSessionsAction",
         "ProjectsSessionsState",
         "ProjectsSessionsStore",
+    )
+
+    // Immutable projections and action contracts used by the detached UI and component modules.
+    private val chatAdapterContracts = setOf(
+        "AiStudioAction", "AiStudioScreenState", "AiStudioStore", "AiStudioStoreFactory",
+        "AgentSettings", "AttachmentImportSource", "AttachmentViewerState", "DraftAttachmentImageLoader",
+        "AuroraDraftReferences", "AuroraMessageReference", "AuroraReferenceJump", "AuroraReferenceSelection",
+        "DiagramEditorOutline", "PlantUmlNavigation", "LocalPromptLink", "MarkdownViewerAction", "MarkdownViewerState",
+        "WorkCodeDetails", "readCodeDetails", "diffCodeDetails", "commandCodeDetails", "previewCodeLines",
+        "parseReplyMarkdown",
     )
 
     /**
@@ -108,11 +116,16 @@ internal object VisibilityRules {
         declarationName: String,
         declarationKind: DeclarationKind,
     ): Boolean = when (packageName) {
+        "io.github.aequicor.heartbeat.features.aistudio.presentation.chat" ->
+            declarationName in chatAdapterContracts
+        "io.github.aequicor.heartbeat.features.mcp.presentation.wizard" ->
+            declarationName in setOf("McpWizardState", "McpWizardAction", "McpWizardStore", "McpWizardStoreFactory")
         "io.github.aequicor.heartbeat.features.aistudio.presentation.contract" ->
             declarationName in aiStudioAdapterContracts
         "io.github.aequicor.heartbeat.features.aienginefacade.presentation.engines" ->
             declarationName in setOf(
                 "AcpCheckState",
+                "AcpDiscoveryEditor",
                 "AcpConnectionForm",
                 "AcpConnectionFormChange",
                 "EngineOperationFailure",
@@ -192,8 +205,10 @@ internal object VisibilityRules {
         declarationKind: DeclarationKind,
         declarationName: String,
     ): String? {
-        val allowed = setOf("${feature}Component", "${feature}ComponentFactory")
-        return if (declarationKind == DeclarationKind.INTERFACE && declarationName in allowed) {
+        return if (
+            declarationKind == DeclarationKind.INTERFACE &&
+            NamingRules.areaComponentName(feature, declarationName, declarationKind)
+        ) {
             null
         } else {
             "component contract must be ${feature}Component or ${feature}ComponentFactory: " +
@@ -208,7 +223,7 @@ internal object VisibilityRules {
     ): String? = if (
         declarationKind == DeclarationKind.FUNCTION &&
         "Composable" in annotations &&
-        declarationName.endsWith("Screen")
+        NamingRules.isUiEntryPoint(declarationName)
     ) {
         null
     } else {

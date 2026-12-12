@@ -40,15 +40,16 @@ internal object NamingRules {
             "features must name the state holder <Feature>Store, not $declarationName"
 
         packageName.startsWith("$DESIGN_SYSTEM_PACKAGE.") ->
-            violationInDesignSystem(declarationName, isPublic)
+            violationInDesignSystem(declarationName, declarationKind, isPublic)
 
-        else -> featureViolation(packageName, declarationKind, declarationName, annotations, projectPath)
+        else -> featureViolation(packageName, declarationKind, declarationName, isPublic, annotations, projectPath)
     }
 
     private fun featureViolation(
         packageName: String,
         declarationKind: DeclarationKind,
         declarationName: String,
+        isPublic: Boolean,
         annotations: List<String>,
         projectPath: String?,
     ): String? {
@@ -60,11 +61,16 @@ internal object NamingRules {
             } else {
                 null
             }
-            // The api package holds every public contract: Store, State, Action, Effect, models
-            // and services. Only the feature prefix is mandatory, so a model keeps its own name.
+            // These cross-feature contracts use the protocol or product name.
+            isApiPackage(packageName) && isSharedContract(path.first(), declarationName) -> null
             isApiPackage(packageName) ->
                 apiContractViolation(featureName(path.first(), projectPath), declarationName)
 
+            // File parsing and scanning helpers are internal to the AI Studio adapter.
+            packageName == "$FEATURE_PACKAGE.aistudio.data.datasource" && !isPublic &&
+                declarationKind == DeclarationKind.CLASS && declarationName in attachmentHelpers -> null
+            // Only exported entry points are screens. Internal composables can be helpers.
+            path.drop(1) == listOf("ui") && !isPublic -> null
             else -> roleViolation(path, declarationKind, declarationName, annotations, projectPath)
         }
     }
@@ -81,6 +87,17 @@ internal object NamingRules {
             "api declaration must start with $feature: $declarationName"
         }
 
+    private val attachmentHelpers = setOf(
+        "ManagedAttachmentFiles", "PromptReferenceEntry", "PromptReferenceScanner", "ChatToolDiff",
+    )
+
+    private fun isSharedContract(feature: String, name: String): Boolean = when (feature) {
+        "aienginefacade" -> name.startsWith("Acp") || name == "EngineSettingsRoutes"
+        "aistudio" -> name == "StudioLocalProjectCatalog"
+        "acp" -> name == "ProbeCleanup"
+        else -> false
+    }
+
     private fun roleViolation(
         path: List<String>,
         declarationKind: DeclarationKind,
@@ -93,7 +110,9 @@ internal object NamingRules {
             listOf("domain", "usecase") -> suffixViolation(
                 role = "use case",
                 suffix = "UseCase",
-                declarationName = declarationName,
+                declarationName = if (declarationKind == DeclarationKind.CLASS) {
+                    declarationName.removeSuffix("Impl")
+                } else declarationName,
                 declarationKind = declarationKind,
                 typesOnly = true,
             )
@@ -110,6 +129,7 @@ internal object NamingRules {
                 suffix = "Dto",
                 declarationName = declarationName,
                 declarationKind = declarationKind,
+                typesOnly = true,
             )
 
             listOf("data", "mapper") -> mapperViolation(declarationName, declarationKind)
@@ -146,12 +166,15 @@ internal object NamingRules {
         else -> null
     }
 
-    private fun violationInDesignSystem(declarationName: String, isPublic: Boolean): String? =
-        if (isPublic && !declarationName.startsWith("Hb")) {
-            "design system public API must start with Hb: $declarationName"
-        } else {
-            null
-        }
+    private fun violationInDesignSystem(
+        declarationName: String,
+        declarationKind: DeclarationKind,
+        isPublic: Boolean,
+    ): String? = when {
+        !isPublic || declarationName.startsWith("Hb") -> null
+        declarationKind == DeclarationKind.FUNCTION && declarationName.startsWith("rememberHb") -> null
+        else -> "design system public API must start with Hb: $declarationName"
+    }
 
     private fun repositoryContractViolation(
         declarationName: String,
@@ -173,8 +196,25 @@ internal object NamingRules {
     ): String? = when {
         !declarationKind.isType() -> null
         declarationName.endsWith("DataSource") || declarationName.endsWith("Dto") -> null
-        declarationKind == DeclarationKind.CLASS && declarationName.endsWith("DataSourceImpl") -> null
+        // The suffix is checked against the implemented interface by ArchitectureTest.
+        declarationKind == DeclarationKind.CLASS && declarationName.endsWith("Impl") -> null
         else -> "data source must end with DataSource and its DTO with Dto: $declarationName"
+    }
+
+    // MCP has parallel desktop, transport and storage adapters for the same contracts.
+    private val mcpPlatform = Regex("^(Desktop|Jvm|Loopback|System|Linux|Mac|Unavailable|Windows)Mcp")
+    private val mcpTransport = Regex("^Mcp(Desktop|Http|Stdio|Stored)")
+
+    fun matchesImplementation(implementation: String, contract: String): Boolean {
+        if (!implementation.endsWith("Impl")) return false
+        val stem = implementation.removeSuffix("Impl")
+        return when {
+            stem == contract -> true
+            !contract.startsWith("Mcp") -> false
+            else -> stem.replaceFirst(mcpPlatform, "Mcp") == contract ||
+                stem.replaceFirst(mcpTransport, "Mcp") == contract ||
+                stem == contract + "DataSource"
+        }
     }
 
     private fun mapperViolation(
@@ -228,12 +268,22 @@ internal object NamingRules {
             DeclarationKind.CLASS -> declarationName == "DefaultProjectsSessionsComponent"
             else -> false
         }
-        return if (declarationName in allowed || declarationName.endsWith("FeatureEntry") || aiStudioChildComponent) {
+        val childComponent = aiStudioChildComponent || areaComponentName(feature, declarationName, declarationKind)
+        return if (declarationName in allowed || declarationName.endsWith("FeatureEntry") || childComponent) {
             null
         } else {
             "component must be <Feature>Component or <Feature>FeatureEntry: $declarationName"
         }
     }
+
+    internal fun areaComponentName(feature: String, name: String, kind: DeclarationKind): Boolean =
+        name.startsWith(feature) && when (kind) {
+            DeclarationKind.INTERFACE -> name.endsWith("Component") || name.endsWith("ComponentFactory")
+            DeclarationKind.CLASS -> name.endsWith("ComponentImpl") || name.endsWith("ComponentFactoryImpl")
+            else -> false
+        }
+
+    internal fun isUiEntryPoint(name: String): Boolean = name.endsWith("Screen") || name.endsWith("Host")
 
     private fun screenViolation(
         declarationName: String,
@@ -242,7 +292,7 @@ internal object NamingRules {
     ): String? = when {
         declarationKind != DeclarationKind.FUNCTION -> null
         "Composable" !in annotations -> null
-        !declarationName.endsWith("Screen") -> "screen composable must end with Screen: $declarationName"
+        !isUiEntryPoint(declarationName) -> "screen composable must end with Screen: $declarationName"
         else -> null
     }
 

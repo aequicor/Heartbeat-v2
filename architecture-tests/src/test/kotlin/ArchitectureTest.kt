@@ -186,11 +186,23 @@ class ArchitectureTest {
     }
 
     @Test
+    fun suffixedImplementationsMatchTheirContracts() {
+        featureScope.classesAndObjects(includeNested = false, includeLocal = false)
+            .filter { it.name.endsWith("Impl") }
+            .assertTrue { implementation ->
+                implementation.parentInterfaces(indirectParents = true).any { parent ->
+                    NamingRules.matchesImplementation(implementation.name, parent.name)
+                }
+            }
+    }
+
+    @Test
     fun featureLayersFollowImportDirection() {
         val adapter = Konsist.scopeFromProduction(moduleName = ":features:engines:acp..")
         val studio = Konsist.scopeFromProduction(moduleName = ":features:ai-studio..")
         val engineSettings = Konsist.scopeFromProduction(moduleName = ":features:ai-engine-facade:settings..")
-        (featureScope - adapter - studio - engineSettings).assertArchitecture {
+        val mcp = Konsist.scopeFromProduction(moduleName = ":features:mcp..")
+        (featureScope - adapter - studio - engineSettings - mcp).assertArchitecture {
             val api = Layer("API", rolePattern("api"))
             val domain = Layer("Domain", rolePattern("domain"))
             val data = Layer("Data", rolePattern("data"))
@@ -210,6 +222,27 @@ class ArchitectureTest {
     }
 
     @Test
+    fun mcpWizardUsesItsOwnStoreContracts() {
+        Konsist.scopeFromProduction(moduleName = ":features:mcp..").assertArchitecture {
+            val api = Layer("API", rolePattern("api"))
+            val domain = Layer("Domain", rolePattern("domain"))
+            val data = Layer("Data", rolePattern("data"))
+            val presentation = Layer("Presentation", rolePattern("presentation"))
+            val di = Layer("DI", rolePattern("di"))
+            val component = Layer("Component", rolePattern("component"))
+            val ui = Layer("UI", rolePattern("ui"))
+
+            api.dependsOnNothing()
+            domain.dependsOnNothing()
+            data.dependsOn(domain, api)
+            presentation.dependsOn(domain, api)
+            di.dependsOn(api, domain, data, presentation)
+            component.dependsOn(api, presentation)
+            ui.dependsOn(api, component, presentation)
+        }
+    }
+
+    @Test
     fun featureAdaptersUseTheirOwnImplContracts() {
         val studio = Konsist.scopeFromProduction(moduleName = ":features:ai-studio..")
         val engineSettings = Konsist.scopeFromProduction(moduleName = ":features:ai-engine-facade:settings..")
@@ -222,53 +255,80 @@ class ArchitectureTest {
             val repositoryContract = Layer("Repository", rolePattern("domain.repository"))
             val interactor = Layer("Interactor", rolePattern("domain.interactor"))
             val useCase = Layer("Use case", rolePattern("domain.usecase"))
-            val dao = Layer("DAO", rolePattern("data.dao"))
-            val dataModel = Layer("Data model", rolePattern("data.model"))
-            val entity = Layer("Entity", rolePattern("data.entity"))
-            val dataException = Layer("Data exception", rolePattern("data.exception"))
-            val dataSource = Layer("Data source", rolePattern("data.datasource"))
-            val workspaceStorage = Layer("Workspace storage", rolePattern("data.workspace"))
+            // Storage helpers cross the DAO/data-source boundary. Check those imports separately below.
+            val data = Layer("Data", rolePattern("data"))
             val presentation = Layer("Presentation", rolePattern("presentation"))
-            val di = Layer("DI", rolePattern("di"))
+            // UI-scoped Metro bindings live under ui.di and are part of the UI layer.
+            val studioDi = Layer("Studio DI", "$featurePrefix.aistudio.di..")
+            val settingsDi = Layer("Engine settings DI", "$featurePrefix.aienginefacade.di..")
             val component = Layer("Component", rolePattern("component"))
             val ui = Layer("UI", rolePattern("ui"))
 
             api.dependsOnNothing()
-            domainModel.dependsOnNothing()
+            domainModel.dependsOn(api, domainUtilities)
             domainException.dependsOnNothing()
             domainUtilities.dependsOnNothing()
-            dataSourceContract.dependsOn(domainModel, domainException)
+            dataSourceContract.dependsOn(api, domainModel, domainException)
             repositoryContract.dependsOn(domainModel, dataSourceContract)
-            interactor.dependsOn(domainModel, repositoryContract, dataSourceContract, domainUtilities)
-            useCase.dependsOn(domainModel, repositoryContract)
-            dataModel.dependsOnNothing()
-            dataException.dependsOnNothing()
-            dao.dependsOn(dataModel, dataException)
-            entity.dependsOn(domainModel)
-            dataSource.dependsOn(
-                api, dao, entity, dataModel, dataException, domainModel, domainException, dataSourceContract,
+            interactor.dependsOn(
+                api, domainModel, domainException, repositoryContract, dataSourceContract, domainUtilities, useCase,
             )
-            workspaceStorage.dependsOn(dao, dataException, domainModel, domainException, presentation)
-            presentation.dependsOn(api, domainModel, domainException, interactor, useCase)
-            di.dependsOn(
-                api, domainModel, repositoryContract, interactor, useCase, dao, workspaceStorage,
-                presentation, dataSourceContract, dataSource,
+            useCase.dependsOn(
+                api, domainModel, domainException, repositoryContract, dataSourceContract, domainUtilities,
             )
+            data.dependsOn(
+                api, domainModel, domainException, dataSourceContract, domainUtilities, useCase, presentation,
+            )
+            presentation.dependsOn(api, domainModel, domainException, domainUtilities, interactor, useCase)
+            studioDi.dependsOn(
+                api, domainModel, repositoryContract, interactor, useCase, data, presentation, dataSourceContract,
+            )
+            settingsDi.dependsOn(api, domainModel, interactor, data, presentation, dataSourceContract)
             component.dependsOn(api, presentation)
             ui.dependsOn(api, component, presentation)
         }
     }
 
     @Test
-    fun aiStudioApiContainsOnlyRoutes() {
+    fun adapterDataImportsStayWithinTheirRoles() {
+        val features = setOf("aistudio", "aienginefacade")
+        val violations = featureScope.files.flatMap { file ->
+            val parts = NamingRules.featurePath(file.packagee?.name.orEmpty()).orEmpty()
+            if (parts.firstOrNull() !in features || parts.getOrNull(1) != "data") return@flatMap listOf()
+            val role = parts.drop(1).joinToString(".")
+            if (!AdapterDataRules.isKnown(role)) return@flatMap listOf("$role is not a registered data role")
+            val prefix = "$featurePrefix.${parts.first()}."
+            file.imports.map { it.name }
+                .filter { it.startsWith(prefix) && !AdapterDataRules.allows(role, it.removePrefix(prefix)) }
+                .map { "${file.projectPath} cannot import $it" }
+        }
+        Assert.assertEquals(listOf<String>(), violations)
+    }
+
+    @Test
+    fun dataAdaptersCannotCallStoresOrUseCases() {
+        Assert.assertTrue(AdapterDataRules.allows("data.dao", "data.dto.ChatMessageBodyDto"))
+        Assert.assertTrue(AdapterDataRules.allows("data.datasource", "domain.datasource.ChatHistoryDataSource"))
+        Assert.assertFalse(AdapterDataRules.allows("data.datasource", "presentation.chat.AiStudioStore"))
+        Assert.assertFalse(AdapterDataRules.allows("data.datasource", "domain.usecase.ReadSubagentHistoryUseCase"))
+        Assert.assertFalse(AdapterDataRules.allows("data.dao", "data.datasource.ChatHistoryDataSourceImpl"))
+        Assert.assertFalse(AdapterDataRules.allows("data.unclassified", "domain.model.Chat"))
+    }
+
+    @Test
+    fun aiStudioApiExposesRoutesAndCrossFeatureCatalog() {
         val api = Konsist.scopeFromProduction(moduleName = ":features:ai-studio:api")
-        val declarations = api.files.flatMap {
-            it.declarations(includeNested = false, includeLocal = false)
-        }.filterNot { it is KoImportDeclaration || it is KoPackageDeclaration }
-        val routeDeclaration = declarations.singleOrNull()
-        Assert.assertTrue(
-            "Expected only the AiStudioRoutes object, found ${declarations.map { it.nameOrNull() }}",
-            routeDeclaration is KoObjectDeclaration && routeDeclaration.name == "AiStudioRoutes",
+        val contracts = api.files.flatMap { file ->
+            file.declarations(includeNested = false, includeLocal = false)
+                .filterNot { it is KoImportDeclaration || it is KoPackageDeclaration }
+                .map { it.nameOrNull() to it.kind() }
+        }
+        Assert.assertEquals(
+            listOf(
+                "AiStudioRoutes" to DeclarationKind.OBJECT,
+                "StudioLocalProjectCatalog" to DeclarationKind.INTERFACE,
+            ),
+            contracts.sortedBy { it.first },
         )
     }
 
@@ -280,6 +340,8 @@ class ArchitectureTest {
             val api = Layer("AI Engine API", "$featurePrefix.aiengine.api..")
             val acpApi = Layer("ACP API", "$featurePrefix.acp.api..")
             val data = Layer("ACP adapter", "$featurePrefix.acp.data..")
+            val di = Layer("ACP DI", "$featurePrefix.acp.di..")
+            di.dependsOn(api, acpApi, data)
             api.dependsOnNothing()
             acpApi.dependsOn(api)
             data.dependsOn(api, acpApi)

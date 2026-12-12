@@ -83,10 +83,22 @@ class NamingRulesTest {
     fun useCasesEndWithUseCase() {
         Assert.assertNull(violation(domainUseCase, DeclarationKind.CLASS, "LoadNoteUseCase"))
         Assert.assertNull(violation(domainUseCase, DeclarationKind.CLASS, "SaveNoteUseCase"))
+        Assert.assertNull(violation(domainUseCase, DeclarationKind.INTERFACE, "SaveNoteUseCase"))
+        Assert.assertNull(violation(domainUseCase, DeclarationKind.CLASS, "SaveNoteUseCaseImpl"))
+        Assert.assertNotNull(violation(domainUseCase, DeclarationKind.INTERFACE, "SaveNoteUseCaseImpl"))
         Assert.assertEquals(
             "use case must end with UseCase: LoadNote",
             violation(domainUseCase, DeclarationKind.CLASS, "LoadNote"),
         )
+    }
+
+    @Test
+    fun implementationNamesMustIdentifyTheImplementedContract() {
+        Assert.assertTrue(NamingRules.matchesImplementation("SaveNoteUseCaseImpl", "SaveNoteUseCase"))
+        Assert.assertTrue(NamingRules.matchesImplementation("LinuxMcpSecretStoreImpl", "McpSecretStore"))
+        Assert.assertTrue(NamingRules.matchesImplementation("McpHttpProjectGatewayImpl", "McpProjectGateway"))
+        Assert.assertFalse(NamingRules.matchesImplementation("SaveNoteUseCaseImpl", "LoadNoteUseCase"))
+        Assert.assertFalse(NamingRules.matchesImplementation("McpHttpAdminImpl", "McpSecretStore"))
     }
 
     @Test
@@ -123,6 +135,9 @@ class NamingRulesTest {
             violation(dataSource, DeclarationKind.CLASS, "EditorStorage"),
         )
         Assert.assertNull(violation(dataDto, DeclarationKind.CLASS, "NoteDto"))
+        Assert.assertNull(violation(dataDto, DeclarationKind.FUNCTION, "toDomain"))
+        Assert.assertNull(violation(dataDto, DeclarationKind.FUNCTION, "encodeNote"))
+        Assert.assertNull(violation(dataSource, DeclarationKind.CLASS, "EditorDataSourceImpl"))
         Assert.assertEquals(
             "DTO must end with Dto: NoteData",
             violation(dataDto, DeclarationKind.CLASS, "NoteData"),
@@ -178,6 +193,9 @@ class NamingRulesTest {
         Assert.assertNull(violation(component, DeclarationKind.INTERFACE, "EditorComponent"))
         Assert.assertNull(violation(component, DeclarationKind.INTERFACE, "EditorComponentFactory"))
         Assert.assertNull(violation(component, DeclarationKind.CLASS, "DefaultEditorComponent"))
+        Assert.assertNull(violation(component, DeclarationKind.CLASS, "EditorWizardComponentImpl"))
+        Assert.assertNull(violation(component, DeclarationKind.INTERFACE, "EditorWizardComponent"))
+        Assert.assertNotNull(violation(component, DeclarationKind.INTERFACE, "EditorWizardComponentImpl"))
         Assert.assertNull(violation(component, DeclarationKind.CLASS, "DefaultEditorComponentFactory"))
         Assert.assertEquals(
             "component must be <Feature>Component or <Feature>FeatureEntry: EditorAdapter",
@@ -264,11 +282,18 @@ class NamingRulesTest {
             violation(ui, DeclarationKind.FUNCTION, "Editor", listOf("Composable")),
         )
         Assert.assertNull(violation(ui, DeclarationKind.FUNCTION, "formatTitle"))
+        Assert.assertNull(violation(ui, DeclarationKind.FUNCTION, "EditorDialogHost", listOf("Composable")))
+        Assert.assertNull(
+            NamingRules.violation(ui, DeclarationKind.FUNCTION, "EditorHeader", false, listOf("Composable")),
+        )
     }
 
     @Test
     fun designSystemApiUsesHbPrefix() {
         Assert.assertNull(violation(designSystemTheme, DeclarationKind.CLASS, "HbColors"))
+        Assert.assertNull(violation(designSystemTheme, DeclarationKind.FUNCTION, "rememberHbMenuPosition"))
+        Assert.assertNotNull(violation(designSystemTheme, DeclarationKind.FUNCTION, "rememberMenuPosition"))
+        Assert.assertNotNull(violation(designSystemTheme, DeclarationKind.CLASS, "rememberHbMenuPosition"))
         Assert.assertNull(violation(designSystemTheme, DeclarationKind.OBJECT, "HbTypography"))
         Assert.assertEquals(
             "design system public API must start with Hb: Shapes",

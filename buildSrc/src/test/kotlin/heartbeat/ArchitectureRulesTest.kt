@@ -79,6 +79,27 @@ class ArchitectureRulesTest {
     }
 
     @Test
+    fun mcpWizardContractsAreExposedThroughTheOwningDecomposeAdapter() {
+        val adapter = ":features:mcp:presentation:decompose"
+        val impl = ":features:mcp:impl"
+        assertNull(ArchitectureRules.projectDependencyViolation(adapter, impl))
+        assertNotNull(ArchitectureRules.projectDependencyViolation(adapter, ":features:ai-studio:impl"))
+        assertNotNull(ArchitectureRules.projectDependencyViolation(":features:ai-studio:presentation:decompose", impl))
+        assertNotNull(ArchitectureRules.projectDependencyViolation(":features:mcp:ui:compose", impl))
+        assertNotNull(ArchitectureRules.projectDependencyViolation(":features:mcp:api", impl))
+    }
+
+    @Test
+    fun workspaceRegistrationCanUsePortableGlyphsWithoutCompose() {
+        val adapter = ":navigation:decompose"
+        val foundation = ":designsystem:foundation"
+        assertNull(ArchitectureRules.projectDependencyViolation(adapter, foundation))
+        assertNotNull(ArchitectureRules.projectDependencyViolation(adapter, ":designsystem:compose:components"))
+        assertNotNull(ArchitectureRules.projectDependencyViolation(":navigation:api", foundation))
+        assertNotNull(ArchitectureRules.transitiveModuleDependencyViolation(adapter, "androidx.compose.ui"))
+    }
+
+    @Test
     fun apiMustNotDependOnImpl() {
         assertEquals(
             "api modules depend only on api contracts and core",
