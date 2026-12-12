@@ -4,15 +4,16 @@ import io.github.aequicor.heartbeat.features.mcp.api.McpExecutableUnavailableExc
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionSettings
 import io.github.aequicor.heartbeat.features.aienginefacade.api.AcpSettingKey
 
+import io.github.aequicor.heartbeat.features.aistudio.domain.datasource.ChatEngineConversationDataSource
 import io.github.aequicor.heartbeat.features.aistudio.domain.datasource.ChatEngineDataSource
 import io.github.aequicor.heartbeat.features.aistudio.domain.exception.ChatTurnException
 import io.github.aequicor.heartbeat.features.aistudio.domain.datasource.ProjectDataSource
 import io.github.aequicor.heartbeat.features.aistudio.domain.datasource.SessionsDataSource
+import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatAgentSettings
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatConfiguration
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatDraftState
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatSecurityMode
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatEngineOptions
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatPrompt
@@ -46,6 +47,7 @@ internal class ChatCreationDraftImpl(
     private val repository: ProjectsSessionsRepository,
     initial: ChatDraftState = ChatDraftState(),
     private val applyToChat: (suspend (ChatConfiguration) -> Unit)? = null,
+    private val resumeExisting: (suspend () -> ChatEngineConversationDataSource)? = null,
 ) : ChatCreationDraft {
 
     private val mutex = Mutex()
@@ -64,6 +66,7 @@ internal class ChatCreationDraftImpl(
     private var useSavedConfiguration = applyToChat == null
     private var retryOperation: (suspend () -> Unit)? = null
     private var created = false
+    private var existingConversation: ChatEngineConversationDataSource? = null
 
     suspend fun initialize() {
         if (applyToChat != null) return
@@ -76,27 +79,50 @@ internal class ChatCreationDraftImpl(
     }
 
     suspend fun observeCatalog(): Unit = coroutineScope {
-        if (applyToChat == null) launch {
-            combine(candidateSession, acceptedSession) { editing, ready -> editing ?: ready }.collectLatest { session ->
-                session?.settingsUpdates?.collect {
-                    mutex.withLock {
-                        if (session === (candidate ?: accepted) && !created) {
-                            val draft = current.value
-                            current.value = draft.copy(
-                                securityMode = if (session === accepted) reconcileSecurityMode(session, draft.securityMode) else draft.securityMode,
-                                options = if (session === candidate) session.settings else draft.options,
-                                settingsPreparation = session.settingsPreparation,
-                                settingsSessionId = session.sessionId,
-                            )
-                        }
-                    }
-                }
-            }
+        if (applyToChat == null) {
+            launch { observeAcceptedSettings() }
+            launch { observeCandidateSettings() }
         }
         engines.engines.collect { choices ->
             mutex.withLock { updateCatalog(choices) }
         }
     }
+
+    private suspend fun observeAcceptedSettings() {
+        acceptedSession.collectLatest { session ->
+            session?.settingsUpdates?.collect {
+                mutex.withLock {
+                    if (session === accepted && !created) {
+                        val draft = current.value
+                        current.value = draft.copy(
+                            securityMode = reconcileSecurityMode(session, draft.securityMode),
+                            confirmedAgentSettings = session.agentSettings(),
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private suspend fun observeCandidateSettings() {
+        candidateSession.collectLatest { session ->
+            session?.settingsUpdates?.collect {
+                mutex.withLock {
+                    if (session === candidate && !created) {
+                        current.value = current.value.copy(
+                            options = session.settings,
+                            settingsPreparation = session.settingsPreparation,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private fun PreparedChatSession.agentSettings() = ChatAgentSettings(engineId, sessionId, settingsPreparation)
+
+    private fun existingConversationFor(engine: Choice) =
+        existingConversation.takeIf { engine.id == current.value.confirmed?.engine?.id }
 
     private suspend fun updateCatalog(choices: List<Choice>) {
         val saved = defaults
@@ -116,7 +142,9 @@ internal class ChatCreationDraftImpl(
         if (applyToChat == null && selected != null && choices.none { it.id == selected.engine.id }) {
             release(accepted)
             accepted = null
-            current.value = current.value.copy(confirmed = null, securityMode = null, securityModeError = null)
+            current.value = current.value.copy(
+                confirmed = null, securityMode = null, securityModeError = null, confirmedAgentSettings = null,
+            )
         }
         val editing = current.value.editing
         if (editing != null && choices.none { it.id == editing.engine.id }) discard()
@@ -124,8 +152,15 @@ internal class ChatCreationDraftImpl(
 
     override suspend fun chooseEngine(id: String) = command {
         val engine = current.value.engines.first { it.id == id }
-        if (candidate?.engineId != id || current.value.options == null) {
-            open(engine, current.value.confirmed?.takeIf { it.engine.id == id }?.configuration(), restore = false)
+        val draft = current.value
+        if (draft.editing?.engine?.id == id && draft.options != null) return@command
+        val confirmed = draft.confirmed?.takeIf { it.engine.id == id }
+        if (confirmed != null && resumeExisting != null) {
+            val conversation = existingConversation ?: resumeExisting.invoke()
+            editExisting(engine, conversation)
+            existingConversation = conversation
+        } else {
+            open(engine, confirmed?.configuration(), restore = false)
         }
     }
 
@@ -169,10 +204,16 @@ internal class ChatCreationDraftImpl(
     override suspend fun chooseModel(id: String) = command {
         val editing = requireNotNull(current.value.editing)
         val model = requireNotNull(current.value.options?.model)
-        if (candidate?.settingsPreparation?.manages(model.id) == true) {
+        val conversation = existingConversationFor(editing.engine)
+        val preparation = if (conversation != null) conversation.settingsPreparation else candidate?.settingsPreparation
+        if (preparation?.manages(model.id) == true) {
             throw ChatTurnException("Модель задана в движке")
         }
         val choice = requireNotNull(model.choice(id))
+        if (conversation != null) {
+            editExisting(editing.engine, conversation, choice)
+            return@command
+        }
         val level = editing.level.takeIf { editing.model?.id == id }
         current.value = current.value.copy(editing = editing.copy(model = choice, level = level))
         configure(id, level?.id, confirm = false)
@@ -182,30 +223,31 @@ internal class ChatCreationDraftImpl(
     override suspend fun setAgentSetting(
         sessionId: String, key: AcpSettingKey, value: SessionSettings.Value,
     ): Result<Unit> = mutex.withLock {
-        val session = (candidate ?: accepted)?.takeIf { it.sessionId == sessionId }
+        val session = accepted?.takeIf { it.sessionId == sessionId }
             ?: return@withLock Result.failure(ChatTurnException("Сессия движка изменилась"))
         try {
             runCatching { session.setAgentSetting(key, value) }.rethrowCancellation()
         } finally {
-            current.value = current.value.copy(settingsPreparation = session.settingsPreparation)
+            current.value = current.value.copy(confirmedAgentSettings = session.agentSettings())
         }
     }
 
     override suspend fun applyReasoning(id: String) = command {
         val editing = requireNotNull(current.value.editing)
         val reasoning = requireNotNull(current.value.options?.reasoning)
-        if (candidate?.settingsPreparation?.manages(reasoning.id) == true) {
+        val conversation = existingConversationFor(editing.engine)
+        val preparation = if (conversation != null) conversation.settingsPreparation else candidate?.settingsPreparation
+        if (preparation?.manages(reasoning.id) == true) {
             throw ChatTurnException("Уровень рассуждения задан в движке")
         }
         val choice = requireNotNull(reasoning.choice(id))
         current.value = current.value.copy(editing = editing.copy(level = choice))
-        configure(editing.model?.id, choice.id, confirm = true)
+        confirmSelection()
     }
 
     override suspend fun apply() = command {
         check(current.value.selectionComplete) { "Select an available model and reasoning level" }
-        val editing = requireNotNull(current.value.editing)
-        configure(editing.model?.id, editing.level?.id, confirm = true)
+        confirmSelection()
     }
 
     override suspend fun discardChanges(): Result<Unit> = command { discard() }
@@ -245,16 +287,86 @@ internal class ChatCreationDraftImpl(
         release(candidate)
         candidate = null
         current.value = current.value.copy(
-            editing = Selection(engine), options = null, settingsPreparation = null, settingsSessionId = null,
+            editing = Selection(engine), options = null, settingsPreparation = null,
         )
+        candidate = openCandidate(engine)
+        configure(previous?.model, previous?.reasoning, restore)
+    }
+
+    private suspend fun openCandidate(engine: Choice): PreparedChatSession {
         val project = checkNotNull(projects.findById(projectId))
         check(project.status == ProjectStatus.ACTIVE)
         val directory = when (project) {
             is Project.WithDirectory -> requireNotNull(project.workingDirectory).toString()
             is Project.WithoutDirectory -> null
         }
-        candidate = engines.open(projectId, engine.id, directory)
-        configure(previous?.model, previous?.reasoning, restore)
+        return engines.open(projectId, engine.id, directory)
+    }
+
+    private suspend fun editExisting(
+        engine: Choice, conversation: ChatEngineConversationDataSource, requestedModel: Choice? = null,
+    ) {
+        val settings = conversation.settings
+        val preparation = conversation.settingsPreparation
+        preparation?.readFailure?.let { throw it }
+        val confirmed = current.value.confirmed
+        val models = settings.model?.let { selector ->
+            val saved = confirmed?.model
+            if (saved == null || selector.choice(saved.id) != null) selector
+            else selector.copy(choices = listOf(saved) + selector.choices)
+        }
+        val activeModel = models?.current?.takeIf { models.currentConfirmed }
+        val modelManaged = models != null && preparation?.manages(models.id) == true
+        val selected = when {
+            requestedModel != null -> models.choice(requestedModel.id)
+                ?: throw ChatTurnException("Список моделей изменился")
+            modelManaged -> models.choice(activeModel)
+            else -> models.choice(confirmed?.model?.id)
+        }
+        val nextModel = selected?.id?.takeUnless { it == activeModel }
+        val reasoning = if (nextModel == null) settings.reasoning else previewReasoning(engine, nextModel)
+        val previous = current.value.editing?.takeIf { it.engine.id == engine.id && it.model?.id == selected?.id }
+        val savedLevel = confirmed?.level.takeIf { confirmed?.model?.id == selected?.id }
+        val level = previous?.level?.id ?: savedLevel?.id
+        val selectedLevel = reasoning.choice(if (reasoning != null && preparation?.manages(reasoning.id) == true) {
+            reasoning.current
+        } else level)
+        current.value = current.value.copy(
+            editing = Selection(engine, selected, selectedLevel),
+            options = settings.copy(model = models, reasoning = reasoning),
+            settingsPreparation = preparation,
+        )
+    }
+
+    private suspend fun previewReasoning(engine: Choice, modelId: String): ChatEngineOptions.Selector? {
+        val session = candidate?.takeIf { it.engineId == engine.id } ?: run {
+            release(candidate)
+            candidate = null
+            openCandidate(engine).also { candidate = it }
+        }
+        val model = session.settings.model ?: return null
+        if (model.currentConfirmed && model.current == modelId) return session.settings.reasoning
+        // A model can be available in the existing conversation only.
+        if (model.choice(modelId) == null || session.settingsPreparation.manages(model.id)) return null
+        val options = session.select(model.id, modelId)
+        return options.reasoning.takeIf { options.model?.current == modelId }
+    }
+
+    private suspend fun confirmSelection() {
+        val draft = current.value
+        val editing = requireNotNull(draft.editing)
+        if (existingConversationFor(editing.engine) != null) {
+            check(draft.selectionComplete)
+            val confirmed = draft.confirmed
+            val savedLevel = confirmed?.level.takeIf {
+                draft.options?.reasoning == null && editing.model?.id == confirmed?.model?.id
+            }
+            val selection = editing.copy(level = editing.level ?: savedLevel)
+            checkNotNull(applyToChat).invoke(selection.configuration())
+            current.value = ChatDraftState(draft.engines, confirmed = selection)
+        } else {
+            configure(editing.model?.id, editing.level?.id, confirm = true)
+        }
     }
 
     private suspend fun configure(model: String?, level: String?, confirm: Boolean) {
@@ -281,7 +393,7 @@ internal class ChatCreationDraftImpl(
         )
         val next = current.value.copy(
             editing = selection, options = options, busy = false, failed = false,
-            settingsPreparation = session.settingsPreparation, settingsSessionId = session.sessionId,
+            settingsPreparation = session.settingsPreparation,
         )
         if (confirm && next.canConfirm && options.model.matches(selection.model?.id) &&
             options.reasoning.matches(selection.level?.id)) {
@@ -294,7 +406,7 @@ internal class ChatCreationDraftImpl(
             candidate = null
             current.value = ChatDraftState(
                 next.engines, confirmed = selection, securityMode = securityMode,
-                settingsPreparation = session.settingsPreparation, settingsSessionId = session.sessionId,
+                confirmedAgentSettings = session.agentSettings(),
             )
             if (applyToChat == null && securityMode?.pendingValue != null) {
                 applySecurityMode(session, securityMode)
@@ -359,8 +471,7 @@ internal class ChatCreationDraftImpl(
         retryOperation = null
         current.value = current.value.copy(
             editing = null, options = null, busy = false, failed = false, failureMessage = null,
-            settingsPreparation = accepted?.settingsPreparation,
-            settingsSessionId = accepted?.sessionId,
+            settingsPreparation = null,
         )
     }
 

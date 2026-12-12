@@ -69,7 +69,6 @@ public data class AiStudioScreenState(
     val pendingAttachments: Map<String, List<File>> = emptyMap(),
     val attachmentErrorFor: String? = null,
     val attachmentErrorMessage: String? = null,
-    val openedHistory: OpenedHistory? = null,
     val artifactToSave: File? = null,
     val fileToCopy: File? = null,
     val fileToOpenExternally: File? = null,
@@ -179,8 +178,6 @@ public data class AiStudioScreenState(
         return required || chat.id in applyingSecurityModeFor || isChangingAgentSetting(chat.id) ||
             (this.chat?.id == chat.id && chatEnginePicker?.loading == true)
     }
-
-    public data class OpenedHistory(val newestMessageId: String?)
 
     public enum class DeletionError { Project, Session }
 

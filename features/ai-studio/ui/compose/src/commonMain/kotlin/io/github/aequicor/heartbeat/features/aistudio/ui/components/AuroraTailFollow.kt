@@ -11,7 +11,7 @@ import kotlinx.coroutines.launch
 private const val BurstReplyViewportPercent = 60
 
 /** One owner for the viewport's bottom attachment, across live/history and successive replies. */
-internal class AuroraTailFollow(private val list: LazyListState) {
+internal class AuroraTailFollow(private val list: LazyListState, val initialNewestId: String? = null) {
     var following by mutableStateOf(list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0)
         private set
     var inputGeneration = 0
@@ -143,6 +143,10 @@ internal class AuroraTailFollow(private val list: LazyListState) {
 
     fun releaseReplyStart(id: String) {
         if (replyStart == id) replyStart = null
+        finishReplyArrival(id)
+    }
+
+    fun finishReplyArrival(id: String) {
         if (replyArrival == id) replyArrival = null
     }
 

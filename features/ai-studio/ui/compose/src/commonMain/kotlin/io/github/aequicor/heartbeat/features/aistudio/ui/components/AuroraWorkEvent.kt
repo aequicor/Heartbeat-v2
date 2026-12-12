@@ -496,8 +496,8 @@ private fun AuroraWorkEventHeader(
             val showPreview = !sharedCaption && (!thinking || !expanded)
             val labels = if (thinking) text.alignBy { titleCenter.toInt() } else text
             AuroraWorkStackedLabels(
-                event, touch, showPreview, labelTransition, thinkingPreview,
-                labels.then(captionWidth).trackWorkTextLines(onLastLabelLine),
+                event, touch, showPreview, labelTransition, thinkingPreview, cascadeReplacement = !expanded,
+                modifier = labels.then(captionWidth).trackWorkTextLines(onLastLabelLine),
             )
             val chevron = if (touch) icon else icon.padding(end = AuroraLayout.Space).then(controls)
             AuroraWorkChevron(
@@ -547,6 +547,7 @@ private fun thinkingHeaderClip(transition: ThinkingHeaderTransition?, expanded: 
 private fun AuroraWorkStackedLabels(
     event: WorkEvent, touch: Boolean, showPreview: Boolean, transition: ThinkingHeaderTransition?,
     thinkingPreview: AnnotatedString?,
+    cascadeReplacement: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val title = event.visibleTitle.orEmpty().ifBlank {
@@ -558,18 +559,22 @@ private fun AuroraWorkStackedLabels(
                 title, AuroraWorkRole.Action,
                 color = if (touch) AuroraColors.WorkInk else AuroraColors.DesktopInk,
                 maxLines = if (event.kind == WorkEventKind.Thinking) Int.MAX_VALUE else 1,
+                cascadeReplacement = cascadeReplacement,
             )
         }
         if (showPreview || transition?.drawPreview == true) {
             val preview = Modifier.thinkingPreviewTransition(showPreview, transition)
             val color = if (touch) AuroraColors.WorkMuted else AuroraColors.DesktopWorkMuted
             if (thinkingPreview != null) {
-                AuroraThinkingPreview(event, thinkingPreview, color, preview.then(WorkMarkdownIntrinsicSize))
+                AuroraThinkingPreview(
+                    event, thinkingPreview, color, preview.then(WorkMarkdownIntrinsicSize), cascadeReplacement,
+                )
             } else {
                 val text = event.commandPreview ?: event.preview.takeUnless { it == title }
                 if (text != null) AuroraWorkText(
                     text, AuroraWorkRole.Summary, preview, color,
                     maxLines = if (event.command != null) 2 else Int.MAX_VALUE,
+                    cascadeReplacement = cascadeReplacement,
                 )
             }
         }
@@ -613,12 +618,14 @@ private fun AuroraToolLabels(
             AuroraWorkText(
                 event.operationLabel(), AuroraWorkRole.Summary, Modifier.toolOperationColumn(separatorGap),
                 color = AuroraColors.DesktopWorkMuted, maxLines = 1,
+                cascadeReplacement = !expanded,
             )
             var titleClipped by remember(title) { mutableStateOf(false) }
             HbTooltip(title, enabled = titleClipped) {
                 AuroraWorkText(
                     title, AuroraWorkRole.Action, Modifier.fillMaxWidth(), color = AuroraColors.DesktopInk,
                     maxLines = 1, onTextLayout = { titleClipped = it.hasVisualOverflow },
+                    cascadeReplacement = !expanded,
                 )
             }
             val counterSemantics = if (hasCounter && !showCounter) {

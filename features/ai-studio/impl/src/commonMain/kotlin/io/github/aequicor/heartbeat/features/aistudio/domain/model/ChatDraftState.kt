@@ -13,7 +13,7 @@ internal data class ChatDraftState(
     val failed: Boolean = false,
     val failureMessage: String? = null,
     val settingsPreparation: SessionSettingsPreparation? = null,
-    val settingsSessionId: String? = null,
+    val confirmedAgentSettings: ChatAgentSettings? = null,
 ) {
 
     data class Selection(val engine: Choice, val model: Choice? = null, val level: Choice? = null) {

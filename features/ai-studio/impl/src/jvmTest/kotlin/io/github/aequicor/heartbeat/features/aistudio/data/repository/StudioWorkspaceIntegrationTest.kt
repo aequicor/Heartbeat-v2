@@ -2,6 +2,24 @@ package io.github.aequicor.heartbeat.features.aistudio.data.repository
 
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionMcpConnectionState
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionMcpServer
+import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionSettings
+import io.github.aequicor.heartbeat.features.aiengine.api.session.QuestionnaireAnswer
+import io.github.aequicor.heartbeat.features.aienginefacade.api.AcpSettingKey
+import io.github.aequicor.heartbeat.features.aistudio.domain.datasource.ChatEngineDataSource
+import io.github.aequicor.heartbeat.features.aistudio.domain.datasource.ChatEngineConversationDataSource
+import io.github.aequicor.heartbeat.features.aistudio.domain.interactor.ChatCreationDraftImpl
+import io.github.aequicor.heartbeat.features.aistudio.domain.interactor.SessionBootstrapInteractorImpl
+import io.github.aequicor.heartbeat.features.aistudio.domain.model.AttachmentFile
+import io.github.aequicor.heartbeat.features.aistudio.domain.model.AttachmentTransferMode
+import io.github.aequicor.heartbeat.features.aistudio.domain.model.BackgroundChatTurn
+import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatConfiguration
+import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatEngineOptions
+import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatEngineTurn
+import io.github.aequicor.heartbeat.features.aistudio.domain.model.PreparedChatSession
+import io.github.aequicor.heartbeat.features.aistudio.domain.model.SessionSettingsPreparation
+import io.github.aequicor.heartbeat.features.aistudio.domain.model.SentMessageAttachment
+import io.github.aequicor.heartbeat.features.aistudio.domain.usecase.ApplyChatConfigurationUseCaseImpl
+import io.github.aequicor.heartbeat.features.aistudio.domain.usecase.PrepareChatContextUseCaseImpl
 import io.github.aequicor.heartbeat.features.aistudio.domain.interactor.SessionBootstrapInteractor
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
@@ -55,6 +73,7 @@ import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AuroraWo
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -787,6 +806,208 @@ class StudioWorkspaceIntegrationTest {
             assertEquals(selected.id, panel.screenState.value.navigation.single { it.title == "First prompt" }.id)
             val saved = storage.restore { error("Workspace was already imported") }
             assertEquals("First prompt", storage.load(saved.chats.single { it.summary.id == selected.id }).draft)
+        }
+    }
+
+    @Test
+    fun openingModelOptionsKeepsTheConfirmedAgentSettings() = runTest {
+        driver().use { driver ->
+            val graph = graph(connection(driver))
+            val engine = ChatEngineOptions.Choice("engine")
+            val model = ChatEngineOptions.Choice("model")
+            val loadCandidate = CompletableDeferred<Unit>()
+            val runtime = object : ChatEngineDataSource by graph.chatEngineDataSource {
+                override val engines = MutableStateFlow(listOf(engine))
+                private var opened = 0
+
+                override suspend fun open(
+                    projectId: ProjectId, engineId: String, directory: String?,
+                ): PreparedChatSession {
+                    val sessionId = (++opened).toString()
+                    if (opened > 1) loadCandidate.await()
+                    val mode = ChatEngineOptions.Choice("mode-$sessionId")
+                    return object : PreparedChatSession {
+                        override val projectId = projectId
+                        override val engineId = engineId
+                        override val sessionId = sessionId
+                        override val isAvailable = true
+                        override val settings = ChatEngineOptions(
+                            model = ChatEngineOptions.Selector("model", model.id, listOf(model)),
+                            reasoning = null,
+                            securityMode = ChatEngineOptions.Selector("mode", mode.id, listOf(mode)),
+                        )
+                        override val settingsUpdates = MutableStateFlow(settings)
+                        override val settingsPreparation = SessionSettingsPreparation(
+                            SessionSettings(
+                                securityMode = SessionSettings.Selector(
+                                    "mode", mode.id, listOf(SessionSettings.Choice(mode.id, mode.name)),
+                                ),
+                                options = listOf(
+                                    SessionSettings.Option(
+                                        "option", "Option", null, null, SessionSettings.Value.Toggle(opened == 1),
+                                    ),
+                                ),
+                            ), emptyMap(), emptyList(),
+                        )
+
+                        override suspend fun setAgentSetting(key: AcpSettingKey, value: SessionSettings.Value) = Unit
+                        override suspend fun trackContextUsage(chatSessionId: String) = Unit
+                        override suspend fun select(selector: String, value: String) = settings
+                        override suspend fun close() = Unit
+                    }
+                }
+            }
+            val draft = ChatCreationDraftImpl(
+                ProjectId.Ungrouped, graph.projectDataSource, graph.sessionsDataSource, runtime, graph.repository,
+            )
+            draft.initialize()
+            draft.chooseEngine(engine.id).getOrThrow()
+            draft.chooseModel(model.id).getOrThrow()
+            draft.apply().getOrThrow()
+            val confirmed = assertNotNull(draft.state.value.confirmedAgentSettings)
+            val confirmedMode = assertNotNull(draft.state.value.securityMode)
+
+            val load = launch { draft.chooseEngine(engine.id).getOrThrow() }
+            runCurrent()
+            assertTrue(draft.state.value.busy)
+            assertEquals(confirmed, draft.state.value.confirmedAgentSettings)
+            assertEquals(confirmedMode, draft.state.value.securityMode)
+            loadCandidate.complete(Unit)
+            load.join()
+            assertEquals(confirmed, draft.state.value.confirmedAgentSettings)
+            assertEquals(confirmedMode, draft.state.value.securityMode)
+            draft.discardChanges().getOrThrow()
+            assertEquals(confirmed, draft.state.value.confirmedAgentSettings)
+            assertEquals(confirmedMode, draft.state.value.securityMode)
+            draft.close()
+        }
+    }
+
+    @Test
+    fun reopeningAChatKeepsTheSavedModelWhenTheAgentReportsAnotherModel() = runTest {
+        driver().use { driver ->
+            val graph = graph(connection(driver))
+            val engine = ChatEngineOptions.Choice("engine")
+            val savedModel = ChatEngineOptions.Choice("saved-model", "Saved model")
+            val liveModel = ChatEngineOptions.Choice("active-model")
+            val high = ChatEngineOptions.Choice("high")
+            val low = ChatEngineOptions.Choice("low")
+            val levels = listOf(high, low)
+            val options = ChatEngineOptions(
+                model = ChatEngineOptions.Selector("model", liveModel.id, listOf(savedModel, liveModel)),
+                reasoning = ChatEngineOptions.Selector("reasoning", low.id, levels),
+            )
+            val bound = object : ChatEngineConversationDataSource {
+                override var settings = options
+                val changes = mutableListOf<Pair<String, String>>()
+
+                override suspend fun select(id: String, value: String): ChatEngineOptions {
+                    changes += id to value
+                    settings = when (id) {
+                        "model" -> settings.copy(model = settings.model?.copy(current = value))
+                        "reasoning" -> settings.copy(reasoning = settings.reasoning?.copy(current = value))
+                        else -> error("Unexpected setting")
+                    }
+                    return settings
+                }
+
+                override suspend fun setAgentSetting(key: AcpSettingKey, value: SessionSettings.Value) = error("Unexpected edit")
+                override suspend fun resolveAttachmentUri(file: AttachmentFile, transferMode: AttachmentTransferMode): String =
+                    error("Unexpected attachment")
+                override suspend fun send(
+                    text: String, snapshots: List<SentMessageAttachment>, beforeDispatch: suspend () -> Unit,
+                    update: suspend (ChatEngineTurn) -> Unit,
+                ) = error("Unexpected prompt")
+                override suspend fun observeBackground(update: suspend (BackgroundChatTurn) -> Unit) =
+                    error("Unexpected subscription")
+                override suspend fun cancel() = error("Unexpected cancellation")
+                override suspend fun close() = error("The wizard must not close the bound session")
+                override fun answerPermission(requestId: String, optionId: String) = error("Unexpected permission")
+                override fun cancelPermission(requestId: String) = error("Unexpected permission")
+                override fun answerQuestionnaire(requestId: String, answer: QuestionnaireAnswer) =
+                    error("Unexpected questionnaire")
+            }
+            val runtime = object : ChatEngineDataSource by graph.chatEngineDataSource {
+                override val engines = MutableStateFlow(listOf(engine))
+                var opened = 0
+                var closed = 0
+
+                override suspend fun resume(chatSessionId: String, engineId: String, sessionId: String, directory: String?) =
+                    bound.also { assertEquals("bound", sessionId) }
+
+                override suspend fun open(
+                    projectId: ProjectId, engineId: String, directory: String?,
+                ): PreparedChatSession {
+                    opened++
+                    return object : PreparedChatSession {
+                        override val projectId = projectId
+                        override val engineId = engineId
+                        override val sessionId = "probe"
+                        override val isAvailable = true
+                        override val settings = ChatEngineOptions(
+                            model = ChatEngineOptions.Selector("model", savedModel.id, listOf(savedModel)),
+                            reasoning = ChatEngineOptions.Selector("reasoning", low.id, levels),
+                        )
+                        override val settingsUpdates = MutableStateFlow(settings)
+                        override val settingsPreparation = SessionSettingsPreparation(
+                            SessionSettings(), emptyMap(), emptyList(),
+                        )
+                        override suspend fun setAgentSetting(key: AcpSettingKey, value: SessionSettings.Value) =
+                            error("Unexpected edit")
+                        override suspend fun trackContextUsage(chatSessionId: String) = error("Unexpected binding")
+                        override suspend fun select(selector: String, value: String) = error("No change needed in the probe")
+                        override suspend fun close() { closed++ }
+                    }
+                }
+            }
+            val conversations = graph.chatConversationDataSource
+            val saved = ChatConfiguration(engine.id, savedModel.id, high.id)
+            val session = assertNotNull(graph.repository.createSessionInActiveProject(
+                ProjectId.Ungrouped, "Chat", Clock.System.now(), ChatConfiguration.Conversation(saved, "bound"),
+            )).session.id.value.toString()
+            val apply = ApplyChatConfigurationUseCaseImpl(
+                conversations, runtime, graph.sessionsDataSource, graph.projectDataSource,
+            )
+            val turns = object : ChatTurnInteractor by graph.chatTurns {
+                override suspend fun applyConfiguration(sessionId: String, configuration: ChatConfiguration) =
+                    apply(sessionId, configuration)
+            }
+            val bootstrap = SessionBootstrapInteractorImpl(
+                graph.repository, graph.projectDataSource, graph.sessionsDataSource, runtime, conversations, turns,
+            )
+            bootstrap.withChatConfigurationDraft(session) { draft ->
+                draft.chooseEngine(engine.id).getOrThrow()
+                val picker = draft.state.value
+                assertEquals(listOf(savedModel, liveModel), picker.options?.model?.choices)
+                assertEquals(savedModel, picker.editing?.model)
+                assertEquals(high, picker.editing?.level)
+                draft.chooseModel(liveModel.id).getOrThrow()
+                assertNull(draft.state.value.editing?.level)
+                assertTrue(bound.changes.isEmpty())
+                draft.discardChanges().getOrThrow()
+                assertTrue(bound.changes.isEmpty())
+            }.getOrThrow()
+            assertEquals(1, runtime.opened)
+            assertEquals(1, runtime.closed)
+            assertEquals(saved, conversations.find(session)?.configuration)
+            val prepare = PrepareChatContextUseCaseImpl(
+                conversations, runtime, graph.sessionsDataSource, graph.projectDataSource,
+            )
+            prepare(session).getOrThrow()
+            assertEquals(listOf("model" to savedModel.id, "reasoning" to high.id), bound.changes)
+            assertEquals(saved, conversations.find(session)?.configuration)
+
+            // On the next open the provider can again report its own default.
+            bound.settings = options
+            bound.changes.clear()
+            bootstrap.withChatConfigurationDraft(session) { draft ->
+                draft.chooseEngine(engine.id).getOrThrow()
+                assertEquals(savedModel, draft.state.value.editing?.model)
+                draft.chooseModel(liveModel.id).getOrThrow()
+                draft.applyReasoning(high.id).getOrThrow()
+            }.getOrThrow()
+            assertEquals(listOf("reasoning" to high.id), bound.changes)
+            assertEquals(ChatConfiguration(engine.id, liveModel.id, high.id), conversations.find(session)?.configuration)
         }
     }
 

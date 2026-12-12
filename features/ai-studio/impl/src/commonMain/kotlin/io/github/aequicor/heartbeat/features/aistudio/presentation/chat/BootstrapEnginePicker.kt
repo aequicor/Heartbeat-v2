@@ -1,6 +1,5 @@
 package io.github.aequicor.heartbeat.features.aistudio.presentation.chat
 
-import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatAgentSettings
 import io.github.aequicor.heartbeat.features.aistudio.domain.interactor.ChatCreationDraft
 import io.github.aequicor.heartbeat.features.aistudio.domain.interactor.SessionBootstrapInteractor
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatDraftState
@@ -302,12 +301,8 @@ internal class BootstrapEnginePicker(
         } else snapshot
         val editing = state.editing
         val bootstrap = screen.value.sessionBootstrap
-        val settingsEngine = editing?.engine ?: state.confirmed?.engine
-        val settingsId = state.settingsSessionId
         val preparation = state.settingsPreparation
-        val agentSettings = if (bootstrap != null && settingsEngine != null && settingsId != null && preparation != null) {
-            ChatAgentSettings(settingsEngine.id, settingsId, preparation).toScreen(bootstrap.id, draft = true)
-        } else null
+        val agentSettings = bootstrap?.let { state.confirmedAgentSettings?.toScreen(it.id, draft = true) }
         val fixedModel = state.options?.model?.let { preparation?.manages(it.id) } == true
         val fixedReasoning = state.options?.reasoning?.let { preparation?.manages(it.id) } == true
         val displayedStep = when {

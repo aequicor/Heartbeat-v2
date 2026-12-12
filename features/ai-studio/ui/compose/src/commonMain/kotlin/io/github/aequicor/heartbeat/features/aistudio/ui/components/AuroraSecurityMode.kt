@@ -40,7 +40,8 @@ internal fun AuroraSecurityMode(
             !readonly && (previous?.requiresUserChoice == true || !actual.currentConfirmed || !actual.accepts(actual.current)),
         )
     }
-    val busy = bootstrap?.securityModeBusy == true || chat.id in state.applyingSecurityModeFor
+    val busy = (bootstrap?.step == null && bootstrap?.securityModeBusy == true) ||
+        chat.id in state.applyingSecurityModeFor
     val error = bootstrap?.securityModeError ?: state.securityModeErrors[chat.id]
     val idle = bootstrap != null || state.activity == AiStudioScreenState.Activity.Idle
     var submittedFromDialog by remember(chat.id) { mutableStateOf(false) }

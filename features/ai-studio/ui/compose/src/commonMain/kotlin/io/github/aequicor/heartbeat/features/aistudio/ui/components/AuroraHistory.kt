@@ -32,6 +32,7 @@ import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AuroraRe
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AuroraReferenceSelection.Kind
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
@@ -107,11 +108,8 @@ internal fun AuroraHistory(
         .coerceAtLeast(Dp.Hairline)
     val currentHeight = rememberUpdatedState(usableHeight)
     val newest = live ?: history.firstOrNull()
-    val tail = tailFollow ?: remember(list) { AuroraTailFollow(list) }
-    val initialNewestId = remember(list) {
-        val opened = state.openedHistory
-        if (opened != null) opened.newestMessageId else newest?.id
-    }
+    val tail = tailFollow ?: remember(list) { AuroraTailFollow(list, newest?.id) }
+    val initialNewestId = tail.initialNewestId
     val newestReply = newest as? Reply
     val incomingReply = newestReply?.takeUnless { it.id == initialNewestId }
     var startedLive by remember(list, newest?.id) { mutableStateOf(live != null) }
@@ -227,8 +225,15 @@ private fun AuroraReplyArrival(
         remember(reply.id) { Animatable(0f) }
     } else null
     val revealReady = reply != null && tail.revealsReply(reply.id)
-    if (progress != null && revealReady) LaunchedEffect(progress) {
-        progress.animateTo(1f, tween(ReplyArrivalMillis, easing = LinearEasing))
+    if (progress != null && reply != null) {
+        DisposableEffect(tail, reply.id) {
+            // A lazy row can leave the composition while its viewport stays alive.
+            onDispose { tail.finishReplyArrival(reply.id) }
+        }
+        if (revealReady) LaunchedEffect(progress, tail) {
+            progress.animateTo(1f, tween(ReplyArrivalMillis, easing = LinearEasing))
+            tail.finishReplyArrival(reply.id)
+        }
     }
     val drawRow = if (reply == null) modifier else Modifier.drawWithContent {
         val live = liveText?.value

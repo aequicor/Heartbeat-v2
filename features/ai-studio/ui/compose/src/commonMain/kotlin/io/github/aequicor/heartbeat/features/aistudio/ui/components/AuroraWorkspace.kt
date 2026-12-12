@@ -210,7 +210,9 @@ private fun AuroraChatViewport(
     val density = LocalDensity.current
     val restoredOffset = if (state.restoreAnchor.messageId == null) 0 else state.restoreAnchor.offset
     val list = rememberLazyListState(state.restoreIndex, restoredOffset)
-    val tailFollow = remember(list) { AuroraTailFollow(list) }
+    val tailFollow = remember(list) {
+        AuroraTailFollow(list, state.live?.id ?: state.messages.firstOrNull()?.id)
+    }
     val documents = remember(list) { AuroraCompletedDocuments() }
     val historyReady = rememberAuroraInitialHistory(state, documents)
     var lowerPanelPx by remember { mutableIntStateOf(0) }

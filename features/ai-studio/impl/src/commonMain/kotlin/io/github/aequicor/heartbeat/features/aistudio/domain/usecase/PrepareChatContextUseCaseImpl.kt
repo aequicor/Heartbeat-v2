@@ -136,10 +136,10 @@ private suspend fun restoreOption(
 ) {
     if (value == null) return
     if (selector != null && manages(selector.id)) return
+    if (selector?.current == value && selector.currentConfirmed) return
     if (selector == null || selector.choices.none { it.id == value }) {
         throw ChatTurnException("Сохранённый параметр чата больше недоступен")
     }
-    if (selector.current == value && selector.currentConfirmed) return
     val applied = select(selector.id, value)
     if (listOfNotNull(applied.model, applied.reasoning).none { it.id == selector.id && it.current == value }) {
         throw ChatTurnException("Движок отклонил сохранённый параметр чата")

@@ -30,13 +30,14 @@ import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudio
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.WorkEvent
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.WorkEventKind
 import kotlin.test.Test
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
 internal class AuroraWorkLabelRewriteTest {
 
     @Test
-    fun rewrittenToolTitlePaintsWithoutTheRevealFade() = runDesktopComposeUiTest(1000, 760) {
+    fun rewrittenToolTitleCascadesInPlace() = runDesktopComposeUiTest(1000, 760) {
         val title = mutableStateOf(toolTitle)
         setContent {
             CompositionLocalProvider(LocalDensity provides Density(2f)) {
@@ -55,17 +56,14 @@ internal class AuroraWorkLabelRewriteTest {
         onNode(titleNode(toolTitle), useUnmergedTree = true).assertExists()
         mainClock.autoAdvance = false
         runOnIdle { title.value = rewrittenTitle }
-        mainClock.advanceTimeByFrame()
-        val early = onNode(titleNode(rewrittenTitle), useUnmergedTree = true).inkAmount()
+        mainClock.advanceTimeBy(80)
+        val label = onNode(titleNode(rewrittenTitle), useUnmergedTree = true)
+        val early = label.captureToImage().toPixelMap()
         mainClock.advanceTimeBy(600)
         mainClock.advanceTimeByFrame()
-        val settled = onNode(titleNode(rewrittenTitle), useUnmergedTree = true).inkAmount()
+        val settled = label.captureToImage().toPixelMap()
         mainClock.autoAdvance = true
-        assertTrue(
-            early >= settled * 0.9f,
-            "A rewritten title must swap in place instead of fading from the initial reveal opacity: " +
-                "early=$early, settled=$settled",
-        )
+        assertTrue(early.differsFrom(settled), "The tool title should still be rolling during the transition")
     }
 
     @Test
@@ -101,7 +99,7 @@ internal class AuroraWorkLabelRewriteTest {
     }
 
     @Test
-    fun reasoningTitleSwapPaintsWithoutTheRevealFade() = runDesktopComposeUiTest(1000, 760) {
+    fun reasoningTitleCascadesOnStatusChange() = runDesktopComposeUiTest(1000, 760) {
         val status = mutableStateOf(StepStatus.Done)
         setContent {
             CompositionLocalProvider(LocalDensity provides Density(2f)) {
@@ -120,19 +118,61 @@ internal class AuroraWorkLabelRewriteTest {
         onNode(titleNode("Размышления"), useUnmergedTree = true).assertExists()
         mainClock.autoAdvance = false
         runOnIdle { status.value = StepStatus.Failed }
-        mainClock.advanceTimeByFrame()
-        val early = onNode(titleNode("Разбор вариантов"), useUnmergedTree = true).inkAmount()
+        mainClock.advanceTimeBy(80)
+        val title = onNode(titleNode("Разбор вариантов"), useUnmergedTree = true)
+        val early = title.captureToImage().toPixelMap()
         mainClock.advanceTimeBy(600)
         mainClock.advanceTimeByFrame()
-        val settled = onNode(titleNode("Разбор вариантов"), useUnmergedTree = true).inkAmount()
+        val settled = title.captureToImage().toPixelMap()
         mainClock.autoAdvance = true
-        assertTrue(
-            early >= settled * 0.9f,
-            "The reasoning title flip must swap in place instead of blinking: early=$early, settled=$settled",
-        )
+        assertTrue(early.differsFrom(settled), "The reasoning title should cascade after a status change")
+    }
+
+    @Test
+    fun rewrittenReasoningSubtitleCascades() = checkReasoningSubtitle(HbMotionPreference.Full)
+
+    @Test
+    fun reducedMotionUpdatesReasoningSubtitleImmediately() = checkReasoningSubtitle(HbMotionPreference.Reduced)
+
+    private fun checkReasoningSubtitle(motion: HbMotionPreference) = runDesktopComposeUiTest(1000, 760) {
+        val summary = mutableStateOf(reasoningSummary)
+        val replacement = "The next check narrows the remaining options."
+        setContent {
+            CompositionLocalProvider(LocalDensity provides Density(2f)) {
+                HbTheme(appearance = HbAppearance.Light, motion = motion) {
+                    Box(Modifier.width(420.dp).testTag(sceneTag)) {
+                        AuroraAgentMessage(
+                            reasoningReply(StepStatus.Done, summary.value), expanded = false,
+                            expandedSteps = setOf("reply/phase"), expandedEvents = emptySet(),
+                            touch = false, onAction = {},
+                        )
+                    }
+                }
+            }
+        }
+        waitForIdle()
+        onNode(titleNode(reasoningSummary), useUnmergedTree = true).assertExists()
+        mainClock.autoAdvance = false
+        runOnIdle { summary.value = replacement }
+        mainClock.advanceTimeBy(80)
+        val label = onNode(titleNode(replacement), useUnmergedTree = true)
+        val early = label.captureToImage().toPixelMap()
+        mainClock.advanceTimeBy(600)
+        val settled = label.captureToImage().toPixelMap()
+        mainClock.autoAdvance = true
+        if (motion == HbMotionPreference.Reduced) assertFalse(early.differsFrom(settled))
+        else assertTrue(early.differsFrom(settled))
     }
 
     private fun titleNode(text: String) = hasText(text) and hasAnyAncestor(hasTestTag(sceneTag))
+
+    private fun PixelMap.differsFrom(other: PixelMap): Boolean {
+        return (0 until minOf(height, other.height)).any { y ->
+            (0 until minOf(width, other.width)).any { x ->
+                kotlin.math.abs(intensity(x, y) - other.intensity(x, y)) > 0.1f
+            }
+        }
+    }
 
     private fun SemanticsNodeInteraction.inkAmount(): Float {
         val pixels = captureToImage().toPixelMap()
@@ -165,15 +205,14 @@ internal class AuroraWorkLabelRewriteTest {
         ),
     )
 
-    private fun reasoningReply(status: StepStatus) = Reply(
+    private fun reasoningReply(status: StepStatus, summary: String = reasoningSummary) = Reply(
         "reply", "10:00", status = ReplyStatus.Working,
         steps = listOf(
             Step(
                 "phase", "Работа по запросу", "", StepStatus.Current,
                 listOf(
                     WorkEvent(
-                        "thought", "Разбор вариантов", "The engine weighed the options before answering.",
-                        "The engine weighed the options before answering.", WorkEventKind.Thinking, status,
+                        "thought", "Разбор вариантов", summary, reasoningSummary, WorkEventKind.Thinking, status,
                         detailsFormat = DetailFormat.Plain, operation = ToolOperation.THINK,
                     ),
                 ),
@@ -184,5 +223,6 @@ internal class AuroraWorkLabelRewriteTest {
     private val sceneTag = "work-label-rewrite-scene"
     private val toolTitle = "Compare snapshot inventory"
     private val rewrittenTitle = "Reconcile the archived manifest with the review summary"
+    private val reasoningSummary = "The engine weighed the options before answering."
     private val output = "Console output remains visible"
 }

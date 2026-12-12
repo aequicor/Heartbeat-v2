@@ -16,6 +16,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import io.github.aequicor.heartbeat.core.database.DatabaseConnection
 import io.github.aequicor.heartbeat.di.AppScope
 import io.github.aequicor.heartbeat.features.aistudio.domain.datasource.ProjectDataSource
+import io.github.aequicor.heartbeat.features.aistudio.domain.datasource.ChatEngineDataSource
+import io.github.aequicor.heartbeat.features.aistudio.domain.datasource.ChatConversationDataSource
+import io.github.aequicor.heartbeat.features.aistudio.domain.datasource.SessionsDataSource
 import io.github.aequicor.heartbeat.features.aistudio.domain.interactor.ChatTurnInteractor
 import io.github.aequicor.heartbeat.features.aistudio.domain.interactor.ProjectsSessionsInteractor
 import io.github.aequicor.heartbeat.features.aistudio.domain.interactor.SessionBootstrapInteractor
@@ -50,6 +53,9 @@ internal interface StudioInteractorTestGraph {
     val chatTurns: ChatTurnInteractor
     val catalog: ProjectsSessionsInteractor
     val projectDataSource: ProjectDataSource
+    val sessionsDataSource: SessionsDataSource
+    val chatEngineDataSource: ChatEngineDataSource
+    val chatConversationDataSource: ChatConversationDataSource
     val observeProjectsSessions: ObserveProjectsSessionsUseCase
     val sessionBootstrap: SessionBootstrapInteractor
     val repository: ProjectsSessionsRepository

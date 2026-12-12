@@ -41,7 +41,6 @@ import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioAction
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AgentSettings
-import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionSettings.Value
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioAction.EnginePicker
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ChatEnginePickerState
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ChatEnginePickerState.Choice
@@ -68,6 +67,23 @@ internal fun AuroraChatEngineParameters(
         Spacer(modifier.height(if (touch) Layout.TouchTarget else Layout.DesktopTarget))
         return
     }
+    val applicableSettings = agentSettings?.takeIf { current == null || it.engineId == current.engine.id }
+    val parameterSettings = remember(applicableSettings?.settings, current) {
+        Step.entries.associateWith { parameter ->
+            val placement = when (parameter) {
+                Step.Engine -> null
+                Step.Model -> AgentSettings.Placement.Model
+                Step.Reasoning -> AgentSettings.Placement.Reasoning
+            }
+            applicableSettings?.settings?.firstOrNull { it.placement == placement }
+        }.filter { (parameter, setting) ->
+            setting?.owner != AgentSettings.Owner.Fixed &&
+                (parameter == Step.Engine || applicableSettings == null || setting != null ||
+                    current?.choice(parameter) != null)
+        }
+    }
+    // The draft can offer a parameter that the confirmed engine does not expose in the header.
+    val anchorStep = step?.let { parameterSettings.keys.lastOrNull { visible -> visible.ordinal <= it.ordinal } }
     var opener by remember { mutableStateOf<FocusRequester?>(null) }
     var panelLeft by remember { mutableIntStateOf(0) }
     var visiblePanel by remember { mutableStateOf(IntRect.Zero) }
@@ -94,24 +110,13 @@ internal fun AuroraChatEngineParameters(
         EngineControls(
             viewportWidth, Modifier.auroraFloatingHeaderSurface(Colors.FloatingHeaderSurface).then(controls),
         ) {
-            for (parameter in Step.entries) {
-                val placement = when (parameter) {
-                    Step.Engine -> null
-                    Step.Model -> AgentSettings.Placement.Model
-                    Step.Reasoning -> AgentSettings.Placement.Reasoning
-                }
-                val live = agentSettings?.settings?.firstOrNull { it.placement == placement }
-                if (live?.owner == AgentSettings.Owner.Fixed) continue
-                if (agentSettings != null && placement != null && live == null) continue
+            for ((parameter, live) in parameterSettings) {
                 key(parameter) {
-                    val value = when (parameter) {
-                        Step.Engine -> current?.engine?.name
-                        Step.Model -> current?.model?.name
-                        Step.Reasoning -> current?.level?.name
+                    val selected = current?.choice(parameter)
+                    val value = selected?.let { choice ->
+                        live?.choices?.firstOrNull { it.id == choice.id }?.name ?: choice.name
                     }
-                    val label = live?.current?.let { actual ->
-                        (actual as? Value.ChoiceId)?.id?.let { id -> live.choices.firstOrNull { it.id == id }?.name ?: id }
-                    } ?: value ?: parameter.label
+                    val label = value ?: parameter.label
                     if (parameter != Step.Engine && !touch) {
                         Box(Modifier.size(Layout.Stroke, Layout.HeaderRuleHeight).background(Colors.HeaderMetricTrack))
                     }
@@ -120,7 +125,7 @@ internal fun AuroraChatEngineParameters(
                     } else {
                         val focus = remember { FocusRequester() }
                         val anchor = remember { BringIntoViewRequester() }
-                        val active = step == parameter
+                        val active = anchorStep == parameter
                         var labelBounds by remember { mutableStateOf(IntRect.Zero) }
                         val clipped = visiblePanel.width > 0 && labelBounds.width > 0 &&
                             (labelBounds.left < visiblePanel.left || labelBounds.right > visiblePanel.right)
@@ -165,7 +170,7 @@ internal fun AuroraChatEngineParameters(
                 }
             }
         }
-        val activeBounds = step?.let(stepBounds::get)
+        val activeBounds = anchorStep?.let(stepBounds::get)
         if (picker != null && step != null && activeBounds != null && visiblePanel.width > 0) {
             val density = LocalDensity.current
             val gap = with(density) { Layout.SmallGap.roundToPx() }
@@ -230,6 +235,12 @@ private val Step.label: String get() = when (this) {
     Step.Engine -> "Движок"
     Step.Model -> "Модель"
     Step.Reasoning -> "Уровень рассуждения"
+}
+
+private fun Selection.choice(step: Step): Choice? = when (step) {
+    Step.Engine -> engine
+    Step.Model -> model
+    Step.Reasoning -> level
 }
 
 private fun ChatEnginePickerState.menuSubtitle(step: Step): String? = when (step) {

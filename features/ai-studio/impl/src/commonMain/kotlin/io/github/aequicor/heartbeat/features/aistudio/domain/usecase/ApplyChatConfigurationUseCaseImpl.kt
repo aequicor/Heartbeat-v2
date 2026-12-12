@@ -29,16 +29,17 @@ internal class ApplyChatConfigurationUseCaseImpl(
         if (chat.contextStale || previous.engineId != configuration.engineId) {
             throw ChatTurnException("Движок не может принять контекст этого чата")
         }
-        if (previous.copy(securityMode = configuration.securityMode) == configuration) return@runCatching
+        val needsSave = previous.copy(securityMode = configuration.securityMode) != configuration
 
         val directory = chatDirectory(sessionId, sessions, projects)
         val conversation = engines.resume(sessionId, previous.engineId, engineSessionId, directory)
+        conversation.settingsPreparation?.readFailure?.let { throw it }
         withContext(NonCancellable) {
             val settings = conversation.settings
             val previousEngineSettings = ChatConfiguration(previous.engineId, settings.model?.current, settings.reasoning?.current)
             try {
                 conversation.applyConfiguration(configuration)
-                if (!conversations.updateConfiguration(sessionId, chat, configuration)) {
+                if (needsSave && !conversations.updateConfiguration(sessionId, chat, configuration)) {
                     throw ChatTurnException("Конфигурация чата изменилась")
                 }
             } catch (failure: Exception) {

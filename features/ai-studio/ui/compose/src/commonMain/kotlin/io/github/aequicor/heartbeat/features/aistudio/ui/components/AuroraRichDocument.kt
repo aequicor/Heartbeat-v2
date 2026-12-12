@@ -199,6 +199,7 @@ private fun AuroraRichBlock(
             AuroraReplyText(
                 prepared.text, textBounds, style = bodyStyle, onTextLayout = { lines?.update(it) },
                 animateReveal = thinkingDisclosure == null,
+                cascadeReplacement = thinkingDisclosure != null && thinkingExpansion == 0f,
             )
         }
         is ReplyBlock.Heading -> AuroraRichHeading(
@@ -253,7 +254,10 @@ private fun AuroraRichHeading(
     val style = lerp(compact, compact.copy(fontSize = size.sp, lineHeight = line.sp), thinkingExpansion)
     val heading = modifier.semantics { heading() }
     if (measureTimestampTail) AuroraTimestampParagraph(text, heading, style)
-    else AuroraReplyText(text, heading, style, onTextLayout = { lines?.update(it) }, animateReveal = lines == null)
+    else AuroraReplyText(
+        text, heading, style, onTextLayout = { lines?.update(it) }, animateReveal = lines == null,
+        cascadeReplacement = lines != null && thinkingExpansion == 0f,
+    )
 }
 
 @Composable

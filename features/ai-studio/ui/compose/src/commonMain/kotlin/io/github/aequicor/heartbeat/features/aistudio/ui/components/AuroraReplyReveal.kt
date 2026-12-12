@@ -439,6 +439,7 @@ internal fun AuroraReplyText(
     overflow: TextOverflow = TextOverflow.Clip,
     cascade: Boolean = true,
     animateReveal: Boolean = true,
+    cascadeReplacement: Boolean = false,
 ) {
     val context = LocalReplyReveal.current?.takeIf { animateReveal }
     val reveal = context?.reveal
@@ -446,6 +447,7 @@ internal fun AuroraReplyText(
     val revision = reveal?.prepare(key, revealSource, context)
     if (revision != null) SideEffect { reveal.commit(key, revision) }
     val layout = remember { mutableStateOf<TextLayoutResult?>(null) }
+    val replacement = workLabelCascade(text.text, layout, cascadeReplacement)
     val paint = LocalAuroraReplyArrival.current
     val arrival = if (paint == null) Modifier else {
         val origin = remember { mutableStateOf(Offset.Unspecified) }
@@ -482,7 +484,7 @@ internal fun AuroraReplyText(
         icon = painterResource(Res.drawable.prompt_reference_link),
     )
     // Paint the reference above code and attachment backgrounds, behind the glyphs.
-    val source = modifier.then(arrival).then(fade).then(code).then(links)
+    val source = modifier.then(arrival).then(replacement).then(fade).then(code).then(links)
         .auroraReferenceText(text, LocalReplyRevealBlock.current + revealOffset) { layout.value }
     BasicText(
         rendered, source, style,
@@ -632,9 +634,10 @@ internal fun AuroraReplyText(
     overflow: TextOverflow = TextOverflow.Clip,
     cascade: Boolean = true,
     animateReveal: Boolean = true,
+    cascadeReplacement: Boolean = false,
 ) {
     AuroraReplyText(
         remember(text) { AnnotatedString(text) }, modifier, style, onTextLayout, softWrap,
-        revealKey, revealSource, revealOffset, maxLines, overflow, cascade, animateReveal,
+        revealKey, revealSource, revealOffset, maxLines, overflow, cascade, animateReveal, cascadeReplacement,
     )
 }

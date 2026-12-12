@@ -765,7 +765,6 @@ internal class DefaultAiStudioStore(
                 activity = remoteTurns?.activity(id) ?: turn?.activity ?: Activity.Idle,
                 restoreAnchor = target.anchor,
                 restoreIndex = restoredIndex,
-                openedHistory = AiStudioScreenState.OpenedHistory(live?.id ?: visibleMessages.firstOrNull()?.id),
                 fileGroups = workspaceFiles.groups(it.fileSearch),
                 attachmentLoadFailures = if (differentChat) emptySet() else it.attachmentLoadFailures,
                 htmlPreviews = if (differentChat) mapOf() else it.htmlPreviews,

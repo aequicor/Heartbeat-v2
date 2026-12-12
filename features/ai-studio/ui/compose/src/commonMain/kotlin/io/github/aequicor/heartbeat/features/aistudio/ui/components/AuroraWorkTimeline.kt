@@ -880,7 +880,7 @@ private fun AuroraPastWorkHeader(
         }
         AuroraWorkText(
             step.title, role, marker.padding(vertical = textInset).workTitleBaseline(),
-            color = ink, revealKey = titleRevealKey,
+            color = ink, revealKey = titleRevealKey, cascadeReplacement = !expanded,
         )
         return
     }
@@ -903,7 +903,10 @@ private fun AuroraPastWorkHeader(
         minimumTarget = target,
     ) {
         if (touch) {
-            AuroraWorkText(step.title, role, Modifier.weight(1f, fill = false), color = ink, revealKey = titleRevealKey)
+            AuroraWorkText(
+                step.title, role, Modifier.weight(1f, fill = false), color = ink, revealKey = titleRevealKey,
+                cascadeReplacement = !expanded,
+            )
             AuroraWorkChevron(expanded, Modifier.padding(start = AuroraLayout.Space))
         } else {
             Row(
@@ -913,6 +916,7 @@ private fun AuroraPastWorkHeader(
                 AuroraWorkText(
                     step.title, role, Modifier.weight(1f, fill = false)
                         .workTitleBaseline(), color = ink, revealKey = titleRevealKey,
+                    cascadeReplacement = !expanded,
                 )
                 AuroraWorkChevron(
                     expanded,

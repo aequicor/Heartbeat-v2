@@ -15,6 +15,7 @@ import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatDraftStat
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatEngineOptions.Choice
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.SessionId
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.SessionStatus
+import io.github.aequicor.heartbeat.features.aistudio.domain.usecase.chatDirectory
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.Throws as Throwable
 import kotlinx.coroutines.NonCancellable
@@ -65,7 +66,8 @@ internal class SessionBootstrapInteractorImpl(
         runCatching {
             val session = sessions.findById(SessionId.parse(sessionId))?.takeIf { it.status == SessionStatus.ACTIVE }
                 ?: throw ChatTurnException("Чат недоступен")
-            val configuration = conversations.find(sessionId)?.configuration
+            val conversation = conversations.find(sessionId)
+            val configuration = conversation?.configuration
                 ?: throw ChatTurnException("Для чата не выбран движок")
             val engines = runtime.engines.first()
             val engine = engines.firstOrNull { it.id == configuration.engineId }
@@ -78,6 +80,12 @@ internal class SessionBootstrapInteractorImpl(
                     session.projectId, projects, sessions, runtime, repository,
                     initial = ChatDraftState(engines, confirmed),
                     applyToChat = { chatTurns.applyConfiguration(sessionId, it).getOrThrow() },
+                    resumeExisting = conversation.engineSessionId?.let { engineSessionId ->
+                        {
+                            val directory = chatDirectory(sessionId, sessions, projects)
+                            runtime.resume(sessionId, configuration.engineId, engineSessionId, directory)
+                        }
+                    },
                 ),
                 use,
             )

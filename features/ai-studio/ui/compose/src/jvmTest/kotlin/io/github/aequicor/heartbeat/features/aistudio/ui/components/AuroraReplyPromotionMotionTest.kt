@@ -5,7 +5,9 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.luminance
@@ -138,6 +140,60 @@ internal class AuroraReplyPromotionMotionTest {
     }
 
     @Test
+    fun completedReplyDoesNotReplayItsArrivalAfterSwitchingSections() = runDesktopComposeUiTest(920, 720) {
+        val previous = Reply("previous", "12:58", text = "Previous reply", status = ReplyStatus.Completed)
+        val answer = "The completed answer is visible in full after returning to the chat."
+        val completed = Reply(
+            "reply", "12:59", text = answer, status = ReplyStatus.Completed,
+            steps = listOf(Step("work", "Checking", "", StepStatus.Done)),
+        )
+        val messages = mutableStateOf(listOf(previous))
+        val sectionVisible = mutableStateOf(true)
+        val tab = mutableStateOf(0)
+        val live = MutableStateFlow(LiveText())
+        lateinit var tail: AuroraTailFollow
+        setContent {
+            HbTheme(motion = HbMotionPreference.Full) {
+                key(tab.value) {
+                    val list = rememberLazyListState()
+                    val follow = remember(list) { AuroraTailFollow(list, messages.value.firstOrNull()?.id) }
+                    if (sectionVisible.value) {
+                        AuroraHistory(
+                            AiStudioScreenState(loading = false, messages = messages.value),
+                            live, list, touch = false, onAction = {}, padding = PaddingValues(0.dp),
+                            readingWidth = 780.dp, viewportHeight = 720.dp, tailFollow = follow,
+                        )
+                    }
+                    tail = follow
+                }
+            }
+        }
+        mainClock.autoAdvance = false
+        try {
+            runOnIdle { messages.value = listOf(completed, previous) }
+            mainClock.advanceTimeBy(96)
+            assertTrue(tail.revealsReply(completed.id), "The newly delivered reply starts its arrival")
+            runOnIdle { sectionVisible.value = false }
+            mainClock.advanceTimeByFrame()
+            runOnIdle { sectionVisible.value = true }
+            mainClock.advanceTimeBy(48)
+            val body = onNodeWithText(answer, useUnmergedTree = true)
+            val afterSectionSwitch = body.inkPixels()
+            assertTrue(afterSectionSwitch > 0)
+            assertFalse(tail.revealsReply(completed.id))
+
+            runOnIdle { tab.value++ }
+            mainClock.advanceTimeBy(48)
+            assertFalse(tail.revealsReply(completed.id))
+            assertEquals(afterSectionSwitch, body.inkPixels())
+            mainClock.advanceTimeBy(1_000)
+            assertEquals(afterSectionSwitch, body.inkPixels())
+        } finally {
+            mainClock.autoAdvance = true
+        }
+    }
+
+    @Test
     fun keepsTheMeaningfulBlankLineInsideTheLastCodeBlock() = runDesktopComposeUiTest(800, 600) {
         val code = "first()\n\nlast()"
         val source = "Result\n\n```kotlin\n$code\n```\n\n"
@@ -162,6 +218,17 @@ internal class AuroraReplyPromotionMotionTest {
         val layouts = mutableListOf<TextLayoutResult>()
         performSemanticsAction(SemanticsActions.GetTextLayoutResult) { assertTrue(it(layouts)) }
         return layouts.single()
+    }
+
+    private fun SemanticsNodeInteraction.inkPixels(): Int {
+        if (fetchSemanticsNode().boundsInRoot.isEmpty) return 0
+        val pixels = captureToImage().toPixelMap()
+        var ink = 0
+        for (y in 0 until pixels.height) for (x in 0 until pixels.width) {
+            val pixel = pixels[x, y]
+            if (pixel.luminance() < .28f && pixel.alpha > .9f) ink++
+        }
+        return ink
     }
 
     private fun verify(artifacts: List<File>, wraps: Boolean = false) = runDesktopComposeUiTest(920, 720) {
@@ -191,20 +258,11 @@ internal class AuroraReplyPromotionMotionTest {
         mainClock.advanceTimeBy(500)
         val node = onNodeWithText(heading, useUnmergedTree = true)
         val paragraphNode = onNodeWithText(paragraph, useUnmergedTree = true)
-        fun inkIn(text: SemanticsNodeInteraction): Int {
-            if (text.fetchSemanticsNode().boundsInRoot.isEmpty) return 0
-            val pixels = text.captureToImage().toPixelMap()
-            var ink = 0
-            for (y in 0 until pixels.height) for (x in 0 until pixels.width) {
-                if (pixels[x, y].luminance() < .28f && pixels[x, y].alpha > .9f) ink++
-            }
-            return ink
-        }
         fun sample(): Sample {
             val nodes = onAllNodesWithText(heading, useUnmergedTree = true).fetchSemanticsNodes()
             assertEquals(1, nodes.size, "Exactly one visible Markdown body")
             return Sample(nodes.single().boundsInRoot, paragraphNode.fetchSemanticsNode().boundsInRoot,
-                inkIn(node), inkIn(paragraphNode))
+                node.inkPixels(), paragraphNode.inkPixels())
         }
         val start = sample()
         assertTrue(start.headingInk > 50 && start.paragraphInk > 50)

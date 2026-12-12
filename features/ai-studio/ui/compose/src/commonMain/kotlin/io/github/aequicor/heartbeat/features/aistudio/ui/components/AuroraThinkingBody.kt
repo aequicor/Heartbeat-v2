@@ -115,15 +115,22 @@ internal fun Modifier.thinkingPreviewWidth(preview: AnnotatedString): Modifier {
 }
 
 @Composable
-internal fun AuroraThinkingPreview(event: WorkEvent, preview: AnnotatedString, color: Color, modifier: Modifier) {
+internal fun AuroraThinkingPreview(
+    event: WorkEvent, preview: AnnotatedString, color: Color, modifier: Modifier, cascadeReplacement: Boolean,
+) {
     if (event.summary.isBlank()) {
-        AuroraWorkText(preview.text, AuroraWorkRole.Summary, modifier, color, maxLines = ThinkingPreviewMaxLines)
+        AuroraWorkText(
+            preview.text, AuroraWorkRole.Summary, modifier, color, maxLines = ThinkingPreviewMaxLines,
+            cascadeReplacement = cascadeReplacement,
+        )
         return
     }
     key(event.id) {
         AuroraReplyReveal(streaming = event.status == StepStatus.Current) {
             AuroraReplyText(preview, modifier, HbTypography.Caption.copy(color = color),
-                maxLines = ThinkingPreviewMaxLines, overflow = TextOverflow.Ellipsis)
+                maxLines = ThinkingPreviewMaxLines, overflow = TextOverflow.Ellipsis,
+                cascadeReplacement = cascadeReplacement,
+            )
         }
     }
 }
@@ -199,10 +206,12 @@ internal fun AuroraSharedThinkingCaption(
                 val plain = document.plainText
                 if (plain != null) {
                     val paragraphs = remember(plain) { plain.split(ThinkingParagraphBreak).map(::AnnotatedString) }
-                    ThinkingCaptionViewport(paragraphs, style, progress)
+                    ThinkingCaptionViewport(paragraphs, style, progress, cascadeReplacement = !expanded)
                 } else {
                     CompositionLocalProvider(LocalAuroraRichInk provides WorkDetailRichInk) {
-                        ThinkingMarkdownViewport(document, preview, selection, style, progress, textInsets)
+                        ThinkingMarkdownViewport(
+                            document, preview, selection, style, progress, textInsets, cascadeReplacement = !expanded,
+                        )
                     }
                 }
             }
@@ -218,13 +227,14 @@ private fun ThinkingMarkdownViewport(
     style: TextStyle,
     progress: Float,
     textInsets: PaddingValues,
+    cascadeReplacement: Boolean,
 ) {
     // Keep the prepared preview visible while a loaded continuation is being styled.
     val prepared = rememberPreparedDocument(document, auroraCodeFontFamily())
     val blocks = selectedPreparedDocument(prepared, selection, preserveWhenFinal = true)?.blocks
     if (blocks == null) {
         Box(Modifier.padding(textInsets)) {
-            ThinkingCaptionViewport(listOf(preview), style, progress = 0f)
+            ThinkingCaptionViewport(listOf(preview), style, progress = 0f, cascadeReplacement = cascadeReplacement)
         }
         return
     }
@@ -243,7 +253,9 @@ private fun ThinkingMarkdownViewport(
 }
 
 @Composable
-private fun ThinkingCaptionViewport(paragraphs: List<AnnotatedString>, style: TextStyle, progress: Float) {
+private fun ThinkingCaptionViewport(
+    paragraphs: List<AnnotatedString>, style: TextStyle, progress: Float, cascadeReplacement: Boolean,
+) {
     val textLayouts = remember(paragraphs) { arrayOfNulls<TextLayoutResult>(paragraphs.size) }
     val paragraphGap = AuroraLayout.ContentInset * progress
     Layout(
@@ -252,6 +264,7 @@ private fun ThinkingCaptionViewport(paragraphs: List<AnnotatedString>, style: Te
             paragraphs.forEachIndexed { index, paragraph ->
                 AuroraReplyText(
                     paragraph, style = style, onTextLayout = { textLayouts[index] = it }, animateReveal = false,
+                    cascadeReplacement = cascadeReplacement && progress == 0f,
                 )
             }
         },
