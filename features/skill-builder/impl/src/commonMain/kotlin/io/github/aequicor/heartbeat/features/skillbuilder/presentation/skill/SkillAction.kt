@@ -63,6 +63,8 @@ public sealed interface SkillAction {
     public data object Start : SkillAction
     public data object Stop : SkillAction
     public data object Check : SkillAction
+    public data object RestoreProject : SkillAction
+    public data object ReleaseProjectLock : SkillAction
     public data object CheckDelivery : SkillAction
     public data class ChangeConditions(
         val request: AgentRequest,

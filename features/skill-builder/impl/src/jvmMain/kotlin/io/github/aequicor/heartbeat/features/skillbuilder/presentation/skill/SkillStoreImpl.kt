@@ -147,6 +147,8 @@ internal class SkillStoreImpl(
             SkillAction.IndexFiles -> drafts.indexFiles()
             is SkillAction.LoadReportImages -> execution.loadReportImages(action.execution)
             SkillAction.Stop -> work?.cancel()
+            SkillAction.RestoreProject -> execution.restoreProject()
+            SkillAction.ReleaseProjectLock -> execution.releaseProjectLock()
             is SkillAction.ChangeConditions -> execution.changeConditions(action)
             is SkillAction.Answer -> agent.answer(action.request, action.option, action.values)
             else -> return false
@@ -746,6 +748,49 @@ internal class SkillStoreImpl(
             }
         }
 
+        suspend fun restoreProject() = projectLock("Восстановление папки", SkillAction.RestoreProject) {
+            val path = drafts.project(current).path
+            val guard = checkNotNull(dao.guardFor(path)) { "Блокировка уже снята." }
+            val snapshot = checkNotNull(dao.snapshot(guard.snapshot)) {
+                "Снимок прерванного запуска недоступен."
+            }
+            workspace.exclusive(guard.journal, path, "", null) {
+                check(dao.guardFor(path) == guard) { "Состояние папки изменилось. Повторите проверку." }
+                agent.verifyRelease(snapshot.id)
+                workspace.forceRecover(guard.journal, path, snapshot.fingerprint)
+                dao.release(snapshot.id)
+                refresh()
+            }
+            mutable.update { it.copy(blocked = false) }
+            workspace.clean(guard.journal)
+        }
+
+        suspend fun releaseProjectLock() = projectLock("Снятие блокировки", SkillAction.ReleaseProjectLock) {
+            val path = drafts.project(current).path
+            val guard = checkNotNull(dao.guardFor(path)) { "Блокировка уже снята." }
+            workspace.exclusive(guard.journal, path, "", null) {
+                check(dao.guardFor(path) == guard) { "Состояние папки изменилось. Повторите проверку." }
+                agent.verifyRelease(guard.snapshot)
+                dao.release(guard.snapshot)
+                refresh()
+            }
+            mutable.update { it.copy(blocked = false) }
+            workspace.clean(guard.journal)
+        }
+
+        private suspend fun projectLock(label: String, action: SkillAction, block: suspend () -> Unit) {
+            check(state.value.idle && state.value.blocked) { "Нет активной блокировки папки." }
+            mutable.update { it.copy(busy = label, failure = null, retry = null) }
+            try {
+                block()
+            } catch (cause: Exception) {
+                mutable.update { it.copy(retry = action) }
+                throw cause
+            } finally {
+                mutable.update { it.copy(busy = null) }
+            }
+        }
+
         private suspend fun prepareRun(input: Experiment, path: String): ExecutionSnapshot =
             ExecutionSnapshot(input, workspace.fingerprint(path), rubric = input.rubric)
 
@@ -963,6 +1008,7 @@ private fun stageFor(action: SkillAction?): ExecutionResult.Failure.Stage = when
     is SkillAction.Generate -> ExecutionResult.Failure.Stage.Generation
     is SkillAction.GenerateCriteria -> ExecutionResult.Failure.Stage.Criteria
     SkillAction.Start -> ExecutionResult.Failure.Stage.Execute
+    SkillAction.RestoreProject, SkillAction.ReleaseProjectLock -> ExecutionResult.Failure.Stage.Restore
     else -> ExecutionResult.Failure.Stage.Operation
 }
 

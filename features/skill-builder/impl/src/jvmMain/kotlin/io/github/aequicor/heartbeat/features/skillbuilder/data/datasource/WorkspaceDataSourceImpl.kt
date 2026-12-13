@@ -203,6 +203,9 @@ internal class WorkspaceDataSourceImpl(
     override suspend fun recover(folder: String, root: String, fingerprint: String, applied: Boolean): Unit =
         withContext(ioDispatcher) { recovery.recover(folder, root, fingerprint, applied) }
 
+    override suspend fun forceRecover(folder: String, root: String, fingerprint: String): Unit =
+        withContext(ioDispatcher) { recovery.forceRecover(folder, root, fingerprint) }
+
     override suspend fun clean(folder: String): Unit = withContext(ioDispatcher) { io.removeTree(paths.owned(folder)) }
 
     private inner class FileIo {
@@ -784,6 +787,24 @@ internal class WorkspaceDataSourceImpl(
             if (value.operation == "trial") {
                 paths.writeJournal(owner, value.copy(operation = "run", edits = mapOf(), changes = mapOf(),
                     directories = listOf()))
+            }
+        }
+
+        suspend fun forceRecover(folder: String, root: String, fingerprint: String) {
+            val owner = paths.owned(folder)
+            val value = paths.journal(owner)
+            check(value.root == root && value.fingerprint == fingerprint) {
+                "Состояние рабочей папки изменилось. Повторите проверку."
+            }
+            val directory = Path.of(root)
+            check(directory.toRealPath() == directory) { "Рабочая папка была заменена." }
+            restoreAll(owner, directory, value)
+            paths.writeJournal(
+                owner,
+                value.copy(operation = "run", edits = mapOf(), changes = mapOf(), directories = listOf()),
+            )
+            check(snapshots.digest(directory, excluded = value.excluded.toSet()) == fingerprint) {
+                "Восстановление не подтверждено. Проверьте изменённые файлы."
             }
         }
 

@@ -218,6 +218,31 @@ class WorkspaceDataSourceImplTest {
     }
 
     @Test
+    fun forceRecoverUnblocksAnOlderTrialWithoutOwnership() = runBlocking {
+        withDirectory("heartbeat-workspace-") { parent ->
+            val project = Files.createDirectories(parent.resolve("project"))
+            Files.writeString(project.resolve("a.txt"), "A")
+            val workspace = workspace(parent.resolve("tmp"))
+            val before = workspace.fingerprint(project.toString())
+            val folder = workspace.temporary(project.toString())
+            try {
+                workspace.prepare(folder, project.toString(), before)
+                workspace.variant(folder, mapOf())
+                Files.writeString(project.resolve("a.txt"), "changed")
+                Files.writeString(project.resolve("new.txt"), "new")
+
+                workspace.forceRecover(folder, project.toString(), before)
+
+                assertEquals("A", Files.readString(project.resolve("a.txt")))
+                assertFalse(Files.exists(project.resolve("new.txt")))
+                assertEquals(before, workspace.fingerprint(project.toString()))
+            } finally {
+                workspace.clean(folder)
+            }
+        }
+    }
+
+    @Test
     fun duplicateExclusionStaysPrivateWhenBothFilesContainIt() = runBlocking {
         withDirectory("heartbeat-workspace-") { parent ->
             val project = Files.createDirectories(parent.resolve("project"))

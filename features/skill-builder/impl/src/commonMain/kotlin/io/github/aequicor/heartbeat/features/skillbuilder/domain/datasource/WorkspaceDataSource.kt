@@ -66,6 +66,10 @@ internal interface WorkspaceDataSource {
     @Throwable(CancellationException::class)
     suspend fun recover(folder: String, root: String, fingerprint: String, applied: Boolean)
 
+    /** Restores the baseline even when the journal cannot prove ownership anymore. */
+    @Throwable(CancellationException::class)
+    suspend fun forceRecover(folder: String, root: String, fingerprint: String)
+
     @Throwable(CancellationException::class)
     suspend fun clean(folder: String)
 }

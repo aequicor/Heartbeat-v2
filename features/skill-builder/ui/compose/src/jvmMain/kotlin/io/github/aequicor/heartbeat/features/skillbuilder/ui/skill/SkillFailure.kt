@@ -112,6 +112,7 @@ internal fun SkillStatusBar(
     onAction: (SkillAction) -> Unit,
     onLog: () -> Unit,
     onDetails: () -> Unit,
+    onUnlock: () -> Unit,
 ) {
     val status = state.status()
     val ink = when (status.tone) {
@@ -138,17 +139,17 @@ internal fun SkillStatusBar(
         if (status.details) {
             SkillButton("Подробнее", onDetails)
         }
-        if (status.retry != null && state.busy == null) {
+        if (status.retry != null && state.busy == null && !state.blocked) {
             SkillButton("Повторить", { onAction(status.retry) }, primary = true)
         }
         if (state.busy != null) {
             SkillButton("Журнал", onLog)
+        } else if (state.blocked) {
+            SkillButton("Разблокировать", onUnlock, primary = true)
         } else if (status.details && state.run != null) {
             SkillButton("К сравнению", { onAction(SkillAction.Navigate(Step.Comparison)) })
         } else if (state.run?.results?.any { it.displayFailure != null } == true) {
             SkillButton("К сравнению", { onAction(SkillAction.Navigate(Step.Comparison)) })
-        } else if (state.blocked) {
-            SkillButton("Проверить", { onAction(SkillAction.Check) })
         }
     }
 }
@@ -161,6 +162,7 @@ internal fun SkillFailurePanel(
     retryLabel: String = "Повторить",
     onRetry: (() -> Unit)? = null,
     onDetails: (() -> Unit)? = null,
+    onUnlock: (() -> Unit)? = null,
 ) {
     val cancelled = failure.kind == ExecutionResult.Failure.Kind.Cancelled
     val interrupted = failure.kind == ExecutionResult.Failure.Kind.Interrupted
@@ -199,11 +201,50 @@ internal fun SkillFailurePanel(
             DisableSelectionRule("Технические детали", technical) { technical = !technical }
             if (technical) SkillCode(failure.technical)
         }
-        if (onRetry != null || onDetails != null) {
+        if (onRetry != null || onDetails != null || onUnlock != null) {
             Row(horizontalArrangement = Arrangement.spacedBy(Layout.Space)) {
                 if (onRetry != null) SkillButton(retryLabel, onRetry, primary = true)
+                if (onUnlock != null) SkillButton("Разблокировать папку", onUnlock)
                 if (onDetails != null) SkillButton("Журнал и разбор", onDetails)
             }
+        }
+    }
+}
+
+@Composable
+internal fun SkillUnlockDialog(
+    failure: ExecutionResult.Failure?,
+    busy: Boolean,
+    onRestore: () -> Unit,
+    onRelease: () -> Unit,
+    onClose: () -> Unit,
+) {
+    SkillDialog("Разблокировать папку", onClose) {
+        SkillText(
+            "Старый запуск не завершил восстановление. Выберите, что делать с текущими файлами.",
+            size = BodySize,
+        )
+        failure?.message?.let {
+            SkillText("Изменения, которые мешают восстановлению:", size = CaptionSize, color = Tokens.HeaderMuted)
+            SkillCode(it)
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(Layout.SmallGap)) {
+            SkillText("Восстановить исходное состояние", bold = true, size = BodySize)
+            SkillText(
+                "Файлы вернутся к baseline, изменения после него будут удалены. Действие нельзя отменить.",
+                size = CaptionSize,
+                color = Colors.Warning,
+            )
+            SkillButton("Восстановить исходное состояние", onRestore, primary = true, enabled = !busy)
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(Layout.SmallGap)) {
+            SkillText("Оставить текущие файлы", bold = true, size = BodySize)
+            SkillText(
+                "Блокировка снимается без отката, текущее состояние станет новым baseline для следующих запусков.",
+                size = CaptionSize,
+                color = Tokens.HeaderMuted,
+            )
+            SkillButton("Оставить файлы и разблокировать", onRelease, enabled = !busy)
         }
     }
 }

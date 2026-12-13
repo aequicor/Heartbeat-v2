@@ -50,6 +50,7 @@ private fun SkillWorkspace(
     var panel by remember { mutableStateOf("") }
     var sidebar by remember { mutableStateOf(false) }
     var failureDialog by remember { mutableStateOf(false) }
+    var unlockDialog by remember { mutableStateOf(false) }
     val openFolder = rememberSkillFolderPicker { action ->
         if (action is SkillAction.Folder.Open) sidebar = false
         onAction(action)
@@ -68,9 +69,13 @@ private fun SkillWorkspace(
                         state, onAction,
                         onLog = { panel = "Работа агента" },
                         onDetails = { failureDialog = true },
+                        onUnlock = { unlockDialog = true },
                     )
                 }
-                ScreenBody(state, dispatchers, onAction, { panel = it }, { failureDialog = true })
+                ScreenBody(
+                    state, dispatchers, onAction, { panel = it }, { failureDialog = true },
+                    { unlockDialog = true },
+                )
             }
         }
         if (sidebar && narrow) {
@@ -94,6 +99,21 @@ private fun SkillWorkspace(
                 failureDialog = false
             }
         }
+        if (unlockDialog && state.blocked) {
+            SkillUnlockDialog(
+                failure = state.failure,
+                busy = state.busy != null,
+                onRestore = {
+                    unlockDialog = false
+                    onAction(SkillAction.RestoreProject)
+                },
+                onRelease = {
+                    unlockDialog = false
+                    onAction(SkillAction.ReleaseProjectLock)
+                },
+                onClose = { unlockDialog = false },
+            )
+        }
     }
 }
 
@@ -104,6 +124,7 @@ private fun ScreenBody(
     onAction: (SkillAction) -> Unit,
     onPanel: (String) -> Unit,
     onFailureDetails: () -> Unit,
+    onUnlock: () -> Unit,
 ) {
     Column(Modifier.fillMaxSize()) {
         state.failure?.let { failure ->
@@ -112,6 +133,7 @@ private fun ScreenBody(
                 Modifier.padding(horizontal = Layout.ChromeInset, vertical = Layout.Space),
                 onRetry = state.retry?.let { action -> { onAction(action) } },
                 onDetails = onFailureDetails,
+                onUnlock = if (state.blocked) onUnlock else null,
             )
         }
         val input = state.current
