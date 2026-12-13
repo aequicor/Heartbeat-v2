@@ -87,6 +87,7 @@ internal fun SkillCriteria(
     state: SkillState,
     input: Experiment,
     onAction: (SkillAction) -> Unit,
+    onRequests: () -> Unit = {},
 ) {
     val busy = state.busy != null
     var editingId by remember(input.id) { mutableStateOf<String?>(null) }
@@ -99,6 +100,7 @@ internal fun SkillCriteria(
     var autoStarted by remember(input.id) { mutableStateOf(false) }
     val criteria = input.rubric.criteria
     val canEdit = !busy && editingId == null
+    val generatingCriteria = state.busy != null && state.runningStage == SkillState.Stage.Criteria
 
     // The criteria step starts the agent itself, like the hypotheses action, instead of waiting
     // for another click. A failed or cancelled attempt stays retryable from the error banner.
@@ -151,12 +153,15 @@ internal fun SkillCriteria(
         enabled = criteria.isNotEmpty() && !busy && editingId == null,
         onProceed = { onAction(SkillAction.Navigate(Step.Queue)) },
     ) {
+        if (generatingCriteria) {
+            CriteriaAgentLog(state, onRequests)
+        }
         if (criteria.isNotEmpty()) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 SkillButton("Составить критерии", ::generate, primary = true, enabled = canEdit)
             }
         }
-        if (criteria.isEmpty() && editingId == null) {
+        if (criteria.isEmpty() && editingId == null && !generatingCriteria) {
             EmptyCriteria(canEdit, ::generate, { startEdit(null) })
         }
         criteria.forEach { criterion ->
@@ -218,6 +223,18 @@ internal fun SkillCriteria(
             }, primary = true)
             SkillButton("Отмена", { deleting = null })
         }
+    }
+}
+
+@Composable
+private fun CriteriaAgentLog(state: SkillState, onRequests: () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth()
+            .height(Tokens.CriterionLogHeight)
+            .border(Layout.Stroke, line, shape)
+            .clip(shape),
+    ) {
+        CurrentProgress(state, onRequests)
     }
 }
 

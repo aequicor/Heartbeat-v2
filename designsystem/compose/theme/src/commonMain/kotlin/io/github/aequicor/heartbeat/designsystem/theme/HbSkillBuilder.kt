@@ -49,6 +49,7 @@ object HbSkillBuilder {
     val CriterionWeightBar = 12.dp
     val CriterionWeightGap = 2.dp
     val CriterionWeightRadius = 1.dp
+    val CriterionLogHeight = 280.dp
     val HeaderProfileHeight = 39.dp
     val HeaderStageHeight = 29.dp
     val HeaderTabGap = 19.dp
