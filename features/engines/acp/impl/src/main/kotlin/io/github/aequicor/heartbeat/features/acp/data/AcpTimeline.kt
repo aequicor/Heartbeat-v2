@@ -126,7 +126,7 @@ internal class AcpTimeline(private val dshShellOutput: Boolean = false) {
         }
     }
 
-    @Suppress("LongMethod") // One coherent mapping of an ACP tool update to the timeline item.
+    @Suppress("LongMethod", "CyclomaticComplexMethod") // One coherent ACP tool-update mapping.
     private fun updateTool(
         toolId: String,
         title: String?,
