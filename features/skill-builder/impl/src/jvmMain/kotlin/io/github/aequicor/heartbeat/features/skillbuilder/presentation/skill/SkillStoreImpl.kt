@@ -720,7 +720,7 @@ internal class SkillStoreImpl(
                     it.copy(blocked = true, run = snapshot, image = null, imageExecution = null, reportImages = null,
                         busy = Phase.Prepare.label)
                 }
-                workspace.prepare(folder, path, snapshot.fingerprint)
+                workspace.prepare(folder, path, snapshot.fingerprint, snapshot.inputs.transactional)
                 for (variant in listOf(null) + input.selected) {
                     for (number in 1..input.repeats) {
                         currentCoroutineContext().ensureActive()

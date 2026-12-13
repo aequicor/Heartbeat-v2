@@ -27,6 +27,7 @@ import java.security.MessageDigest
 import java.util.Base64
 import java.util.HexFormat
 import java.util.UUID
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -107,7 +108,12 @@ internal class WorkspaceDataSourceImpl(
         }
     }
 
-    override suspend fun prepare(folder: String, root: String, fingerprint: String): Unit = withContext(ioDispatcher) {
+    override suspend fun prepare(
+        folder: String,
+        root: String,
+        fingerprint: String,
+        transactional: Boolean,
+    ): Unit = withContext(ioDispatcher) {
         val target = paths.owned(folder)
         val directory = Path.of(root)
         check(!target.toRealPath().startsWith(directory.toRealPath())) { "Журнал должен быть вне проекта" }
@@ -119,7 +125,7 @@ internal class WorkspaceDataSourceImpl(
         }
         val journal = paths.journal(target)
         paths.writeJournal(target, journal.copy(root = root, fingerprint = fingerprint, operation = "run",
-            omitted = omitted, excluded = configured.toList()))
+            transactional = transactional, omitted = omitted, excluded = configured.toList()))
     }
 
     override suspend fun variant(
@@ -537,6 +543,31 @@ internal class WorkspaceDataSourceImpl(
             return result.sorted()
         }
 
+        /** All files that differ from the baseline, including files the agent did not report. */
+        suspend fun changedPaths(
+            root: Path,
+            backup: Path,
+            excluded: Set<String>,
+            omitted: Set<String>,
+        ): List<String> {
+            val current = tree(root, excluded).asSequence()
+                .filter { Files.isRegularFile(it, NOFOLLOW_LINKS) }
+                .map { io.portable(root.relativize(it)) }
+                .toSet()
+            val original = tree(backup, excluded).asSequence()
+                .filter { Files.isRegularFile(it, NOFOLLOW_LINKS) }
+                .map { io.portable(backup.relativize(it)) }
+                .toSet()
+            return (current + original).sorted().filter { relative ->
+                val path = Path.of(relative)
+                if (relative in omitted || path.any { paths.sensitiveName(it.toString()) }) return@filter false
+                val before = backup.resolve(relative)
+                val after = root.resolve(relative)
+                !Files.exists(before, NOFOLLOW_LINKS) || !Files.exists(after, NOFOLLOW_LINKS) ||
+                    Files.mismatch(before, after) != -1L
+            }
+        }
+
         suspend fun backup(source: Path, target: Path, excluded: Set<String> = setOf()): Set<String> {
             val omitted = mutableSetOf<String>()
             var total = 0L
@@ -582,6 +613,7 @@ internal class WorkspaceDataSourceImpl(
         }
 
         override suspend fun preview(): ExecutionResult.Artifacts? = withContext(ioDispatcher) {
+            if (paths.journal(owner).transactional) return@withContext null
             // A concurrent edit may temporarily invalidate the preview. The final capture always verifies the tree.
             runCatching { readArtifacts(verifyTree = false) }.rethrowCancellation().getOrNull()
         }
@@ -594,6 +626,7 @@ internal class WorkspaceDataSourceImpl(
             val value = paths.journal(owner)
             check(value.operation == "trial" && value.root == directory)
             val backup = owner.resolve("baseline")
+            if (value.transactional) return artifacts.captureAll(root, backup, files, value)
             edits.verify(value)
             if (verifyTree) snapshots.verifyTrialBaseline(root, backup, value)
             val result = artifacts.capture(root, backup, files, value.edits.keys)
@@ -726,6 +759,17 @@ internal class WorkspaceDataSourceImpl(
             check(value.root == root && value.fingerprint == fingerprint) { "Неизвестное состояние рабочей папки" }
             val directory = Path.of(root)
             check(directory.toRealPath() == directory) { "Рабочая папка была заменена." }
+            if (value.transactional) {
+                restoreAll(owner, directory, value)
+                paths.writeJournal(
+                    owner,
+                    value.copy(operation = "run", edits = mapOf(), changes = mapOf(), directories = listOf()),
+                )
+                check(snapshots.digest(directory, excluded = value.excluded.toSet()) == fingerprint) {
+                    "Восстановление не подтверждено. Проверьте изменённые файлы."
+                }
+                return
+            }
             if (value.operation == "apply" && applied) {
                 snapshots.checkChanges(directory, value.changes, true)
                 snapshots.verifyAppliedBaseline(directory, value)
@@ -758,6 +802,69 @@ internal class WorkspaceDataSourceImpl(
                         io.copyAttributes(original, restored)
                     }
                 }
+            }
+        }
+
+        /**
+         * Transactional runs own the folder while they execute: every change is treated as the
+         * agent's change and reverted from the baseline. Build/cache and configured exclusions are
+         * outside the baseline and are never touched.
+         */
+        @Suppress("CyclomaticComplexMethod") // One transactional restore: delete, overwrite, prune directories.
+        private suspend fun restoreAll(owner: Path, directory: Path, value: WorkspaceJournalEntity) {
+            val backup = owner.resolve("baseline")
+            check(Files.isDirectory(backup, NOFOLLOW_LINKS)) { "Исходное состояние проекта недоступно." }
+            val excluded = value.excluded.toSet()
+            val original = snapshots.tree(backup, excluded).asSequence()
+                .filter { Files.isRegularFile(it, NOFOLLOW_LINKS) }
+                .associateBy { io.portable(backup.relativize(it)) }
+            val current = snapshots.tree(directory, excluded).asSequence()
+                .filter { Files.isRegularFile(it, NOFOLLOW_LINKS) }
+                .associateBy { io.portable(directory.relativize(it)) }
+            val failures = mutableListOf<String>()
+            current.forEach { (relative, path) ->
+                if (relative in original || relative in value.omitted) return@forEach
+                if (Path.of(relative).any { paths.sensitiveName(it.toString()) }) return@forEach
+                runCatching { Files.delete(path) }.rethrowCancellation().onFailure { failures += relative }
+            }
+            original.forEach { (relative, source) ->
+                try {
+                    val target = directory.resolve(relative)
+                    if (Files.exists(target, NOFOLLOW_LINKS) && Files.mismatch(source, target) == -1L) {
+                        io.copyAttributes(source, target)
+                    } else {
+                        Files.createDirectories(target.parent)
+                        io.replace(target, io.readBytes(source, SnapshotFileLimit))
+                        io.copyAttributes(source, target)
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    failures += relative
+                }
+            }
+            val originalDirectories = snapshots.tree(backup, excluded).asSequence()
+                .filter { Files.isDirectory(it, NOFOLLOW_LINKS) }
+                .map { io.portable(backup.relativize(it)) }
+                .toSet()
+            snapshots.tree(directory, excluded).asSequence()
+                .filter { Files.isDirectory(it, NOFOLLOW_LINKS) }
+                .map { io.portable(directory.relativize(it)) }
+                .filter { it.isNotBlank() && it !in originalDirectories }
+                .sortedByDescending { Path.of(it).nameCount }
+                .forEach { relative ->
+                    runCatching {
+                        val path = directory.resolve(relative)
+                        if (Files.isDirectory(path, NOFOLLOW_LINKS) &&
+                            Files.list(path).use { it.findAny().isEmpty }
+                        ) {
+                            Files.delete(path)
+                        }
+                    }.rethrowCancellation().onFailure { failures += relative }
+                }
+            check(failures.isEmpty()) {
+                "Не удалось восстановить файлы: ${failures.distinct().take(UnconfirmedFileLimit).joinToString()}. " +
+                    "Проверьте, что они не заняты другой программой."
             }
         }
 
@@ -826,7 +933,27 @@ internal class WorkspaceDataSourceImpl(
             check(settings(directory, reviewedFiles.keys) == reviewedFiles) {
                 "Агент изменил проверяемые настройки во время исполнения. Повторите запуск."
             }
-            val before = settings(baseline, reviewedFiles.keys)
+            return artifacts(capture, settings(baseline, reviewedFiles.keys))
+        }
+
+        /** Transactional runs own the folder, so the diff must cover every changed file. */
+        suspend fun captureAll(
+            directory: Path,
+            baseline: Path,
+            reviewedFiles: Map<String, String?>,
+            value: WorkspaceJournalEntity,
+        ): ExecutionResult.Artifacts {
+            check(Files.isDirectory(baseline, NOFOLLOW_LINKS))
+            val capture = DiffCapture(baseline, directory)
+            snapshots.changedPaths(directory, baseline, value.excluded.toSet(), value.omitted)
+                .forEach(capture::append)
+            return artifacts(capture, settings(baseline, reviewedFiles.keys))
+        }
+
+        private fun artifacts(
+            capture: DiffCapture,
+            before: Map<String, String?>,
+        ): ExecutionResult.Artifacts {
             val content = capture.diff.toString()
             return ExecutionResult.Artifacts(
                 changedFiles = capture.changedFiles.toList(),

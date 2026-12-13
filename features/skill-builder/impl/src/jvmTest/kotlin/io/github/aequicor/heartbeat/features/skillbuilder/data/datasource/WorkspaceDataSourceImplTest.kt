@@ -177,6 +177,44 @@ class WorkspaceDataSourceImplTest {
     }
 
     @Test
+    fun transactionalTrialCapturesUnreportedChangesAndRestoresTheWholeTree() = runBlocking {
+        withDirectory("heartbeat-workspace-") { parent ->
+            val project = Files.createDirectories(parent.resolve("project"))
+            Files.writeString(project.resolve("a.txt"), "A")
+            Files.writeString(project.resolve("b.txt"), "B")
+            Files.createDirectories(project.resolve("build"))
+            Files.writeString(project.resolve("build/out.txt"), "generated")
+            val workspace = workspace(parent.resolve("tmp"))
+            val before = workspace.fingerprint(project.toString())
+            val folder = workspace.temporary(project.toString())
+            try {
+                workspace.prepare(folder, project.toString(), before, transactional = true)
+                val trial = workspace.variant(folder, mapOf())
+                Files.writeString(project.resolve("a.txt"), "A2")
+                Files.writeString(project.resolve("c.txt"), "C")
+                Files.delete(project.resolve("b.txt"))
+
+                val artifacts = trial.capture()
+
+                assertTrue("a.txt" in artifacts.changedFiles)
+                assertTrue("b.txt" in artifacts.changedFiles)
+                assertTrue("c.txt" in artifacts.changedFiles)
+                assertFalse("build/out.txt" in artifacts.changedFiles)
+
+                workspace.recover(folder, project.toString(), before, applied = false)
+
+                assertEquals("A", Files.readString(project.resolve("a.txt")))
+                assertEquals("B", Files.readString(project.resolve("b.txt")))
+                assertFalse(Files.exists(project.resolve("c.txt")))
+                assertEquals("generated", Files.readString(project.resolve("build/out.txt")))
+                assertEquals(before, workspace.fingerprint(project.toString()))
+            } finally {
+                workspace.clean(folder)
+            }
+        }
+    }
+
+    @Test
     fun duplicateExclusionStaysPrivateWhenBothFilesContainIt() = runBlocking {
         withDirectory("heartbeat-workspace-") { parent ->
             val project = Files.createDirectories(parent.resolve("project"))

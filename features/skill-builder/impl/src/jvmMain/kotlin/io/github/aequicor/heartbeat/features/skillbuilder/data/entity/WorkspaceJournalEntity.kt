@@ -8,6 +8,7 @@ internal data class WorkspaceJournalEntity(
     val root: String? = null,
     val fingerprint: String? = null,
     val operation: String = "temporary",
+    val transactional: Boolean = false,
     val edits: Map<String, Edit> = mapOf(),
     val omitted: Set<String> = setOf(),
     val changes: Map<String, Change> = mapOf(),

@@ -32,7 +32,7 @@ internal interface WorkspaceDataSource {
     )
 
     @Throwable(CancellationException::class)
-    suspend fun prepare(folder: String, root: String, fingerprint: String)
+    suspend fun prepare(folder: String, root: String, fingerprint: String, transactional: Boolean = false)
 
     @Throwable(CancellationException::class)
     suspend fun variant(folder: String, files: Map<String, String?>): Trial

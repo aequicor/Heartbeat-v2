@@ -69,7 +69,7 @@ internal class ExecutionInteractor(
             val request = snapshot.inputs.render(PromptStage.Evaluation, review)
             val assessor = agent.ask(evaluator, trial.directory, "Оценка", request, snapshot.id, id, edited)
             val result = evaluate(snapshot, pending, worker, assessor)
-            if (executor.writeInProject || evaluator.writeInProject) {
+            if (snapshot.inputs.transactional || executor.writeInProject || evaluator.writeInProject) {
                 stage = ExecutionResult.Failure.Stage.Capture
                 trial.capture()
             }

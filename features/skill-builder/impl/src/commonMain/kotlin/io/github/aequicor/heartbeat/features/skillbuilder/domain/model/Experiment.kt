@@ -28,6 +28,7 @@ public data class Experiment(
     @kotlinx.serialization.SerialName("writeInCopy")
     private val legacyCopyPermission: Boolean = false,
     val writeInProject: Boolean = false,
+    val transactional: Boolean = false,
     val platform: String = "",
     val engine: String = "",
     val model: String = "",
