@@ -369,8 +369,8 @@ internal class SkillStoreImpl(
             mutable.update {
                 it.copy(
                     blocked = dao.guardFor(directory) != null,
-                    failure = recoveryFailure?.let {
-                        failureOf(ExecutionResult.Failure.Stage.Restore, it)
+                    failure = recoveryFailure?.let { cause ->
+                        failureOf(ExecutionResult.Failure.Stage.Restore, cause)
                     },
                     retry = if (recoveryFailure != null) SkillAction.Check else null,
                 )
