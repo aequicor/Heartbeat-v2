@@ -21,6 +21,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableDoubleStateOf
@@ -66,6 +67,20 @@ private const val WeightEpsilon = 1e-9
 private val WeightPresets = listOf(Criterion.DefaultWeight, WeightHigh, WeightVeryHigh)
 private val Muted = Tokens.FieldMuted
 
+private fun shouldStartCriteria(
+    autoStarted: Boolean,
+    criteria: List<Criterion>,
+    busy: Boolean,
+    blocked: Boolean,
+    prompt: String,
+): Boolean = when {
+    autoStarted -> false
+    criteria.isNotEmpty() -> false
+    busy -> false
+    blocked -> false
+    else -> prompt.isNotBlank()
+}
+
 @Suppress("CyclomaticComplexMethod", "LongMethod") // Screen orchestration: state, list, editor and dialogs.
 @Composable
 internal fun SkillCriteria(
@@ -81,8 +96,18 @@ internal fun SkillCriteria(
     var deleting by remember(input.id) { mutableStateOf<Criterion?>(null) }
     var weighting by remember(input.id) { mutableStateOf<String?>(null) }
     var weightDraft by remember(input.id) { mutableDoubleStateOf(Criterion.DefaultWeight) }
+    var autoStarted by remember(input.id) { mutableStateOf(false) }
     val criteria = input.rubric.criteria
     val canEdit = !busy && editingId == null
+
+    // The criteria step starts the agent itself, like the hypotheses action, instead of waiting
+    // for another click. A failed or cancelled attempt stays retryable from the error banner.
+    LaunchedEffect(input.id, criteria.isEmpty(), busy, state.blocked, input.prompt.isNotBlank(), onAction) {
+        if (shouldStartCriteria(autoStarted, criteria, busy, state.blocked, input.prompt)) {
+            autoStarted = true
+            onAction(SkillAction.GenerateCriteria(append = false))
+        }
+    }
 
     fun startEdit(criterion: Criterion?) {
         editingId = criterion?.id ?: NewCriterion
