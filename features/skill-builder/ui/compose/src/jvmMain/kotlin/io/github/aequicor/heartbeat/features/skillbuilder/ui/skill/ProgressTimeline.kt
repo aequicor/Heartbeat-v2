@@ -175,7 +175,7 @@ private fun ProgressOutcome(feed: ProgressFeed) {
             }
             var showReport by rememberSaveable(result.id) { mutableStateOf(false) }
             RuleDisclosure("Проверки и оценка", showReport) { showReport = !showReport }
-            if (showReport) SelectionContainer { SkillExecutionReport(result, feed.criteria) }
+            if (showReport) SelectionContainer { SkillExecutionReport(result, feed.criteria, feed.rubric) }
         } else if (feed.events.isEmpty() && feed.error == null) {
             val hint = if (feed.live) "Ожидаем первые сообщения и действия агента." else "События не сохранены."
             SkillText(hint, size = CaptionSize, color = Tokens.FieldMuted)

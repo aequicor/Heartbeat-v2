@@ -42,7 +42,6 @@ public data class SkillState(
     val image: String? = null,
     val imageExecution: String? = null,
     val reportImages: ReportImages? = null,
-    val authoringCriteria: Boolean = false,
     val blocked: Boolean = false,
     val promptLibrary: Map<PromptStage, Map<String, String>> = mapOf(),
     val projectSettings: ProjectSettings = ProjectSettings(),
@@ -102,5 +101,5 @@ public data class SkillState(
         Restore("Восстановление окружения"),
     }
 
-    public enum class Step { Inputs, Hypotheses, Queue, Comparison }
+    public enum class Step { Inputs, Hypotheses, Criteria, Queue, Comparison }
 }

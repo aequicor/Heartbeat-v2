@@ -34,11 +34,11 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import io.github.aequicor.heartbeat.designsystem.components.HbIcon
+import io.github.aequicor.heartbeat.designsystem.components.HbTooltip
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
 import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as SkillTokens
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
-import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionSnapshot
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesis
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillAction
@@ -61,8 +61,9 @@ internal fun ExecutionQueue(
 ) {
     val running = state.busy != null
     val path = state.projects.firstOrNull { it.id == input.project }?.path.orEmpty()
-    val available = input.engine in state.engines && input.assessmentProfile.engine in state.engines
-    val ready = path.isNotBlank() && !state.blocked && input.prompt.isNotBlank() && available
+    val reason = startBlockReason(state, input, path)
+    val ready = reason == null
+    var confirm by remember(input.id) { mutableStateOf(false) }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(
             Modifier.widthIn(max = SkillTokens.PageMaxWidth + SkillTokens.PageInset * 2).fillMaxSize()
@@ -72,88 +73,46 @@ internal fun ExecutionQueue(
                 ),
             verticalArrangement = Arrangement.spacedBy(Layout.PaneGap),
         ) {
-            QueueWorkspace(input, path, state, onRequests)
-            if (input.engine !in state.engines) {
-                SkillText("Выберите доступный движок исполнения в настройках агента.")
-            }
-            if (input.assessmentProfile.engine !in state.engines) {
-                SkillText("Выберите доступный движок оценки в настройках агента.")
-            }
-            if (input.selected.isEmpty()) SkillText("Будет проверено только исходное окружение.",
-                Modifier.padding(horizontal = Layout.ContentInset), color = SkillTokens.FieldMuted)
             for (variant in listOf(null) + input.selected) QueueVariant(state, input, variant, onRequests)
         }
         FooterClearance()
-        QueueFooter(running, ready, onAction, Modifier.align(Alignment.BottomCenter))
+        QueueFooter(running, ready, reason, onAction, {
+            if (state.run != null) confirm = true else onAction(SkillAction.Start)
+        }, Modifier.align(Alignment.BottomCenter))
     }
-}
-
-@Composable
-private fun QueueWorkspace(input: Experiment, path: String, state: SkillState, onRequests: () -> Unit) {
-    Column(
-        Modifier.fillMaxWidth().padding(horizontal = Layout.ContentInset),
-        verticalArrangement = Arrangement.spacedBy(Layout.SmallGap),
-    ) {
-        if (path.isBlank()) {
-            SkillText("Для запуска откройте папку проекта.")
-        } else {
-            SkillText(path, size = QueueLabelSize, color = SkillTokens.QueueStatusInk)
-            SkillText(queueMeta(input), size = QueueLabelSize, color = SkillTokens.QueueStatusInk)
-            val snapshot = state.run?.takeIf { it.inputs == input && !state.authoringCriteria }
-            SharedCriteria(snapshot, state.authoringCriteria)
-            if (state.authoringCriteria && state.requests.isNotEmpty()) SkillButton("Открыть запрос", onRequests)
-            if (state.run != null && state.busy == null) {
-                SkillText("Новый запуск заменит результаты предыдущего.", bold = true, size = QueueLabelSize)
-            }
+    if (confirm) {
+        SkillDialog("Новый запуск заменит результаты предыдущего.", { confirm = false }) {
+            SkillText(
+                "Текущая серия и её результаты будут заменены.",
+                size = QueueLabelSize,
+                color = SkillTokens.FieldMuted,
+            )
+            SkillButton("Запустить", {
+                confirm = false
+                onAction(SkillAction.Start)
+            }, primary = true)
+            SkillButton("Отмена", { confirm = false })
         }
     }
 }
 
-private fun queueMeta(input: Experiment): String {
-    val access = when {
-        input.writeInProject && input.assessmentWrites -> "Запись в проекте"
-        input.writeInProject -> "Исполнитель пишет, оценщик читает"
-        input.assessmentWrites -> "Оценщик пишет, исполнитель читает"
-        else -> "Только чтение"
-    }
-    val temporaryChanges = input.writeInProject || input.assessmentWrites ||
-        input.selected.any { it.files.isNotEmpty() }
-    return buildList {
-        add(access)
-        add("всего исполнений: ${input.total}")
-        add("повторов: ${input.repeats}")
-        if (temporaryChanges) add("временные правки откатятся после оценки")
-    }.joinToString(" · ")
-}
-
-@Composable
-private fun SharedCriteria(snapshot: ExecutionSnapshot?, preparing: Boolean) {
-    val points = snapshot?.criteria.orEmpty()
-    var expanded by remember(snapshot?.id) { mutableStateOf(false) }
-    val label = when {
-        preparing -> "Один набор для всех вариантов и повторов"
-        points.isEmpty() -> "Перед исполнением агент составит общие критерии по задаче и ожиданиям."
-        else -> null
-    }
-    if (label != null) {
-        SkillText(label, size = QueueLabelSize, color = SkillTokens.QueueStatusInk)
-    } else {
-        Column(verticalArrangement = Arrangement.spacedBy(Layout.SmallGap)) {
-            RuleDisclosure("Общие критерии · ${points.size}", expanded, { expanded = !expanded })
-            if (expanded) {
-                points.forEachIndexed { index, point -> SkillText("${index + 1}. $point", size = QueueLabelSize) }
-                SkillText("1 — выполнено · 0,5 — частично · 0 — не выполнено", size = QueueLabelSize,
-                    color = SkillTokens.FieldMuted)
-            }
-        }
-    }
+private fun startBlockReason(state: SkillState, input: Experiment, path: String): String? = when {
+    path.isBlank() -> "Откройте папку проекта."
+    state.blocked -> "Проверьте состояние рабочей папки."
+    input.prompt.isBlank() -> "Заполните задачу во входных параметрах."
+    input.rubric.criteria.isEmpty() -> "Составьте критерии перед запуском."
+    input.engine !in state.engines -> "Выберите доступный движок исполнения."
+    input.assessmentProfile.engine !in state.engines -> "Выберите доступный движок оценки."
+    else -> null
 }
 
 @Composable
 private fun QueueFooter(
     running: Boolean,
     ready: Boolean,
+    reason: String?,
     onAction: (SkillAction) -> Unit,
+    onStart: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Row(
@@ -163,17 +122,25 @@ private fun QueueFooter(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (!running) {
-            SkillFloatingButton("←  Назад", { onAction(SkillAction.Navigate(Step.Hypotheses)) },
-                Modifier.width(SkillTokens.QueueBackWidth), primary = false)
+            SkillFloatingButton(
+                "←  Назад",
+                { onAction(SkillAction.Navigate(Step.Criteria)) },
+                Modifier.width(SkillTokens.QueueBackWidth),
+                primary = false,
+            )
         }
         Spacer(Modifier.weight(1f))
-        SkillFloatingButton(
-            if (running) "Остановить" else "Запустить",
-            { onAction(if (running) SkillAction.Stop else SkillAction.Start) },
-            Modifier.width(SkillTokens.QueueRunWidth),
-            enabled = running || ready,
-            primary = !running,
-        )
+        val action = if (running) "Остановить" else "Запустить"
+        val button: @Composable () -> Unit = {
+            SkillFloatingButton(
+                action,
+                { if (running) onAction(SkillAction.Stop) else onStart() },
+                Modifier.width(SkillTokens.QueueRunWidth),
+                enabled = running || ready,
+                primary = !running,
+            )
+        }
+        if (!running && reason != null) HbTooltip(reason) { button() } else button()
     }
 }
 
@@ -181,7 +148,7 @@ private fun QueueFooter(
 private fun QueueVariant(state: SkillState, input: Experiment, variant: Hypothesis?, onRequests: () -> Unit) {
     val id = variant?.id ?: "baseline"
     val name = variant?.name ?: "Исходное окружение"
-    val snapshot = state.run?.takeIf { it.inputs == input && !state.authoringCriteria }
+    val snapshot = state.run?.takeIf { it.inputs == input }
     val results = snapshot?.results.orEmpty().filter { it.environment == id && it.restored }
     Column {
         Row(
@@ -264,8 +231,12 @@ private fun RepeatDisclosure(
         else SkillText("▷", size = PlaySize, color = SkillTokens.MatrixMarker)
         SkillText("Повтор $number", Modifier.weight(1f), size = QueueLabelSize)
         if (status != null) SkillText(status, size = QueueLabelSize, color = SkillTokens.QueueStatusInk)
-        HbIcon(HbIconGlyph.ChevronDown, Modifier.rotate(if (expanded) ExpandedAngle else 0f),
-            tint = SkillTokens.QueueStatusInk, size = Layout.PaneGap)
+        HbIcon(
+            HbIconGlyph.ChevronDown,
+            Modifier.rotate(if (expanded) ExpandedAngle else 0f),
+            tint = SkillTokens.QueueStatusInk,
+            size = Layout.PaneGap,
+        )
     }
 }
 

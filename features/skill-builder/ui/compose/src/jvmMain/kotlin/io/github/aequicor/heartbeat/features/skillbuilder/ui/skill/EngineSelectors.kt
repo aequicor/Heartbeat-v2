@@ -113,6 +113,7 @@ private fun ProfileFields(
     val efforts = state.choices[stage]?.efforts.orEmpty()
     val active = when (state.step) {
         Step.Inputs, Step.Hypotheses -> Stage.Generation
+        Step.Criteria -> Stage.Criteria
         Step.Queue -> Stage.Execution
         Step.Comparison -> Stage.Assessment
     }

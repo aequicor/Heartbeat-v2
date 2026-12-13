@@ -287,6 +287,7 @@ private fun HeaderProfile(
 ) {
     val stage = when (state.step) {
         Step.Inputs, Step.Hypotheses -> Stage.Generation
+        Step.Criteria -> Stage.Criteria
         Step.Queue -> Stage.Execution
         Step.Comparison -> Stage.Assessment
     }

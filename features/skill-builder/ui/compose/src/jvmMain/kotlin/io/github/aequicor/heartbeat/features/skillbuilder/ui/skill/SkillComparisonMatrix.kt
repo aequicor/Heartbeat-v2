@@ -114,6 +114,7 @@ private class MatrixGeometry(
         add("Полностью пройдено" to null)
         add("Регрессии" to null)
         add("Успешные исполнения" to null)
+        add("Допуск" to null)
         add("Диапазон оценок" to null)
         add("Среднее качество" to "С частичным зачётом")
         add("Прирост к исходной оценке" to "В процентных пунктах")

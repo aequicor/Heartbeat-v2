@@ -124,6 +124,7 @@ private fun ScreenStep(
             SkillInputs(input, dispatchers, onAction, state.promptLibrary)
         } else CurrentProgress(state, onRequests)
         Step.Hypotheses -> Hypotheses(input, dispatchers, state.before, state.busy != null, state.error, onAction)
+        Step.Criteria -> SkillCriteria(state, input, onAction)
         Step.Queue -> ExecutionQueue(state, input, onAction, onRequests)
         Step.Comparison -> SkillComparison(state, dispatchers, onAction)
     }

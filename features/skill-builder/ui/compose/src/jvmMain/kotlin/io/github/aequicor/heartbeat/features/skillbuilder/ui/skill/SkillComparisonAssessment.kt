@@ -17,20 +17,33 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
 import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as Tokens
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Criterion
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.CriterionLevels
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionSnapshot
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Gate
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Rubric
+import java.util.Locale
 
 private const val TableSize = 13
 private const val ColumnCount = 3
-private const val ScoreWeight = 0.32f
+private const val ScoreWeight = 0.55f
 private const val ReasonWeight = 1.65f
-private const val PartialScore = 0.5
 
 internal fun Double.skillPoints(): String = skillNumber().replace('.', ',')
 
+internal fun Double.levelPoints(): String =
+    String.format(Locale.ROOT, "%.2f", this).trimEnd('0').trimEnd('.').replace('.', ',')
+
+internal fun Gate.label(): String = when (this) {
+    Gate.Passed -> "допуск пройден"
+    Gate.Failed -> "допуск не пройден"
+    Gate.Undetermined -> "допуск не определён"
+}
+
 internal fun ExecutionResult.criterionScore(index: Int, count: Int): Double? {
     if (hasUnmatchedFeedback || scores.size != count) return null
-    return scores.getOrNull(index)?.takeIf { it == 1.0 || it == PartialScore || it == 0.0 }
+    return scores.getOrNull(index)?.takeIf { it in 0.0..1.0 }
 }
 
 internal fun ExecutionSnapshot.assessmentValues(environment: String): List<String> = buildList {
@@ -39,16 +52,23 @@ internal fun ExecutionSnapshot.assessmentValues(environment: String): List<Strin
     val known = average != null
     if (completed < inputs.total) add("${results.size}/${inputs.repeats}")
     val points = criteria.indices.map { results.criterionTotal(it, criteria.size) }
-    points.forEach { value -> add(value?.let { "${it.skillPoints()}/${results.size}" } ?: "—") }
+    points.forEach { value -> add(value?.let { "${it.levelPoints()}/${results.size}" } ?: "—") }
     val maximum = criteria.size * results.size
     val validated = known && points.none { it == null }
     val passed = results.sumOf { it.scores.count { value -> value == 1.0 } }
-    add(if (validated) "${points.filterNotNull().sum().skillPoints()}/$maximum" else "—")
+    add(if (validated) "${points.filterNotNull().sum().levelPoints()}/$maximum" else "—")
     add(if (validated) "$passed/$maximum" else "—")
     val regressions = results.sumOf { it.regressions.size }
     add(if (known || regressions > 0) regressions.toString() else "—")
     val successful = results.count { it.quality == 100.0 && it.regressions.isEmpty() }
     add(if (known) "$successful/${results.size}" else "—")
+    val gates = results.map { it.gate }
+    add(
+        when {
+            results.isEmpty() || gates.any { it == null } -> "—"
+            else -> "${gates.count { it == Gate.Passed }}/${results.size}"
+        },
+    )
     addAll(qualityValues(results, average, mean("baseline"), environment))
 }
 
@@ -77,37 +97,56 @@ private fun qualityValues(
 internal fun AssessmentLegend() {
     Column(verticalArrangement = Arrangement.spacedBy(Layout.SmallGap)) {
         SkillText(
-            "Баллы за завершённые повторы · 1 — выполнено, 0,5 — частично, 0 — не выполнено. " +
-                "Прочерк означает, что данных недостаточно.",
+            "Балл уровня — от 0 до 1; вес задаёт вклад критерия в итоговую оценку. " +
+                "Обязательные критерии проверяются отдельно: допуск пройден, не пройден или не определён.",
             size = TableSize, color = Tokens.ComparisonNoteInk,
         )
-        SkillText("Качество повтора = сумма баллов / число критериев × 100%.",
-            size = TableSize, color = Tokens.ComparisonNoteInk)
+        SkillText(
+            "Оценка = сумма (вес × балл) / сумма весов × 100%. Прочерк означает, что данных недостаточно.",
+            size = TableSize, color = Tokens.ComparisonNoteInk,
+        )
     }
 }
 
 @Composable
-internal fun SkillAssessment(result: ExecutionResult, criteria: List<String>) {
+internal fun SkillAssessment(result: ExecutionResult, criteria: List<String>, rubric: Rubric? = null) {
     val unmatched = result.hasUnmatchedFeedback || result.scores.isNotEmpty() && result.scores.size != criteria.size
     val scores = if (unmatched) result.unmatchedScores.ifEmpty { result.scores } else result.scores
-    val count = if (unmatched) maxOf(scores.size, result.evidence.size) else criteria.size
+    val count = if (unmatched) maxOf(scores.size, result.evidence.size) else (rubric?.criteria?.size ?: criteria.size)
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Layout.Space)) {
         SkillText("Оценка по критериям", Modifier.semantics { heading() }, bold = true)
-        AssessmentTotal(result, criteria.size, unmatched)
+        AssessmentTotal(result, count, unmatched)
         if (unmatched) SkillText("Ответ оценщика без привязки к критериям", bold = true, size = TableSize)
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val compact = maxWidth < Tokens.QueueFooterBreakpoint
             Column(Modifier.fillMaxWidth().semantics { collectionInfo = CollectionInfo(count + 1, ColumnCount) }) {
-                AssessmentRow(0, if (unmatched) "Строка" else "Критерий", "Балл", "Обоснование", compact)
+                AssessmentRow(0, if (unmatched) "Строка" else "Критерий", "Уровень", "Обоснование", compact)
                 repeat(count) { index ->
-                    val label = if (unmatched) "№ ${index + 1}" else "${index + 1}. ${criteria[index]}"
-                    val score = if (unmatched) scores.getOrNull(index) else result.criterionScore(index, count)
+                    val criterion = rubric?.criteria?.getOrNull(index)
+                    val label = when {
+                        unmatched -> "№ ${index + 1}"
+                        criterion != null -> "${index + 1}. ${criterion.title}${criterion.meta()}"
+                        else -> "${index + 1}. ${criteria.getOrNull(index).orEmpty()}"
+                    }
+                    val score = when {
+                        unmatched -> scores.getOrNull(index)?.levelPoints()
+                        criterion != null -> result.levels.getOrNull(index)?.let { level ->
+                            "${CriterionLevels.value(criterion.levels.size, level).levelPoints()} · " +
+                                CriterionLevels.label(criterion.levels.size, level)
+                        } ?: result.scores.getOrNull(index)?.levelPoints()
+                        else -> result.criterionScore(index, count)?.levelPoints()
+                    } ?: "—"
                     val detail = result.evidence.getOrNull(index).orEmpty().trim()
-                    AssessmentRow(index + 1, label, score?.skillPoints() ?: "—", detail.ifBlank { "—" }, compact)
+                    AssessmentRow(index + 1, label, score, detail.ifBlank { "—" }, compact)
                 }
             }
         }
     }
+}
+
+private fun Criterion.meta(): String = buildString {
+    append(" · вес ×${weight.levelPoints()}")
+    gate?.let { append(" · допуск $it/${levels.size}") }
 }
 
 @Composable
@@ -118,10 +157,8 @@ private fun AssessmentTotal(result: ExecutionResult, count: Int, unmatched: Bool
         unmatched -> "Ответ не совпал с набором критериев. Итог не рассчитан."
         result.verification == ExecutionResult.Verification.Unavailable -> "Оценка недоступна. См. проверки ниже."
         percentage == null || count == 0 -> "Недостаточно данных для расчёта. Пропуски отмечены прочерком."
-        else -> {
-            val total = result.scores.filterNotNull().sum().skillPoints()
-            "$total / $count × 100% = ${percentage.skillPoints()}%"
-        }
+        result.gate == null -> "Взвешенная оценка · ${percentage.skillPoints()}%"
+        else -> "Взвешенная оценка · ${percentage.skillPoints()}% · ${result.gate?.label()}"
     }
     SkillText(text, size = TableSize, color = Tokens.QueueStatusInk)
 }

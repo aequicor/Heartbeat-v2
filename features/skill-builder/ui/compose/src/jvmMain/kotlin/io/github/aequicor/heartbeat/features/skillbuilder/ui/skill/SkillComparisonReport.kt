@@ -22,6 +22,7 @@ import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
 import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as SkillTokens
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Rubric
 
 private const val Reassessment = "Повторная оценка сохранённой реализации."
 private const val ReportTextSize = 13
@@ -33,6 +34,7 @@ internal val ExecutionResult.executorResponse: String
 internal fun SkillExecutionReport(
     result: ExecutionResult,
     criteria: List<String>,
+    rubric: Rubric? = null,
     screenshot: @Composable () -> Unit = {},
 ) {
     key(result.id) {
@@ -42,7 +44,7 @@ internal fun SkillExecutionReport(
                 SkillText("Оценщик проверил сохранённый код. Исполнитель повторно не запускался.",
                     color = SkillTokens.FieldMuted, size = ReportTextSize)
             }
-            SkillAssessment(result, criteria)
+            SkillAssessment(result, criteria, rubric)
             EvaluatorReport(result.id, report)
             SkillReportSummary(result)
             // Earlier releases stored a standalone frame. New reports embed the evaluator's own choices.

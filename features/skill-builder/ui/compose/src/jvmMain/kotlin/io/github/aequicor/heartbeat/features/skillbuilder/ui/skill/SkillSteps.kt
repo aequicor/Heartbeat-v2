@@ -52,7 +52,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.Ski
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState.Step
 
-private val Labels = listOf("Параметры", "Гипотезы", "Исполнение", "Сравнение")
+private val Labels = listOf("Параметры", "Гипотезы", "Критерии", "Исполнение", "Сравнение")
 private val StepEasing = CubicBezierEasing(0.2f, 0.8f, 0.3f, 1f)
 private const val SlideDuration = 260
 

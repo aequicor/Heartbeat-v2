@@ -29,7 +29,9 @@ public data class ExecutionSnapshot(
         val count = rubric.criteria.size
         val eligible = result.verification != ExecutionResult.Verification.CompileFailed &&
             result.verification != ExecutionResult.Verification.Unavailable
-        val verified = result.restored && result.quality != null && result.scores.size == count
+        // Legacy results have no gate; new results must pass their mandatory thresholds.
+        val verified = result.restored && result.quality != null && result.scores.size == count &&
+            (result.gate == null || result.gate == Gate.Passed)
         val complete = result.evidence.size == count &&
             result.evidence.take(count).none(String::isBlank)
         val usable = eligible && verified && complete

@@ -158,7 +158,7 @@ private fun ComparisonContent(
             SkillText(message)
         }
         if (result == null) SkillText("Результат этого повтора ещё не сохранён.")
-        else SkillExecutionReport(result, snapshot.criteria) {
+        else SkillExecutionReport(result, snapshot.criteria, rubric = snapshot.rubric) {
             SkillButton("Открыть сохранённый снимок", { onAction(SkillAction.ViewImage(result.id)) })
         }
     }

@@ -4,6 +4,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Execution
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult.Activity
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptContext
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptStage
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Rubric
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState
 
 internal data class ProgressFeed(
@@ -15,12 +16,13 @@ internal data class ProgressFeed(
     val awaitingReply: Boolean,
     val result: ExecutionResult? = null,
     val criteria: List<String> = listOf(),
+    val rubric: Rubric? = null,
     val changes: ExecutionResult.Artifacts? = null,
     val error: String? = null,
 )
 
 internal fun SkillState.currentFeed(): ProgressFeed {
-    val criteria = current?.takeIf { authoringCriteria }
+    val criteria = current?.takeIf { runningStage == SkillState.Stage.Criteria }
     return ProgressFeed(
         task = criteria?.render(PromptStage.Criteria)?.text ?: current?.prompt.orEmpty(),
         taskLabel = if (criteria == null) "Исходная задача" else "Промпт · Критерии",
@@ -66,6 +68,7 @@ internal fun SkillState.repeatFeed(environment: String, number: Int): ProgressFe
         awaitingReply = false,
         result = saved,
         criteria = snapshot.criteria,
+        rubric = snapshot.rubric,
         changes = saved?.artifacts,
     )
 }

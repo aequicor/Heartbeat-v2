@@ -36,6 +36,9 @@ object HbSkillBuilder {
     val HeaderCriteria = Color(0xFF3B6EA5)
     val HeaderExecution = Color(0xFF087D75)
     val HeaderAssessment = Color(0xFF8E5A00)
+    val CriterionScaleStart = Color(0xFFE3B8C4)
+    val CriterionScaleEnd = Color(0xFF9BC49B)
+    val CriterionGate = Color(0xFF8B7AA8)
     val HeaderProfileHeight = 39.dp
     val HeaderStageHeight = 29.dp
     val HeaderTabGap = 19.dp

@@ -14,6 +14,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.Expe
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.HypothesisInteractor
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.RubricInteractor
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.AgentRequest
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Criterion
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.EngineProfile
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionSnapshot
@@ -400,7 +401,7 @@ internal class SkillStoreImpl(
             work = null
             mutable.update {
                 it.copy(busy = null, requests = listOf(), runningStage = null, liveArtifacts = null,
-                    activeEnvironment = null, activeRepeat = 0, phase = null, authoringCriteria = false)
+                    activeEnvironment = null, activeRepeat = 0, phase = null)
             }
         }
     }
@@ -675,9 +676,13 @@ internal class SkillStoreImpl(
             }
             val input = current
             check(input.prompt.isNotBlank() && !state.value.blocked)
+            check(input.rubric.criteria.isNotEmpty()) { "Составьте критерии перед запуском." }
+            check(input.rubric.criteria.all { it.levels.size in Criterion.MinLevels..Criterion.MaxLevels }) {
+                "Проверьте уровни критериев перед запуском."
+            }
             val path = drafts.project(input).path
             input.selected.forEach { workspace.validate(it.files) }
-            for (stage in listOf(PromptStage.Criteria, PromptStage.Execution, PromptStage.Evaluation)) {
+            for (stage in listOf(PromptStage.Execution, PromptStage.Evaluation)) {
                 check(input.hasRunPrompt(stage)) {
                     "Заполните промпт «${stage.label}» во входных параметрах."
                 }
@@ -687,7 +692,7 @@ internal class SkillStoreImpl(
             guarded(snapshot, path, null) { folder ->
                 mutable.update {
                     it.copy(blocked = true, run = snapshot, image = null, imageExecution = null, reportImages = null,
-                        busy = Phase.Prepare.label, authoringCriteria = false)
+                        busy = Phase.Prepare.label)
                 }
                 workspace.prepare(folder, path, snapshot.fingerprint)
                 for (variant in listOf(null) + input.selected) {
@@ -715,20 +720,8 @@ internal class SkillStoreImpl(
             }
         }
 
-        private suspend fun prepareRun(input: Experiment, path: String): ExecutionSnapshot {
-            val fingerprint = workspace.fingerprint(path)
-            mutable.update { it.copy(authoringCriteria = true, busy = "Формирование критериев") }
-            val generated = try {
-                withContext(defaultDispatcher) { criteria.generate(input, path).getOrThrow() }
-            } finally {
-                if (input.writeInProject) withContext(NonCancellable) { afterGeneration(path) }
-            }
-            check(current == input && !state.value.blocked && workspace.fingerprint(path) == fingerprint) {
-                "Условия изменились во время подготовки критериев. Повторите запуск."
-            }
-            val next = rubric.applyGenerated(input, generated, append = false).getOrThrow()
-            return ExecutionSnapshot(input, fingerprint, rubric = next.rubric)
-        }
+        private suspend fun prepareRun(input: Experiment, path: String): ExecutionSnapshot =
+            ExecutionSnapshot(input, workspace.fingerprint(path), rubric = input.rubric)
 
         private suspend fun guarded(
             snapshot: ExecutionSnapshot,
