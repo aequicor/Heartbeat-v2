@@ -22,7 +22,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableDoubleStateOf
@@ -105,7 +105,7 @@ internal fun SkillCriteria(
 
     // The criteria step starts the agent itself, like the hypotheses action, instead of waiting
     // for another click. A failed or cancelled attempt stays retryable from the error banner.
-    LaunchedEffect(input.id, criteria.isEmpty(), busy, state.blocked, input.prompt.isNotBlank(), onAction) {
+    SideEffect {
         if (shouldStartCriteria(autoStarted, criteria, busy, state.blocked, input.prompt)) {
             autoStarted = true
             onAction(SkillAction.GenerateCriteria(append = false))
