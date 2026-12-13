@@ -82,7 +82,6 @@ internal fun SkillComparison(
             }
             if (result != null) implementationDiff(result, changes)
         }
-        FooterClearance()
         SkillFloatingButton("←  Назад", {
             onAction(SkillAction.Navigate(SkillState.Step.Queue))
         }, Modifier.align(Alignment.BottomStart)

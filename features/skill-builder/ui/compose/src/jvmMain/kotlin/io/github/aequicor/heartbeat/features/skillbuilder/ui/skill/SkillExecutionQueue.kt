@@ -75,7 +75,6 @@ internal fun ExecutionQueue(
         ) {
             for (variant in listOf(null) + input.selected) QueueVariant(state, input, variant, onRequests)
         }
-        FooterClearance()
         QueueFooter(running, ready, reason, onAction, {
             if (state.run != null) confirm = true else onAction(SkillAction.Start)
         }, Modifier.align(Alignment.BottomCenter))
