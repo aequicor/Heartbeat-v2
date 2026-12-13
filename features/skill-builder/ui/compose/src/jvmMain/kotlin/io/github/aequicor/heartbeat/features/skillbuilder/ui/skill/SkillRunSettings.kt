@@ -2,7 +2,7 @@ package io.github.aequicor.heartbeat.features.skillbuilder.ui.skill
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -41,8 +41,12 @@ private fun TransactionalSetting(input: Experiment, onEdit: (Experiment) -> Unit
     Column(verticalArrangement = Arrangement.spacedBy(Layout.SmallGap)) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = Tokens.ActionHeight)
-                .clickable(enabled = enabled, role = Role.Checkbox) {
-                    onEdit(input.copy(transactional = !input.transactional))
+                .toggleable(
+                    value = input.transactional,
+                    enabled = enabled,
+                    role = Role.Checkbox,
+                ) { checked ->
+                    onEdit(input.copy(transactional = checked))
                 }
                 .padding(vertical = Layout.SmallGap),
             verticalAlignment = Alignment.CenterVertically,
@@ -56,7 +60,7 @@ private fun TransactionalSetting(input: Experiment, onEdit: (Experiment) -> Unit
                 contentAlignment = Alignment.Center,
             ) {
                 if (input.transactional) {
-                    HbIcon(HbIconGlyph.Check, tint = Tokens.OnAction, size = Layout.PaneGap)
+                    HbIcon(HbIconGlyph.Check, tint = Tokens.OnAction, size = Tokens.CriterionToggleKnob)
                 }
             }
             SkillText(
