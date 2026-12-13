@@ -184,7 +184,9 @@ internal class AgentDataSourceImpl(
             execution ?: Uuid.random().toString(), phase, directory, { session.key.id to it in sent }, progress,
         )
         val journal = SessionJournal(token, phase, activity)
-        val edits = if (write) CompletedEdits(Path.of(directory), onEdited) else null
+        // Observe edits even when the run is expected to be read-only: an engine that ignores the
+        // mode must still leave an ownership journal, otherwise capture cannot explain its writes.
+        val edits = CompletedEdits(Path.of(directory), onEdited)
         val turn = TurnResources(session, token, Path.of(directory), edits, activity)
         active = session
         return turn.use(engine) {

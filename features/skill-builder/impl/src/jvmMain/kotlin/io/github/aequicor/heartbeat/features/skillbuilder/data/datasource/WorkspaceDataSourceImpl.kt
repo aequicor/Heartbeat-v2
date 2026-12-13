@@ -769,8 +769,8 @@ internal class WorkspaceDataSourceImpl(
                     owner,
                     value.copy(operation = "run", edits = mapOf(), changes = mapOf(), directories = listOf()),
                 )
-                check(snapshots.digest(directory, excluded = value.excluded.toSet()) == fingerprint) {
-                    "Восстановление не подтверждено. Проверьте изменённые файлы."
+                if (snapshots.digest(directory, excluded = value.excluded.toSet()) != fingerprint) {
+                    error("Восстановление не подтверждено.${changedSuffix(owner, directory, value)}")
                 }
                 return
             }
@@ -782,8 +782,11 @@ internal class WorkspaceDataSourceImpl(
             if (value.operation == "trial") restoreTrial(owner, directory, value)
             else if (value.operation == "apply") undoConfiguration(directory, value)
             else check(value.operation == "run")
-            check(snapshots.digest(directory, excluded = value.excluded.toSet()) == fingerprint) {
-                "Проект изменён вне прогона. Посторонние правки сохранены, запуск остановлен."
+            if (snapshots.digest(directory, excluded = value.excluded.toSet()) != fingerprint) {
+                error(
+                    "Проект изменён вне прогона. Посторонние правки сохранены, запуск остановлен." +
+                        changedSuffix(owner, directory, value),
+                )
             }
             if (value.operation == "trial") {
                 paths.writeJournal(owner, value.copy(operation = "run", edits = mapOf(), changes = mapOf(),
@@ -804,9 +807,20 @@ internal class WorkspaceDataSourceImpl(
                 owner,
                 value.copy(operation = "run", edits = mapOf(), changes = mapOf(), directories = listOf()),
             )
-            check(snapshots.digest(directory, excluded = value.excluded.toSet()) == fingerprint) {
-                "Восстановление не подтверждено. Проверьте изменённые файлы."
+            if (snapshots.digest(directory, excluded = value.excluded.toSet()) != fingerprint) {
+                error("Восстановление не подтверждено.${changedSuffix(owner, directory, value)}")
             }
+        }
+
+        private suspend fun changedSuffix(owner: Path, directory: Path, value: WorkspaceJournalEntity): String {
+            val files = runCatching {
+                snapshots.changedPaths(
+                    directory, owner.resolve("baseline"), value.excluded.toSet(), value.omitted,
+                )
+            }.getOrDefault(listOf())
+            return files.takeIf { it.isNotEmpty() }
+                ?.joinToString(prefix = " Файлы: ", postfix = ".")
+                .orEmpty()
         }
 
         private fun restoreTrial(owner: Path, directory: Path, value: WorkspaceJournalEntity) {

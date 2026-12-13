@@ -36,7 +36,7 @@ internal fun RunSettings(input: Experiment, onEdit: (Experiment) -> Unit) {
 }
 
 @Composable
-private fun TransactionalSetting(input: Experiment, onEdit: (Experiment) -> Unit) {
+internal fun TransactionalSetting(input: Experiment, onEdit: (Experiment) -> Unit) {
     val enabled = input.project != ":unbound:"
     Column(verticalArrangement = Arrangement.spacedBy(Layout.SmallGap)) {
         Row(

@@ -812,11 +812,13 @@ internal class SkillStoreImpl(
                         retained = true
                         mutable.update { it.copy(blocked = true) }
                     }
+                    var completed = false
                     try {
                         operation(folder)
+                        completed = true
                     } finally {
                         withContext(NonCancellable) {
-                            observeFailure(ExecutionResult.Failure.Stage.Restore) {
+                            suspend fun finish(): Unit {
                                 if (variant == null) agent.verifyRelease(snapshot.id)
                                 val latest = checkNotNull(dao.currentRun(snapshot.inputs.id))
                                 check(latest.id == snapshot.id)
@@ -825,6 +827,19 @@ internal class SkillStoreImpl(
                                 dao.release(snapshot.id)
                                 retained = false
                                 mutable.update { it.copy(blocked = false) }
+                            }
+                            if (completed) {
+                                observeFailure(ExecutionResult.Failure.Stage.Restore) { finish() }
+                            } else {
+                                // The primary failure must stay visible; keep a recovery note in the log.
+                                runCatching { finish() }.rethrowCancellation().onFailure { cause ->
+                                    mutable.update {
+                                        it.copy(
+                                            log = it.log + "Восстановление · " +
+                                                (cause.message ?: "не удалось подтвердить состояние папки"),
+                                        )
+                                    }
+                                }
                             }
                             refresh()
                             if (variant == null && state.value.run?.results?.isNotEmpty() == true) {

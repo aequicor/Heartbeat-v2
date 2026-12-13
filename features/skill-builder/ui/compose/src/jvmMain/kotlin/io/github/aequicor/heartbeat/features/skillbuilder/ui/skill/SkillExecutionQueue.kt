@@ -75,6 +75,9 @@ internal fun ExecutionQueue(
             verticalArrangement = Arrangement.spacedBy(Layout.PaneGap),
         ) {
             for (variant in listOf(null) + input.selected) QueueVariant(state, input, variant, onRequests)
+            if (input.project != ":unbound:") {
+                TransactionalSetting(input) { onAction(SkillAction.Edit(it)) }
+            }
         }
         QueueFooter(running, ready, reason, onAction, {
             if (state.run != null) confirm = true else onAction(SkillAction.Start)
