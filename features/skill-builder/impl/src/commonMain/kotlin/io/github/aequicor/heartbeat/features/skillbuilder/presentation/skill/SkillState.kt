@@ -31,7 +31,7 @@ public data class SkillState(
     val phase: Phase? = null,
     val busy: String? = null,
     val error: String? = null,
-    val retry: SkillAction.Generate? = null,
+    val retry: SkillAction? = null,
     val log: List<String> = listOf(),
     val activity: List<ExecutionResult.Activity> = listOf(),
     val liveArtifacts: ExecutionResult.Artifacts? = null,
@@ -61,11 +61,13 @@ public data class SkillState(
 
     public enum class Stage(val label: String) {
         Generation("Гипотезы"),
+        Criteria("Критерии"),
         Execution("Исполнение"),
         Assessment("Оценка");
 
         public fun profile(input: Experiment): EngineProfile = when (this) {
             Generation -> input.generationProfile
+            Criteria -> input.criteriaProfile
             Execution -> input.executionProfile
             Assessment -> input.assessmentProfile
         }

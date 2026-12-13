@@ -41,6 +41,7 @@ private fun SkillState.requestSource(): String {
     return when {
         name != null && activeRepeat > 0 -> "$name · повтор $activeRepeat"
         runningStage == SkillState.Stage.Generation -> "Генерация гипотез"
+        runningStage == SkillState.Stage.Criteria -> "Составление критериев"
         else -> busy ?: phase?.label ?: current?.name.orEmpty()
     }
 }

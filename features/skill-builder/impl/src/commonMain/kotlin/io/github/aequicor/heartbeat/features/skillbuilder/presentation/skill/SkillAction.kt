@@ -1,6 +1,7 @@
 package io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill
 
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.AgentRequest
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.CriterionDraft
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.EngineProfile
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesis
@@ -49,6 +50,16 @@ public sealed interface SkillAction {
     public data class Commit(val experiment: String, val value: Hypothesis) : SkillAction
     public data class Navigate(val step: SkillState.Step) : SkillAction
     public data class Generate(val draft: Hypothesis? = null) : SkillAction
+    public data class GenerateCriteria(val append: Boolean = false) : SkillAction
+
+    public sealed interface Rubric : SkillAction {
+
+        public data class Add(val draft: CriterionDraft) : Rubric
+        public data class Update(val id: String, val draft: CriterionDraft) : Rubric
+        public data class Remove(val id: String) : Rubric
+        public data class SetWeight(val id: String, val weight: Double) : Rubric
+    }
+
     public data object Start : SkillAction
     public data object Stop : SkillAction
     public data object Check : SkillAction

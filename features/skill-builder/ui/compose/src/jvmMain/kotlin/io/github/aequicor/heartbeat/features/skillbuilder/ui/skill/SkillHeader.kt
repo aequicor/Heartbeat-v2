@@ -79,6 +79,7 @@ private const val TitleLimit = 75
 private const val IconViewport = 24f
 private val IconStroke = Stroke(width = 1.7f, cap = StrokeCap.Round, join = StrokeJoin.Round)
 private val Bulb = PathParser().parsePathString("M9 17c0-3-4-4-4-8a7 7 0 1 1 14 0c0 4-4 5-4 8z M10 21h4").toPath()
+private val Criteria = PathParser().parsePathString("M4 6l2 2l3 -4 M11 7h9 M4 13l2 2l3 -4 M11 14h9").toPath()
 private val Play = PathParser().parsePathString("M6 4v16l14-8z").toPath()
 private val Check = PathParser().parsePathString("M5 12.5l4.5 4.5L19 6.5").toPath()
 
@@ -385,11 +386,13 @@ internal fun AgentStageIcon(stage: Stage) {
         scale(size.width / IconViewport, pivot = Offset.Zero) {
             val tint = when (stage) {
                 Stage.Generation -> Tokens.HeaderGeneration
+                Stage.Criteria -> Tokens.HeaderCriteria
                 Stage.Execution -> Tokens.HeaderExecution
                 Stage.Assessment -> Tokens.HeaderAssessment
             }
             val path = when (stage) {
                 Stage.Generation -> Bulb
+                Stage.Criteria -> Criteria
                 Stage.Execution -> Play
                 Stage.Assessment -> Check
             }

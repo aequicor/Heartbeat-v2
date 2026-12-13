@@ -33,6 +33,15 @@ class SkillStateTest {
         assertEquals("exec", SkillState.Stage.Execution.profile(input).engine)
     }
 
+    @Test
+    fun criteriaStageReadsTheCriteriaProfile() {
+        val input = Experiment("project", engine = "exec")
+            .withCriteriaProfile(EngineProfile("crit", "crit-model"))
+
+        assertEquals("crit", SkillState.Stage.Criteria.profile(input).engine)
+        assertEquals("exec", SkillState.Stage.Criteria.profile(Experiment("project", engine = "exec")).engine)
+    }
+
     private fun choices(mode: String, supportsMode: Boolean): SkillState.Choices = SkillState.Choices(
         EngineProfile("dsh", mode = mode),
         models = mapOf(),

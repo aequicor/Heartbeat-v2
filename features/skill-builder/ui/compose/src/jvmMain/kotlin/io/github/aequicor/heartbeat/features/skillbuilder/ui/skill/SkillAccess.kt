@@ -157,6 +157,8 @@ private fun ProfileFields(state: SkillState, input: Experiment, onAction: (Skill
         HbAuroraSettingsTheme {
             EngineSelectors(state, input, Stage.Generation, onAction)
             AgentSeparator()
+            EngineSelectors(state, input, Stage.Criteria, onAction)
+            AgentSeparator()
             EngineSelectors(state, input, Stage.Execution, onAction)
             AgentSeparator()
             EngineSelectors(state, input, Stage.Assessment, onAction)

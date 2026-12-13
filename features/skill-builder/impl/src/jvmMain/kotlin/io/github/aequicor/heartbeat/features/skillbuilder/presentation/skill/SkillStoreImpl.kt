@@ -125,6 +125,9 @@ internal class SkillStoreImpl(
             if (handleRunAction(action)) return@observeFailure
             when (action) {
                 is SkillAction.Generate -> runWork("Создание гипотез", action) { generate(action.draft) }
+                is SkillAction.GenerateCriteria -> runWork("Составление критериев", action) {
+                    generateCriteria(action)
+                }
                 SkillAction.Start -> runWork("Проверка окружения") { execution.execute() }
                 SkillAction.OpenSettings -> profiles.open()
                 SkillAction.CancelSettings -> profiles.cancel()
@@ -171,6 +174,7 @@ internal class SkillStoreImpl(
             is SkillAction.Edit -> drafts.edit(action.value)
             is SkillAction.Draft -> drafts.updateDraft(action)
             is SkillAction.Commit -> drafts.commit(action)
+            is SkillAction.Rubric -> editRubric(action)
             is SkillAction.Navigate -> mutable.update { it.copy(step = action.step) }
             SkillAction.Check -> execution.checkWorkspace()
             is SkillAction.ViewImage -> execution.image(action.execution)
@@ -362,13 +366,17 @@ internal class SkillStoreImpl(
 
     private suspend fun runWork(
         label: String,
-        retry: SkillAction.Generate? = null,
+        retry: SkillAction? = null,
         operation: suspend () -> Unit,
     ) = coroutineScope {
         val task = lock.withLock {
             if (!state.value.idle) return@coroutineScope
             mutable.update {
-                val stage = if (retry == null) Stage.Execution else Stage.Generation
+                val stage = when (retry) {
+                    is SkillAction.Generate -> Stage.Generation
+                    is SkillAction.GenerateCriteria -> Stage.Criteria
+                    else -> Stage.Execution
+                }
                 it.copy(busy = label, runningStage = stage, log = listOf(label), error = null, retry = null,
                     activity = listOf(), liveArtifacts = null)
             }
@@ -551,12 +559,14 @@ internal class SkillStoreImpl(
                 return@withLock
             }
             val generation = before.choices[Stage.Generation] ?: return@withLock
+            val criteria = before.choices[Stage.Criteria] ?: return@withLock
             val execution = before.choices[Stage.Execution] ?: return@withLock
             val assessment = before.choices[Stage.Assessment] ?: return@withLock
-            check(generation.isReady && execution.isReady && assessment.isReady) {
+            check(generation.isReady && criteria.isReady && execution.isReady && assessment.isReady) {
                 "Выберите режим безопасности для каждого агента."
             }
             val next = current.withExecution(execution.profile).withAssessment(assessment.profile)
+                .withCriteriaProfile(criteria.profile)
                 .copy(generation = generation.profile)
             mutable.update { it.copy(savingProfiles = true, error = null) }
             try {
@@ -575,6 +585,7 @@ internal class SkillStoreImpl(
             check(current == input) { "Эксперимент изменён. Выберите настройки ещё раз." }
             val next = when (stage) {
                 Stage.Generation -> input.copy(generation = profile)
+                Stage.Criteria -> input.withCriteriaProfile(profile)
                 Stage.Execution -> input.withExecution(profile)
                 Stage.Assessment -> input.withAssessment(profile)
             }
@@ -618,6 +629,40 @@ internal class SkillStoreImpl(
             drafts.save(next)
             mutable.update { it.copy(step = Step.Hypotheses) }
         }
+    }
+
+    private suspend fun generateCriteria(action: SkillAction.GenerateCriteria) {
+        check(!state.value.blocked) { "Сначала проверьте состояние рабочей папки." }
+        profiles.prepare(Stage.Criteria)
+        val input = current
+        val path = if (input.project == ":unbound:") null else drafts.project(input).path
+        val next = withContext(defaultDispatcher) {
+            val folder = path ?: workspace.temporary()
+            try {
+                val generated = criteria.generate(input, folder, action.append).getOrThrow()
+                rubric.applyGenerated(input, generated, action.append).getOrThrow()
+            } finally {
+                if (path == null) withContext(NonCancellable) { workspace.clean(folder) }
+                if (path != null && input.criteriaProfile.requiresGuard) {
+                    withContext(NonCancellable) { execution.afterGeneration(path) }
+                }
+            }
+        }
+        lock.withLock {
+            check(current == input) { "Эксперимент изменён во время генерации. Текущие правки сохранены." }
+            drafts.save(next)
+        }
+    }
+
+    private suspend fun editRubric(action: SkillAction.Rubric) {
+        val input = current
+        val next = when (action) {
+            is SkillAction.Rubric.Add -> rubric.add(input, action.draft)
+            is SkillAction.Rubric.Update -> rubric.update(input, action.id, action.draft)
+            is SkillAction.Rubric.Remove -> rubric.remove(input, action.id)
+            is SkillAction.Rubric.SetWeight -> rubric.setWeight(input, action.id, action.weight)
+        }.getOrThrow()
+        if (next != input) drafts.save(next)
     }
 
     private inner class Execution {

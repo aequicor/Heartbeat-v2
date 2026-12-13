@@ -151,7 +151,9 @@ private fun OperationError(state: SkillState, onAction: (SkillAction) -> Unit) {
         val retry = state.retry
         if (retry != null && state.busy == null) {
             SkillButton("Повторить", { onAction(retry) }, primary = true)
-            SkillButton("К вводу", { onAction(SkillAction.Navigate(Step.Inputs)) })
+            if (retry is SkillAction.Generate) {
+                SkillButton("К вводу", { onAction(SkillAction.Navigate(Step.Inputs)) })
+            }
         }
     }
 }

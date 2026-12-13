@@ -33,6 +33,7 @@ object HbSkillBuilder {
     val HeaderHover = Color(0xFFEDEEF0)
     val HeaderInk = Color(0xFF202124)
     val HeaderGeneration = Color(0xFF7253CE)
+    val HeaderCriteria = Color(0xFF3B6EA5)
     val HeaderExecution = Color(0xFF087D75)
     val HeaderAssessment = Color(0xFF8E5A00)
     val HeaderProfileHeight = 39.dp
