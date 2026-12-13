@@ -97,7 +97,8 @@ internal fun SkillState.status(): SkillStatus {
 }
 
 internal fun SkillState.failureLog(): List<String> {
-    failure?.let { return log.ifEmpty { listOf(it.logLine) } }
+    val problem = failure
+    if (problem != null) return log.ifEmpty { listOf(problem.logLine) }
     val saved = run?.results?.lastOrNull { it.failure != null }
     return saved?.log.orEmpty().ifEmpty { log }
 }
@@ -151,6 +152,7 @@ internal fun SkillStatusBar(
 }
 
 @Composable
+@Suppress("NoNullableLambdaWithDefaultNull") // Null means this surface has no action or details link.
 internal fun SkillFailurePanel(
     failure: ExecutionResult.Failure,
     modifier: Modifier = Modifier,

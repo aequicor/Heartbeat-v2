@@ -98,7 +98,11 @@ private fun SkillReportSummary(result: ExecutionResult) {
         Column(verticalArrangement = Arrangement.spacedBy(Layout.Space)) {
             SkillText("Проверки", Modifier.semantics { heading() }, bold = true)
             result.failure?.let {
-                val label = if (it.kind == ExecutionResult.Failure.Kind.Cancelled) "Проверка остановлена" else "Проверка не завершена"
+                val label = if (it.kind == ExecutionResult.Failure.Kind.Cancelled) {
+                    "Проверка остановлена"
+                } else {
+                    "Проверка не завершена"
+                }
                 SkillText("$label · ${it.stage.label}", size = ReportTextSize)
             }
             if (result.verification == ExecutionResult.Verification.Verified) {

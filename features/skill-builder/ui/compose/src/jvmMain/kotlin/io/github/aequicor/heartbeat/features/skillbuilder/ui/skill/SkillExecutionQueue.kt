@@ -173,6 +173,7 @@ private fun QueueVariant(state: SkillState, input: Experiment, variant: Hypothes
 }
 
 @Composable
+@Suppress("CyclomaticComplexMethod") // One row composes live, saved, failed and interrupted states.
 private fun QueueRepeat(
     state: SkillState,
     environment: String,
@@ -245,7 +246,11 @@ private fun RepeatDisclosure(
         when {
             completed -> HbIcon(HbIconGlyph.Check, tint = SkillTokens.Ink, size = Layout.DesktopWorkIconColumn)
             failure != null -> HbIcon(
-                if (failure.kind == ExecutionResult.Failure.Kind.Cancelled) HbIconGlyph.Stop else HbIconGlyph.ShieldAlert,
+                if (failure.kind == ExecutionResult.Failure.Kind.Cancelled) {
+                    HbIconGlyph.Stop
+                } else {
+                    HbIconGlyph.ShieldAlert
+                },
                 tint = if (failure.kind == ExecutionResult.Failure.Kind.Cancelled) Colors.Warning else Colors.Error,
                 size = Layout.DesktopWorkIconColumn,
             )
