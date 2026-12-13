@@ -7,6 +7,7 @@ import kotlin.coroutines.cancellation.CancellationException
 
 private const val MessageLimit = 600
 private const val TechnicalLimit = 1_400
+private const val MaxCauseDepth = 6
 private val Clock = DateTimeFormatter.ofPattern("HH:mm:ss")
 
 /** Carries a persisted failure through the call stack without losing its stage or recovery hint. */
@@ -40,7 +41,7 @@ internal fun Throwable.asStructuredFailure(failure: ExecutionResult.Failure): Th
 
 private fun technical(cause: Throwable): String =
     generateSequence(cause) { it.cause }
-        .take(6)
+        .take(MaxCauseDepth)
         .joinToString("\n") { error ->
             val name = error::class.simpleName ?: error::class.qualifiedName ?: "Throwable"
             val message = error.message.orEmpty().clean().take(MessageLimit)
@@ -55,6 +56,7 @@ private fun String.clean(): String = lineSequence()
     .joinToString(" ")
     .redactSecrets()
 
+@Suppress("CyclomaticComplexMethod") // One readable decision table over known failure messages.
 private fun failureHint(
     stage: ExecutionResult.Failure.Stage,
     message: String,

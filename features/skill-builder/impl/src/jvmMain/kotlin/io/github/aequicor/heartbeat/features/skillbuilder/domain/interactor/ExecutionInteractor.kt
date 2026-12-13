@@ -30,6 +30,7 @@ internal class ExecutionInteractor(
 ) {
 
     @Throwable(CancellationException::class)
+    @Suppress("LongMethod") // One linear run: prepare, execute, capture, evaluate and persist.
     suspend fun execute(
         snapshot: ExecutionSnapshot,
         trial: WorkspaceDataSource.Trial,

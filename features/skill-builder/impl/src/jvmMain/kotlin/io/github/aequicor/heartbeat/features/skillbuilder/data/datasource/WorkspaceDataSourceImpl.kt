@@ -40,6 +40,10 @@ internal class WorkspaceDataSourceImpl(
     private val temporaryRoot: Path = Path.of(System.getProperty("java.io.tmpdir")),
 ) : WorkspaceDataSource {
 
+    private companion object {
+        const val UnconfirmedFileLimit = 10
+    }
+
     private val io = FileIo()
     private val paths = WorkspacePaths()
     private val snapshots = WorkspaceSnapshots()
@@ -403,7 +407,7 @@ internal class WorkspaceDataSourceImpl(
                 }
             }
             check(digest(root, configuration, added, originals, value.excluded.toSet()) == value.fingerprint) {
-                val files = runCatching { unconfirmedChanges(root, backup, value) }.getOrDefault(emptyList())
+                val files = runCatching { unconfirmedChanges(root, backup, value) }.getOrDefault(listOf())
                 val suffix = files.takeIf { it.isNotEmpty() }
                     ?.joinToString(prefix = " Файлы: ", postfix = ".")
                     .orEmpty()
@@ -449,7 +453,7 @@ internal class WorkspaceDataSourceImpl(
                     else -> Files.mismatch(before, after) != -1L
                 }
                 relative.takeIf { changed }
-            }.take(10)
+            }.take(UnconfirmedFileLimit)
         }
 
         fun checkChanges(root: Path, changes: Map<String, WorkspaceJournalEntity.Change>, after: Boolean) {
