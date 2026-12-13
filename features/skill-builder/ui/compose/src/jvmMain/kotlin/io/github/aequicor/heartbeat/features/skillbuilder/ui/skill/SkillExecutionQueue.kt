@@ -150,7 +150,7 @@ private fun QueueVariant(state: SkillState, input: Experiment, variant: Hypothes
     val name = variant?.name ?: "Исходное окружение"
     val snapshot = state.run?.takeIf { it.inputs == input }
     val results = snapshot?.results.orEmpty().filter { it.environment == id }
-    val failures = results.count { it.failure != null }
+    val failures = results.count { it.displayFailure != null }
     Column {
         Row(
             Modifier.fillMaxWidth().heightIn(min = SkillTokens.QueueTitleHeight)
@@ -183,9 +183,9 @@ private fun QueueRepeat(
     onRequests: () -> Unit,
 ) {
     var showLog by remember(state.run?.id, environment, number) { mutableStateOf(false) }
-    val failure = result?.failure
+    val failure = result?.displayFailure
     val completed = result?.restored == true
-    val active = result?.failure == null && !completed && state.busy != null &&
+    val active = result?.displayFailure == null && !completed && state.busy != null &&
         state.activeEnvironment == environment && state.activeRepeat == number
     val interrupted = result != null && !completed && !active
     var expanded by remember(environment, number) { mutableStateOf(false) }
@@ -246,12 +246,12 @@ private fun RepeatDisclosure(
         when {
             completed -> HbIcon(HbIconGlyph.Check, tint = SkillTokens.Ink, size = Layout.DesktopWorkIconColumn)
             failure != null -> HbIcon(
-                if (failure.kind == ExecutionResult.Failure.Kind.Cancelled) {
+                if (failure.kind != ExecutionResult.Failure.Kind.Error) {
                     HbIconGlyph.Stop
                 } else {
                     HbIconGlyph.ShieldAlert
                 },
-                tint = if (failure.kind == ExecutionResult.Failure.Kind.Cancelled) Colors.Warning else Colors.Error,
+                tint = if (failure.kind != ExecutionResult.Failure.Kind.Error) Colors.Warning else Colors.Error,
                 size = Layout.DesktopWorkIconColumn,
             )
             interrupted -> HbIcon(HbIconGlyph.Stop, tint = Colors.Warning, size = Layout.DesktopWorkIconColumn)
@@ -269,13 +269,16 @@ private fun RepeatDisclosure(
 }
 
 private fun queueStatus(state: SkillState, result: ExecutionResult?, active: Boolean): String? {
-    val failure = result?.failure
+    val failure = result?.displayFailure
     return when {
         active && state.requests.isNotEmpty() -> "Ожидает ответа"
         active -> state.phase?.label.orEmpty()
         failure != null -> {
-            val label = if (failure.kind == ExecutionResult.Failure.Kind.Cancelled) "Остановлено" else "Ошибка"
-            "$label · ${failure.stage.label}"
+            when (failure.kind) {
+                ExecutionResult.Failure.Kind.Cancelled -> "Остановлено · ${failure.stage.label}"
+                ExecutionResult.Failure.Kind.Interrupted -> "Прервано"
+                ExecutionResult.Failure.Kind.Error -> "Ошибка · ${failure.stage.label}"
+            }
         }
         result?.restored == true -> "Завершено"
         result != null -> "Прервано"
@@ -303,10 +306,14 @@ private fun QueuePhases(
             SkillText("$mark   ${phase.label}", Modifier.padding(Layout.Space), size = QueueLabelSize)
         }
         if (failure != null) {
-            val ink = if (failure.kind == ExecutionResult.Failure.Kind.Cancelled) Colors.Warning else Colors.Error
+            val ink = if (failure.kind == ExecutionResult.Failure.Kind.Error) Colors.Error else Colors.Warning
+            val label = when (failure.kind) {
+                ExecutionResult.Failure.Kind.Cancelled -> "Остановлено · ${failure.stage.label}"
+                ExecutionResult.Failure.Kind.Interrupted -> "Прервано"
+                ExecutionResult.Failure.Kind.Error -> "Ошибка · ${failure.stage.label}"
+            }
             SkillText(
-                "${if (failure.kind == ExecutionResult.Failure.Kind.Cancelled) "Остановлено" else "Ошибка"} · " +
-                    failure.stage.label,
+                label,
                 Modifier.padding(Layout.Space),
                 bold = true,
                 size = QueueLabelSize,

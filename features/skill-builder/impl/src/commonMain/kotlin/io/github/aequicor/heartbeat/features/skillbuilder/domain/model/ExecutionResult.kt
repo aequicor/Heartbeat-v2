@@ -57,12 +57,13 @@ public data class ExecutionResult(
             Unknown("Неизвестный этап"),
         }
 
-        public enum class Kind { Error, Cancelled }
+        public enum class Kind { Error, Cancelled, Interrupted }
 
         public val logLine: String
             get() = when (kind) {
                 Kind.Cancelled -> "Остановлено · ${stage.label}: $message"
                 Kind.Error -> "Ошибка · ${stage.label}: $message"
+                Kind.Interrupted -> "Прервано · ${stage.label}: $message"
             }
     }
 
@@ -95,7 +96,26 @@ public data class ExecutionResult(
         get() = weightedScore ?: legacyQuality
 
     val interrupted: Boolean
-        get() = failure != null || !restored
+        get() = failure != null || legacyInterrupted
+
+    /**
+     * Releases before the failure field was introduced stored the generic interrupted evidence.
+     * Keep that run explainable without inventing a stage or a technical cause.
+     */
+    val legacyInterrupted: Boolean
+        get() = failure == null && !restored && evidence.isNotEmpty() &&
+            evidence.all { it == LegacyInterruptedEvidence }
+
+    val displayFailure: Failure?
+        get() = failure ?: if (legacyInterrupted) {
+            Failure(
+                stage = Failure.Stage.Unknown,
+                kind = Failure.Kind.Interrupted,
+                message = LegacyInterruptedEvidence,
+                hint = "Причина не сохранилась в этой версии. Повторите запуск: новая версия " +
+                    "запишет этап, сообщение и технические детали.",
+            )
+        } else null
 
     private val legacyQuality: Double?
         get() = when (verification) {
@@ -106,3 +126,5 @@ public data class ExecutionResult(
                 ?.filterNotNull()?.average()?.times(100)
         }
 }
+
+private const val LegacyInterruptedEvidence = "Проверка прервана. Доказательства неполные"

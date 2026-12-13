@@ -3,6 +3,7 @@ package io.github.aequicor.heartbeat.features.skillbuilder.domain.model
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlinx.serialization.json.Json
 
 class ExecutionResultTest {
@@ -62,5 +63,20 @@ class ExecutionResultTest {
                 """{"id":"old","environment":"baseline","number":1}""",
             ).failure,
         )
+    }
+
+    @Test
+    fun legacyInterruptedEvidenceBecomesAnExplainableFailure() {
+        val result = ExecutionResult(
+            "id",
+            "baseline",
+            1,
+            evidence = listOf("Проверка прервана. Доказательства неполные"),
+        )
+
+        assertTrue(result.legacyInterrupted)
+        assertEquals(ExecutionResult.Failure.Kind.Interrupted, result.displayFailure?.kind)
+        assertEquals(ExecutionResult.Failure.Stage.Unknown, result.displayFailure?.stage)
+        assertTrue(result.displayFailure?.hint?.contains("Повторите запуск") == true)
     }
 }

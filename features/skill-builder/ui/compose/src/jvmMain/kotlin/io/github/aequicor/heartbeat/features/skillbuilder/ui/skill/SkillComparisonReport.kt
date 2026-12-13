@@ -47,7 +47,7 @@ internal fun SkillExecutionReport(
     key(result.id) {
         val report = remember(result.reportMarkdown) { parseMarkdown(result.reportMarkdown) }
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Layout.PaneGap)) {
-            result.failure?.let { SkillFailurePanel(it) }
+            result.displayFailure?.let { SkillFailurePanel(it) }
             if (result.response.trimStart().startsWith(Reassessment)) {
                 SkillText("Оценщик проверил сохранённый код. Исполнитель повторно не запускался.",
                     color = SkillTokens.FieldMuted, size = ReportTextSize)
@@ -97,18 +97,23 @@ private fun SkillReportSummary(result: ExecutionResult) {
     Column(verticalArrangement = Arrangement.spacedBy(Layout.PaneGap)) {
         Column(verticalArrangement = Arrangement.spacedBy(Layout.Space)) {
             SkillText("Проверки", Modifier.semantics { heading() }, bold = true)
-            result.failure?.let {
-                val label = if (it.kind == ExecutionResult.Failure.Kind.Cancelled) {
-                    "Проверка остановлена"
-                } else {
-                    "Проверка не завершена"
+            result.displayFailure?.let {
+                val label = when (it.kind) {
+                    ExecutionResult.Failure.Kind.Cancelled -> "Проверка остановлена"
+                    ExecutionResult.Failure.Kind.Interrupted -> "Причина не сохранена"
+                    ExecutionResult.Failure.Kind.Error -> "Проверка не завершена"
                 }
-                SkillText("$label · ${it.stage.label}", size = ReportTextSize)
+                val detail = if (it.kind == ExecutionResult.Failure.Kind.Interrupted) {
+                    label
+                } else {
+                    "$label · ${it.stage.label}"
+                }
+                SkillText(detail, size = ReportTextSize)
             }
             if (result.verification == ExecutionResult.Verification.Verified) {
                 SkillText("Сборка и проверка интерфейса завершены", size = ReportTextSize)
             }
-            if (result.checks.isEmpty() && result.failure == null) {
+            if (result.checks.isEmpty() && result.displayFailure == null) {
                 SkillText("Оценщик не указал отдельные проверки.",
                     size = ReportTextSize, color = SkillTokens.FieldMuted)
             }
@@ -134,7 +139,7 @@ internal fun SkillReportLogs(result: ExecutionResult) {
     val clipboard = LocalClipboardManager.current
     val text = run {
         val lines = result.log.toMutableList()
-        result.failure?.logLine?.takeIf { it !in lines }?.let(lines::add)
+        result.displayFailure?.logLine?.takeIf { it !in lines }?.let(lines::add)
         lines.joinToString("\n").ifBlank { "Журнал не сохранён." }
     }
     LaunchedEffect(copied) {

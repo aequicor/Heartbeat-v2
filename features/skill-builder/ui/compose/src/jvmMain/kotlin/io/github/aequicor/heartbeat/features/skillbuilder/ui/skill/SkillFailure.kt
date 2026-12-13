@@ -59,7 +59,8 @@ internal data class SkillStatus(
 
 internal fun SkillState.status(): SkillStatus {
     val snapshot = run
-    val interrupted = snapshot?.results.orEmpty().count { it.failure != null }
+    val interrupted = snapshot?.results.orEmpty().count { it.displayFailure != null }
+    val explained = snapshot?.results.orEmpty().count { it.failure != null }
     val total = snapshot?.inputs?.total ?: 0
     val completed = snapshot?.completed ?: 0
     val problem = failure
@@ -85,7 +86,7 @@ internal fun SkillState.status(): SkillStatus {
             SkillStatusTone.Warning,
             "Незавершённые повторы · $interrupted",
             "Завершено $completed из $total",
-            details = true,
+            details = explained > 0,
         )
         snapshot != null && total > 0 -> SkillStatus(
             SkillStatusTone.Success,
@@ -98,12 +99,13 @@ internal fun SkillState.status(): SkillStatus {
 internal fun SkillState.failureLog(): List<String> {
     val problem = failure
     if (problem != null) return log.ifEmpty { listOf(problem.logLine) }
-    val saved = run?.results?.lastOrNull { it.failure != null }
-    return saved?.log.orEmpty().ifEmpty { log }
+    val saved = run?.results?.lastOrNull { it.displayFailure != null }
+    val display = saved?.displayFailure
+    return saved?.log.orEmpty().ifEmpty { display?.let { listOf(it.logLine) } ?: log }
 }
 
 internal fun SkillState.failureForDetails(): ExecutionResult.Failure? =
-    failure ?: run?.results?.lastOrNull { it.failure != null }?.failure
+    failure ?: run?.results?.lastOrNull { it.displayFailure != null }?.displayFailure
 
 @Composable
 internal fun SkillStatusBar(
@@ -144,6 +146,8 @@ internal fun SkillStatusBar(
             SkillButton("Журнал", onLog)
         } else if (status.details && state.run != null) {
             SkillButton("К сравнению", { onAction(SkillAction.Navigate(Step.Comparison)) })
+        } else if (state.run?.results?.any { it.displayFailure != null } == true) {
+            SkillButton("К сравнению", { onAction(SkillAction.Navigate(Step.Comparison)) })
         } else if (state.blocked) {
             SkillButton("Проверить", { onAction(SkillAction.Check) })
         }
@@ -161,7 +165,8 @@ internal fun SkillFailurePanel(
     onDetails: (() -> Unit)? = null,
 ) {
     val cancelled = failure.kind == ExecutionResult.Failure.Kind.Cancelled
-    val ink = if (cancelled) Colors.Warning else Colors.Error
+    val interrupted = failure.kind == ExecutionResult.Failure.Kind.Interrupted
+    val ink = if (cancelled || interrupted) Colors.Warning else Colors.Error
     val shape = FailureShape
     var technical by remember(failure) { mutableStateOf(false) }
     Column(
@@ -175,12 +180,12 @@ internal fun SkillFailurePanel(
             horizontalArrangement = Arrangement.spacedBy(Layout.SmallGap),
         ) {
             HbIcon(
-                if (cancelled) HbIconGlyph.Stop else HbIconGlyph.ShieldAlert,
+                if (cancelled || interrupted) HbIconGlyph.Stop else HbIconGlyph.ShieldAlert,
                 tint = ink,
                 size = Layout.PaneGap,
             )
             SkillText(
-                if (cancelled) "Остановлено · ${failure.stage.label}" else "Ошибка · ${failure.stage.label}",
+                failureTitle(failure),
                 Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
                 bold = true,
                 size = BodySize,
@@ -231,7 +236,7 @@ internal fun SkillFailureDialog(
         }
     }
     val text = report(failure, log)
-    SkillDialog("Ошибка · ${failure.stage.label}", onClose) {
+    SkillDialog(failureTitle(failure), onClose) {
         Column(
             Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(Layout.ContentInset),
@@ -270,5 +275,20 @@ private fun report(failure: ExecutionResult.Failure, log: List<String>): String 
         appendLine()
         appendLine("Журнал:")
         log.forEach(::appendLine)
+    }
+}
+
+private fun failureTitle(failure: ExecutionResult.Failure): String {
+    val label = when (failure.kind) {
+        ExecutionResult.Failure.Kind.Cancelled -> "Остановлено"
+        ExecutionResult.Failure.Kind.Interrupted -> "Прервано"
+        ExecutionResult.Failure.Kind.Error -> "Ошибка"
+    }
+    return if (failure.kind == ExecutionResult.Failure.Kind.Interrupted &&
+        failure.stage == ExecutionResult.Failure.Stage.Unknown
+    ) {
+        label
+    } else {
+        "$label · ${failure.stage.label}"
     }
 }

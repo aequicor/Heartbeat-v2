@@ -40,6 +40,23 @@ class SkillFailureStatusTest {
     }
 
     @Test
+    fun legacyInterruptedRepeatDoesNotOfferMissingDetails() {
+        val result = ExecutionResult(
+            "execution",
+            "baseline",
+            1,
+            evidence = listOf("Проверка прервана. Доказательства неполные"),
+        )
+        val snapshot = ExecutionSnapshot(Experiment("project"), "fingerprint", results = listOf(result))
+
+        val status = SkillState(run = snapshot).status()
+
+        assertEquals(SkillStatusTone.Warning, status.tone)
+        assertEquals("Незавершённые повторы · 1", status.title)
+        assertTrue(!status.details)
+    }
+
+    @Test
     fun failureLogFallsBackToTheStoredLogLine() {
         assertEquals(listOf(failure.logLine), SkillState(failure = failure).failureLog())
         assertEquals(
