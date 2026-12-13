@@ -108,6 +108,7 @@ internal fun SkillState.failureForDetails(): ExecutionResult.Failure? =
     failure ?: run?.results?.lastOrNull { it.displayFailure != null }?.displayFailure
 
 @Composable
+@Suppress("CyclomaticComplexMethod") // The bar selects one of the run states and its available actions.
 internal fun SkillStatusBar(
     state: SkillState,
     onAction: (SkillAction) -> Unit,
@@ -155,7 +156,7 @@ internal fun SkillStatusBar(
 }
 
 @Composable
-@Suppress("NoNullableLambdaWithDefaultNull") // Null means this surface has no action or details link.
+@Suppress("NoNullableLambdaWithDefaultNull", "CyclomaticComplexMethod") // Optional actions and disclosures.
 internal fun SkillFailurePanel(
     failure: ExecutionResult.Failure,
     modifier: Modifier = Modifier,
