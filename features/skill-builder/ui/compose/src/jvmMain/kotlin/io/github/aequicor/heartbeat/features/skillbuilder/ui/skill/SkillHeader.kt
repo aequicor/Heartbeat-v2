@@ -80,6 +80,7 @@ private const val IconViewport = 24f
 private val IconStroke = Stroke(width = 1.7f, cap = StrokeCap.Round, join = StrokeJoin.Round)
 private val Bulb = PathParser().parsePathString("M9 17c0-3-4-4-4-8a7 7 0 1 1 14 0c0 4-4 5-4 8z M10 21h4").toPath()
 private val Play = PathParser().parsePathString("M6 4v16l14-8z").toPath()
+private val Check = PathParser().parsePathString("M5 12.5l4.5 4.5L19 6.5").toPath()
 
 @Composable
 internal fun SkillHeader(
@@ -285,9 +286,10 @@ private fun HeaderProfile(
 ) {
     val stage = when (state.step) {
         Step.Inputs, Step.Hypotheses -> Stage.Generation
-        Step.Queue, Step.Comparison -> Stage.Execution
+        Step.Queue -> Stage.Execution
+        Step.Comparison -> Stage.Assessment
     }
-    val role = if (stage == Stage.Generation) "Гипотезы" else "Исполнение и оценка"
+    val role = stage.label
     val profile = stage.profile(input)
     val choices = state.choices[stage]?.takeIf { it.profile.engine == profile.engine }
     val engine = state.engines[profile.engine]?.removePrefix("ChatGPT / ") ?: "Выбрать движок"
@@ -379,11 +381,19 @@ private fun ProfileLabel(text: String, modifier: Modifier = Modifier) {
 
 @Composable
 internal fun AgentStageIcon(stage: Stage) {
-    val generation = stage == Stage.Generation
     Canvas(Modifier.size(Tokens.HeaderIcon)) {
         scale(size.width / IconViewport, pivot = Offset.Zero) {
-            val tint = if (generation) Tokens.HeaderGeneration else Tokens.HeaderExecution
-            drawPath(if (generation) Bulb else Play, tint, style = IconStroke)
+            val tint = when (stage) {
+                Stage.Generation -> Tokens.HeaderGeneration
+                Stage.Execution -> Tokens.HeaderExecution
+                Stage.Assessment -> Tokens.HeaderAssessment
+            }
+            val path = when (stage) {
+                Stage.Generation -> Bulb
+                Stage.Execution -> Play
+                Stage.Assessment -> Check
+            }
+            drawPath(path, tint, style = IconStroke)
         }
     }
 }

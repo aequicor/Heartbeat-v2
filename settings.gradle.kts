@@ -33,6 +33,8 @@ include(
     ":designsystem:compose:components",
     ":designsystem:compose:desktop",
 )
+// The review catalog and agent harness: it consumes the published kit and never ships in the app.
+include(":uikit_sandbox")
 include(
     ":navigation:api",
     ":navigation:decompose",

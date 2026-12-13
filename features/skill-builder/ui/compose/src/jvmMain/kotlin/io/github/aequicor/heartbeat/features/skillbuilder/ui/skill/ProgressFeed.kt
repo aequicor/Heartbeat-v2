@@ -2,10 +2,13 @@ package io.github.aequicor.heartbeat.features.skillbuilder.ui.skill
 
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult.Activity
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptContext
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptStage
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState
 
 internal data class ProgressFeed(
     val task: String,
+    val taskLabel: String,
     val events: List<Activity>,
     val status: String,
     val live: Boolean,
@@ -16,27 +19,35 @@ internal data class ProgressFeed(
     val error: String? = null,
 )
 
-internal fun SkillState.currentFeed(): ProgressFeed = ProgressFeed(
-    task = current?.prompt.orEmpty(),
-    events = activity.ifEmpty { legacyActivity(log.filterNot { it == busy }) },
-    status = busy ?: if (error == null) "Работа завершена" else "Работа прервана",
-    live = busy != null,
-    awaitingReply = requests.isNotEmpty(),
-    error = error,
-)
+internal fun SkillState.currentFeed(): ProgressFeed {
+    val criteria = current?.takeIf { authoringCriteria }
+    return ProgressFeed(
+        task = criteria?.render(PromptStage.Criteria)?.text ?: current?.prompt.orEmpty(),
+        taskLabel = if (criteria == null) "Исходная задача" else "Промпт · Критерии",
+        events = activity.ifEmpty { legacyActivity(log.filterNot { it == busy }) },
+        status = busy ?: if (error == null) "Работа завершена" else "Работа прервана",
+        live = busy != null,
+        awaitingReply = requests.isNotEmpty(),
+        error = error,
+    )
+}
 
 /** Once this repeat has ended, never fall back to the mutable activity of a subsequent repeat. */
 internal fun SkillState.repeatFeed(environment: String, number: Int): ProgressFeed {
     val snapshot = checkNotNull(run)
     val input = snapshot.inputs
-    val task = input.hypotheses.firstOrNull { it.id == environment }?.prompt
-        ?.takeIf(String::isNotBlank) ?: input.prompt
+    val variant = input.hypotheses.firstOrNull { it.id == environment }
+    val prompt = input.render(
+        PromptStage.Execution,
+        PromptContext(variant = variant, criteria = snapshot.criteria, repeatNumber = number),
+    ).text
     val matching = activeEnvironment == environment && activeRepeat == number
     val saved = snapshot.results.firstOrNull { it.environment == environment && it.number == number }
     val live = matching && busy != null && saved?.restored != true
     if (live) {
         return ProgressFeed(
-            task = task,
+            task = prompt,
+            taskLabel = "Промпт · Исполнение",
             events = activity.ifEmpty { legacyActivity(log.filterNot { it == busy }) },
             status = phase?.label ?: "Подготовка",
             live = true,
@@ -47,7 +58,8 @@ internal fun SkillState.repeatFeed(environment: String, number: Int): ProgressFe
     }
     val events = saved?.activity.orEmpty().ifEmpty { legacyActivity(saved?.log.orEmpty()) }
     return ProgressFeed(
-        task = task,
+        task = prompt,
+        taskLabel = "Промпт · Исполнение",
         events = events,
         status = saved.summary(),
         live = false,

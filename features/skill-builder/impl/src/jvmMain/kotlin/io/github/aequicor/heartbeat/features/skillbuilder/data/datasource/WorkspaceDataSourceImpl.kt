@@ -1,6 +1,7 @@
 package io.github.aequicor.heartbeat.features.skillbuilder.data.datasource
 
 import io.github.aequicor.heartbeat.features.skillbuilder.data.entity.WorkspaceJournalEntity
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.ProjectSettingsDataSource
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.WorkspaceDataSource
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.rethrowCancellation
@@ -32,7 +33,11 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 
 /** The working tree is never switched. The private journal holds preimages and confirmed edit receipts. */
-internal class WorkspaceDataSourceImpl(private val ioDispatcher: CoroutineDispatcher) : WorkspaceDataSource {
+internal class WorkspaceDataSourceImpl(
+    private val ioDispatcher: CoroutineDispatcher,
+    private val settingsSource: ProjectSettingsDataSource,
+    private val temporaryRoot: Path = Path.of(System.getProperty("java.io.tmpdir")),
+) : WorkspaceDataSource {
 
     private val io = FileIo()
     private val paths = WorkspacePaths()
@@ -49,7 +54,7 @@ internal class WorkspaceDataSourceImpl(private val ioDispatcher: CoroutineDispat
             check(directory.isNotBlank()) { "Выберите проект с рабочей папкой" }
             val root = Path.of(directory).toRealPath()
             check(Files.isDirectory(root))
-            val files = if (index) snapshots.tree(root).asSequence()
+            val files = if (index) snapshots.tree(root, settingsSource.exclusions(root.toString())).asSequence()
                 .filter { Files.isRegularFile(it, NOFOLLOW_LINKS) }
                 .map(root::relativize)
                 .filterNot { relative -> relative.any { paths.sensitiveName(it.toString()) } }
@@ -59,11 +64,13 @@ internal class WorkspaceDataSourceImpl(private val ioDispatcher: CoroutineDispat
             WorkspaceDataSource.Project(root.toString(), files, artifacts.settings(root, reviewed))
         }
 
-    override suspend fun fingerprint(path: String): String =
-        withContext(ioDispatcher) { snapshots.digest(Path.of(path)) }
+    override suspend fun fingerprint(path: String): String = withContext(ioDispatcher) {
+        val root = Path.of(path)
+        snapshots.digest(root, excluded = settingsSource.exclusions(root.toString()))
+    }
 
-    override suspend fun temporary(): String = withContext(ioDispatcher) {
-        val folder = Files.createTempDirectory("heartbeat-skill-")
+    override suspend fun temporary(root: String?): String = withContext(ioDispatcher) {
+        val folder = Files.createTempDirectory(paths.temporaryBase(root), "heartbeat-skill-")
         io.protect(folder, true)
         paths.writeJournal(folder, WorkspaceJournalEntity(UUID.randomUUID().toString()))
         folder.toString()
@@ -99,12 +106,15 @@ internal class WorkspaceDataSourceImpl(private val ioDispatcher: CoroutineDispat
         val target = paths.owned(folder)
         val directory = Path.of(root)
         check(!target.toRealPath().startsWith(directory.toRealPath())) { "Журнал должен быть вне проекта" }
-        check(snapshots.digest(directory) == fingerprint) { "Изменения в рабочей папке" }
-        val omitted = snapshots.backup(directory, target.resolve("baseline"))
-        check(snapshots.digest(directory) == fingerprint) { "Папка изменилась во время сохранения исходного состояния" }
+        val configured = settingsSource.exclusions(directory.toString())
+        check(snapshots.digest(directory, excluded = configured) == fingerprint) { "Изменения в рабочей папке" }
+        val omitted = snapshots.backup(directory, target.resolve("baseline"), configured)
+        check(snapshots.digest(directory, excluded = configured) == fingerprint) {
+            "Папка изменилась во время сохранения исходного состояния"
+        }
         val journal = paths.journal(target)
         paths.writeJournal(target, journal.copy(root = root, fingerprint = fingerprint, operation = "run",
-            omitted = omitted))
+            omitted = omitted, excluded = configured.toList()))
     }
 
     override suspend fun variant(
@@ -148,8 +158,11 @@ internal class WorkspaceDataSourceImpl(private val ioDispatcher: CoroutineDispat
         withContext(ioDispatcher) {
             validate(files)
             val target = paths.owned(folder)
-            check(snapshots.digest(Path.of(root)) == fingerprint) { "Изменения в рабочей папке" }
-            val owner = paths.journal(target).owner
+            val journal = paths.journal(target)
+            check(snapshots.digest(Path.of(root), excluded = journal.excluded.toSet()) == fingerprint) {
+                "Изменения в рабочей папке"
+            }
+            val owner = journal.owner
             val changes = files.entries.mapIndexed { index, (name, text) ->
                 val path = paths.safeTarget(Path.of(root), name)
                 val staging = Path.of(name).parent?.resolve(".heartbeat-$owner-$index.tmp")
@@ -163,7 +176,7 @@ internal class WorkspaceDataSourceImpl(private val ioDispatcher: CoroutineDispat
                 name to WorkspaceJournalEntity.Change(before, text?.let { io.encode(it.toByteArray()) },
                     if (text == null) null else io.portable(staging))
             }.toMap()
-            paths.writeJournal(target, paths.journal(target).copy(root = root, fingerprint = fingerprint,
+            paths.writeJournal(target, journal.copy(root = root, fingerprint = fingerprint,
                 operation = operation, changes = changes, directories = files.keys.flatMap { name ->
                     generateSequence(Path.of(name).parent) { it.parent }.map(io::portable).toList()
                 }.distinct().filter { !Files.exists(Path.of(root).resolve(it), NOFOLLOW_LINKS) }))
@@ -267,9 +280,30 @@ internal class WorkspaceDataSourceImpl(private val ioDispatcher: CoroutineDispat
 
     private inner class WorkspacePaths {
 
-        val excluded = setOf(".git", ".gradle", ".kotlin", ".idea", "build", "node_modules", ".tmp")
+        private val globallyExcluded = setOf(".git", ".gradle", ".kotlin", ".idea", "build", "node_modules", ".tmp")
         val marker = ".heartbeat-owner.json"
         val configuration = Regex("AGENTS\\.md|skills/[A-Za-z0-9][A-Za-z0-9._-]*/SKILL\\.md")
+
+        fun isExcluded(relative: Path, configured: Set<String>): Boolean =
+            relative.any { it.toString() in globallyExcluded } ||
+                configured.isNotEmpty() && io.portable(relative).let { path ->
+                    configured.any { path == it || path.startsWith("$it/") }
+                }
+
+        fun temporaryBase(root: String?): Path {
+            val configured = configuredRoot()
+            val project = root?.let { Path.of(it).toRealPath() }
+            if (project == null || !configured.startsWith(project)) return configured.toRealPath()
+            // A dev run can place java.io.tmpdir inside the tested project. The journal must stay
+            // outside it, so use a sibling folder that survives the run for recovery after restart.
+            val outer = checkNotNull(project.parent) { "Не удалось разместить журнал вне проекта." }
+            val fallback = outer.resolve(JournalDirectory)
+            Files.createDirectories(fallback)
+            return fallback.toRealPath().also {
+                check(!it.startsWith(project)) { "Не удалось разместить журнал вне проекта." }
+            }
+        }
+
         fun sensitiveName(name: String): Boolean = name.lowercase().let {
             it == ".env" || it.startsWith(".env.") || it in setOf(
                 ".ssh", ".aws", ".azure", ".codex", ".npmrc", ".pypirc", ".netrc", ".git-credentials",
@@ -280,11 +314,17 @@ internal class WorkspaceDataSourceImpl(private val ioDispatcher: CoroutineDispat
 
         fun owned(folder: String): Path {
             val path = Path.of(folder).toAbsolutePath().normalize()
-            check(path.parent.toRealPath() == Path.of(System.getProperty("java.io.tmpdir")).toRealPath())
             check(path.fileName.toString().startsWith("heartbeat-skill-") && !Files.isSymbolicLink(path))
+            val parent = checkNotNull(path.parent).toRealPath()
+            check(parent == configuredRoot() ||
+                parent.fileName.toString() == JournalDirectory)
             check(Files.isDirectory(path, NOFOLLOW_LINKS) && journal(path).owner.isNotBlank())
             return path
         }
+
+        private fun configuredRoot(): Path = temporaryRoot.toAbsolutePath().normalize().also {
+            Files.createDirectories(it)
+        }.toRealPath()
 
         fun journal(folder: Path): WorkspaceJournalEntity {
             val file = folder.resolve(marker)
@@ -334,7 +374,7 @@ internal class WorkspaceDataSourceImpl(private val ioDispatcher: CoroutineDispat
         suspend fun verifyAppliedBaseline(root: Path, value: WorkspaceJournalEntity) {
             val overrides = value.changes.mapKeys { root.resolve(it.key) }.mapValues { it.value.before }
             val directories = value.directories.map { root.resolve(it) }.toSet()
-            check(digest(root, overrides, directories) == value.fingerprint) {
+            check(digest(root, overrides, directories, excluded = value.excluded.toSet()) == value.fingerprint) {
                 "Посторонние изменения в рабочей папке. Применение не подтверждено"
             }
         }
@@ -361,7 +401,7 @@ internal class WorkspaceDataSourceImpl(private val ioDispatcher: CoroutineDispat
                     }
                 }
             }
-            check(digest(root, configuration, added, originals) == value.fingerprint) {
+            check(digest(root, configuration, added, originals, value.excluded.toSet()) == value.fingerprint) {
                 "В проекте есть изменения без подтверждения агента. Проверка остановлена."
             }
         }
@@ -379,12 +419,13 @@ internal class WorkspaceDataSourceImpl(private val ioDispatcher: CoroutineDispat
             overrides: Map<Path, String?> = mapOf(),
             added: Set<Path> = setOf(),
             originals: Map<Path, Path> = mapOf(),
+            excluded: Set<String> = setOf(),
         ): String {
             check(Files.isDirectory(root, NOFOLLOW_LINKS))
             val hash = MessageDigest.getInstance("SHA-256")
             val buffer = ByteArray(HashBufferSize)
             // Reinsert preimages of removed files when comparing against the pre-application tree.
-            val entries = tree(root).toSortedSet()
+            val entries = tree(root, excluded).toSortedSet()
             entries.addAll(overrides.keys)
             entries.addAll(originals.keys)
             entries.forEach { file ->
@@ -421,13 +462,14 @@ internal class WorkspaceDataSourceImpl(private val ioDispatcher: CoroutineDispat
             }
         }
 
-        suspend fun tree(root: Path): List<Path> {
+        suspend fun tree(root: Path, excluded: Set<String> = setOf()): List<Path> {
             val context = currentCoroutineContext()
             val result = mutableListOf<Path>()
             Files.walkFileTree(root, object : SimpleFileVisitor<Path>() {
                 override fun preVisitDirectory(directory: Path, attributes: BasicFileAttributes): FileVisitResult {
                     context.ensureActive()
-                    if (directory != root && directory.fileName.toString() in paths.excluded) {
+                    val relative = root.relativize(directory)
+                    if (directory != root && paths.isExcluded(relative, excluded)) {
                         return FileVisitResult.SKIP_SUBTREE
                     }
                     result.add(directory)
@@ -437,7 +479,7 @@ internal class WorkspaceDataSourceImpl(private val ioDispatcher: CoroutineDispat
 
                 override fun visitFile(file: Path, attributes: BasicFileAttributes): FileVisitResult {
                     context.ensureActive()
-                    if (file.fileName.toString() !in paths.excluded) result.add(file)
+                    if (!paths.isExcluded(root.relativize(file), excluded)) result.add(file)
                     check(result.size <= SnapshotEntryLimit) { "Слишком много файлов для журнала восстановления" }
                     return FileVisitResult.CONTINUE
                 }
@@ -445,10 +487,10 @@ internal class WorkspaceDataSourceImpl(private val ioDispatcher: CoroutineDispat
             return result.sorted()
         }
 
-        suspend fun backup(source: Path, target: Path): Set<String> {
+        suspend fun backup(source: Path, target: Path, excluded: Set<String> = setOf()): Set<String> {
             val omitted = mutableSetOf<String>()
             var total = 0L
-            tree(source).forEach { file ->
+            tree(source, excluded).forEach { file ->
                 currentCoroutineContext().ensureActive()
                 check(!Files.isSymbolicLink(file)) { "Символические ссылки не поддерживаются" }
                 val relative = source.relativize(file)
@@ -545,7 +587,10 @@ internal class WorkspaceDataSourceImpl(private val ioDispatcher: CoroutineDispat
         private fun checkedPath(name: String, value: WorkspaceJournalEntity): Path {
             val relative = Path.of(name)
             check(!relative.isAbsolute && relative.normalize() == relative && name.isNotBlank())
-            check(relative.none { it.toString() == ".." || it.toString() in paths.excluded })
+            check(relative.none { it.toString() == ".." })
+            check(!paths.isExcluded(relative, value.excluded.toSet())) {
+                "Правка в исключённой папке. Запуск остановлен."
+            }
             check(name !in value.omitted && relative.none { paths.sensitiveName(it.toString()) })
             check(root.toRealPath() == root && Files.isDirectory(backup, NOFOLLOW_LINKS))
             var parent = root
@@ -639,7 +684,7 @@ internal class WorkspaceDataSourceImpl(private val ioDispatcher: CoroutineDispat
             if (value.operation == "trial") restoreTrial(owner, directory, value)
             else if (value.operation == "apply") undoConfiguration(directory, value)
             else check(value.operation == "run")
-            check(snapshots.digest(directory) == fingerprint) {
+            check(snapshots.digest(directory, excluded = value.excluded.toSet()) == fingerprint) {
                 "Проект изменён вне прогона. Посторонние правки сохранены, запуск остановлен."
             }
             if (value.operation == "trial") {
@@ -844,3 +889,4 @@ private const val SnapshotTotalLimit = 536_870_912L
 private const val SnapshotEntryLimit = 100_000
 private const val JournalContentLimit = 70_000_000
 private const val HashBufferSize = 65_536
+private const val JournalDirectory = ".heartbeat-skill-journal"

@@ -28,6 +28,7 @@ class ArchitectureRulesTest {
         ":di:api" to Role.DiApi,
         ":core:network" to Role.Core,
         ":designsystem:compose:components" to Role.DesignSystem,
+        ":uikit_sandbox" to Role.UiKitSandbox,
         ":architecture-tests" to Role.Other,
     )
 
@@ -202,6 +203,34 @@ class ArchitectureRulesTest {
                 ":features:editor:api",
             ),
         )
+    }
+
+    @Test
+    fun reviewCatalogConsumesTheKitButNeverProduction() {
+        val catalog = ":uikit_sandbox"
+        assertNull(
+            ArchitectureRules.projectDependencyViolation(catalog, ":designsystem:compose:components"),
+        )
+        assertNull(ArchitectureRules.projectDependencyViolation(catalog, ":core:network"))
+        assertNull(
+            ArchitectureRules.forbiddenImport(catalog, "androidx.compose.runtime.Composable"),
+        )
+        assertEquals(
+            "the review catalog must not depend on production features, shell or navigation",
+            ArchitectureRules.projectDependencyViolation(catalog, ":features:ai-studio:ui:compose"),
+        )
+        assertNotNull(
+            ArchitectureRules.projectDependencyViolation(catalog, ":shell:ui:compose"),
+        )
+        assertEquals(
+            "the review catalog must not import Decompose: com.arkivanov.decompose.ComponentContext",
+            ArchitectureRules.forbiddenImport(catalog, "com.arkivanov.decompose.ComponentContext"),
+        )
+        assertEquals(
+            "the review catalog must not depend on Metro",
+            ArchitectureRules.moduleDependencyViolation(catalog, "dev.zacsweers.metro"),
+        )
+        assertTrue(ArchitectureRules.requiresCleanClasspath(catalog))
     }
 
     @Test

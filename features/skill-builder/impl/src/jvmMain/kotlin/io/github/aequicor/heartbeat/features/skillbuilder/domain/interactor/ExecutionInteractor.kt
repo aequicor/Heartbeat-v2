@@ -61,7 +61,7 @@ internal class ExecutionInteractor(
             val request = snapshot.inputs.render(PromptStage.Evaluation, review)
             val assessor = agent.ask(evaluator, trial.directory, "Оценка", request, snapshot.id, id, edited)
             val result = evaluate(snapshot, pending, worker, assessor)
-            if (executor.writeInProject) trial.capture()
+            if (executor.writeInProject || evaluator.writeInProject) trial.capture()
             // Persist the report and its referenced images atomically before the checkout is restored.
             withContext(NonCancellable) {
                 dao.record(result, artifacts = worker.artifacts + assessor.artifacts)

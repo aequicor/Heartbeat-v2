@@ -49,6 +49,7 @@ style:
       - '**/navigation/decompose/**'
       - '**/navigation/decompose-compose/**'
       - '**/designsystem/**'
+      - '**/uikit_sandbox/**'
       - '**/platform/**'
       - '**/shell/presentation/**'
       - '**/shell/ui/**'

@@ -9,6 +9,7 @@ import io.github.aequicor.heartbeat.features.aienginefacade.api.AiEngineFacade
 import io.github.aequicor.heartbeat.features.skillbuilder.api.SkillBuilderProjectCatalog
 import io.github.aequicor.heartbeat.features.skillbuilder.data.dao.ExperimentDao
 import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.AgentDataSourceImpl
+import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.ProjectSettingsDataSourceImpl
 import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.WorkspaceDataSourceImpl
 import io.github.aequicor.heartbeat.features.skillbuilder.data.mapper.ReportImageMapper
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.PromptLibrary
@@ -32,6 +33,7 @@ public class DefaultSkillStoreFactory(
 
     override fun create(scope: CoroutineScope): SkillStore {
         val dao = ExperimentDao(connection, ioDispatcher, ReportImageMapper::capture)
+        val settings = ProjectSettingsDataSourceImpl(ioDispatcher)
         return SkillStoreImpl(
             dao,
             { requests, log, progress ->
@@ -39,7 +41,8 @@ public class DefaultSkillStoreFactory(
             },
             scope,
             defaultDispatcher,
-            WorkspaceDataSourceImpl(ioDispatcher),
+            WorkspaceDataSourceImpl(ioDispatcher, settings),
+            settings,
             catalog,
             library,
         )

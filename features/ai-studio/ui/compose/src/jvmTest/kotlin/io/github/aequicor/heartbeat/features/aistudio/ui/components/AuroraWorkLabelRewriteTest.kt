@@ -37,7 +37,7 @@ import kotlin.test.assertTrue
 internal class AuroraWorkLabelRewriteTest {
 
     @Test
-    fun rewrittenToolTitleCascadesInPlace() = runDesktopComposeUiTest(1000, 760) {
+    fun rewrittenToolTitleUpdatesInPlace() = runDesktopComposeUiTest(1000, 760) {
         val title = mutableStateOf(toolTitle)
         setContent {
             CompositionLocalProvider(LocalDensity provides Density(2f)) {
@@ -63,7 +63,10 @@ internal class AuroraWorkLabelRewriteTest {
         mainClock.advanceTimeByFrame()
         val settled = label.captureToImage().toPixelMap()
         mainClock.autoAdvance = true
-        assertTrue(early.differsFrom(settled), "The tool title should still be rolling during the transition")
+        assertFalse(
+            early.differsFrom(settled),
+            "A rewritten tool title must not animate: the label is redrawn glyph by glyph every frame",
+        )
     }
 
     @Test
@@ -99,7 +102,7 @@ internal class AuroraWorkLabelRewriteTest {
     }
 
     @Test
-    fun reasoningTitleCascadesOnStatusChange() = runDesktopComposeUiTest(1000, 760) {
+    fun reasoningTitleUpdatesOnStatusChange() = runDesktopComposeUiTest(1000, 760) {
         val status = mutableStateOf(StepStatus.Done)
         setContent {
             CompositionLocalProvider(LocalDensity provides Density(2f)) {
@@ -125,11 +128,14 @@ internal class AuroraWorkLabelRewriteTest {
         mainClock.advanceTimeByFrame()
         val settled = title.captureToImage().toPixelMap()
         mainClock.autoAdvance = true
-        assertTrue(early.differsFrom(settled), "The reasoning title should cascade after a status change")
+        assertFalse(
+            early.differsFrom(settled),
+            "A reasoning title must be replaced in place after the status change",
+        )
     }
 
     @Test
-    fun rewrittenReasoningSubtitleCascades() = checkReasoningSubtitle(HbMotionPreference.Full)
+    fun rewrittenReasoningSubtitleUpdatesImmediately() = checkReasoningSubtitle(HbMotionPreference.Full)
 
     @Test
     fun reducedMotionUpdatesReasoningSubtitleImmediately() = checkReasoningSubtitle(HbMotionPreference.Reduced)
@@ -160,8 +166,7 @@ internal class AuroraWorkLabelRewriteTest {
         mainClock.advanceTimeBy(600)
         val settled = label.captureToImage().toPixelMap()
         mainClock.autoAdvance = true
-        if (motion == HbMotionPreference.Reduced) assertFalse(early.differsFrom(settled))
-        else assertTrue(early.differsFrom(settled))
+        assertFalse(early.differsFrom(settled), "A rewritten reasoning subtitle must not animate")
     }
 
     private fun titleNode(text: String) = hasText(text) and hasAnyAncestor(hasTestTag(sceneTag))

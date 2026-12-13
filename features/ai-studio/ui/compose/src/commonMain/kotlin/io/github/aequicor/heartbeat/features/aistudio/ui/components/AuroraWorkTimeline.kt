@@ -91,6 +91,12 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 
+/**
+ * Completed stages do not change while the turn runs. Retaining their draw commands in a layer
+ * keeps a long work history from being re-recorded for every frame of the live stage.
+ */
+private val RetainedStageLayer = Modifier.graphicsLayer { }
+
 @Composable
 internal fun AuroraWorkTimeline(
     reply: Reply,
@@ -172,7 +178,7 @@ internal fun AuroraWorkTimeline(
                         axis, interruptedSingleEvent, touch, onAction, onDisclosure, workMenu, entrance,
                         workingReply = active, stageAnimations = stageAnimations, current = current,
                         trailingInterim = touch && index == reply.steps.lastIndex && interim != null,
-                        modifier = enter,
+                        modifier = enter.then(if (current) Modifier else RetainedStageLayer),
                         gapBefore = index > 0 && (!touch || followsInterim),
                         handoff = handoff,
                         stageHeight = stageHeight,
@@ -880,7 +886,7 @@ private fun AuroraPastWorkHeader(
         }
         AuroraWorkText(
             step.title, role, marker.padding(vertical = textInset).workTitleBaseline(),
-            color = ink, revealKey = titleRevealKey, cascadeReplacement = !expanded,
+            color = ink, revealKey = titleRevealKey,
         )
         return
     }
@@ -905,7 +911,6 @@ private fun AuroraPastWorkHeader(
         if (touch) {
             AuroraWorkText(
                 step.title, role, Modifier.weight(1f, fill = false), color = ink, revealKey = titleRevealKey,
-                cascadeReplacement = !expanded,
             )
             AuroraWorkChevron(expanded, Modifier.padding(start = AuroraLayout.Space))
         } else {
@@ -916,7 +921,6 @@ private fun AuroraPastWorkHeader(
                 AuroraWorkText(
                     step.title, role, Modifier.weight(1f, fill = false)
                         .workTitleBaseline(), color = ink, revealKey = titleRevealKey,
-                    cascadeReplacement = !expanded,
                 )
                 AuroraWorkChevron(
                     expanded,

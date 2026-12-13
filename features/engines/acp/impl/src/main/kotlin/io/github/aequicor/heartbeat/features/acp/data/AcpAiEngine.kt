@@ -232,9 +232,10 @@ internal class AcpAiEngine(
             requireNotNull(ungroupedDirectory).invoke().absolute()
         }
         val capabilities = active.agent.agentCapabilities
-        val canAttach = capabilities.mcpCapabilities.http &&
+        val canAttach = !config.preview && capabilities.mcpCapabilities.http &&
             (existing == null || capabilities.loadSession || capabilities.sessionCapabilities.resume != null)
-        val canDelegate = existing == null || capabilities.loadSession || capabilities.sessionCapabilities.resume != null
+        val canDelegate = !config.preview &&
+            (existing == null || capabilities.loadSession || capabilities.sessionCapabilities.resume != null)
         val endpoint = config.projectId?.takeIf { canAttach }?.let { endpointFactory?.open(it) }
         var ownsEndpoint = true
         try {
@@ -245,11 +246,14 @@ internal class AcpAiEngine(
                 recordMcpState(approved.map { it.id }.toSet(), McpDelegatedConnectionState.Disconnected)
                 throw failure
             }
-            val session = if (existing == null) {
-                active.create(directory, endpoint, delegated) { id ->
-                    val sessionKey = SessionKey(key, id.value, workingDirectory = directory)
-                    newSession(active, sessionKey, replay = false, projectId = config.projectId, endpoint = endpoint, delegated = delegated)
-                }
+        val session = if (existing == null) {
+            active.create(directory, endpoint, delegated) { id ->
+                val sessionKey = SessionKey(key, id.value, workingDirectory = directory)
+                newSession(
+                    active, sessionKey, replay = false, projectId = config.projectId.takeUnless { config.preview },
+                    endpoint = endpoint, delegated = delegated,
+                )
+            }
             } else {
                 val sessionKey = SessionKey(key, existing.id, existing.title, directory, existing.updatedAt)
                 val loading = newSession(active, sessionKey, capabilities.loadSession, config.projectId, endpoint, delegated)

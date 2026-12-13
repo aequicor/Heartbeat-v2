@@ -12,6 +12,8 @@ internal data class WorkspaceJournalEntity(
     val omitted: Set<String> = setOf(),
     val changes: Map<String, Change> = mapOf(),
     val directories: List<String> = listOf(),
+    /** Project-local snapshot exclusions frozen with the baseline. */
+    val excluded: List<String> = listOf(),
 ) {
 
     @Serializable

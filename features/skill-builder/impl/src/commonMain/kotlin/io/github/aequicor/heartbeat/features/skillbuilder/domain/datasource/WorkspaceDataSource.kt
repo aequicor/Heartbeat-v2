@@ -15,8 +15,12 @@ internal interface WorkspaceDataSource {
     @Throwable(CancellationException::class)
     suspend fun fingerprint(path: String): String
 
+    /**
+     * Creates a private working folder. When [root] is supplied, the folder is placed outside that
+     * project so the undo journal cannot be observed or modified by the tested agent.
+     */
     @Throwable(CancellationException::class)
-    suspend fun temporary(): String
+    suspend fun temporary(root: String? = null): String
 
     @Throwable(CancellationException::class)
     suspend fun exclusive(

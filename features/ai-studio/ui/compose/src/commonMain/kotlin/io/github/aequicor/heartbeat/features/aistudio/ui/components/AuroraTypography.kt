@@ -58,7 +58,6 @@ internal fun AuroraWorkText(
     maxLines: Int = Int.MAX_VALUE,
     revealKey: Any? = null,
     animateReveal: Boolean = true,
-    cascadeReplacement: Boolean = false,
     onTextLayout: ((TextLayoutResult) -> Unit)? = null,
 ) {
     val style = when (role) {
@@ -69,11 +68,10 @@ internal fun AuroraWorkText(
         AuroraWorkRole.Detail -> HbTypography.Detail
     }
     val ink = style.copy(color = color)
-    if (replyTextRevealProvided() || cascadeReplacement) {
+    if (replyTextRevealProvided()) {
         AuroraReplyText(
             text, modifier, ink, onTextLayout = onTextLayout ?: {}, revealKey = revealKey ?: remember { Any() },
             maxLines = maxLines, overflow = TextOverflow.Ellipsis, cascade = false, animateReveal = animateReveal,
-            cascadeReplacement = cascadeReplacement,
         )
     } else {
         BasicText(text, modifier, ink, onTextLayout = onTextLayout, maxLines = maxLines, overflow = TextOverflow.Ellipsis)

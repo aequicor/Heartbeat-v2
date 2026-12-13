@@ -33,6 +33,8 @@ public data class Experiment(
     val model: String = "",
     val effort: String = "",
     val generation: EngineProfile? = null,
+    // The evaluation agent is independent from the executor. Legacy experiments reuse the execution profile.
+    val assessment: EngineProfile? = null,
     val hypotheses: List<Hypothesis> = listOf(),
     val drafts: Map<String, Hypothesis> = mapOf(),
     val deferred: Set<String> = setOf(),
@@ -64,6 +66,12 @@ public data class Experiment(
     // Legacy generation inherits model choices but never execution permissions.
     val generationProfile: EngineProfile get() = generation ?: EngineProfile(engine, model, effort)
 
+    /** A dedicated evaluation agent. Legacy experiments evaluate with the execution profile. */
+    val assessmentProfile: EngineProfile get() = assessment ?: executionProfile
+
+    /** The evaluator's write access. Legacy experiments follow the execution profile. */
+    val assessmentWrites: Boolean get() = assessmentProfile.requiresGuard
+
     public fun withExecution(profile: EngineProfile): Experiment = copy(
         engine = profile.engine,
         model = profile.model,
@@ -73,6 +81,8 @@ public data class Experiment(
         executionOptions = profile.options,
         writeInProject = profile.requiresGuard,
     )
+
+    public fun withAssessment(profile: EngineProfile): Experiment = copy(assessment = profile)
 
     internal fun forGeneration(): Experiment = withExecution(generationProfile)
 
@@ -94,8 +104,12 @@ public data class Experiment(
         }
     }
 
-    public fun forRole(evaluating: Boolean): Experiment =
-        forStage(if (evaluating) PromptStage.Evaluation else PromptStage.Execution)
+    public fun forRole(evaluating: Boolean): Experiment {
+        if (!evaluating) return forStage(PromptStage.Execution)
+        val evaluation = forStage(PromptStage.Evaluation)
+        // The evaluator keeps its own engine, model, effort and access while sharing the frozen run.
+        return evaluation.withExecution(evaluation.assessmentProfile)
+    }
 
     /** Only unchanged pre-v3 files keep their legacy binding to the stage attachment placeholder. */
     public fun withPromptDetails(details: Details): Experiment {

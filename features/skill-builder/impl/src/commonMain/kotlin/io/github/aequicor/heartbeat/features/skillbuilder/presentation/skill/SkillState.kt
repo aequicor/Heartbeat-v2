@@ -5,6 +5,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.EnginePro
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionSnapshot
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ProjectSettings
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptStage
 
 public data class SkillState(
@@ -44,6 +45,10 @@ public data class SkillState(
     val authoringCriteria: Boolean = false,
     val blocked: Boolean = false,
     val promptLibrary: Map<PromptStage, Map<String, String>> = mapOf(),
+    val projectSettings: ProjectSettings = ProjectSettings(),
+    val projectSettingsOpen: Boolean = false,
+    val projectSettingsSaving: Boolean = false,
+    val projectSettingsError: String? = null,
 ) {
 
     val configuring: Stage? get() = loadingProfiles.firstOrNull()
@@ -56,11 +61,13 @@ public data class SkillState(
 
     public enum class Stage(val label: String) {
         Generation("Гипотезы"),
-        Execution("Исполнение");
+        Execution("Исполнение"),
+        Assessment("Оценка");
 
         public fun profile(input: Experiment): EngineProfile = when (this) {
             Generation -> input.generationProfile
             Execution -> input.executionProfile
+            Assessment -> input.assessmentProfile
         }
     }
 
@@ -71,8 +78,12 @@ public data class SkillState(
         val modes: Map<String, String> = mapOf(),
         val options: List<Option> = listOf(),
         val warning: String? = null,
+        val supportsMode: Boolean = false,
         internal val supportsWrite: Boolean = false,
-    )
+    ) {
+
+        val isReady: Boolean get() = !supportsMode || profile.mode.isNotBlank()
+    }
 
     public data class Option(
         val id: String,

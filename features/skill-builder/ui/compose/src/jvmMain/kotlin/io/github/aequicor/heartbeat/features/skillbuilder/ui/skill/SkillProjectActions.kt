@@ -51,6 +51,12 @@ internal fun ProjectActions(
         if (archived) {
             add(HbMenuAction("Восстановить", { onAction(Folder.Restore(project.id)) }))
         } else {
+            if (project.id != ":unbound:") {
+                add(HbMenuAction("Настройки проекта", {
+                    onAction(SkillAction.OpenProjectSettings)
+                }, glyph = HbIconGlyph.Settings))
+                add(HbMenuSeparator)
+            }
             add(HbMenuAction("Переименовать", {
                 pending = Folder.Rename(project.id, project.name)
             }, glyph = HbIconGlyph.Pencil))

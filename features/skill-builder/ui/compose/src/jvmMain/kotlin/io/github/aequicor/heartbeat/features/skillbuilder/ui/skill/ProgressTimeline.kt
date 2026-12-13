@@ -80,7 +80,7 @@ internal fun ProgressTimeline(feed: ProgressFeed, onRequests: () -> Unit, modifi
                 Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(Layout.ContentInset),
                 verticalArrangement = Arrangement.spacedBy(Layout.ContentInset),
             ) {
-                item(key = "task") { TaskPreview(feed.task) { follow = false } }
+                item(key = "task") { TaskPreview(feed.taskLabel, feed.task) { follow = false } }
                 itemsIndexed(
                     feed.events, key = { _, event -> "event-${event.phase}-${event.id}" },
                 ) { index, event ->
@@ -126,35 +126,39 @@ private fun ProgressStatus(feed: ProgressFeed, onRequests: () -> Unit) {
 }
 
 @Composable
-private fun TaskPreview(task: String, onRead: () -> Unit) {
+private fun TaskPreview(label: String, task: String, onRead: () -> Unit) {
     if (task.isBlank()) return
     var expanded by rememberSaveable { mutableStateOf(false) }
-    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-        Row(
-            Modifier.fillMaxWidth(if (expanded) 1f else TaskWidth)
-                .clip(RoundedCornerShape(Tokens.DialogRadius)).background(Tokens.ControlSurface)
-                .semantics {
-                    contentDescription = "Исходная задача"
-                    stateDescription = if (expanded) "Развёрнута" else "Свёрнута"
-                }.clickable(role = Role.Button) {
-                    expanded = !expanded
-                    if (expanded) onRead()
-                }.padding(Layout.ContentInset),
-            horizontalArrangement = Arrangement.spacedBy(Layout.Space),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (expanded) {
-                Box(Modifier.weight(1f)) { SelectionContainer { SkillMarkdown(task) } }
-            } else {
-                BasicText(
-                    task, Modifier.weight(1f), maxLines = PreviewLines, overflow = TextOverflow.Ellipsis,
-                    style = HbTypography.Body.copy(
-                        color = Tokens.MatrixInk, fontSize = Tokens.BodySize, lineHeight = Tokens.BodyLineHeight,
-                    ),
-                )
+    Column(verticalArrangement = Arrangement.spacedBy(Layout.SmallGap)) {
+        SkillText(label, size = CaptionSize, color = Tokens.FieldMuted)
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+            Row(
+                Modifier.fillMaxWidth(if (expanded) 1f else TaskWidth)
+                    .clip(RoundedCornerShape(Tokens.DialogRadius)).background(Tokens.ControlSurface)
+                    .semantics {
+                        contentDescription = label
+                        stateDescription = if (expanded) "Развёрнута" else "Свёрнута"
+                    }.clickable(role = Role.Button) {
+                        expanded = !expanded
+                        if (expanded) onRead()
+                    }.padding(Layout.ContentInset),
+                horizontalArrangement = Arrangement.spacedBy(Layout.Space),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (expanded) {
+                    Box(Modifier.weight(1f)) { SelectionContainer { SkillMarkdown(task) } }
+                } else {
+                    BasicText(
+                        task, Modifier.weight(1f), maxLines = PreviewLines, overflow = TextOverflow.Ellipsis,
+                        style = HbTypography.Body.copy(
+                            color = Tokens.MatrixInk, fontSize = Tokens.BodySize,
+                            lineHeight = Tokens.BodyLineHeight,
+                        ),
+                    )
+                }
+                HbIcon(HbIconGlyph.ChevronDown, Modifier.rotate(if (expanded) ExpandedAngle else 0f),
+                    tint = Tokens.FieldMuted, size = Layout.MessageMenuChevron)
             }
-            HbIcon(HbIconGlyph.ChevronDown, Modifier.rotate(if (expanded) ExpandedAngle else 0f),
-                tint = Tokens.FieldMuted, size = Layout.MessageMenuChevron)
         }
     }
 }

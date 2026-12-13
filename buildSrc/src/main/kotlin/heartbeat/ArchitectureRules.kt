@@ -33,6 +33,7 @@ object ArchitectureRules {
         DiApi,
         Core,
         DesignSystem,
+        UiKitSandbox,
         Other,
     }
 
@@ -134,6 +135,9 @@ object ArchitectureRules {
         Role.DiApi to setOf(Role.DiApi, Role.Core),
         Role.Core to setOf(Role.Core, Role.DiApi),
         Role.DesignSystem to setOf(Role.DesignSystem, Role.Core),
+        // The review catalog is a consumer of the published kit. It must never reach a feature,
+        // the shell, navigation, storage or the production composition root.
+        Role.UiKitSandbox to setOf(Role.UiKitSandbox, Role.DesignSystem, Role.Core),
         Role.Other to setOf(Role.Other),
     )
 
@@ -159,6 +163,9 @@ object ArchitectureRules {
         Role.DiApi to uiFrameworkGroups,
         Role.Core to uiFrameworkGroups + METRO_GROUP,
         Role.DesignSystem to listOf(DECOMPOSE_GROUP, METRO_GROUP),
+        // Compose is expected here: the catalog renders the kit. It still must not consume the
+        // production presentation stack.
+        Role.UiKitSandbox to listOf(DECOMPOSE_GROUP, METRO_GROUP),
         Role.Platform to listOf(),
         Role.Other to listOf(),
     )
@@ -216,6 +223,7 @@ object ArchitectureRules {
         path.startsWith(":di:") -> Role.DiApi
         path.startsWith(":core") -> Role.Core
         path.startsWith(":designsystem") -> Role.DesignSystem
+        path == ":uikit_sandbox" -> Role.UiKitSandbox
         else -> Role.Other
     }
 
@@ -292,6 +300,9 @@ object ArchitectureRules {
 
             from == Role.DesignSystem -> "designsystem must not depend on features, shell or di"
 
+            from == Role.UiKitSandbox ->
+                "the review catalog must not depend on production features, shell or navigation"
+
             else -> "${from.name} must not depend on ${to.name}: $fromPath -> $toPath"
         }
     }
@@ -331,6 +342,7 @@ object ArchitectureRules {
         Role.DiApi -> "di"
         Role.FeatureUi, Role.ShellUi -> "ui"
         Role.DesignSystem -> "designsystem"
+        Role.UiKitSandbox -> "the review catalog"
         Role.FeaturePresentation, Role.ShellPresentation -> "presentation adapters"
         Role.NavigationApi, Role.NavigationDecompose, Role.NavigationCompose -> "navigation"
         Role.Storage -> "storage"
@@ -360,4 +372,3 @@ object ArchitectureRules {
     private fun isGroup(group: String, forbidden: String): Boolean =
         group == forbidden || group.startsWith("$forbidden.")
 }
-

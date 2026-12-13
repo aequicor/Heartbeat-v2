@@ -191,7 +191,7 @@ internal fun AuroraWorkReveal(
     val reveal = remember(answerWords) { ReplyReveal(answerWords) }
     val animate = remember { animateInitial }
     SideEffect { reveal.composed = true }
-    AuroraRevealClock(reveal, active && ready, continuous = false)
+    AuroraRevealClock(reveal, active && ready)
     val context = remember(reveal, streaming, active, animate) {
         ReplyRevealContext(reveal, streaming, active, work = true, animateInitial = animate)
     }
@@ -211,23 +211,21 @@ internal fun AuroraReplyReveal(
 ) {
     val active = streaming && HbTheme.motion != HbMotionPreference.Reduced
     val reveal = remember(answerWords) { ReplyReveal(answerWords) }
-    AuroraRevealClock(reveal, active, streaming)
+    AuroraRevealClock(reveal, active)
     val context = remember(reveal, streaming, active) { ReplyRevealContext(reveal, streaming, active) }
     CompositionLocalProvider(LocalReplyReveal provides context, content = content)
 }
 
 @Composable
-private fun AuroraRevealClock(reveal: ReplyReveal, active: Boolean, continuous: Boolean) {
-    LaunchedEffect(reveal, active, continuous) {
+private fun AuroraRevealClock(reveal: ReplyReveal, active: Boolean) {
+    LaunchedEffect(reveal, active) {
         if (!active) return@LaunchedEffect
-        if (continuous) {
-            while (true) withFrameNanos(reveal::frame)
-        } else {
-            while (true) {
-                snapshotFlow { reveal.animating }.first { it }
-                reveal.resumeClock()
-                while (reveal.animating) withFrameNanos(reveal::frame)
-            }
+        // Frames are requested only while ranges are actually fading. An engine can stay silent
+        // for seconds between deltas; keeping the clock running repainted the whole chat meanwhile.
+        while (true) {
+            snapshotFlow { reveal.animating }.first { it }
+            reveal.resumeClock()
+            while (reveal.animating) withFrameNanos(reveal::frame)
         }
     }
 }
@@ -439,7 +437,6 @@ internal fun AuroraReplyText(
     overflow: TextOverflow = TextOverflow.Clip,
     cascade: Boolean = true,
     animateReveal: Boolean = true,
-    cascadeReplacement: Boolean = false,
 ) {
     val context = LocalReplyReveal.current?.takeIf { animateReveal }
     val reveal = context?.reveal
@@ -447,7 +444,6 @@ internal fun AuroraReplyText(
     val revision = reveal?.prepare(key, revealSource, context)
     if (revision != null) SideEffect { reveal.commit(key, revision) }
     val layout = remember { mutableStateOf<TextLayoutResult?>(null) }
-    val replacement = workLabelCascade(text.text, cascadeReplacement) { layout.value }
     val paint = LocalAuroraReplyArrival.current
     val arrival = if (paint == null) Modifier else {
         val origin = remember { mutableStateOf(Offset.Unspecified) }
@@ -484,7 +480,7 @@ internal fun AuroraReplyText(
         icon = painterResource(Res.drawable.prompt_reference_link),
     )
     // Paint the reference above code and attachment backgrounds, behind the glyphs.
-    val source = modifier.then(arrival).then(replacement).then(fade).then(code).then(links)
+    val source = modifier.then(arrival).then(fade).then(code).then(links)
         .auroraReferenceText(text, LocalReplyRevealBlock.current + revealOffset) { layout.value }
     BasicText(
         rendered, source, style,
@@ -634,10 +630,9 @@ internal fun AuroraReplyText(
     overflow: TextOverflow = TextOverflow.Clip,
     cascade: Boolean = true,
     animateReveal: Boolean = true,
-    cascadeReplacement: Boolean = false,
 ) {
     AuroraReplyText(
         remember(text) { AnnotatedString(text) }, modifier, style, onTextLayout, softWrap,
-        revealKey, revealSource, revealOffset, maxLines, overflow, cascade, animateReveal, cascadeReplacement,
+        revealKey, revealSource, revealOffset, maxLines, overflow, cascade, animateReveal,
     )
 }

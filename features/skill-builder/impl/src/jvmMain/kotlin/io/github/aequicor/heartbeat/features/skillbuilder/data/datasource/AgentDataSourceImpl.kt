@@ -73,6 +73,9 @@ internal class AgentDataSourceImpl(
             }
         }
         check(status !is AiEngineState.AuthorizationRequired) { "Войдите в учётную запись движка в настройках." }
+        if (status is AiEngineState.Failed) {
+            error("Не удалось подключить движок: ${status.reason}")
+        }
         check(status == AiEngineState.Ready) { "Не удалось подключить движок. Проверьте настройки подключения." }
         return engine
     }
@@ -81,7 +84,7 @@ internal class AgentDataSourceImpl(
         val key = facade.availableEngines.value.firstOrNull { it.id == input.engine }
             ?: error("Выберите доступный движок")
         val engine = connect(key)
-        val session = engine.getOrCreateSession(SessionConfig(workingDirectory = folder))
+        val session = engine.getOrCreateSession(SessionConfig(workingDirectory = folder, preview = true))
         try {
             dao.access { bindSession("${key.id}:${session.key.id}", input.id, null, null, "Настройки") }
             if (input.project != ":unbound:") {
@@ -91,7 +94,10 @@ internal class AgentDataSourceImpl(
             val writable = supportsProjectWrite(selectors)
             return AgentDataSource.Settings(selectors, writable)
         } finally {
-            withContext(NonCancellable) { engine.closeSession(session.key) }
+            withContext(NonCancellable) {
+                runCatching { engine.closeSession(session.key) }.rethrowCancellation()
+                    .onFailure { log("Настройки · временная сессия не закрыта: ${it.message ?: it::class.simpleName}") }
+            }
         }
     }
 
@@ -207,18 +213,20 @@ internal class AgentDataSourceImpl(
         }
     }
 
-    override suspend fun verifyRelease(snapshot: String, engine: String) {
+    override suspend fun verifyRelease(snapshot: String) {
         val unresolved = dao.access { unconfirmedSessions(snapshot).executeAsList() }
         if (unresolved.isEmpty()) return
-        val key = engines.keys.firstOrNull { it == engine } ?: error("Движок недоступен для проверки сессии")
-        val runtime = facade.getEngine(facade.availableEngines.value.first { it.id == key })
-        for (token in unresolved) {
-            val session = runtime.sessions.value.keys.singleOrNull { "${key}:${it.id}" == token }
-            checkNotNull(session) { "Завершение сессии не подтверждено. Сохранены данные восстановления." }
-            runtime.closeSession(session)
-            dao.access {
-                sessionClosed(token)
-                confirmClose(token)
+        for ((engine, tokens) in unresolved.groupBy { it.substringBefore(':') }) {
+            val key = engines.keys.firstOrNull { it == engine } ?: error("Движок недоступен для проверки сессии")
+            val runtime = facade.getEngine(facade.availableEngines.value.first { it.id == key })
+            for (token in tokens) {
+                val session = runtime.sessions.value.keys.singleOrNull { "${key}:${it.id}" == token }
+                checkNotNull(session) { "Завершение сессии не подтверждено. Сохранены данные восстановления." }
+                runtime.closeSession(session)
+                dao.access {
+                    sessionClosed(token)
+                    confirmClose(token)
+                }
             }
         }
     }

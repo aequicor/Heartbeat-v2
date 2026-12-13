@@ -100,7 +100,7 @@ private fun AgentSeparator() {
 @Composable
 private fun SettingsActions(state: SkillState, inset: Dp, onCancel: () -> Unit, onSave: () -> Unit) {
     val ready = !state.savingProfiles && state.loadingProfiles.isEmpty() && state.profileErrors.isEmpty() &&
-        Stage.entries.all { !state.choices[it]?.profile?.mode.isNullOrBlank() }
+        Stage.entries.all { state.choices[it]?.isReady == true }
     Column(
         Modifier.fillMaxWidth().padding(horizontal = inset, vertical = Layout.MenuGlyph),
         verticalArrangement = Arrangement.spacedBy(Layout.Space),
@@ -158,6 +158,8 @@ private fun ProfileFields(state: SkillState, input: Experiment, onAction: (Skill
             EngineSelectors(state, input, Stage.Generation, onAction)
             AgentSeparator()
             EngineSelectors(state, input, Stage.Execution, onAction)
+            AgentSeparator()
+            EngineSelectors(state, input, Stage.Assessment, onAction)
         }
     }
 }

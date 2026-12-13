@@ -131,6 +131,13 @@ internal class AuroraTailFollow(private val list: LazyListState, val initialNewe
             requestedStartOffset = null
         }
         // Leave the top of the viewport available for the messages preceding the new reply.
+        // A reader who is scrolling or has moved above the reply keeps their own position:
+        // re-pinning on every token made the wheel feel stuck during long turns.
+        if (list.isScrollInProgress) return
+        if (list.firstVisibleItemIndex != 0) {
+            replyStart = null
+            return
+        }
         val offset = (height - previewHeight(viewportHeight)).coerceAtLeast(0)
         if (offset != requestedStartOffset) {
             requestedStartOffset = offset

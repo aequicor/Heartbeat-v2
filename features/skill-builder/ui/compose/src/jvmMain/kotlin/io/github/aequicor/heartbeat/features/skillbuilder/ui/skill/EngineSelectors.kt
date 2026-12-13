@@ -60,7 +60,7 @@ internal fun EngineSelectors(
     val profile = choices?.profile ?: stage.profile(input)
     val loading = stage in state.loadingProfiles
     val enabled = !loading && !state.savingProfiles
-    val role = if (stage == Stage.Generation) "Гипотезы" else "Исполнение и оценка"
+    val role = stage.label
     fun change(next: EngineProfile) {
         if (next != profile) onAction(SkillAction.Configure(stage, next))
     }
@@ -75,9 +75,11 @@ internal fun EngineSelectors(
         }
         ProfileFields(state, stage, profile, role, enabled, ::change)
         val modes = choices?.modes.orEmpty().mapValues { (id, name) -> accessName(id, name) }
-        ProfileField(role, "Режим безопасности", modes, profile.mode, enabled, {
-            change(profile.copy(mode = it))
-        })
+        if (choices?.supportsMode != false) {
+            ProfileField(role, "Режим безопасности", modes, profile.mode, enabled, {
+                change(profile.copy(mode = it))
+            })
+        }
         choices?.warning?.let { SkillText(it, size = DisclosureSize, color = Colors.Warning) }
         val options = choices?.options.orEmpty()
         if (options.isNotEmpty()) {
@@ -111,7 +113,8 @@ private fun ProfileFields(
     val efforts = state.choices[stage]?.efforts.orEmpty()
     val active = when (state.step) {
         Step.Inputs, Step.Hypotheses -> Stage.Generation
-        Step.Queue, Step.Comparison -> Stage.Execution
+        Step.Queue -> Stage.Execution
+        Step.Comparison -> Stage.Assessment
     }
     val focus = remember { FocusRequester() }
     var pendingFocus by remember { mutableStateOf(stage == active) }
@@ -247,10 +250,15 @@ private fun ProfileOption(
 }
 
 private val ModelId = Regex("""gpt-([0-9.]+)-([a-z]+)""")
+private val ModelRoute = Regex("""\["([^"]*)","([^"]*)"\]""")
 
-internal fun String.modelLabel(): String = ModelId.matchEntire(this)?.let {
-    "${it.groupValues[1]} ${it.groupValues[2].replaceFirstChar(Char::uppercaseChar)}"
-} ?: this
+internal fun String.modelLabel(): String {
+    // ACP selects a model by an opaque route id, for example ["deepseek-account","deepseek-flash"].
+    val model = ModelRoute.matchEntire(this)?.groupValues?.get(2) ?: this
+    return ModelId.matchEntire(model)?.let {
+        "${it.groupValues[1]} ${it.groupValues[2].replaceFirstChar(Char::uppercaseChar)}"
+    } ?: model
+}
 
 internal fun String.effortLabel(): String = ifBlank { "Усилие" }.replaceFirstChar(Char::uppercaseChar)
 

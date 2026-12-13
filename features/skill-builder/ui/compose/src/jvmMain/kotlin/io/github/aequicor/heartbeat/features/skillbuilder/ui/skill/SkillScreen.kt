@@ -79,6 +79,7 @@ private fun SkillWorkspace(
         if (state.settingsOpen) state.current?.let { input ->
             key(input.id) { AgentSettingsDialog(state, input, onAction) }
         }
+        ProjectSettingsDialog(state, onAction)
     }
 }
 

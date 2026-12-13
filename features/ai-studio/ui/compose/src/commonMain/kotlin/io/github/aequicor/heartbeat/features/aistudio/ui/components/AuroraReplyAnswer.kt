@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.text.selection.SelectionState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.withFrameNanos
@@ -39,17 +40,22 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.offset
@@ -268,18 +274,19 @@ private fun AuroraPendingReply(touch: Boolean) {
 
 @Composable
 internal fun AuroraWorkActivityDots(modifier: Modifier = Modifier) {
-    val phase = if (HbTheme.motion == HbMotionPreference.Reduced) null else {
-        rememberInfiniteTransition(label = "Agent activity").animateFloat(
-            initialValue = 0f,
-            targetValue = WaitingDotCount.toFloat(),
-            animationSpec = infiniteRepeatable(tween(
-                durationMillis = HbMotions.Default.deliberateTransitionMs * WaitingDotCount,
-                easing = LinearEasing,
-            )),
-            label = "Activity pulse",
-        )
+    val window = LocalWindowInfo.current.containerSize
+    var onScreen by remember { mutableStateOf(true) }
+    val phase = if (!onScreen || HbTheme.motion == HbMotionPreference.Reduced) null else {
+        rememberActivityDotsPulse()
     }
-    Canvas(modifier.size(AuroraLayout.WorkActivityDotsWidth, AuroraLayout.Glyph)) {
+    Canvas(
+        modifier.size(AuroraLayout.WorkActivityDotsWidth, AuroraLayout.Glyph).onGloballyPositioned { coordinates ->
+            // The active goal line scrolls away on long turns. Keep the indicator rendered, but
+            // stop requesting frames for it while it is outside the window.
+            val visible = coordinates.isAttached && coordinates.boundsInWindow().intersectsWindow(window)
+            if (visible != onScreen) onScreen = visible
+        },
+    ) {
         val diameter = AuroraLayout.WorkActivityDotDiameter.toPx()
         val firstCenter = AuroraLayout.WorkActivityDotStartInset.toPx() + diameter / 2
         val centerY = AuroraLayout.WorkActivityDotCenterY.toPx()
@@ -294,6 +301,23 @@ internal fun AuroraWorkActivityDots(modifier: Modifier = Modifier) {
         }
     }
 }
+
+@Composable
+private fun rememberActivityDotsPulse(): State<Float> {
+    val transition = rememberInfiniteTransition(label = "Agent activity")
+    return transition.animateFloat(
+        initialValue = 0f,
+        targetValue = WaitingDotCount.toFloat(),
+        animationSpec = infiniteRepeatable(tween(
+            durationMillis = HbMotions.Default.deliberateTransitionMs * WaitingDotCount,
+            easing = LinearEasing,
+        )),
+        label = "Activity pulse",
+    )
+}
+
+private fun Rect.intersectsWindow(window: IntSize): Boolean =
+    window.width > 0 && window.height > 0 && overlaps(Rect(0f, 0f, window.width.toFloat(), window.height.toFloat()))
 
 private val Reply.hasFiles: Boolean get() = result != null || artifacts.isNotEmpty()
 

@@ -5,6 +5,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.api.SkillBuilderProjec
 import io.github.aequicor.heartbeat.features.skillbuilder.api.SkillBuilderProjectCatalog.Outcome
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.ExperimentDataSource
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.ProjectSettingsDataSource
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.WorkspaceDataSource
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.ApplyInteractor
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.CriteriaInteractor
@@ -17,6 +18,8 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Execution
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionSnapshot
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesis
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ProjectSettings
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ProjectSettings.SnapshotExclusion
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptStage
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.hasRunPrompt
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.isReadMode
@@ -24,6 +27,11 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.rethrowCan
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState.Phase
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState.Stage
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState.Step
+import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.InvalidPathException
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
+import java.nio.file.Path
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -50,6 +58,7 @@ import kotlinx.serialization.json.jsonObject
 private const val ActivityLimit = 240
 private const val RevisionWindow = 100
 
+@Suppress("LongParameterList") // The store composes its interactors from the injected data sources.
 internal class SkillStoreImpl(
     private val dao: ExperimentDataSource,
     agentFactory: (
@@ -60,6 +69,7 @@ internal class SkillStoreImpl(
     private val scope: CoroutineScope,
     private val defaultDispatcher: CoroutineDispatcher,
     private val workspace: WorkspaceDataSource,
+    private val settingsSource: ProjectSettingsDataSource,
     private val catalog: SkillBuilderProjectCatalog,
     private val library: PromptLibrary,
 ) : SkillStore {
@@ -92,6 +102,7 @@ internal class SkillStoreImpl(
     private val folders = Folders()
     private val execution = Execution()
     private val profiles = Profiles()
+    private val projectSettings = ProjectSettingsEditor()
 
     @Volatile
     private var work: Job? = null
@@ -108,13 +119,9 @@ internal class SkillStoreImpl(
 
     override suspend fun dispatch(action: SkillAction) {
         observeFailure {
+            if (projectSettings.handle(action)) return@observeFailure
+            if (handleRunAction(action)) return@observeFailure
             when (action) {
-                SkillAction.CheckDelivery -> execution.checkDelivery()
-                SkillAction.IndexFiles -> drafts.indexFiles()
-                is SkillAction.LoadReportImages -> execution.loadReportImages(action.execution)
-                SkillAction.Stop -> work?.cancel()
-                is SkillAction.ChangeConditions -> execution.changeConditions(action)
-                is SkillAction.Answer -> agent.answer(action.request, action.option, action.values)
                 is SkillAction.Generate -> runWork("Создание гипотез", action) { generate(action.draft) }
                 SkillAction.Start -> runWork("Проверка окружения") { execution.execute() }
                 SkillAction.OpenSettings -> profiles.open()
@@ -124,6 +131,19 @@ internal class SkillStoreImpl(
                 else -> editState(action)
             }
         }
+    }
+
+    private suspend fun handleRunAction(action: SkillAction): Boolean {
+        when (action) {
+            SkillAction.CheckDelivery -> execution.checkDelivery()
+            SkillAction.IndexFiles -> drafts.indexFiles()
+            is SkillAction.LoadReportImages -> execution.loadReportImages(action.execution)
+            SkillAction.Stop -> work?.cancel()
+            is SkillAction.ChangeConditions -> execution.changeConditions(action)
+            is SkillAction.Answer -> agent.answer(action.request, action.option, action.values)
+            else -> return false
+        }
+        return true
     }
 
     private suspend fun editState(action: SkillAction) = lock.withLock {
@@ -231,6 +251,7 @@ internal class SkillStoreImpl(
             val proposed = mergeEdit(value)
             check(proposed.project == current.project && proposed.generation == current.generation &&
                 proposed.executionProfile == current.executionProfile &&
+                proposed.assessment == current.assessment &&
                 proposed.writeInProject == current.writeInProject
             ) { "Откройте параметры агентов, чтобы изменить настройки доступа." }
             save(proposed)
@@ -310,7 +331,8 @@ internal class SkillStoreImpl(
                     log = listOf(), blocked = true,
                     choices = mapOf(), profileErrors = mapOf(), projectFiles = null,
                     before = mapOf(), writeEngine = null, deliveryUnknown = unknown, deliveryMessage = null,
-                    requestReceipt = null)
+                    requestReceipt = null, projectSettings = ProjectSettings(),
+                    projectSettingsOpen = false, projectSettingsSaving = false, projectSettingsError = null)
             }
             if (input.project == ":unbound:") {
                 mutable.update { it.copy(blocked = false) }
@@ -373,6 +395,89 @@ internal class SkillStoreImpl(
         }
     }
 
+    private inner class ProjectSettingsEditor {
+
+        suspend fun handle(action: SkillAction): Boolean {
+            when (action) {
+                SkillAction.OpenProjectSettings -> open()
+                SkillAction.CloseProjectSettings -> close()
+                is SkillAction.AddProjectExclusion -> add(action)
+                is SkillAction.RemoveProjectExclusion -> remove(action)
+                SkillAction.SaveProjectSettings -> save()
+                else -> return false
+            }
+            return true
+        }
+
+        suspend fun open() = lock.withLock {
+            val before = state.value
+            if (!before.idle) return@withLock
+            val input = current
+            if (input.project == ":unbound:") return@withLock
+            val path = drafts.project(input).path
+            val loaded = runCatching {
+                withContext(defaultDispatcher) { settingsSource.settings(path) }
+            }.rethrowCancellation()
+            loaded.exceptionOrNull()?.let { if (it !is Exception) throw it }
+            val error = loaded.exceptionOrNull()?.let(::settingsError)
+            mutable.update {
+                it.copy(projectSettings = loaded.getOrNull() ?: ProjectSettings(), projectSettingsOpen = true,
+                    projectSettingsSaving = false, projectSettingsError = error)
+            }
+        }
+
+        suspend fun close() = lock.withLock {
+            if (!state.value.projectSettingsOpen || state.value.projectSettingsSaving) return@withLock
+            mutable.update { it.copy(projectSettingsOpen = false, projectSettingsError = null) }
+        }
+
+        suspend fun add(action: SkillAction.AddProjectExclusion) = lock.withLock {
+            val before = state.value
+            if (!before.projectSettingsOpen || before.projectSettingsSaving) return@withLock
+            val project = before.projects.firstOrNull { it.id == current.project } ?: return@withLock
+            runCatching {
+                val relative = withContext(defaultDispatcher) { exclusionPath(project.path, action.path) }
+                val next = before.projectSettings.exclusions.filterNot { it.path == relative } +
+                    SnapshotExclusion(relative, action.scope)
+                mutable.update {
+                    it.copy(projectSettings = ProjectSettings(next.sortedBy { entry -> entry.path }),
+                        projectSettingsError = null)
+                }
+            }.rethrowCancellation().onFailure { cause ->
+                mutable.update {
+                    it.copy(projectSettingsError = cause.message ?: "Не удалось добавить папку.")
+                }
+            }
+        }
+
+        suspend fun remove(action: SkillAction.RemoveProjectExclusion) = lock.withLock {
+            val before = state.value
+            if (!before.projectSettingsOpen || before.projectSettingsSaving) return@withLock
+            val next = before.projectSettings.exclusions.filterNot { it.path == action.path }
+            mutable.update { it.copy(projectSettings = ProjectSettings(next), projectSettingsError = null) }
+        }
+
+        suspend fun save() = lock.withLock {
+            val before = state.value
+            if (!before.projectSettingsOpen || before.projectSettingsSaving) return@withLock
+            val input = current
+            val path = drafts.project(input).path
+            mutable.update { it.copy(projectSettingsSaving = true, projectSettingsError = null) }
+            runCatching {
+                withContext(defaultDispatcher) { settingsSource.saveSettings(path, before.projectSettings) }
+            }.rethrowCancellation().onSuccess {
+                mutable.update { state ->
+                    state.copy(projectSettingsOpen = false, projectSettingsSaving = false)
+                }
+            }.onFailure { cause ->
+                mutable.update {
+                    it.copy(projectSettingsSaving = false,
+                        projectSettingsError = cause.message ?: "Не удалось сохранить настройки.")
+                }
+            }
+        }
+    }
+
     private inner class Profiles {
 
         private var saved = mapOf<Stage, SkillState.Choices>()
@@ -420,7 +525,7 @@ internal class SkillStoreImpl(
                     .onSuccess { loaded = it }
                     .onFailure {
                         if (it !is Exception) throw it
-                        message = (it as? IllegalStateException)?.message ?: "Не удалось получить настройки агента."
+                        message = it.message?.takeIf(String::isNotBlank) ?: "Не удалось получить настройки агента."
                     }
             } finally {
                 withContext(NonCancellable) {
@@ -443,12 +548,14 @@ internal class SkillStoreImpl(
             if (!before.settingsOpen || before.loadingProfiles.isNotEmpty() || before.profileErrors.isNotEmpty()) {
                 return@withLock
             }
-            val generation = before.choices[Stage.Generation]?.profile ?: return@withLock
+            val generation = before.choices[Stage.Generation] ?: return@withLock
             val execution = before.choices[Stage.Execution] ?: return@withLock
-            check(generation.mode.isNotBlank() && execution.profile.mode.isNotBlank()) {
+            val assessment = before.choices[Stage.Assessment] ?: return@withLock
+            check(generation.isReady && execution.isReady && assessment.isReady) {
                 "Выберите режим безопасности для каждого агента."
             }
-            val next = current.withExecution(execution.profile).copy(generation = generation)
+            val next = current.withExecution(execution.profile).withAssessment(assessment.profile)
+                .copy(generation = generation.profile)
             mutable.update { it.copy(savingProfiles = true, error = null) }
             try {
                 if (next != current) drafts.save(next)
@@ -462,11 +569,12 @@ internal class SkillStoreImpl(
             val input = current
             val result = discover(stage.profile(input))
             val profile = result.profile
-            check(profile.mode.isNotBlank()) { "Выберите режим доступа в параметрах агента." }
+            check(result.isReady) { "Выберите режим доступа в параметрах агента." }
             check(current == input) { "Эксперимент изменён. Выберите настройки ещё раз." }
             val next = when (stage) {
                 Stage.Generation -> input.copy(generation = profile)
                 Stage.Execution -> input.withExecution(profile)
+                Stage.Assessment -> input.withAssessment(profile)
             }
             if (stage.profile(input) != profile) drafts.save(next)
             mutable.update { it.loaded(stage, result) }
@@ -514,6 +622,7 @@ internal class SkillStoreImpl(
 
         suspend fun execute() {
             profiles.prepare(Stage.Execution)
+            profiles.prepare(Stage.Assessment)
             check(!current.writeInProject || state.value.writeEngine == current.engine) {
                 "Движок не подтвердил запись в проекте. Проверьте настройки агента."
             }
@@ -550,7 +659,7 @@ internal class SkillStoreImpl(
                             runner.execute(snapshot, trial, variant, number).getOrThrow()
                         }
                         mutable.update { it.copy(phase = Phase.Restore) }
-                        agent.verifyRelease(snapshot.id, input.engine)
+                        agent.verifyRelease(snapshot.id)
                         workspace.recover(folder, path, snapshot.fingerprint, applied = false)
                         dao.verified(result.id)
                         refresh()
@@ -579,7 +688,7 @@ internal class SkillStoreImpl(
             variant: String?,
             operation: suspend (String) -> Unit,
         ) {
-            val folder = workspace.temporary()
+            val folder = workspace.temporary(path)
             var retained = false
             try {
                 val kind = if (variant == null) "run" else "apply"
@@ -595,7 +704,7 @@ internal class SkillStoreImpl(
                     } finally {
                         withContext(NonCancellable) {
                             observeFailure {
-                                if (variant == null) agent.verifyRelease(snapshot.id, snapshot.inputs.engine)
+                                if (variant == null) agent.verifyRelease(snapshot.id)
                                 val latest = checkNotNull(dao.currentRun(snapshot.inputs.id))
                                 check(latest.id == snapshot.id)
                                 val applied = variant != null && variant in latest.applied
@@ -691,8 +800,7 @@ internal class SkillStoreImpl(
                     val snapshot = state.value.run?.takeIf { it.id == guard.snapshot }
                         ?: error("Папка занята другим экспериментом. Проверьте его восстановление")
                     when (guard.operation) {
-                        "run" -> agent.verifyRelease(snapshot.id, snapshot.inputs.engine)
-                        "generate" -> agent.verifyRelease(snapshot.id, snapshot.inputs.generationProfile.engine)
+                        "run", "generate" -> agent.verifyRelease(snapshot.id)
                     }
                     val applied = guard.operation.startsWith("apply:") &&
                         guard.operation.removePrefix("apply:") in snapshot.applied
@@ -724,7 +832,41 @@ internal class SkillStoreImpl(
     }
 }
 
-private val SkillState.idle: Boolean get() = busy == null && !settingsOpen && loadingProfiles.isEmpty()
+private val SkillState.idle: Boolean
+    get() = busy == null && !settingsOpen && !projectSettingsOpen && loadingProfiles.isEmpty()
+
+private fun settingsError(cause: Throwable): String {
+    val message = cause.message?.takeIf(String::isNotBlank) ?: "Не удалось прочитать настройки проекта."
+    return "$message Сохраните настройки заново через интерфейс."
+}
+
+private fun exclusionPath(root: String, raw: String): String {
+    val value = raw.trim()
+    check(value.isNotEmpty()) { "Выберите папку для исключения." }
+    check(value.none(Char::isISOControl)) { "Путь содержит недопустимые символы." }
+    val path = try {
+        Path.of(value)
+    } catch (cause: InvalidPathException) {
+        throw IllegalStateException("Не удалось разобрать путь к папке.", cause)
+    }
+    val (directory, selected) = try {
+        val directory = Path.of(root).toRealPath()
+        check(Files.isDirectory(directory, NOFOLLOW_LINKS)) { "Папка проекта недоступна." }
+        val target = if (path.isAbsolute) path else directory.resolve(path)
+        directory to target.toRealPath()
+    } catch (cause: IOException) {
+        throw IllegalStateException("Папка проекта или выбранная папка недоступна.", cause)
+    }
+    check(selected.startsWith(directory) && selected != directory) { "Выберите папку внутри проекта." }
+    check(Files.isDirectory(selected, NOFOLLOW_LINKS)) { "Выберите папку, а не файл." }
+    val relative = directory.relativize(selected)
+    check(!relative.isAbsolute && relative.none { it.toString() == ".." }) { "Выберите папку внутри проекта." }
+    val portable = relative.joinToString("/") { it.toString() }
+    check(portable != "AGENTS.md" && portable != "skills" && !portable.startsWith("skills/")) {
+        "Нельзя исключить AGENTS.md или skills."
+    }
+    return portable
+}
 
 private fun SkillState.accepts(action: SkillAction): Boolean {
     val edit = action is SkillAction.Edit || action is SkillAction.SavePromptTemplate
@@ -746,8 +888,10 @@ private fun SkillState.failed(stage: Stage, request: EngineProfile, message: Str
 
 private fun AgentDataSource.Settings.choices(requested: EngineProfile, bound: Boolean): SkillState.Choices {
     val profile = resolved(requested)
+    val supportsMode = selectors.securityMode != null
     val modes = selectors.securityMode?.choices.orEmpty().filter { bound || it.id.isReadMode() }
     val warning = when {
+        !supportsMode -> null
         profile.mode.isBlank() && modes.isEmpty() -> "Для настройки доступа выберите папку проекта."
         profile.mode.isBlank() -> "Выберите режим безопасности."
         profile.mode == "danger-full-access" -> "Полный доступ разрешает изменения за пределами папки проекта."
@@ -765,6 +909,6 @@ private fun AgentDataSource.Settings.choices(requested: EngineProfile, bound: Bo
                 option.current is SessionSettings.Value.Toggle,
             )
         },
-        warning, bound && supportsProjectWrite,
+        warning, supportsMode, bound && supportsProjectWrite,
     )
 }

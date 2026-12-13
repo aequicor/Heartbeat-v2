@@ -30,9 +30,16 @@ private fun SessionSettings.Selector.targetMode(requested: String, preview: Bool
 
 internal suspend fun Session.configureProfile(profile: EngineProfile, preview: Boolean): SessionSettings {
     val initial = state.value.settings
-    val mode = checkNotNull(initial.securityMode) { "Движок не сообщил режим доступа." }
-    val target = mode.targetMode(profile.mode, preview)
-    var settings = select(initial, mode, target)
+    val mode = initial.securityMode
+    val target = mode?.targetMode(profile.mode, preview).orEmpty()
+    var settings = if (mode == null) {
+        check(preview || profile.mode.isBlank()) {
+            "Движок не поддерживает выбранный режим доступа. Выберите настройки агента."
+        }
+        initial
+    } else {
+        select(initial, mode, target)
+    }
     settings = select(settings, settings.model, profile.model)
     settings = select(settings, settings.reasoning, profile.effort)
     for ((id, value) in profile.options) {
@@ -42,8 +49,12 @@ internal suspend fun Session.configureProfile(profile: EngineProfile, preview: B
         val wanted = option.requested(value)
         if (!option.currentConfirmed || option.current != wanted) settings = selectSetting(id, wanted)
     }
-    check(settings.securityMode?.id == mode.id && settings.securityMode.confirmed(target)) {
-        "Движок не подтвердил выбранный режим. Проверьте настройки агента."
+    if (mode == null) {
+        check(settings.securityMode == null) { "Движок изменил режим доступа. Выберите настройки агента." }
+    } else {
+        check(settings.securityMode?.id == mode.id && settings.securityMode.confirmed(target)) {
+            "Движок не подтвердил выбранный режим. Проверьте настройки агента."
+        }
     }
     check(settings.model.confirmed(profile.model)) { "Движок не подтвердил выбранную модель" }
     check(settings.reasoning.confirmed(profile.effort)) { "Движок не подтвердил уровень рассуждения" }
@@ -83,8 +94,12 @@ private fun SessionSettings.Option.requested(value: String): Value = when (curre
 }
 
 internal fun verifyTurnSettings(state: SessionState, expected: SessionSettings) {
+    val target = expected.securityMode
+    if (target == null) {
+        check(state.settings.securityMode == null) { "Движок изменил режим доступа. Исполнение остановлено." }
+        return
+    }
     val mode = checkNotNull(state.settings.securityMode) { "Движок перестал подтверждать режим." }
-    val target = checkNotNull(expected.securityMode)
     check(mode.id == target.id && mode.currentConfirmed && mode.current == target.current) {
         "Режим изменился. Исполнение остановлено."
     }

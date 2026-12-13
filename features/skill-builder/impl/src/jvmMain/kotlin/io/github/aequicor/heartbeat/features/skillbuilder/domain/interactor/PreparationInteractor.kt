@@ -39,7 +39,7 @@ internal class PreparationInteractor(
         // The recovery snapshot must retain the actual engine, even when authoring uses the execution profile.
         val owner = input.copy(generation = input.executionProfile)
         val snapshot = ExecutionSnapshot(owner, workspace.fingerprint(path), criteria = listOf())
-        val folder = workspace.temporary()
+        val folder = workspace.temporary(path)
         var retained = false
         var reply = ""
         try {
@@ -54,7 +54,7 @@ internal class PreparationInteractor(
                     reply = agent.ask(input, path, phase, prompt, snapshot.id, onEdited = trial::edited).text
                 } finally {
                     withContext(NonCancellable) {
-                        agent.verifyRelease(snapshot.id, input.engine)
+                        agent.verifyRelease(snapshot.id)
                         workspace.recover(folder, path, snapshot.fingerprint, applied = false)
                         dao.release(snapshot.id)
                         retained = false

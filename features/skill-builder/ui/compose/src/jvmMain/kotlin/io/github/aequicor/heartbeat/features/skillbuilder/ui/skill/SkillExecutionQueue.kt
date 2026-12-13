@@ -61,7 +61,8 @@ internal fun ExecutionQueue(
 ) {
     val running = state.busy != null
     val path = state.projects.firstOrNull { it.id == input.project }?.path.orEmpty()
-    val ready = path.isNotBlank() && !state.blocked && input.prompt.isNotBlank() && input.engine in state.engines
+    val available = input.engine in state.engines && input.assessmentProfile.engine in state.engines
+    val ready = path.isNotBlank() && !state.blocked && input.prompt.isNotBlank() && available
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(
             Modifier.widthIn(max = SkillTokens.PageMaxWidth + SkillTokens.PageInset * 2).fillMaxSize()
@@ -72,11 +73,15 @@ internal fun ExecutionQueue(
             verticalArrangement = Arrangement.spacedBy(Layout.PaneGap),
         ) {
             QueueWorkspace(input, path, state, onRequests)
-            if (input.engine !in state.engines) SkillText("Выберите доступный движок в настройках агента.")
+            if (input.engine !in state.engines) {
+                SkillText("Выберите доступный движок исполнения в настройках агента.")
+            }
+            if (input.assessmentProfile.engine !in state.engines) {
+                SkillText("Выберите доступный движок оценки в настройках агента.")
+            }
             if (input.selected.isEmpty()) SkillText("Будет проверено только исходное окружение.",
                 Modifier.padding(horizontal = Layout.ContentInset), color = SkillTokens.FieldMuted)
             for (variant in listOf(null) + input.selected) QueueVariant(state, input, variant, onRequests)
-            QueueSummary(input)
         }
         FooterClearance()
         QueueFooter(running, ready, onAction, Modifier.align(Alignment.BottomCenter))
@@ -93,23 +98,32 @@ private fun QueueWorkspace(input: Experiment, path: String, state: SkillState, o
             SkillText("Для запуска откройте папку проекта.")
         } else {
             SkillText(path, size = QueueLabelSize, color = SkillTokens.QueueStatusInk)
-            val notice = when {
-                input.writeInProject -> "Исполнитель и оценщик работают в этой папке. После оценки каждого " +
-                    "повтора мастер откатит изменения в проекте."
-                input.selected.any { it.files.isNotEmpty() } -> "Оба агента работают в режиме чтения. После оценки " +
-                    "мастер откатит временные изменения настроек проекта."
-                else -> null
-            }
-            if (notice != null) SkillText(notice, size = QueueLabelSize)
+            SkillText(queueMeta(input), size = QueueLabelSize, color = SkillTokens.QueueStatusInk)
             val snapshot = state.run?.takeIf { it.inputs == input && !state.authoringCriteria }
             SharedCriteria(snapshot, state.authoringCriteria)
             if (state.authoringCriteria && state.requests.isNotEmpty()) SkillButton("Открыть запрос", onRequests)
-            RunConditions(input, snapshot?.takeIf { it.rubricVersion >= 2 }?.criteria.orEmpty())
             if (state.run != null && state.busy == null) {
                 SkillText("Новый запуск заменит результаты предыдущего.", bold = true, size = QueueLabelSize)
             }
         }
     }
+}
+
+private fun queueMeta(input: Experiment): String {
+    val access = when {
+        input.writeInProject && input.assessmentWrites -> "Запись в проекте"
+        input.writeInProject -> "Исполнитель пишет, оценщик читает"
+        input.assessmentWrites -> "Оценщик пишет, исполнитель читает"
+        else -> "Только чтение"
+    }
+    val temporaryChanges = input.writeInProject || input.assessmentWrites ||
+        input.selected.any { it.files.isNotEmpty() }
+    return buildList {
+        add(access)
+        add("всего исполнений: ${input.total}")
+        add("повторов: ${input.repeats}")
+        if (temporaryChanges) add("временные правки откатятся после оценки")
+    }.joinToString(" · ")
 }
 
 @Composable
@@ -133,16 +147,6 @@ private fun SharedCriteria(snapshot: ExecutionSnapshot?, preparing: Boolean) {
             }
         }
     }
-}
-
-@Composable
-private fun QueueSummary(input: Experiment) {
-    val mode = if (input.writeInProject) "Запись в проекте" else "Только чтение"
-    SkillText(
-        "Всего исполнений: ${input.total}  ·  Повторы: ${input.repeats}  ·  $mode",
-        Modifier.fillMaxWidth().padding(horizontal = Layout.ContentInset),
-        size = QueueLabelSize, color = SkillTokens.QueueStatusInk,
-    )
 }
 
 @Composable

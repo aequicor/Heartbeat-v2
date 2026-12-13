@@ -4,6 +4,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.AgentRequ
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.EngineProfile
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesis
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ProjectSettings
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptStage
 
 public sealed interface SkillAction {
@@ -12,6 +13,14 @@ public sealed interface SkillAction {
     public data object OpenSettings : SkillAction
     public data object CancelSettings : SkillAction
     public data object SaveSettings : SkillAction
+    public data object OpenProjectSettings : SkillAction
+    public data object CloseProjectSettings : SkillAction
+    public data class AddProjectExclusion(
+        val path: String,
+        val scope: ProjectSettings.SnapshotScope,
+    ) : SkillAction
+    public data class RemoveProjectExclusion(val path: String) : SkillAction
+    public data object SaveProjectSettings : SkillAction
     public data class Configure(
         val stage: SkillState.Stage,
         val selection: EngineProfile? = null,

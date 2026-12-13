@@ -1,0 +1,1065 @@
+version: 1
+updated_at: "2026-06-15"
+
+# Sections are the five top-level areas of the catalog. The ids are part of the public route and
+# must match UiKitSection. Icons are never components, illustrations are never resources.
+sections:
+  - id: components
+    title: Components
+    description: "Компоненты и паттерны: действия, поля, оверлеи и поверхности агентской студии."
+  - id: rows
+    title: Rows
+    description: "Строки списков, настроек, дерева и таблиц: выбор, вложенность и плотность."
+  - id: icons
+    title: Icons
+    description: "Семантические глифы кита и их связь с ассетами Tabler/Lucide."
+  - id: illustrations
+    title: Illustrations
+    description: "Векторные иллюстрации пустых и переходных состояний."
+  - id: resources
+    title: Resources
+    description: "Шрифты, логотипы, изображения и строковые ресурсы с лицензиями."
+
+entries:
+  - id: tool-call-card
+    section: components
+    title: Tool call card
+    summary: "Карточка вызова инструмента в агентском трейле: имя инструмента, цель, статус, аргументы и результат в одном disclosure."
+    status: adapted
+    source:
+      name: "affectUI — Tool Call Card (free tier)"
+      url: "https://www.affectui.com"
+      license: "MIT (free tier)"
+      accessed_at: "2026-06-15"
+    categories: ["Agent trail", "Tools"]
+    tags: ["tool call", "agent", "timeline", "status", "disclosure"]
+    files:
+      - "uikit_sandbox/src/jvmMain/kotlin/io/github/aequicor/heartbeat/uikitsandbox/kit/ToolCallCard.kt"
+      - "uikit_sandbox/src/jvmMain/kotlin/io/github/aequicor/heartbeat/uikitsandbox/kit/KitVisuals.kt"
+      - "uikit_sandbox/src/jvmMain/kotlin/io/github/aequicor/heartbeat/uikitsandbox/preview/UiKitPreviewHost.kt"
+    tests:
+      - "uikit_sandbox/src/jvmTest/kotlin/io/github/aequicor/heartbeat/uikitsandbox/kit/ToolCallCardTest.kt"
+    states: ["default", "hover", "press", "focus", "selected", "disabled", "loading", "error", "empty"]
+    default_state: default
+    preview_height: 360
+    initial_params:
+      - name: expanded
+        type: toggle
+        value: true
+      - name: tool
+        type: text
+        value: "read_file"
+      - name: target
+        type: text
+        value: "src/main/kotlin/…/AuroraWorkTimeline.kt"
+      - name: duration
+        type: number
+        value: 420
+    api:
+      - signature: "ToolCallCard(title: String, tool: String, modifier: Modifier = Modifier, status: ToolCallStatus = Succeeded, …)"
+        description: "Заголовок, имя инструмента и необязательные target/summary/details/metadata."
+      - signature: "status: ToolCallStatus"
+        description: "Running, Succeeded, Failed или Waiting. Тон и текст статуса берутся из этого значения."
+      - signature: "expanded: Boolean, onExpandedChange: ((Boolean) -> Unit)? = null"
+        description: "Disclosure: null убирает шеврон и действие раскрытия."
+      - signature: "selected: Boolean, enabled: Boolean, loading: Boolean, errorMessage: String?, emptyMessage: String?"
+        description: "Визуальные состояния; error заменяет статус и показывает retry."
+      - signature: "onRetry: (() -> Unit)? = null"
+        description: "Восстановление после ошибки; кнопка появляется только при error и enabled."
+      - signature: "interactionSource: MutableInteractionSource, focusRequester: FocusRequester? = null"
+        description: "Хостинг hover/press и фокуса для детерминированных скриншотов и тестов."
+    anatomy:
+      - "Строка статуса: точка тона, заголовок, имя инструмента."
+      - "Подзаголовок: цель вызова или текст ошибки."
+      - "Чип статуса и маркер выбора."
+      - "Шеврон disclosure, если передан onExpandedChange."
+      - "Тело: аргументы/результат, progress, ошибка или пустое сообщение."
+      - "Метаданные: длительность и размер результата."
+    metrics:
+      - "Минимальная высота заголовка: 64 dp (KitMetrics.CardMinHeight)."
+      - "Горизонтальный padding: HbSpacing.M; вертикальный: HbSpacing.S."
+      - "Радиус: HbShapes.Medium; граница 1 dp, фокусная 2 dp."
+      - "Иконки: KitMetrics.IconSmall (18 dp)."
+    when_to_use:
+      - "Агент вызвал инструмент, и пользователь должен видеть, какой именно, с какими аргументами и с каким результатом."
+      - "Нужно раскрыть детали вызова, не уходя со страницы диалога."
+      - "Статус вызова меняется во времени: выполняется, готово, ошибка, ожидание."
+    when_not_to_use:
+      - "Для обычного текстового сообщения ассистента: используйте сообщение, а не карточку инструмента."
+      - "Для подтверждения опасного действия: используйте approval card, где есть явные решения."
+      - "Для длинного файла или diff: карточка даёт ссылку или краткий результат, а не весь документ."
+    keyboard:
+      - "Enter или Space на заголовке раскрывают и сворачивают карточку."
+      - "Tab переводит фокус на retry в состоянии ошибки."
+      - "Фокусное кольцо остаётся видимым при hover и не зависит от указателя."
+    accessibility:
+      - "Заголовок — кнопка с действиями expand/collapse; состояние раскрытия объявляется."
+      - "Статус всегда назван текстом, а не только цветом точки."
+      - "selected объявляется через semantics; выбранное состояние дополнительно помечено глифом Check."
+      - "loading объявляется через stateDescription «Выполняется…»."
+    motion:
+      - "Hover/press: 120 ms, LinearOutSlowInEasing (HbMotions.Default.smallStateChangeMs)."
+      - "Раскрытие: fade + expand, 220 ms по умолчанию AnimatedVisibility."
+      - "Reduced motion: переходы и раскрытие без анимации, состояние остаётся видимым."
+    desktop:
+      - "Фокус: кольцо на границе карточки, не внутри текста."
+      - "Контекстное меню копирования результата принадлежит владельцу трейла."
+      - "Resize: карточка тянется по ширине, длинный target переносится."
+      - "DnD и IME: не участвует; ввод остаётся в composer."
+    deviations:
+      - "affectUI — React/Tailwind; код не копировался, перенесены спецификация и поведение, реализация на Compose."
+      - "Нет живого таймера: duration — статичные метаданные, чтобы скриншоты были детерминированными."
+      - "Добавлены interactionSource и focusRequester для тестов и capture; в React-референсе их нет."
+      - "Подписи локализованы на русский; метрики используют Aurora-токены, а не значения Tailwind."
+    changelog:
+      - date: "2026-06-15"
+        note: "Создана карточка, docs-страница, preview и contract-тест."
+    examples:
+      - title: "Карточка вызова инструмента"
+        path: "tool-call-card/basic.kt"
+
+  - id: approval-card
+    section: components
+    title: Approval card
+    summary: "Карточка подтверждения действия агента: риск, точный запрос, параметры и два явных решения."
+    status: adapted
+    source:
+      name: "affectUI — Decision Inbox (free tier)"
+      url: "https://www.affectui.com"
+      license: "MIT (free tier)"
+      accessed_at: "2026-06-15"
+    categories: ["Approvals", "Agent trail"]
+    tags: ["approval", "permission", "risk", "agent"]
+    files:
+      - "uikit_sandbox/src/jvmMain/kotlin/io/github/aequicor/heartbeat/uikitsandbox/kit/ApprovalCard.kt"
+      - "uikit_sandbox/src/jvmMain/kotlin/io/github/aequicor/heartbeat/uikitsandbox/kit/KitVisuals.kt"
+      - "uikit_sandbox/src/jvmMain/kotlin/io/github/aequicor/heartbeat/uikitsandbox/preview/UiKitPreviewHost.kt"
+    tests:
+      - "uikit_sandbox/src/jvmTest/kotlin/io/github/aequicor/heartbeat/uikitsandbox/kit/ApprovalCardTest.kt"
+    states: ["default", "hover", "press", "focus", "selected", "disabled", "loading", "error", "empty"]
+    default_state: default
+    preview_height: 440
+    initial_params:
+      - name: risk
+        type: choice
+        value: "warning"
+      - name: approveLabel
+        type: text
+        value: "Разрешить"
+      - name: rejectLabel
+        type: text
+        value: "Отклонить"
+    api:
+      - signature: "ApprovalCard(title: String, request: String, modifier: Modifier = Modifier, …)"
+        description: "Заголовок, запрос и необязательные summary/details."
+      - signature: "risk: HbStatusTone = Warning"
+        description: "Тон риска и подпись чипа; смысл всегда назван текстом."
+      - signature: "onApprove: (() -> Unit)? = null, onReject: (() -> Unit)? = null"
+        description: "Решения; null убирает соответствующую кнопку."
+      - signature: "enabled: Boolean, loading: Boolean, errorMessage: String?, emptyMessage: String?"
+        description: "loading блокирует оба решения и сохраняет читаемость запроса."
+      - signature: "focusRequester: FocusRequester? = null"
+        description: "Фокус на основном решении для capture и тестов."
+    anatomy:
+      - "Иконка щита и заголовок запроса."
+      - "Строка запроса: инструмент и цель."
+      - "Чип риска и маркер выбора."
+      - "Пояснение и таблица параметров (имя/значение)."
+      - "Пара решений: отклонение (Ghost) и разрешение (Primary)."
+    metrics:
+      - "Минимальная высота заголовка: 64 dp (KitMetrics.CardMinHeight)."
+      - "Колонки параметров: 32% / 68% ширины строки."
+      - "Радиус HbShapes.Medium; граница 1 dp, фокусная 2 dp."
+    when_to_use:
+      - "Агент просит разрешение на действие с побочным эффектом: запись, удаление, сеть, запуск команды."
+      - "Решение должно быть явным и парным: разрешить или отклонить."
+      - "Нужно показать риск и точные параметры до подтверждения."
+    when_not_to_use:
+      - "Для информационного статуса без решения: используйте status row или chip."
+      - "Для выбора одного варианта из списка: используйте select или radio group."
+      - "Для подтверждения удаления внутри диалога: используйте HbDialog, если это не агентский запрос."
+    keyboard:
+      - "Tab проходит по решениям в визуальном порядке: сначала отклонение, затем разрешение."
+      - "Enter или Space активируют сфокусированное решение."
+      - "Escape не подтверждает и не отменяет запрос: закрытие принадлежит владельцу."
+    accessibility:
+      - "Кнопки имеют текстовые подписи; иконка щита декоративная."
+      - "loading объявляет ожидание, кнопки недоступны и не отправляют решение повторно."
+      - "Риск назван текстом («Средний риск»), а не только цветом."
+    motion:
+      - "Hover/press фона: 120 ms; кнопки используют движение своего варианта."
+      - "loading: progress без изменения геометрии заголовка."
+      - "Reduced motion: фон переключается мгновенно, progress остаётся статичным индикатором."
+    desktop:
+      - "Фокус: кольцо на границе карточки и на кнопке решения."
+      - "Resize: параметры переносятся, кнопки остаются достижимыми."
+      - "Контекстное меню и DnD не участвуют; IME не затрагивается."
+    deviations:
+      - "affectUI Decision Inbox — React; код не копировался, перенесены структура запроса и решения."
+      - "Нет поля комментария к решению и массовых решений: это отдельный сценарий."
+      - "Нет обратного отсчёта: таймаут принадлежит оркестратору, а не карточке."
+    changelog:
+      - date: "2026-06-15"
+        note: "Создана карточка подтверждения и contract-тест блокировки повторного решения."
+    examples:
+      - title: "Подтверждение записи в рабочую область"
+        path: "approval-card/basic.kt"
+
+  - id: context-meter
+    section: components
+    title: Context meter
+    summary: "Метр контекста и токенов запуска: использовано/лимит, доля, предупреждение и критический порог."
+    status: native
+    source:
+      name: "Aurora DS — HbProgress и семантические токены"
+      url: "https://github.com/aequicor/Heartbeat-design/blob/master/design-system.md"
+      license: "Internal repository (all rights reserved)"
+      accessed_at: "2026-06-15"
+    categories: ["Context", "Telemetry"]
+    tags: ["tokens", "context", "meter", "budget"]
+    files:
+      - "uikit_sandbox/src/jvmMain/kotlin/io/github/aequicor/heartbeat/uikitsandbox/kit/ContextMeter.kt"
+      - "uikit_sandbox/src/jvmMain/kotlin/io/github/aequicor/heartbeat/uikitsandbox/preview/UiKitPreviewHost.kt"
+    tests:
+      - "uikit_sandbox/src/jvmTest/kotlin/io/github/aequicor/heartbeat/uikitsandbox/kit/ContextMeterTest.kt"
+    states: ["default", "hover", "press", "focus", "selected", "disabled", "loading", "error", "empty"]
+    default_state: default
+    preview_height: 240
+    initial_params:
+      - name: warningFraction
+        type: number
+        value: 75
+      - name: criticalFraction
+        type: number
+        value: 90
+    api:
+      - signature: "ContextMeter(label: String, usedTokens: Int, limitTokens: Int, modifier: Modifier = Modifier, …)"
+        description: "Метр с обязательным именем окна и двумя числами."
+      - signature: "warningFraction: Float = 0.75f, criticalFraction: Float = 0.9f"
+        description: "Пороги тона; критический имеет приоритет."
+      - signature: "onClick: (() -> Unit)? = null"
+        description: "Открывает детали контекста; null делает метр статичным."
+      - signature: "loading/errorMessage/emptyMessage"
+        description: "Явные состояния без выдуманных нулей."
+    anatomy:
+      - "Заголовок и чип доли (или маркер выбора)."
+      - "HbProgress с подписью «N из M токенов»."
+      - "Пояснение под шкалой."
+    metrics:
+      - "Ширина задаётся владельцем; внутренняя геометрия не фиксирована."
+      - "Шкала — HbProgress: высота 4 dp, радиус скругления половина высоты."
+      - "Проценты округляются до целого."
+    when_to_use:
+      - "Нужно показать расход контекстного окна или бюджета токенов."
+      - "Пользователь приближается к порогу, после которого начнётся сжатие или обрезка."
+      - "Метр открывает детали по клику."
+    when_not_to_use:
+      - "Для неограниченного счётчика: используйте метаданные, а не шкалу."
+      - "Для денег или квоты аккаунта: это отдельная единица и отдельный формат."
+      - "Для нескольких рядов прогресса: используйте таблицу или список."
+    keyboard:
+      - "Enter или Space открывают детали, если передан onClick."
+      - "Tab достигает метра; фокусная граница видима."
+      - "Стрелки не меняют значение: метр только для чтения."
+    accessibility:
+      - "HbProgress объявляет progressBarRangeInfo и подпись."
+      - "stateDescription сообщает долю контекста."
+      - "error/loading объявлены текстом, а не только цветом."
+    motion:
+      - "Hover/press фона: 120 ms; reduced motion — мгновенно."
+      - "Значение прогресса не анимируется бесконечно; индетерминированный режим использует HbProgress."
+    desktop:
+      - "Resize: метр тянется по ширине владельца, подпись переносится."
+      - "Фокус и hover независимы; контекстное меню не добавляется."
+      - "IME, DnD и resize окна не меняют значение."
+    deviations:
+      - "Нет оценки стоимости в деньгах: требуется прайс-лист модели, которого нет в ките."
+      - "Пороги — параметры, а не глобальные токены: у разных моделей разный бюджет."
+      - "Нет анимации заполнения шкалы: значение обновляется без гонки с живым стримом."
+    changelog:
+      - date: "2026-06-15"
+        note: "Создан метр и тест порогов/пустого состояния."
+    examples:
+      - title: "Метр контекста запуска"
+        path: "context-meter/basic.kt"
+
+  - id: command-palette
+    section: components
+    title: Command palette
+    summary: "Палитра команд и @файлов: поиск, активная строка, клавиатурная навигация и явные loading/error/empty."
+    status: adapted
+    source:
+      name: "BoardUI — Command Palette (free tier)"
+      url: "https://www.boardui.com"
+      license: "MIT (free tier)"
+      accessed_at: "2026-06-15"
+    categories: ["Navigation", "Commands"]
+    tags: ["palette", "command", "search", "keyboard", "files"]
+    files:
+      - "uikit_sandbox/src/jvmMain/kotlin/io/github/aequicor/heartbeat/uikitsandbox/kit/CommandPalette.kt"
+      - "uikit_sandbox/src/jvmMain/kotlin/io/github/aequicor/heartbeat/uikitsandbox/preview/UiKitPreviewHost.kt"
+    tests:
+      - "uikit_sandbox/src/jvmTest/kotlin/io/github/aequicor/heartbeat/uikitsandbox/kit/CommandPaletteTest.kt"
+    states: ["default", "hover", "press", "focus", "selected", "disabled", "loading", "error", "empty"]
+    default_state: default
+    preview_height: 480
+    initial_params:
+      - name: query
+        type: text
+        value: "rea"
+      - name: selectedIndex
+        type: number
+        value: 0
+      - name: maxRows
+        type: number
+        value: 8
+    api:
+      - signature: "CommandPalette(query: String, onQueryChange: (String) -> Unit, items: List<CommandPaletteItem>, …)"
+        description: "Контролируемые query и items; палитра не фильтрует данные сама."
+      - signature: "selectedIndex: Int, onSelectedIndexChange: (Int) -> Unit, onRun: (CommandPaletteItem) -> Unit"
+        description: "Активная строка и запуск; Escape вызывает onDismiss."
+      - signature: "loading/errorMessage/emptyMessage/onDismiss"
+        description: "Состояния результата и закрытия."
+      - signature: "interactionSource/focusRequester"
+        description: "Детерминированные hover/press/focus для capture."
+    anatomy:
+      - "HbSearchField с label и clear action."
+      - "Список строк: заголовок, подзаголовок, группа, shortcut, маркер выбора."
+      - "Футер с подсказками клавиш."
+    metrics:
+      - "Максимальная ширина: 720 dp (KitMetrics.CommandPaletteWidth)."
+      - "Максимальная высота: 440 dp (KitMetrics.CommandPaletteMaxHeight)."
+      - "Список прокручивается; футер остаётся видимым."
+    when_to_use:
+      - "Пользователь вызывает действие или файл с клавиатуры."
+      - "Нужен единый вход в команды, @файлы и инструменты."
+      - "Активная строка должна быть видна и управляться стрелками."
+    when_not_to_use:
+      - "Для выбора значения в форме: используйте select или combobox."
+      - "Для длинного дерева файлов: используйте tree view."
+      - "Для настроек: используйте settings rows."
+    keyboard:
+      - "↑/↓ перемещают активную строку по кругу."
+      - "Enter запускает активную строку."
+      - "Escape закрывает палитру через onDismiss."
+      - "Ввод остаётся в поле поиска; палитра не перехватывает символы."
+    accessibility:
+      - "Активная строка объявляется selected и помечена глифом Check."
+      - "Группа и выбор входят в stateDescription строки."
+      - "Ошибка и пустое состояние названы текстом."
+    motion:
+      - "Hover фона: 120 ms; reduced motion — мгновенно."
+      - "Появление палитры принадлежит оверлею владельца; сама палитра не анимирует размер."
+    desktop:
+      - "Фокус сразу в поле поиска через focusRequester."
+      - "Клавиатура работает без мыши; колесо прокручивает список."
+      - "IME: composition принадлежит HbTextField; палитра не вызывает onRun во время композиции."
+      - "Resize: ширина ограничена 720 dp, список прокручивается."
+    deviations:
+      - "BoardUI — React/Tailwind; код не копировался, перенесены структура и клавиатурная модель."
+      - "Нет нечёткого скоринга и истории: фильтрация и ранжирование принадлежат владельцу."
+      - "Нет группировки со sticky-заголовками: группа показывается чипом строки."
+      - "Нет multi-select и drag-and-drop файлов."
+    changelog:
+      - date: "2026-06-15"
+        note: "Создана палитра, docs-страница и тест клавиатурной навигации."
+    examples:
+      - title: "Палитра команд"
+        path: "command-palette/basic.kt"
+
+  - id: row-settings
+    section: rows
+    title: Settings row
+    summary: "Строка настройки: заголовок, пояснение и контрол, который получает имя строки."
+    status: native
+    source:
+      name: "Aurora DS — HbSettingsRow"
+      url: "https://github.com/aequicor/Heartbeat-design/blob/master/design-system.md"
+      license: "Internal repository (all rights reserved)"
+      accessed_at: "2026-06-15"
+    categories: ["Settings", "Forms"]
+    tags: ["row", "setting", "switch", "select"]
+    files:
+      - "designsystem/compose/components/src/commonMain/kotlin/io/github/aequicor/heartbeat/designsystem/components/HbSettingsRow.kt"
+      - "uikit_sandbox/src/jvmMain/kotlin/io/github/aequicor/heartbeat/uikitsandbox/preview/UiKitPreviewHost.kt"
+    tests:
+      - "uikit_sandbox/src/jvmTest/kotlin/io/github/aequicor/heartbeat/uikitsandbox/UiKitRowsTest.kt"
+    states: ["default", "focus", "disabled"]
+    default_state: default
+    preview_height: 200
+    initial_params:
+      - name: title
+        type: text
+        value: "Автозапуск"
+      - name: enabled
+        type: toggle
+        value: true
+    api:
+      - signature: "HbSettingsRow(title: String, modifier: Modifier = Modifier, description: String? = null, enabled: Boolean = true, onClick: (() -> Unit)? = null, control: @Composable (Modifier) -> Unit = {})"
+        description: "Заголовок и контрол; control получает модификатор с именем строки."
+      - signature: "control: @Composable (Modifier) -> Unit"
+        description: "Владелец применяет модификатор к самому интерактивному контролу."
+    anatomy:
+      - "Колонка заголовка и пояснения."
+      - "Контрол справа; вся строка может быть дополнительной целью клика."
+    metrics:
+      - "Минимальная высота: HbSizes.settingsRowHeight."
+      - "Padding: HbSpacing.M по горизонтали, HbSpacing.Xs по вертикали."
+    when_to_use:
+      - "Настройка с немедленным или отложенным эффектом, у которой есть контрол."
+      - "Нужно связать видимый заголовок с доступным именем контрола."
+    when_not_to_use:
+      - "Для строки списка без настройки: используйте HbListItem."
+      - "Для иерархии: используйте HbTreeItem."
+    keyboard:
+      - "Tab достигает контрола; Space/Enter меняют его состояние по правилам контрола."
+      - "onClick делает строку дополнительной целью, но не отнимает клик у контрола."
+    accessibility:
+      - "Заголовок передаётся контролу как contentDescription."
+      - "disabled ослабляет текст, но не прячет пояснение."
+    motion:
+      - "Движение принадлежит контролу; строка не добавляет собственных переходов."
+    desktop:
+      - "Resize: длинный заголовок переносится, контрол сохраняет минимальную цель."
+      - "Hover строки не обязателен; hover контрола остаётся видимым."
+    deviations:
+      - "Нет hover-фона всей строки: это соответствует Aurora и не мешает контролу."
+    changelog:
+      - date: "2026-06-15"
+        note: "Добавлена docs-страница и preview строки настройки."
+    examples:
+      - title: "Строка настройки"
+        path: "row-settings/basic.kt"
+
+  - id: row-list
+    section: rows
+    title: List row
+    summary: "Строка списка с одним основным действием и явными вторичными контролами."
+    status: native
+    source:
+      name: "Aurora DS — HbListItem"
+      url: "https://github.com/aequicor/Heartbeat-design/blob/master/design-system.md"
+      license: "Internal repository (all rights reserved)"
+      accessed_at: "2026-06-15"
+    categories: ["Lists"]
+    tags: ["row", "list", "action"]
+    files:
+      - "designsystem/compose/components/src/commonMain/kotlin/io/github/aequicor/heartbeat/designsystem/components/HbListItem.kt"
+      - "uikit_sandbox/src/jvmMain/kotlin/io/github/aequicor/heartbeat/uikitsandbox/preview/UiKitPreviewHost.kt"
+    tests:
+      - "uikit_sandbox/src/jvmTest/kotlin/io/github/aequicor/heartbeat/uikitsandbox/UiKitRowsTest.kt"
+    states: ["default", "disabled"]
+    default_state: default
+    preview_height: 200
+    initial_params:
+      - name: title
+        type: text
+        value: "components"
+      - name: enabled
+        type: toggle
+        value: true
+    api:
+      - signature: "HbListItem(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, trailing: @Composable RowScope.() -> Unit = {}, content: @Composable RowScope.() -> Unit)"
+        description: "Кликабельная область покрывает контент, вторичные контролы остаются соседями."
+    anatomy:
+      - "Ведущая иконка или аватар."
+      - "Колонка заголовка и метаданных."
+      - "Trailing-контролы."
+    metrics:
+      - "Минимальная высота: HbSizes.settingsRowHeight."
+      - "Padding контента: HbSpacing.S по горизонтали."
+    when_to_use:
+      - "Строка списка с одним основным переходом."
+      - "Нужны вторичные действия, не вызывающие основной переход."
+    when_not_to_use:
+      - "Для настройки: используйте HbSettingsRow."
+      - "Для выбора одного значения: используйте select/radio."
+    keyboard:
+      - "Enter/Space активируют строку; Tab достигает trailing-контролов."
+    accessibility:
+      - "Строка — кнопка; вторичные контролы имеют собственные имена."
+      - "disabled блокирует основное действие."
+    motion:
+      - "Hover/press обеспечивает clickable indication; строка не добавляет своих переходов."
+    desktop:
+      - "Resize: заголовок усекается или переносится по правилам владельца."
+      - "Hover-revealed действия должны появляться и на фокусе."
+    deviations:
+      - "Hover-действия не реализованы в компоненте: владелец показывает их по своему правилу."
+    changelog:
+      - date: "2026-06-15"
+        note: "Добавлена docs-страница и preview строки списка."
+    examples:
+      - title: "Строка списка"
+        path: "row-list/basic.kt"
+
+  - id: row-table
+    section: rows
+    title: Table row
+    summary: "Строка компактной таблицы с координатами ячеек и одной опциональной строковой акцией."
+    status: native
+    source:
+      name: "Aurora DS — HbTable"
+      url: "https://github.com/aequicor/Heartbeat-design/blob/master/design-system.md"
+      license: "Internal repository (all rights reserved)"
+      accessed_at: "2026-06-15"
+    categories: ["Tables", "Data"]
+    tags: ["row", "table", "grid", "data"]
+    files:
+      - "designsystem/compose/components/src/commonMain/kotlin/io/github/aequicor/heartbeat/designsystem/components/HbTable.kt"
+      - "uikit_sandbox/src/jvmMain/kotlin/io/github/aequicor/heartbeat/uikitsandbox/preview/UiKitPreviewHost.kt"
+    tests:
+      - "uikit_sandbox/src/jvmTest/kotlin/io/github/aequicor/heartbeat/uikitsandbox/UiKitRowsTest.kt"
+    states: ["default"]
+    default_state: default
+    preview_height: 260
+    initial_params:
+      - name: columns
+        type: number
+        value: 3
+    api:
+      - signature: "HbTable(columns: List<String>, rows: List<List<String>>, modifier: Modifier = Modifier, onRowClick: ((Int) -> Unit)? = null)"
+        description: "Таблица без ленивого источника: строки компонуются сразу."
+    anatomy:
+      - "Заголовок с именами колонок."
+      - "Разделитель."
+      - "Строки с CollectionItemInfo на каждой ячейке."
+    metrics:
+      - "Колонки имеют ограниченную ширину; таблица прокручивается горизонтально."
+      - "Кликабельная строка держит минимальную цель плотности."
+    when_to_use:
+      - "Ограниченный экранный набор строк и колонок."
+      - "Нужны координаты ячеек для скринридера."
+    when_not_to_use:
+      - "Большой или неограниченный набор: используйте lazy list или пагинацию."
+      - "Простые пары ключ/значение: используйте стековый список."
+    keyboard:
+      - "Tab достигает строковой акции; Enter/Space активируют её."
+    accessibility:
+      - "Каждая ячейка сохраняет CollectionItemInfo; заголовок остаётся заголовком."
+      - "Без onRowClick строка не объявляет действие."
+    motion:
+      - "Собственных переходов нет; фокусное кольцо появляется без анимации."
+    desktop:
+      - "Resize: горизонтальная прокрутка вместо сжатия ячеек."
+      - "Hover не является действием; строка активируется кликом или клавиатурой."
+    deviations:
+      - "Нет selected/disabled состояния строки: статус выражается ячейкой, а не фоном."
+      - "Нет сортировки, ресайза колонок и sticky-заголовка."
+    changelog:
+      - date: "2026-06-15"
+        note: "Добавлена docs-страница и preview таблицы."
+    examples:
+      - title: "Таблица файлов"
+        path: "row-table/basic.kt"
+
+  - id: row-tree
+    section: rows
+    title: Tree row
+    summary: "Строка дерева: выбор и раскрытие — независимые операции, глубина объявляется."
+    status: native
+    source:
+      name: "Aurora DS — HbTreeItem"
+      url: "https://github.com/aequicor/Heartbeat-design/blob/master/design-system.md"
+      license: "Internal repository (all rights reserved)"
+      accessed_at: "2026-06-15"
+    categories: ["Tree", "Navigation"]
+    tags: ["row", "tree", "hierarchy", "expand"]
+    files:
+      - "designsystem/compose/components/src/commonMain/kotlin/io/github/aequicor/heartbeat/designsystem/components/HbTreeItem.kt"
+      - "uikit_sandbox/src/jvmMain/kotlin/io/github/aequicor/heartbeat/uikitsandbox/preview/UiKitPreviewHost.kt"
+    tests:
+      - "uikit_sandbox/src/jvmTest/kotlin/io/github/aequicor/heartbeat/uikitsandbox/UiKitRowsTest.kt"
+    states: ["default", "selected", "expanded"]
+    default_state: default
+    preview_height: 180
+    initial_params:
+      - name: depth
+        type: number
+        value: 0
+      - name: selected
+        type: toggle
+        value: false
+    api:
+      - signature: "HbTreeItem(label: String, depth: Int, modifier: Modifier = Modifier, expanded: Boolean = false, onExpandedChange: ((Boolean) -> Unit)? = null, onClick: (() -> Unit)? = null, selected: Boolean = false, …)"
+        description: "Leaf без onExpandedChange не получает шеврон."
+    anatomy:
+      - "Отступ по глубине."
+      - "Шеврон раскрытия у ветки."
+      - "Заголовок и маркер выбора."
+    metrics:
+      - "Минимальная высота: HbSizes.minimumTarget."
+      - "Маркер выбора — постоянная полоса цвета selection.indicator."
+    when_to_use:
+      - "Иерархия файлов или разделов."
+      - "Выбор узла не должен менять раскрытие ветки."
+    when_not_to_use:
+      - "Плоский список: используйте HbListItem."
+      - "Настройки: используйте HbSettingsRow."
+    keyboard:
+      - "Enter/Space выбирают узел; стрелки принадлежат владельцу дерева."
+      - "Шеврон — отдельная цель раскрытия."
+    accessibility:
+      - "selected объявляется, включая явное false."
+      - "Глубина входит в stateDescription вместе с уровнем."
+    motion:
+      - "Собственных переходов нет; reduced motion не меняет поведение."
+    desktop:
+      - "Resize: заголовок переносится, отступ сохраняется."
+      - "Контекстное меню узла принадлежит владельцу."
+    deviations:
+      - "Нет встроенной клавиатурной навигации по дереву: её реализует владелец."
+    changelog:
+      - date: "2026-06-15"
+        note: "Добавлена docs-страница и preview строки дерева."
+    examples:
+      - title: "Строка дерева"
+        path: "row-tree/basic.kt"
+
+  - id: icon-search
+    section: icons
+    title: Search icon
+    summary: "Семантический глиф поиска; ассет — Tabler/Lucide, размер и цвет задаёт HbIcon."
+    status: ported
+    source:
+      name: "Tabler Icons 3.35.0 (outline)"
+      url: "https://tabler.io/icons"
+      license: "MIT"
+      accessed_at: "2026-06-15"
+    categories: ["Navigation", "Actions"]
+    tags: ["icon", "search", "lucide", "tabler"]
+    files:
+      - "designsystem/compose/resources/src/commonMain/composeResources/drawable/ic_search.xml"
+      - "designsystem/compose/components/src/commonMain/kotlin/io/github/aequicor/heartbeat/designsystem/components/HbIcon.kt"
+      - "uikit_sandbox/src/jvmMain/kotlin/io/github/aequicor/heartbeat/uikitsandbox/preview/UiKitPreviewHost.kt"
+    tests:
+      - "uikit_sandbox/src/jvmTest/kotlin/io/github/aequicor/heartbeat/uikitsandbox/UiKitIconsTest.kt"
+    states: ["default", "muted", "disabled", "selected"]
+    default_state: default
+    preview_height: 200
+    initial_params:
+      - name: glyph
+        type: choice
+        value: "Search"
+      - name: size
+        type: number
+        value: 18
+    api:
+      - signature: "HbIcon(glyph: HbIconGlyph, modifier: Modifier = Modifier, tint: Color = text.secondary, size: Dp = HbSizes.iconSize)"
+        description: "Глиф выбирается семантическим id; ассет не упоминается в UI."
+    anatomy:
+      - "Квадратный viewport 24×24, stroke 2, rounded caps."
+      - "Один цвет; заливка отсутствует."
+    metrics:
+      - "Размеры в ките: 18 dp в контроле, 24 dp на touch, 32 dp для крупного акцента."
+      - "Толщина штриха — часть ассета, не масштабируется отдельно."
+    when_to_use:
+      - "Поиск или фильтр; рядом всегда есть текстовая подпись или accessible name."
+    when_not_to_use:
+      - "Как единственная подпись действия без accessible name."
+      - "Для брендового логотипа: используйте ресурс логотипа."
+    keyboard:
+      - "Сам глиф не фокусируется; действие фокусируется на кнопке."
+    accessibility:
+      - "contentDescription у HbIcon всегда null; имя даёт контрол-владелец."
+    motion:
+      - "Глиф статичен; смена иконки анимируется владельцем, если нужна."
+    desktop:
+      - "Tint следует теме; размер не зависит от платформы."
+    deviations:
+      - "Вендоренная версия 3.35.0, не 3.58.0: обновление требует проверки всего набора."
+    changelog:
+      - date: "2026-06-15"
+        note: "Добавлена docs-страница и проверка рендера глифа."
+    examples:
+      - title: "Иконка поиска"
+        path: "icon-search/basic.kt"
+
+  - id: icon-terminal
+    section: icons
+    title: Terminal icon
+    summary: "Семантический глиф терминала и команд; ассет — Tabler/Lucide."
+    status: ported
+    source:
+      name: "Tabler Icons 3.35.0 (outline)"
+      url: "https://tabler.io/icons"
+      license: "MIT"
+      accessed_at: "2026-06-15"
+    categories: ["Tools", "Navigation"]
+    tags: ["icon", "terminal", "command", "lucide", "tabler"]
+    files:
+      - "designsystem/compose/resources/src/commonMain/composeResources/drawable/ic_terminal.xml"
+      - "designsystem/compose/components/src/commonMain/kotlin/io/github/aequicor/heartbeat/designsystem/components/HbIcon.kt"
+      - "uikit_sandbox/src/jvmMain/kotlin/io/github/aequicor/heartbeat/uikitsandbox/preview/UiKitPreviewHost.kt"
+    tests:
+      - "uikit_sandbox/src/jvmTest/kotlin/io/github/aequicor/heartbeat/uikitsandbox/UiKitIconsTest.kt"
+    states: ["default", "muted", "disabled", "selected"]
+    default_state: default
+    preview_height: 200
+    initial_params:
+      - name: glyph
+        type: choice
+        value: "Terminal"
+      - name: size
+        type: number
+        value: 18
+    api:
+      - signature: "HbIcon(glyph = HbIconGlyph.Terminal, size = …, tint = …)"
+        description: "Тот же контракт, что у остальных глифов."
+    anatomy:
+      - "Окно терминала с prompt-строкой."
+      - "Один цвет, outline."
+    metrics:
+      - "Размеры: 18/24/32 dp по роли."
+    when_to_use:
+      - "Команды, shell, инструменты разработчика."
+    when_not_to_use:
+      - "Для чата: используйте Message."
+    keyboard:
+      - "Глиф не фокусируется."
+    accessibility:
+      - "Имя действия передаёт контрол."
+    motion:
+      - "Статичен."
+    desktop:
+      - "Tint из темы; платформенные различия отсутствуют."
+    deviations:
+      - "Вендоренная версия 3.35.0."
+    changelog:
+      - date: "2026-06-15"
+        note: "Добавлена docs-страница и проверка рендера."
+    examples:
+      - title: "Иконка терминала"
+        path: "icon-terminal/basic.kt"
+
+  - id: icon-shield
+    section: icons
+    title: Shield alert icon
+    summary: "Глиф риска и разрешений; используется в approval card и предупреждениях."
+    status: ported
+    source:
+      name: "Lucide Icons via Tabler-compatible asset set"
+      url: "https://lucide.dev/icons/shield-alert"
+      license: "ISC"
+      accessed_at: "2026-06-15"
+    categories: ["Security", "Status"]
+    tags: ["icon", "shield", "risk", "permission", "lucide"]
+    files:
+      - "designsystem/compose/resources/src/commonMain/composeResources/drawable/ic_lucide_shield_alert.xml"
+      - "designsystem/compose/components/src/commonMain/kotlin/io/github/aequicor/heartbeat/designsystem/components/HbIcon.kt"
+      - "uikit_sandbox/src/jvmMain/kotlin/io/github/aequicor/heartbeat/uikitsandbox/preview/UiKitPreviewHost.kt"
+    tests:
+      - "uikit_sandbox/src/jvmTest/kotlin/io/github/aequicor/heartbeat/uikitsandbox/UiKitIconsTest.kt"
+    states: ["default", "muted", "disabled", "selected"]
+    default_state: default
+    preview_height: 200
+    initial_params:
+      - name: glyph
+        type: choice
+        value: "ShieldAlert"
+      - name: size
+        type: number
+        value: 18
+    api:
+      - signature: "HbIcon(glyph = HbIconGlyph.ShieldAlert, size = …, tint = …)"
+        description: "Семантический id; ассет Lucide подключён через общий HbIcon."
+    anatomy:
+      - "Щит и восклицательный знак."
+      - "Outline, один цвет."
+    metrics:
+      - "Размеры: 18/24/32 dp."
+    when_to_use:
+      - "Риск, разрешение, предупреждение безопасности."
+    when_not_to_use:
+      - "Для успеха: используйте Check или Success tone."
+    keyboard:
+      - "Глиф не фокусируется."
+    accessibility:
+      - "Смысл дублируется текстом; глиф декоративный."
+    motion:
+      - "Статичен."
+    desktop:
+      - "Tint из темы."
+    deviations:
+      - "Файл назван ic_lucide_*, но семантика — ShieldAlert; переименование затронет HbIcon."
+    changelog:
+      - date: "2026-06-15"
+        note: "Добавлена docs-страница и проверка рендера."
+    examples:
+      - title: "Иконка риска"
+        path: "icon-shield/basic.kt"
+
+  - id: illustration-empty-workspace
+    section: illustrations
+    title: Empty workspace illustration
+    summary: "Векторная иллюстрация пустой рабочей области: окно, сайдбар и орбита пустого контента."
+    status: native
+    source:
+      name: "Aurora DS — native Compose illustration"
+      url: "https://github.com/aequicor/Heartbeat-design/blob/master/design-system.md"
+      license: "Internal repository (all rights reserved)"
+      accessed_at: "2026-06-15"
+    categories: ["Empty states"]
+    tags: ["illustration", "empty", "workspace", "vector"]
+    files:
+      - "uikit_sandbox/src/jvmMain/kotlin/io/github/aequicor/heartbeat/uikitsandbox/kit/Illustrations.kt"
+      - "uikit_sandbox/src/jvmMain/kotlin/io/github/aequicor/heartbeat/uikitsandbox/preview/UiKitPreviewHost.kt"
+    tests:
+      - "uikit_sandbox/src/jvmTest/kotlin/io/github/aequicor/heartbeat/uikitsandbox/UiKitIllustrationsTest.kt"
+    states: ["default"]
+    default_state: default
+    preview_height: 320
+    initial_params:
+      - name: contentDescription
+        type: text
+        value: ""
+    api:
+      - signature: "EmptyWorkspaceIllustration(modifier: Modifier = Modifier, contentDescription: String? = null)"
+        description: "Декоративна по умолчанию; описание передаётся только при самостоятельном смысле."
+    anatomy:
+      - "Рамка окна и разделитель сайдбара."
+      - "Три строки навигации."
+      - "Орбита с узлами в контентной области."
+    metrics:
+      - "Базовый размер: 220 dp (KitMetrics.IllustrationSize); масштабируется через modifier."
+      - "Штрих: 3 dp (KitMetrics.IllustrationStroke)."
+    when_to_use:
+      - "Пустой workspace без проектов или файлов."
+      - "Нужно сохранить спокойный тон и не изображать ошибку."
+    when_not_to_use:
+      - "Для ошибки загрузки: используйте статус ошибки и текст восстановления."
+      - "Для загрузки: используйте progress."
+    keyboard:
+      - "Иллюстрация не фокусируется."
+    accessibility:
+      - "Декоративна, если соседний текст объясняет состояние."
+      - "При contentDescription описание не дублирует заголовок."
+    motion:
+      - "Статична; reduced motion не меняет её."
+    desktop:
+      - "Векторная отрисовка, резкая при любом масштабе окна."
+    deviations:
+      - "Нет растрового ассета и Lottie: только Compose Canvas."
+    changelog:
+      - date: "2026-06-15"
+        note: "Создана иллюстрация и тест рендера."
+    examples:
+      - title: "Пустая рабочая область"
+        path: "illustration-empty-workspace/basic.kt"
+
+  - id: illustration-approval-seal
+    section: illustrations
+    title: Approval seal illustration
+    summary: "Векторная печать щита с галочкой для пустой очереди подтверждений."
+    status: native
+    source:
+      name: "Aurora DS — native Compose illustration"
+      url: "https://github.com/aequicor/Heartbeat-design/blob/master/design-system.md"
+      license: "Internal repository (all rights reserved)"
+      accessed_at: "2026-06-15"
+    categories: ["Empty states", "Approvals"]
+    tags: ["illustration", "approval", "shield", "vector"]
+    files:
+      - "uikit_sandbox/src/jvmMain/kotlin/io/github/aequicor/heartbeat/uikitsandbox/kit/Illustrations.kt"
+      - "uikit_sandbox/src/jvmMain/kotlin/io/github/aequicor/heartbeat/uikitsandbox/preview/UiKitPreviewHost.kt"
+    tests:
+      - "uikit_sandbox/src/jvmTest/kotlin/io/github/aequicor/heartbeat/uikitsandbox/UiKitIllustrationsTest.kt"
+    states: ["default"]
+    default_state: default
+    preview_height: 320
+    initial_params:
+      - name: contentDescription
+        type: text
+        value: ""
+    api:
+      - signature: "ApprovalSealIllustration(modifier: Modifier = Modifier, contentDescription: String? = null)"
+        description: "Векторная иллюстрация; описание опционально."
+    anatomy:
+      - "Контур щита."
+      - "Заливка контейнера успеха."
+      - "Галочка отдельным штрихом."
+    metrics:
+      - "Базовый размер: 220 dp; штрих 3 dp; галочка 1.2× штриха."
+    when_to_use:
+      - "Очередь подтверждений пуста и это хорошая новость."
+    when_not_to_use:
+      - "Для высокого риска: не используйте успешную печать."
+    keyboard:
+      - "Не фокусируется."
+    accessibility:
+      - "Декоративна при наличии заголовка."
+    motion:
+      - "Статична."
+    desktop:
+      - "Векторная, масштабируется без потерь."
+    deviations:
+      - "Нет анимации появления: состояние пустой очереди статично."
+    changelog:
+      - date: "2026-06-15"
+        note: "Создана иллюстрация и тест рендера."
+    examples:
+      - title: "Печать подтверждения"
+        path: "illustration-approval-seal/basic.kt"
+
+  - id: resource-golos-text
+    section: resources
+    title: Golos Text font
+    summary: "Основной шрифт интерфейса: TTF в composeResources, лицензия SIL OFL 1.1."
+    status: ported
+    source:
+      name: "Golos Text"
+      url: "https://fonts.google.com/specimen/Golos+Text"
+      license: "SIL Open Font License 1.1"
+      accessed_at: "2026-06-15"
+    categories: ["Fonts"]
+    tags: ["resource", "font", "golos", "ofl"]
+    files:
+      - "designsystem/compose/resources/src/commonMain/composeResources/font/golos_text.ttf"
+      - "designsystem/compose/resources/src/commonMain/composeResources/files/golos-text-ofl.txt"
+      - "uikit_sandbox/src/jvmMain/kotlin/io/github/aequicor/heartbeat/uikitsandbox/preview/UiKitPreviewHost.kt"
+    tests:
+      - "uikit_sandbox/src/jvmTest/kotlin/io/github/aequicor/heartbeat/uikitsandbox/UiKitResourcesTest.kt"
+    states: ["default"]
+    default_state: default
+    preview_height: 260
+    initial_params:
+      - name: weight
+        type: choice
+        value: "Regular"
+    api:
+      - signature: "FontFamily(Font(Res.font.golos_text))"
+        description: "Шрифт подключается через общий ресурсный контракт, а не по пути к файлу."
+    anatomy:
+      - "TTF с кириллицей и латиницей."
+      - "OFL-текст рядом с ассетом."
+    metrics:
+      - "Файл golos_text.ttf; размер задаётся типографикой HbTypography, не шрифтом."
+    when_to_use:
+      - "Основной текст интерфейса и заголовки."
+    when_not_to_use:
+      - "Для кода: используйте codeFontFamily (Monospace)."
+    keyboard:
+      - "Не применимо."
+    accessibility:
+      - "Не уменьшайте межстрочный интервал ниже токена: кириллица и диакритика требуют запаса."
+    motion:
+      - "Не применимо."
+    desktop:
+      - "Шрифт встроен в приложение и не зависит от системного."
+    deviations:
+      - "В ките нет курсива и отдельного SemiBold-файла: вес синтезируется? Нет — используется Medium токенами."
+    changelog:
+      - date: "2026-06-15"
+        note: "Добавлена docs-страница ресурса и OFL-проверка."
+    examples:
+      - title: "Шрифт Golos Text"
+        path: "resource-golos-text/basic.kt"
+
+  - id: resource-heartbeat-logo
+    section: resources
+    title: Heartbeat logo
+    summary: "Растровый логотип Heartbeat Lab в composeResources; внутренний ассет."
+    status: native
+    source:
+      name: "Heartbeat Lab brand asset"
+      url: "https://github.com/aequicor/Heartbeat-design"
+      license: "Internal repository (all rights reserved)"
+      accessed_at: "2026-06-15"
+    categories: ["Images", "Brand"]
+    tags: ["resource", "image", "logo", "brand"]
+    files:
+      - "designsystem/compose/resources/src/commonMain/composeResources/drawable/heartbeat_lab_logo.png"
+      - "designsystem/compose/resources/src/commonMain/composeResources/drawable/heartbeat_lab_mark.png"
+      - "uikit_sandbox/src/jvmMain/kotlin/io/github/aequicor/heartbeat/uikitsandbox/preview/UiKitPreviewHost.kt"
+    tests:
+      - "uikit_sandbox/src/jvmTest/kotlin/io/github/aequicor/heartbeat/uikitsandbox/UiKitResourcesTest.kt"
+    states: ["default"]
+    default_state: default
+    preview_height: 220
+    initial_params:
+      - name: width
+        type: number
+        value: 200
+    api:
+      - signature: "painterResource(Res.drawable.heartbeat_lab_logo)"
+        description: "Логотип не перекрашивается темой; contentDescription задаёт владелец."
+    anatomy:
+      - "Горизонтальный логотип с маркой."
+      - "Отдельная квадратная марка для компактных мест."
+    metrics:
+      - "Превью: 200×72 dp (KitMetrics.LogoWidth/LogoHeight)."
+      - "Не растягивать непропорционально; использовать ContentScale.Fit."
+    when_to_use:
+      - "Шапка, about, пустой экран входа."
+    when_not_to_use:
+      - "Как иконка действия или декоративный фон."
+    keyboard:
+      - "Не фокусируется."
+    accessibility:
+      - "contentDescription «Heartbeat Lab»; в декоративном контексте — null."
+    motion:
+      - "Статичен."
+    desktop:
+      - "Плотности xxxhdpi/hdpi включены для Android; desktop использует базовый PNG."
+    deviations:
+      - "Логотип не является SVG; при масштабировании выше исходного возможна мягкость."
+    changelog:
+      - date: "2026-06-15"
+        note: "Добавлена docs-страница и preview логотипа."
+    examples:
+      - title: "Логотип"
+        path: "resource-heartbeat-logo/basic.kt"
+
+  - id: resource-string-bundle
+    section: resources
+    title: String bundle
+    summary: "Общие строки кита (занятость, раскрытие, пустой список) с русской и английской локалями."
+    status: native
+    source:
+      name: "Aurora DS — composeResources strings"
+      url: "https://github.com/aequicor/Heartbeat-design/blob/master/design-system.md"
+      license: "Internal repository (all rights reserved)"
+      accessed_at: "2026-06-15"
+    categories: ["Strings", "Localization"]
+    tags: ["resource", "string", "localization", "a11y"]
+    files:
+      - "designsystem/compose/resources/src/commonMain/composeResources/values/strings.xml"
+      - "designsystem/compose/resources/src/commonMain/composeResources/values-en/strings.xml"
+      - "uikit_sandbox/src/jvmMain/kotlin/io/github/aequicor/heartbeat/uikitsandbox/preview/UiKitPreviewHost.kt"
+    tests:
+      - "uikit_sandbox/src/jvmTest/kotlin/io/github/aequicor/heartbeat/uikitsandbox/UiKitResourcesTest.kt"
+    states: ["default"]
+    default_state: default
+    preview_height: 220
+    initial_params:
+      - name: locale
+        type: choice
+        value: "ru"
+    api:
+      - signature: "stringResource(Res.string.hb_busy)"
+        description: "Строки читаются через ресурсный API; ключи не дублируются в composable."
+    anatomy:
+      - "values/strings.xml — русский."
+      - "values-en/strings.xml — английский."
+    metrics:
+      - "Ключи: hb_busy, hb_no_options, hb_expand, hb_collapse, hb_tree_level."
+    when_to_use:
+      - "Общие подписи кита, которые не принадлежат фиче."
+    when_not_to_use:
+      - "Продуктовые формулировки фичи: они живут в ресурсах фичи."
+    keyboard:
+      - "Не применимо."
+    accessibility:
+      - "hb_tree_level форматирует уровень дерева для stateDescription."
+    motion:
+      - "Не применимо."
+    desktop:
+      - "Локаль выбирается Compose Resources по языку хоста."
+    deviations:
+      - "Набор строк минимален; строки фич не переносятся в кит."
+    changelog:
+      - date: "2026-06-15"
+        note: "Добавлена docs-страница и проверка обеих локалей."
+    examples:
+      - title: "Строки кита"
+        path: "resource-string-bundle/basic.kt"

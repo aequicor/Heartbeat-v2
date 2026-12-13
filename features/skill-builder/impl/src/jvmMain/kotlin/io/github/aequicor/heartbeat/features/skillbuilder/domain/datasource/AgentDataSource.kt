@@ -14,7 +14,8 @@ internal interface AgentDataSource {
     /** Read-only compatibility with an earlier version's standalone snapshot. */
     suspend fun legacyImage(experiment: String, execution: String): String?
 
-    suspend fun verifyRelease(snapshot: String, engine: String)
+    /** Confirms closure of every session bound to the snapshot, including a separate evaluator engine. */
+    suspend fun verifyRelease(snapshot: String)
 
     data class Settings(
         val selectors: SessionSettings,

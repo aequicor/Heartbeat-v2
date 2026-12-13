@@ -48,6 +48,11 @@ venv/
 /tmp/
 /.tmp/
 
+# Skill builder settings: only the portable pub file and the private ignore rule belong in Git
+/.heartbeat/private/*
+!/.heartbeat/private/.gitignore
+/.heartbeat/skill-builder.json
+
 # Documentation and OS metadata
 /site/
 /.venv/
