@@ -1,6 +1,10 @@
-package io.github.aequicor.heartbeat.features.skillbuilder.domain.model
+package io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor
 
-public data class RubricScore(
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.CriterionLevels
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Gate
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Rubric
+
+internal data class RubricScore(
     val scores: List<Double?>,
     val weightedScore: Double?,
     val gate: Gate,
@@ -10,7 +14,7 @@ public data class RubricScore(
  * Оценка и допуск — независимые функции. Оценка не компенсирует провал порога,
  * а допуск не меняет взвешенный балл.
  */
-public object RubricScoring {
+internal object RubricScoring {
 
     public fun evaluate(rubric: Rubric, levels: List<Int?>): RubricScore {
         require(levels.size == rubric.criteria.size) {
@@ -24,11 +28,12 @@ public object RubricScoring {
             CriterionLevels.value(criterion.levels.size, level)
         }
         val totalWeight = rubric.criteria.sumOf { it.weight }
+        val known = scores.map { it ?: 0.0 }
         val weightedScore = if (scores.any { it == null } || totalWeight <= 0.0) {
             null
         } else {
             100.0 * rubric.criteria.indices.sumOf { index ->
-                rubric.criteria[index].weight * scores[index]!!
+                rubric.criteria[index].weight * known[index]
             } / totalWeight
         }
         val mandatory = rubric.criteria.indices.filter { rubric.criteria[it].gate != null }
@@ -36,7 +41,8 @@ public object RubricScoring {
             mandatory.isEmpty() -> Gate.Passed
             mandatory.any { index ->
                 val level = levels[index]
-                level != null && level < rubric.criteria[index].gate!!
+                val threshold = rubric.criteria[index].gate ?: return@any false
+                level != null && level < threshold
             } -> Gate.Failed
             mandatory.any { levels[it] == null } -> Gate.Undetermined
             else -> Gate.Passed

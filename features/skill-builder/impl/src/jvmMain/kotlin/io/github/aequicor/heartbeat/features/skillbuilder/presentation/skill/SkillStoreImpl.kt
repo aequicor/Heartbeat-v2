@@ -158,6 +158,7 @@ internal class SkillStoreImpl(
         applyEdit(action)
     }
 
+    @Suppress("CyclomaticComplexMethod") // Explicit dispatcher over the available user actions.
     private suspend fun applyEdit(action: SkillAction) {
         when (action) {
             is SkillAction.SavePromptTemplate -> {

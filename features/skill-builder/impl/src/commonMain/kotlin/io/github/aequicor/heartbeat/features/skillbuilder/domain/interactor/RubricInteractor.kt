@@ -9,6 +9,7 @@ import kotlin.uuid.Uuid
  * Единственный владелец правил рубрики: названия, уровни, вес, порог и версия.
  * Любая правка сохраняется целиком и поднимает версию, кроме неизменной карточки.
  */
+@Suppress("TooManyFunctions") // One owner keeps the rubric rules and their persistence mapping together.
 internal class RubricInteractor {
 
     fun add(input: Experiment, draft: CriterionDraft): Result<Experiment> = runCatching {

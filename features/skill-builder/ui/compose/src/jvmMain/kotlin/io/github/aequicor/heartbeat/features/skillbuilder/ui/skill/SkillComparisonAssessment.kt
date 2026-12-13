@@ -1,3 +1,5 @@
+@file:Suppress("TooManyFunctions") // The assessment table and its formatting helpers form one unit.
+
 package io.github.aequicor.heartbeat.features.skillbuilder.ui.skill
 
 import androidx.compose.foundation.background
@@ -46,6 +48,7 @@ internal fun ExecutionResult.criterionScore(index: Int, count: Int): Double? {
     return scores.getOrNull(index)?.takeIf { it in 0.0..1.0 }
 }
 
+@Suppress("CyclomaticComplexMethod") // One pass over the table rows; each branch adds one row.
 internal fun ExecutionSnapshot.assessmentValues(environment: String): List<String> = buildList {
     val results = this@assessmentValues.results.filter { it.environment == environment && it.restored }
     val average = mean(environment)
@@ -109,6 +112,7 @@ internal fun AssessmentLegend() {
 }
 
 @Composable
+@Suppress("CyclomaticComplexMethod") // Rows differ only by the source of the label and the score.
 internal fun SkillAssessment(result: ExecutionResult, criteria: List<String>, rubric: Rubric? = null) {
     val unmatched = result.hasUnmatchedFeedback || result.scores.isNotEmpty() && result.scores.size != criteria.size
     val scores = if (unmatched) result.unmatchedScores.ifEmpty { result.scores } else result.scores

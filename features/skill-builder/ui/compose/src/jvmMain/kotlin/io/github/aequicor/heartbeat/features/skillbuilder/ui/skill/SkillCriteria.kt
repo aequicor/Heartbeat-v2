@@ -1,3 +1,5 @@
+@file:Suppress("TooManyFunctions") // Small presentational helpers of the same criteria step belong together.
+
 package io.github.aequicor.heartbeat.features.skillbuilder.ui.skill
 
 import androidx.compose.foundation.background
@@ -15,11 +17,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -28,6 +32,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import io.github.aequicor.heartbeat.designsystem.components.HbIcon
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
@@ -38,7 +46,6 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Criterion
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.CriterionDraft
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.CriterionLevels
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
-import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.withLevelCount
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillAction
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState.Step
@@ -52,8 +59,14 @@ private const val NewCriterion = "new"
 private const val TitleSize = 16
 private const val BodySize = 13
 private const val SmallSize = 11
+private const val WeightHigh = 2.0
+private const val WeightVeryHigh = 4.0
+private const val WeightScaleSteps = 16
+private const val WeightEpsilon = 1e-9
+private val WeightPresets = listOf(Criterion.DefaultWeight, WeightHigh, WeightVeryHigh)
 private val Muted = Tokens.FieldMuted
 
+@Suppress("CyclomaticComplexMethod", "LongMethod") // Screen orchestration: state, list, editor and dialogs.
 @Composable
 internal fun SkillCriteria(
     state: SkillState,
@@ -67,7 +80,7 @@ internal fun SkillCriteria(
     var generating by remember(input.id) { mutableStateOf(false) }
     var deleting by remember(input.id) { mutableStateOf<Criterion?>(null) }
     var weighting by remember(input.id) { mutableStateOf<String?>(null) }
-    var weightDraft by remember(input.id) { mutableStateOf(1.0) }
+    var weightDraft by remember(input.id) { mutableDoubleStateOf(Criterion.DefaultWeight) }
     val criteria = input.rubric.criteria
     val canEdit = !busy && editingId == null
 
@@ -166,15 +179,16 @@ internal fun SkillCriteria(
             SkillButton("Отмена", { generating = false })
         }
     }
-    deleting?.let { criterion ->
+    val target = deleting
+    if (target != null) {
         SkillDialog("Удалить критерий?", { deleting = null }) {
             SkillText(
-                "Критерий «${criterion.title}» будет удалён. Завершённые серии не изменятся.",
+                "Критерий «${target.title}» будет удалён. Завершённые серии не изменятся.",
                 size = BodySize,
                 color = Muted,
             )
             SkillButton("Удалить", {
-                onAction(SkillAction.Rubric.Remove(criterion.id))
+                onAction(SkillAction.Rubric.Remove(target.id))
                 deleting = null
             }, primary = true)
             SkillButton("Отмена", { deleting = null })
@@ -266,7 +280,7 @@ private fun LevelCells(levels: List<String>, gate: Int?) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val columns = when {
             count <= 2 -> count
-            maxWidth < 520.dp -> 2
+            maxWidth < Tokens.CriterionCompactWidth -> 2
             else -> count
         }
         Column(verticalArrangement = Arrangement.spacedBy(Layout.PaneGap)) {
@@ -283,7 +297,13 @@ private fun LevelCells(levels: List<String>, gate: Int?) {
 }
 
 @Composable
-private fun LevelCell(index: Int, count: Int, description: String, gate: Int?, modifier: Modifier) {
+private fun LevelCell(
+    index: Int,
+    count: Int,
+    description: String,
+    gate: Int?,
+    modifier: Modifier = Modifier,
+) {
     val level = index + 1
     val threshold = gate == level
     val color = if (threshold) {
@@ -292,7 +312,11 @@ private fun LevelCell(index: Int, count: Int, description: String, gate: Int?, m
         lerp(Tokens.CriterionScaleStart, Tokens.CriterionScaleEnd, index.toFloat() / (count - 1).coerceAtLeast(1))
     }
     Column(modifier) {
-        Box(Modifier.fillMaxWidth().height(if (threshold) 3.dp else 2.dp).background(color))
+        Box(
+            Modifier.fillMaxWidth()
+                .height(if (threshold) Tokens.CriterionGateBar else Tokens.CriterionBar)
+                .background(color),
+        )
         Spacer(Modifier.height(Layout.SmallGap))
         SkillText(numberText(CriterionLevels.value(count, level)), bold = threshold, size = TitleSize)
         SkillText(CriterionLevels.label(count, level), size = SmallSize, color = Muted)
@@ -350,9 +374,9 @@ private fun CriterionEditor(
 private fun LevelFields(value: CriterionDraft, onChange: (Int, String) -> Unit) {
     val count = value.levels.size
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val columns = if (maxWidth < 520.dp) 2 else count
+        val columns = if (maxWidth < Tokens.CriterionCompactWidth) 2 else count
         Column(verticalArrangement = Arrangement.spacedBy(Layout.PaneGap)) {
-            (0 until count).chunked(columns).forEach { indices ->
+            for (indices in (0 until count).chunked(columns)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(Layout.PaneGap)) {
                     indices.forEach { index ->
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Layout.SmallGap)) {
@@ -360,7 +384,11 @@ private fun LevelFields(value: CriterionDraft, onChange: (Int, String) -> Unit) 
                                 horizontalArrangement = Arrangement.spacedBy(Layout.SmallGap),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                SkillText(numberText(CriterionLevels.value(count, index + 1)), bold = true, size = BodySize)
+                                SkillText(
+                                    numberText(CriterionLevels.value(count, index + 1)),
+                                    bold = true,
+                                    size = BodySize,
+                                )
                                 SkillText(CriterionLevels.label(count, index + 1), size = SmallSize, color = Muted)
                             }
                             SkillField(
@@ -381,12 +409,16 @@ private fun LevelFields(value: CriterionDraft, onChange: (Int, String) -> Unit) 
 @Composable
 private fun LevelCount(value: Int, onChange: (Int) -> Unit) {
     Row(horizontalArrangement = Arrangement.spacedBy(Layout.SmallGap)) {
-        (Criterion.MinLevels..Criterion.MaxLevels).forEach { count ->
+        for (count in Criterion.MinLevels..Criterion.MaxLevels) {
             val selected = count == value
             Box(
                 Modifier.clip(shape)
                     .background(if (selected) Tokens.MatrixMarker else Tokens.Canvas, shape)
                     .border(Layout.Stroke, if (selected) Tokens.MatrixMarker else line, shape)
+                    .semantics {
+                        this.selected = selected
+                        contentDescription = "Уровней: $count"
+                    }
                     .clickable(role = Role.RadioButton) { onChange(count) }
                     .padding(horizontal = Layout.ContentInset, vertical = Layout.SmallGap),
             ) {
@@ -425,17 +457,24 @@ private fun GateControl(value: CriterionDraft, onChange: (CriterionDraft) -> Uni
                 Modifier.fillMaxWidth().background(Tokens.Canvas, shape)
                     .border(Layout.Stroke, line, shape).padding(Layout.SmallGap),
             ) {
-                (2..value.levels.size).forEach { level ->
+                for (level in 2..value.levels.size) {
                     val selected = level == gate
                     Row(
-                        Modifier.fillMaxWidth().clickable(role = Role.RadioButton) {
-                            onChange(value.copy(gate = level))
-                            menu = false
-                        }.padding(Layout.SmallGap),
+                        Modifier.fillMaxWidth()
+                            .semantics { this.selected = selected }
+                            .clickable(role = Role.RadioButton) {
+                                onChange(value.copy(gate = level))
+                                menu = false
+                            }.padding(Layout.SmallGap),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(Layout.SmallGap),
                     ) {
-                        SkillText(gateLabel(level, value.levels.size), Modifier.weight(1f), bold = selected, size = BodySize)
+                        SkillText(
+                            gateLabel(level, value.levels.size),
+                            Modifier.weight(1f),
+                            bold = selected,
+                            size = BodySize,
+                        )
                         if (selected) HbIcon(HbIconGlyph.Check, tint = Tokens.CriterionGate, size = Layout.Glyph)
                     }
                 }
@@ -454,13 +493,17 @@ private fun GateControl(value: CriterionDraft, onChange: (CriterionDraft) -> Uni
 @Composable
 private fun ToggleSwitch(on: Boolean, onChange: (Boolean) -> Unit) {
     Box(
-        Modifier.size(34.dp, 18.dp).clip(CircleShape)
+        Modifier.size(Tokens.CriterionToggleWidth, Tokens.CriterionToggleHeight).clip(CircleShape)
             .background(if (on) Tokens.MatrixMarker else line, CircleShape)
-            .clickable(role = Role.Switch) { onChange(!on) }
-            .padding(2.dp),
+            .semantics {
+                contentDescription = "Обязательный критерий"
+                stateDescription = if (on) "Включено" else "Выключено"
+            }
+            .toggleable(value = on, role = Role.Switch, onValueChange = onChange)
+            .padding(Tokens.CriterionToggleInset),
         contentAlignment = if (on) Alignment.CenterEnd else Alignment.CenterStart,
     ) {
-        Box(Modifier.size(14.dp).background(Tokens.Canvas, CircleShape))
+        Box(Modifier.size(Tokens.CriterionToggleKnob).background(Tokens.Canvas, CircleShape))
     }
 }
 
@@ -479,16 +522,19 @@ private fun WeightControl(weight: Double, enabled: Boolean, onChange: (Double) -
                 enabled = enabled && weight > Criterion.MinWeight)
             SkillButton("+", { onChange((weight + Criterion.WeightStep).coerceAtMost(Criterion.MaxWeight)) },
                 enabled = enabled && weight < Criterion.MaxWeight)
-            listOf(1.0, 2.0, 4.0).forEach { preset ->
+            for (preset in WeightPresets) {
                 SkillButton(weightText(preset), { onChange(preset) }, primary = weight == preset, enabled = enabled)
             }
         }
-        Row(Modifier.fillMaxWidth().height(12.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-            repeat(16) { index ->
+        Row(
+            Modifier.fillMaxWidth().height(Tokens.CriterionWeightBar),
+            horizontalArrangement = Arrangement.spacedBy(Tokens.CriterionWeightGap),
+        ) {
+            repeat(WeightScaleSteps) { index ->
                 val value = (index + 1) * Criterion.WeightStep
                 Box(
-                    Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(1.dp))
-                        .background(if (value <= weight + 1e-9) Tokens.Ink else line)
+                    Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(Tokens.CriterionWeightRadius))
+                        .background(if (value <= weight + WeightEpsilon) Tokens.Ink else line)
                         .clickable(enabled = enabled) { onChange(value) },
                 )
             }
@@ -497,9 +543,9 @@ private fun WeightControl(weight: Double, enabled: Boolean, onChange: (Double) -
 }
 
 private fun weightLabel(value: Double): String = when {
-    abs(value - 1.0) < 1e-9 -> "Обычная"
-    abs(value - 2.0) < 1e-9 -> "Высокая"
-    abs(value - 4.0) < 1e-9 -> "Очень высокая"
+    abs(value - Criterion.DefaultWeight) < WeightEpsilon -> "Обычная"
+    abs(value - WeightHigh) < WeightEpsilon -> "Высокая"
+    abs(value - WeightVeryHigh) < WeightEpsilon -> "Очень высокая"
     else -> weightText(value)
 }
 

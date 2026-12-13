@@ -11,6 +11,7 @@ import kotlinx.serialization.json.doubleOrNull
 
 private val LegacyScores = setOf(0.0, 0.5, 1.0)
 private val LegacyLevels = mapOf(0.0 to 1, 0.5 to 2, 1.0 to 3)
+private const val LegacyLevelsCount = 3
 
 /** Разбирает уровень каждого критерия по его собственной шкале; старый балл принимается для трёх уровней. */
 internal class AssessmentResponse(text: String, counts: List<Int>) {
@@ -63,7 +64,8 @@ internal class AssessmentResponse(text: String, counts: List<Int>) {
 
         fun levelFor(count: Int): Int? = when {
             rawLevel != null && rawLevel in 1..count -> rawLevel
-            levelField == null && legacyScore != null && count == 3 -> LegacyLevels.getValue(legacyScore)
+            levelField == null && legacyScore != null && count == LegacyLevelsCount ->
+                LegacyLevels.getValue(legacyScore)
             else -> null
         }
 
@@ -79,7 +81,8 @@ internal class AssessmentResponse(text: String, counts: List<Int>) {
 
         private fun invalid(count: Int): Boolean =
             levelField != null && (rawLevel == null || rawLevel !in 1..count) ||
-                levelField == null && scoreField != null && (legacyScore == null || count != 3)
+                levelField == null && scoreField != null &&
+                (legacyScore == null || count != LegacyLevelsCount)
     }
 }
 

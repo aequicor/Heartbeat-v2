@@ -39,6 +39,16 @@ object HbSkillBuilder {
     val CriterionScaleStart = Color(0xFFE3B8C4)
     val CriterionScaleEnd = Color(0xFF9BC49B)
     val CriterionGate = Color(0xFF8B7AA8)
+    val CriterionCompactWidth = 520.dp
+    val CriterionBar = 2.dp
+    val CriterionGateBar = 3.dp
+    val CriterionToggleWidth = 34.dp
+    val CriterionToggleHeight = 18.dp
+    val CriterionToggleInset = 2.dp
+    val CriterionToggleKnob = 14.dp
+    val CriterionWeightBar = 12.dp
+    val CriterionWeightGap = 2.dp
+    val CriterionWeightRadius = 1.dp
     val HeaderProfileHeight = 39.dp
     val HeaderStageHeight = 29.dp
     val HeaderTabGap = 19.dp

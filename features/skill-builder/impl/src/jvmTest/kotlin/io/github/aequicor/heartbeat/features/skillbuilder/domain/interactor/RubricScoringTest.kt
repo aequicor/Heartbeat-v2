@@ -1,4 +1,8 @@
-package io.github.aequicor.heartbeat.features.skillbuilder.domain.model
+package io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor
+
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Criterion
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Gate
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Rubric
 
 import kotlin.test.Test
 import kotlin.test.assertEquals

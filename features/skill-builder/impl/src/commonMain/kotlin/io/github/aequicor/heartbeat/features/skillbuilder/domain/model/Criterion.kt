@@ -18,6 +18,13 @@ public data class Criterion(
     val generatedByAgent: Boolean = false,
 ) {
 
+    /** Первый и последний уровни сохраняют описание, промежуточные начинаются с пустого. */
+    public fun withLevelCount(count: Int): Criterion {
+        require(count in MinLevels..MaxLevels) { "Недопустимое число уровней: $count" }
+        if (count == levels.size) return this
+        return copy(levels = resizeLevels(levels, count), gate = gate?.remap(count, levels.size))
+    }
+
     public companion object {
 
         public const val DefaultLevels: Int = 3
@@ -52,34 +59,38 @@ public data class CriterionDraft(
     val gate: Int? = null,
 )
 
-public object CriterionLevels {
+/**
+ * Подписи и баллы уровней вычисляются по числу уровней критерия.
+ * Это данные шкалы, а не отдельная сущность хранения.
+ */
+public data class CriterionLevels(val count: Int) {
 
-    private val labelsByCount: Map<Int, List<String>> = mapOf(
-        3 to listOf("Не выполнен", "Частично", "Выполнен"),
-        4 to listOf("Не выполнен", "Частично", "В основном", "Выполнен"),
-        5 to listOf("Не выполнен", "Минимально", "Частично", "В основном", "Выполнен"),
-        6 to listOf(
-            "Не выполнен", "Минимально", "Частично", "В основном", "Почти полностью", "Выполнен",
-        ),
-    )
+    public fun label(level: Int): String = label(count, level)
 
-    public fun labels(count: Int): List<String> =
-        labelsByCount[count] ?: error("Недопустимое число уровней: $count")
+    public fun value(level: Int): Double = value(count, level)
 
-    public fun label(count: Int, level: Int): String = labels(count)[level - 1]
+    public companion object {
 
-    public fun value(count: Int, level: Int): Double {
-        require(count in Criterion.MinLevels..Criterion.MaxLevels) { "Недопустимое число уровней: $count" }
-        require(level in 1..count) { "Недопустимый уровень: $level" }
-        return (level - 1).toDouble() / (count - 1)
+        private val LabelsByCount: Map<Int, List<String>> = mapOf(
+            3 to listOf("Не выполнен", "Частично", "Выполнен"),
+            4 to listOf("Не выполнен", "Частично", "В основном", "Выполнен"),
+            5 to listOf("Не выполнен", "Минимально", "Частично", "В основном", "Выполнен"),
+            6 to listOf(
+                "Не выполнен", "Минимально", "Частично", "В основном", "Почти полностью", "Выполнен",
+            ),
+        )
+
+        public fun labels(count: Int): List<String> =
+            LabelsByCount[count] ?: error("Недопустимое число уровней: $count")
+
+        public fun label(count: Int, level: Int): String = labels(count)[level - 1]
+
+        public fun value(count: Int, level: Int): Double {
+            require(count in Criterion.MinLevels..Criterion.MaxLevels) { "Недопустимое число уровней: $count" }
+            require(level in 1..count) { "Недопустимый уровень: $level" }
+            return (level - 1).toDouble() / (count - 1)
+        }
     }
-}
-
-/** Подписи и баллы вычисляются, поэтому уровень можно пересчитать без потери данных. */
-public fun Criterion.withLevelCount(count: Int): Criterion {
-    require(count in Criterion.MinLevels..Criterion.MaxLevels) { "Недопустимое число уровней: $count" }
-    if (count == levels.size) return this
-    return copy(levels = resizeLevels(levels, count), gate = gate?.remap(count, levels.size))
 }
 
 /** Первый и последний уровни сохраняют описание, промежуточные начинаются с пустого. */
