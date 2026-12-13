@@ -99,8 +99,9 @@ private fun ScreenBody(
                 SkillButton("Проверить окружение", { onAction(SkillAction.Check) },
                     Modifier.padding(Layout.ChromeInset))
             }
-            if (state.busy != null) RunningBanner(state, { onAction(SkillAction.Stop) },
-                { onPanel("Работа агента") })
+            if (state.busy != null && !state.showsInlineAgent()) {
+                RunningBanner(state, { onAction(SkillAction.Stop) }, { onPanel("Работа агента") })
+            }
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 key(input.id, state.step) {
                     ScreenStep(state, input, dispatchers, onAction,
@@ -122,7 +123,7 @@ private fun ScreenStep(
     when (state.step) {
         Step.Inputs -> if (state.busy == null) {
             SkillInputs(input, dispatchers, onAction, state.promptLibrary)
-        } else CurrentProgress(state, onRequests)
+        } else CurrentProgress(state, onRequests, onStop = { onAction(SkillAction.Stop) })
         Step.Hypotheses -> Hypotheses(input, dispatchers, state.before, state.busy != null, state.error, onAction)
         Step.Criteria -> SkillCriteria(state, input, onAction, onRequests)
         Step.Queue -> ExecutionQueue(state, input, onAction, onRequests)
@@ -139,6 +140,12 @@ private fun RunningBanner(state: SkillState, onStop: () -> Unit, onLog: () -> Un
         SkillButton("Работа агента", onLog)
         if (state.step != Step.Queue) SkillButton("Остановить", onStop)
     }
+}
+
+/** Steps that already render the agent work chat themselves do not need the global running bar. */
+private fun SkillState.showsInlineAgent(): Boolean {
+    val criteriaLog = step == Step.Criteria && runningStage == SkillState.Stage.Criteria
+    return busy != null && (step == Step.Inputs || criteriaLog)
 }
 
 @Composable

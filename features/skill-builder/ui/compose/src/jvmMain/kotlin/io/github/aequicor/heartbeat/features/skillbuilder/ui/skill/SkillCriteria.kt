@@ -154,7 +154,7 @@ internal fun SkillCriteria(
         onProceed = { onAction(SkillAction.Navigate(Step.Queue)) },
     ) {
         if (generatingCriteria) {
-            CriteriaAgentLog(state, onRequests)
+            CriteriaAgentLog(state, onRequests) { onAction(SkillAction.Stop) }
         }
         if (criteria.isNotEmpty()) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
@@ -227,14 +227,14 @@ internal fun SkillCriteria(
 }
 
 @Composable
-private fun CriteriaAgentLog(state: SkillState, onRequests: () -> Unit) {
+private fun CriteriaAgentLog(state: SkillState, onRequests: () -> Unit, onStop: () -> Unit) {
     Column(
         Modifier.fillMaxWidth()
             .height(Tokens.CriterionLogHeight)
             .border(Layout.Stroke, line, shape)
             .clip(shape),
     ) {
-        CurrentProgress(state, onRequests)
+        CurrentProgress(state, onRequests, onStop)
     }
 }
 

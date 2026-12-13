@@ -51,9 +51,10 @@ internal fun AgentWorkDialog(state: SkillState, onRequests: () -> Unit, onClose:
 }
 
 @Composable
-internal fun CurrentProgress(state: SkillState, onRequests: () -> Unit) {
+@Suppress("NoNullableLambdaWithDefaultNull") // Null means this surface has no stop action.
+internal fun CurrentProgress(state: SkillState, onRequests: () -> Unit, onStop: (() -> Unit)? = null) {
     key(state.run?.id, state.activeEnvironment, state.activeRepeat) {
-        ProgressTimeline(state.currentFeed(), onRequests, Modifier.fillMaxSize())
+        ProgressTimeline(state.currentFeed(), onRequests, Modifier.fillMaxSize(), onStop)
     }
 }
 

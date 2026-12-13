@@ -56,7 +56,13 @@ private const val CaptionSize = 13
 private const val PreviewLines = 2
 
 @Composable
-internal fun ProgressTimeline(feed: ProgressFeed, onRequests: () -> Unit, modifier: Modifier = Modifier) {
+@Suppress("NoNullableLambdaWithDefaultNull") // Null means this surface has no stop action.
+internal fun ProgressTimeline(
+    feed: ProgressFeed,
+    onRequests: () -> Unit,
+    modifier: Modifier = Modifier,
+    onStop: (() -> Unit)? = null,
+) {
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val threshold = with(LocalDensity.current) { Tokens.QueueRowHeight.roundToPx() }
@@ -74,7 +80,7 @@ internal fun ProgressTimeline(feed: ProgressFeed, onRequests: () -> Unit, modifi
         if (follow && !list.isScrollInProgress) list.scrollToItem(end)
     }
     Column(modifier) {
-        ProgressStatus(feed, onRequests)
+        ProgressStatus(feed, onRequests, onStop)
         Box(Modifier.weight(1f).fillMaxWidth()) {
             LazyColumn(
                 Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(Layout.ContentInset),
@@ -110,7 +116,7 @@ private fun LazyListState.nearEnd(threshold: Int): Boolean {
 }
 
 @Composable
-private fun ProgressStatus(feed: ProgressFeed, onRequests: () -> Unit) {
+private fun ProgressStatus(feed: ProgressFeed, onRequests: () -> Unit, onStop: (() -> Unit)?) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = Tokens.QueueRowHeight).padding(horizontal = Layout.ContentInset),
         horizontalArrangement = Arrangement.spacedBy(Layout.Space),
@@ -122,6 +128,7 @@ private fun ProgressStatus(feed: ProgressFeed, onRequests: () -> Unit) {
             bold = true, size = CaptionSize,
         )
         if (feed.awaitingReply) SkillButton("Ответить на запрос", onRequests, primary = true)
+        if (onStop != null) SkillButton("Остановить", onStop)
     }
 }
 
