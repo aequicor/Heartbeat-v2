@@ -8,24 +8,30 @@ public data class ExecutionSnapshot(
     val id: String = Uuid.random().toString(),
     val results: List<ExecutionResult> = listOf(),
     val applied: List<String> = listOf(),
-    val criteria: List<String>,
-    val rubricVersion: Int = 1,
+    val rubric: Rubric = Rubric(),
 ) {
+
+    /** Совместимый вид для отчётов, которые ещё показывают только названия критериев. */
+    val criteria: List<String> get() = rubric.criteria.map { it.title }
+
+    val rubricVersion: Int get() = rubric.version
 
     val completed: Int get() = results.count { it.restored }
 
     public fun mean(environment: String): Double? {
         val completed = results.filter { it.environment == environment && it.restored }
-        if (completed.isEmpty() || completed.any { it.scores.size != criteria.size || it.quality == null }) return null
+        val count = rubric.criteria.size
+        if (completed.isEmpty() || completed.any { it.scores.size != count || it.quality == null }) return null
         return completed.mapNotNull { it.quality }.average()
     }
 
     public fun reviewedVariant(result: ExecutionResult): Hypothesis? {
+        val count = rubric.criteria.size
         val eligible = result.verification != ExecutionResult.Verification.CompileFailed &&
             result.verification != ExecutionResult.Verification.Unavailable
-        val verified = result.restored && result.quality != null && result.scores.size == criteria.size
-        val complete = result.evidence.size == criteria.size &&
-            result.evidence.take(criteria.size).none(String::isBlank)
+        val verified = result.restored && result.quality != null && result.scores.size == count
+        val complete = result.evidence.size == count &&
+            result.evidence.take(count).none(String::isBlank)
         val usable = eligible && verified && complete
         if (!usable || result !in results) return null
         val before = result.artifacts?.configurationBefore.orEmpty()

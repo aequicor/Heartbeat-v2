@@ -6,6 +6,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.Work
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionSnapshot
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptMessage
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Rubric
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.rethrowCancellation
 import kotlin.Throws as Throwable
 import kotlin.coroutines.cancellation.CancellationException
@@ -38,7 +39,7 @@ internal class PreparationInteractor(
     ): String {
         // The recovery snapshot must retain the actual engine, even when authoring uses the execution profile.
         val owner = input.copy(generation = input.executionProfile)
-        val snapshot = ExecutionSnapshot(owner, workspace.fingerprint(path), criteria = listOf())
+        val snapshot = ExecutionSnapshot(owner, workspace.fingerprint(path), rubric = Rubric())
         val folder = workspace.temporary(path)
         var retained = false
         var reply = ""

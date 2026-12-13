@@ -1,7 +1,9 @@
 package io.github.aequicor.heartbeat.features.skillbuilder.data.entity
 
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Criterion
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionSnapshot
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Rubric
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -12,17 +14,19 @@ import kotlinx.serialization.json.jsonObject
 @Serializable
 internal data class FrozenInputsEntity(
     val experiment: Experiment,
-    val criteria: List<String>,
-    val rubricVersion: Int,
+    val rubric: Rubric = Rubric(),
+    // Legacy fields are read but never written by the new format.
+    val criteria: List<String>? = null,
+    val rubricVersion: Int? = null,
 ) {
 
     fun toDomain(fingerprint: String, id: String): ExecutionSnapshot =
-        ExecutionSnapshot(experiment, fingerprint, id, criteria = criteria, rubricVersion = rubricVersion)
+        ExecutionSnapshot(experiment, fingerprint, id, rubric = rubric)
 
     companion object {
 
         fun from(snapshot: ExecutionSnapshot): FrozenInputsEntity =
-            FrozenInputsEntity(snapshot.inputs, snapshot.criteria, snapshot.rubricVersion)
+            FrozenInputsEntity(snapshot.inputs, snapshot.rubric)
 
         private const val LegacyRepeats = 2
 
@@ -37,12 +41,37 @@ internal data class FrozenInputsEntity(
             val frozen = content["experiment"]
             if (frozen != null) {
                 val migrated = JsonObject(content + ("experiment" to frozen.jsonObject.withRepeats()))
-                return Json.decodeFromJsonElement(migrated)
+                return Json.decodeFromJsonElement<FrozenInputsEntity>(migrated).withLegacyRubric()
             }
             val input = Json.decodeFromJsonElement<Experiment>(content.withRepeats())
             // Before criteria were stored explicitly, a nonblank line was a single criterion.
             val lines = input.expected.lines().filter(String::isNotBlank)
-            return FrozenInputsEntity(input, lines.ifEmpty { listOf("Выполнение исходной задачи") }, 1)
+            return FrozenInputsEntity(
+                input,
+                legacyRubric(lines.ifEmpty { listOf("Выполнение исходной задачи") }, version = 1),
+            )
         }
+
+        private fun FrozenInputsEntity.withLegacyRubric(): FrozenInputsEntity =
+            if (rubric.criteria.isEmpty() && criteria != null) {
+                copy(
+                    rubric = legacyRubric(criteria, rubricVersion ?: 2),
+                    criteria = null,
+                    rubricVersion = null,
+                )
+            } else {
+                this
+            }
+
+        private fun legacyRubric(criteria: List<String>, version: Int): Rubric = Rubric(
+            criteria = criteria.mapIndexed { index, title ->
+                Criterion(
+                    id = "legacy-${index + 1}",
+                    title = title,
+                    levels = List(Criterion.DefaultLevels) { "" },
+                )
+            },
+            version = version,
+        )
     }
 }

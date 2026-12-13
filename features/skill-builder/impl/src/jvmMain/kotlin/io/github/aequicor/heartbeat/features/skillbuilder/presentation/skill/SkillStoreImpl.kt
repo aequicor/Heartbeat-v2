@@ -13,6 +13,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.Exec
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.ExperimentInteractor
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.HypothesisInteractor
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.AgentRequest
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Criterion
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.EngineProfile
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionSnapshot
@@ -21,6 +22,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesi
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ProjectSettings
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ProjectSettings.SnapshotExclusion
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptStage
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Rubric
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.hasRunPrompt
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.isReadMode
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.rethrowCancellation
@@ -679,7 +681,17 @@ internal class SkillStoreImpl(
             check(current == input && !state.value.blocked && workspace.fingerprint(path) == fingerprint) {
                 "Условия изменились во время подготовки критериев. Повторите запуск."
             }
-            return ExecutionSnapshot(input, fingerprint, criteria = shared, rubricVersion = 2)
+            val rubric = Rubric(
+                criteria = shared.map {
+                    Criterion(
+                        title = it,
+                        levels = List(Criterion.DefaultLevels) { "" },
+                        generatedByAgent = true,
+                    )
+                },
+                version = 2,
+            )
+            return ExecutionSnapshot(input, fingerprint, rubric = rubric)
         }
 
         private suspend fun guarded(

@@ -7,9 +7,11 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.Work
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult.Verification
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionSnapshot
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Gate
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesis
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptContext
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptStage
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.RubricScoring
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.rethrowCancellation
 import kotlin.Throws as Throwable
 import kotlin.coroutines.cancellation.CancellationException
@@ -77,9 +79,12 @@ internal class ExecutionInteractor(
                         ExecutionResult.Artifacts(missing = listOf("Захват артефактов прерван или недоступен."))
                     }
                 }
+                val count = snapshot.rubric.criteria.size
                 val interrupted = ExecutionResult(id, environment, number, response,
-                    List(snapshot.criteria.size) { null },
-                    List(snapshot.criteria.size) { "Проверка прервана. Доказательства неполные" },
+                    scores = List(count) { null },
+                    levels = List(count) { null },
+                    gate = Gate.Undetermined,
+                    evidence = List(count) { "Проверка прервана. Доказательства неполные" },
                     log = log(), artifacts = artifacts, activity = activity())
                 dao.record(interrupted)
             }
@@ -98,16 +103,25 @@ internal class ExecutionInteractor(
         worker: Reply,
         assessor: Reply,
     ): ExecutionResult {
-        val count = snapshot.criteria.size
+        val count = snapshot.rubric.criteria.size
         val assessment = AssessmentResponse(assessor.text, count)
         val failed = compilationFailure(worker, assessor, assessment)
+        val levels = if (failed == null) assessment.scores.map { it.asLevel() } else List(count) { null }
+        val scored = RubricScoring.evaluate(snapshot.rubric, levels)
         val checks = buildList {
             if (failed != null) add(failed)
             assessment.problem?.let { add(it) }
             addAll(assessment.checks)
         }.distinct()
         return pending.copy(
-            scores = if (failed == null) assessment.scores else List(count) { 0.0 },
+            scores = if (failed == null) scored.scores else List(count) { 0.0 },
+            levels = levels,
+            weightedScore = if (failed == null) scored.weightedScore else 0.0,
+            gate = when {
+                failed != null -> Gate.Failed
+                assessment.problem != null -> Gate.Undetermined
+                else -> scored.gate
+            },
             unmatchedScores = if (failed == null) assessment.unmatchedScores else listOf(),
             evidence = if (failed == null) assessment.evidence else List(count) { failed },
             reportMarkdown = assessment.reportMarkdown,
@@ -121,6 +135,13 @@ internal class ExecutionInteractor(
                 else -> Verification.Assessed
             },
         )
+    }
+
+    private fun Double?.asLevel(): Int? = when (this) {
+        0.0 -> 1
+        0.5 -> 2
+        1.0 -> 3
+        else -> null
     }
 
     private fun compilationFailure(worker: Reply, assessor: Reply, assessment: AssessmentResponse): String? =

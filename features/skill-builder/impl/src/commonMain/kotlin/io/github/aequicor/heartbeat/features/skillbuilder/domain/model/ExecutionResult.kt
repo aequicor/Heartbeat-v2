@@ -9,6 +9,9 @@ public data class ExecutionResult(
     val number: Int,
     val response: String = "",
     val scores: List<Double?> = listOf(),
+    val levels: List<Int?> = listOf(),
+    val weightedScore: Double? = null,
+    val gate: Gate? = null,
     val evidence: List<String> = listOf(),
     val regressions: List<String> = listOf(),
     val restored: Boolean = false,
@@ -50,6 +53,9 @@ public data class ExecutionResult(
         get() = unmatchedScores.isNotEmpty() || evidence.isNotEmpty() && evidence.size != scores.size
 
     val quality: Double?
+        get() = weightedScore ?: legacyQuality
+
+    private val legacyQuality: Double?
         get() = when (verification) {
             Verification.CompileFailed -> 0.0
             Verification.Unavailable -> null
