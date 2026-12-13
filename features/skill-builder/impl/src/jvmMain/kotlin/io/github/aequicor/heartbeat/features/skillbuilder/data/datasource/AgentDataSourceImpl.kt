@@ -173,7 +173,6 @@ internal class AgentDataSourceImpl(
         val key = facade.availableEngines.value.firstOrNull { it.id == input.engine }
             ?: error("Выберите доступный движок")
         val write = input.writeInProject
-        check(write == input.executionProfile.requiresGuard) { "Подтвердите настройки доступа к проекту." }
         check(!write || snapshot != null && input.project != ":unbound:") {
             "Для изменения файлов нужен выбранный проект и журнал восстановления."
         }

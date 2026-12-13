@@ -69,10 +69,9 @@ internal class ExecutionInteractor(
             val request = snapshot.inputs.render(PromptStage.Evaluation, review)
             val assessor = agent.ask(evaluator, trial.directory, "Оценка", request, snapshot.id, id, edited)
             val result = evaluate(snapshot, pending, worker, assessor)
-            if (snapshot.inputs.transactional || executor.writeInProject || evaluator.writeInProject) {
-                stage = ExecutionResult.Failure.Stage.Capture
-                trial.capture()
-            }
+            // The engine is not required to expose a reliable read-only mode; always verify the tree.
+            stage = ExecutionResult.Failure.Stage.Capture
+            trial.capture()
             // Persist the report and its referenced images atomically before the checkout is restored.
             stage = ExecutionResult.Failure.Stage.Save
             withContext(NonCancellable) {

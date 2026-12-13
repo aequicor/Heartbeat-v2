@@ -699,9 +699,6 @@ internal class SkillStoreImpl(
         suspend fun execute() {
             profiles.prepare(Stage.Execution)
             profiles.prepare(Stage.Assessment)
-            check(!current.writeInProject || state.value.writeEngine == current.engine) {
-                "Движок не подтвердил запись в проекте. Проверьте настройки агента."
-            }
             val input = current
             check(input.prompt.isNotBlank() && !state.value.blocked)
             check(input.rubric.criteria.isNotEmpty()) { "Составьте критерии перед запуском." }

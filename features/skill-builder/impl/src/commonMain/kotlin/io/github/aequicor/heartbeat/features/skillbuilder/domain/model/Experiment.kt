@@ -168,7 +168,13 @@ public data class Experiment(
 
         fun fresh(project: String, engine: String): Experiment {
             val manual = Hypothesis(name = "Ручная гипотеза", prompt = "")
-            return Experiment(project, engine = engine, drafts = mapOf(manual.id to manual))
+            // Execution is the default; an engine cannot guarantee a real read-only mode.
+            return Experiment(
+                project,
+                engine = engine,
+                drafts = mapOf(manual.id to manual),
+                transactional = true,
+            )
         }
     }
 }
