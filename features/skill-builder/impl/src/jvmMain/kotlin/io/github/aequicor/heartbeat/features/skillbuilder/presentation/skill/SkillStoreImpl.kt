@@ -691,6 +691,7 @@ internal class SkillStoreImpl(
         if (next != input) drafts.save(next)
     }
 
+    @Suppress("TooManyFunctions") // One owner keeps the run, its guard and its recovery together.
     private inner class Execution {
 
         suspend fun execute() {

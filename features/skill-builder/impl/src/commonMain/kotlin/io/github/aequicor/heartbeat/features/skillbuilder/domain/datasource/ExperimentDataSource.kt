@@ -4,6 +4,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Execution
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionSnapshot
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 
+@Suppress("TooManyFunctions") // One adapter owns the transaction boundary for a run, its guard and its evidence.
 internal interface ExperimentDataSource {
 
     data class Guard(val snapshot: String, val operation: String, val journal: String)

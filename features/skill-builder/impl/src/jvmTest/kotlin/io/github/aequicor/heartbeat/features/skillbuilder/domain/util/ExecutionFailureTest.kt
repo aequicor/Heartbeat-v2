@@ -21,8 +21,8 @@ class ExecutionFailureTest {
         assertEquals(ExecutionResult.Failure.Kind.Error, failure.kind)
         assertTrue(failure.message.contains("без подтверждения агента"))
         assertTrue(failure.technical.contains("IllegalStateException"))
-        assertNotNull(failure.hint)
-        assertTrue(failure.hint!!.contains("не удалось связать"))
+        val hint = assertNotNull(failure.hint)
+        assertTrue(hint.contains("не удалось связать"))
     }
 
     @Test

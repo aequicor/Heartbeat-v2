@@ -263,17 +263,20 @@ private fun RepeatDisclosure(
     }
 }
 
-private fun queueStatus(state: SkillState, result: ExecutionResult?, active: Boolean): String? = when {
-    active && state.requests.isNotEmpty() -> "Ожидает ответа"
-    active -> state.phase?.label.orEmpty()
-    result?.failure != null -> {
-        val label = if (result.failure.kind == ExecutionResult.Failure.Kind.Cancelled) "Остановлено" else "Ошибка"
-        "$label · ${result.failure.stage.label}"
+private fun queueStatus(state: SkillState, result: ExecutionResult?, active: Boolean): String? {
+    val failure = result?.failure
+    return when {
+        active && state.requests.isNotEmpty() -> "Ожидает ответа"
+        active -> state.phase?.label.orEmpty()
+        failure != null -> {
+            val label = if (failure.kind == ExecutionResult.Failure.Kind.Cancelled) "Остановлено" else "Ошибка"
+            "$label · ${failure.stage.label}"
+        }
+        result?.restored == true -> "Завершено"
+        result != null -> "Прервано"
+        state.busy != null -> "В очереди"
+        else -> null
     }
-    result?.restored == true -> "Завершено"
-    result != null -> "Прервано"
-    state.busy != null -> "В очереди"
-    else -> null
 }
 
 @Composable

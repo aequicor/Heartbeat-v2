@@ -63,16 +63,17 @@ internal fun SkillState.status(): SkillStatus {
     val interrupted = snapshot?.results.orEmpty().count { it.failure != null }
     val total = snapshot?.inputs?.total ?: 0
     val completed = snapshot?.completed ?: 0
+    val problem = failure
     return when {
         busy != null -> SkillStatus(
             SkillStatusTone.Info,
             "Идёт работа",
             listOfNotNull(busy, phase?.label).joinToString(" · "),
         )
-        failure != null -> SkillStatus(
+        problem != null -> SkillStatus(
             SkillStatusTone.Error,
-            "Ошибка · ${failure.stage.label}",
-            failure.message,
+            "Ошибка · ${problem.stage.label}",
+            problem.message,
             retry,
             details = true,
         )
