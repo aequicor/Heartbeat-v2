@@ -184,6 +184,7 @@ class WorkspaceDataSourceImplTest {
             Files.writeString(project.resolve("b.txt"), "B")
             Files.createDirectories(project.resolve("build"))
             Files.writeString(project.resolve("build/out.txt"), "generated")
+            Files.createDirectories(project.resolve("empty"))
             val workspace = workspace(parent.resolve("tmp"))
             val before = workspace.fingerprint(project.toString())
             val folder = workspace.temporary(project.toString())
@@ -193,6 +194,7 @@ class WorkspaceDataSourceImplTest {
                 Files.writeString(project.resolve("a.txt"), "A2")
                 Files.writeString(project.resolve("c.txt"), "C")
                 Files.delete(project.resolve("b.txt"))
+                Files.delete(project.resolve("empty"))
 
                 val artifacts = trial.capture()
 
@@ -206,6 +208,7 @@ class WorkspaceDataSourceImplTest {
                 assertEquals("A", Files.readString(project.resolve("a.txt")))
                 assertEquals("B", Files.readString(project.resolve("b.txt")))
                 assertFalse(Files.exists(project.resolve("c.txt")))
+                assertTrue(Files.isDirectory(project.resolve("empty")))
                 assertEquals("generated", Files.readString(project.resolve("build/out.txt")))
                 assertEquals(before, workspace.fingerprint(project.toString()))
             } finally {

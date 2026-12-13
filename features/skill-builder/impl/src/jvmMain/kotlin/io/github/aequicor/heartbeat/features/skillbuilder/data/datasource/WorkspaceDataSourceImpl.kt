@@ -815,13 +815,23 @@ internal class WorkspaceDataSourceImpl(
             val backup = owner.resolve("baseline")
             check(Files.isDirectory(backup, NOFOLLOW_LINKS)) { "Исходное состояние проекта недоступно." }
             val excluded = value.excluded.toSet()
-            val original = snapshots.tree(backup, excluded).asSequence()
+            val originalTree = snapshots.tree(backup, excluded)
+            val original = originalTree.asSequence()
                 .filter { Files.isRegularFile(it, NOFOLLOW_LINKS) }
                 .associateBy { io.portable(backup.relativize(it)) }
+            val originalDirectories = originalTree.asSequence()
+                .filter { Files.isDirectory(it, NOFOLLOW_LINKS) }
+                .map { io.portable(backup.relativize(it)) }
+                .toSet()
             val current = snapshots.tree(directory, excluded).asSequence()
                 .filter { Files.isRegularFile(it, NOFOLLOW_LINKS) }
                 .associateBy { io.portable(directory.relativize(it)) }
             val failures = mutableListOf<String>()
+            originalDirectories.sortedBy { Path.of(it).nameCount }.forEach { relative ->
+                if (relative.isBlank()) return@forEach
+                runCatching { Files.createDirectories(directory.resolve(relative)) }
+                    .rethrowCancellation().onFailure { failures += relative }
+            }
             current.forEach { (relative, path) ->
                 if (relative in original || relative in value.omitted) return@forEach
                 if (Path.of(relative).any { paths.sensitiveName(it.toString()) }) return@forEach
@@ -843,10 +853,6 @@ internal class WorkspaceDataSourceImpl(
                     failures += relative
                 }
             }
-            val originalDirectories = snapshots.tree(backup, excluded).asSequence()
-                .filter { Files.isDirectory(it, NOFOLLOW_LINKS) }
-                .map { io.portable(backup.relativize(it)) }
-                .toSet()
             snapshots.tree(directory, excluded).asSequence()
                 .filter { Files.isDirectory(it, NOFOLLOW_LINKS) }
                 .map { io.portable(directory.relativize(it)) }
