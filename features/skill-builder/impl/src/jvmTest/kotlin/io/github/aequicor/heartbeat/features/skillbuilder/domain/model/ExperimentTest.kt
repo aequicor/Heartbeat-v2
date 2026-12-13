@@ -84,6 +84,27 @@ class ExperimentTest {
         assertTrue("Исходная задача" in prompt)
     }
 
+    @Test
+    fun legacyJsonWithoutRubricUsesEmptyRubric() {
+        val json = Json.encodeToString(experiment())
+
+        assertFalse("\"rubric\"" in json)
+        val decoded = Json.decodeFromString<Experiment>(json)
+        assertTrue(decoded.rubric.criteria.isEmpty())
+        assertEquals(1, decoded.rubric.version)
+        assertEquals(12, decoded.criteriaLimit)
+        assertNull(decoded.criteriaAgent)
+        assertEquals(decoded.generationProfile, decoded.criteriaProfile)
+    }
+
+    @Test
+    fun criteriaRoleIsIndependent() {
+        val input = experiment().withCriteriaProfile(EngineProfile("crit", "crit-model", "high"))
+
+        assertEquals("crit", input.criteriaProfile.engine)
+        assertEquals("exec", input.executionProfile.engine)
+    }
+
     private fun experiment(write: Boolean = false): Experiment = Experiment(
         "project",
         engine = "exec",

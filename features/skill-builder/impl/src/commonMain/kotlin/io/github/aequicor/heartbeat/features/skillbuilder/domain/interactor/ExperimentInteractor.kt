@@ -1,5 +1,6 @@
 package io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor
 
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Criterion
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesis
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptContext
@@ -22,6 +23,14 @@ internal class ExperimentInteractor {
         require(input.limit in 1..MaxVariants && input.repeats in 1..MaxRepeats)
         require(input.hypotheses.map { it.id }.distinct().size == input.hypotheses.size)
         require(input.hypotheses.all { it.files.keys.all(::allowedFile) }) { "Недопустимый файл настроек" }
+        val criteria = input.rubric.criteria
+        require(input.criteriaLimit in 1..50)
+        require(criteria.map { it.title.trim().lowercase() }.distinct().size == criteria.size)
+        require(criteria.all { it.title.isNotBlank() })
+        require(criteria.all { it.levels.size in Criterion.MinLevels..Criterion.MaxLevels })
+        require(criteria.all { Criterion.isValidWeight(it.weight) })
+        require(criteria.all { it.gate == null || it.gate in 2..it.levels.size })
+        require(criteria.filter { it.generatedByAgent }.all { it.levels.none(String::isBlank) })
         input
     }.rethrowCancellation()
 

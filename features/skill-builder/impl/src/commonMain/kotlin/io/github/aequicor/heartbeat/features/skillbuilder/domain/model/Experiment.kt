@@ -35,6 +35,10 @@ public data class Experiment(
     val generation: EngineProfile? = null,
     // The evaluation agent is independent from the executor. Legacy experiments reuse the execution profile.
     val assessment: EngineProfile? = null,
+    val rubric: Rubric = Rubric(),
+    val criteriaLimit: Int = 12,
+    // The criteria agent is independent. Legacy experiments reuse the hypotheses profile.
+    val criteriaAgent: EngineProfile? = null,
     val hypotheses: List<Hypothesis> = listOf(),
     val drafts: Map<String, Hypothesis> = mapOf(),
     val deferred: Set<String> = setOf(),
@@ -69,6 +73,12 @@ public data class Experiment(
     /** A dedicated evaluation agent. Legacy experiments evaluate with the execution profile. */
     val assessmentProfile: EngineProfile get() = assessment ?: executionProfile
 
+    /** A dedicated criteria agent. Legacy experiments compose criteria with the hypotheses profile. */
+    val criteriaProfile: EngineProfile get() = criteriaAgent ?: generationProfile
+
+    val remainingCriteria: Int
+        get() = (criteriaLimit - rubric.criteria.count { it.generatedByAgent }).coerceAtLeast(0)
+
     /** The evaluator's write access. Legacy experiments follow the execution profile. */
     val assessmentWrites: Boolean get() = assessmentProfile.requiresGuard
 
@@ -84,7 +94,12 @@ public data class Experiment(
 
     public fun withAssessment(profile: EngineProfile): Experiment = copy(assessment = profile)
 
+    public fun withCriteriaProfile(profile: EngineProfile): Experiment = copy(criteriaAgent = profile)
+
     internal fun forGeneration(): Experiment = withExecution(generationProfile)
+
+    /** Authoring sessions read the execution profile, so the criteria role is applied for one call. */
+    internal fun forCriteria(): Experiment = withExecution(criteriaProfile)
 
     public fun detailsFor(stage: PromptStage): Details = when (stage) {
         PromptStage.Hypotheses -> hypothesisDetails
