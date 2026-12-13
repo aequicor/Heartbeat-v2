@@ -42,6 +42,7 @@ internal fun SkillScreen(
 }
 
 @Composable
+@Suppress("LongMethod") // One workspace composes the header, status bar, body and overlays.
 private fun SkillWorkspace(
     state: SkillState,
     dispatchers: SkillDispatchers,
