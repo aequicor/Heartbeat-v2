@@ -73,8 +73,8 @@ internal fun Hypotheses(
         val variants = input.hypotheses.map { if (it.id == h.id) h else it }
         onAction(SkillAction.Edit(input.copy(hypotheses = variants)))
     }
-    SkillPage({ onAction(SkillAction.Navigate(Step.Inputs)) }, "К очереди  →", true,
-        { onAction(SkillAction.Navigate(Step.Queue)) }) {
+    SkillPage({ onAction(SkillAction.Navigate(Step.Inputs)) }, "К критериям  →", true,
+        { onAction(SkillAction.Navigate(Step.Criteria)) }) {
         if (input.hypotheses.isEmpty() && input.drafts.isEmpty()) {
             SkillText("Гипотез пока нет. Можно проверить исходное окружение.")
         }
