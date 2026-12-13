@@ -1,5 +1,6 @@
 package io.github.aequicor.heartbeat.features.skillbuilder.domain.model
 
+import kotlin.math.roundToInt
 import kotlin.uuid.Uuid
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
@@ -44,7 +45,8 @@ internal fun Experiment.renderPrompt(
         }
         append(source, cursor, source.length)
     }
-    val contract = stage.outputContract(values.remaining, context.criteria?.size)
+    val limit = if (stage == PromptStage.Criteria) values.capacity else values.remaining
+    val contract = stage.outputContract(limit, context.rubric?.criteria?.size ?: context.criteria?.size)
     return PromptMessage(body, contract, values.files.toMap(), substitutions)
 }
 
@@ -57,6 +59,11 @@ private class PromptValues(
 
     val files = mutableMapOf<String, String>()
     val remaining = if (stage == PromptStage.Hypotheses && context.refinement != null) 1 else input.remainingGeneration
+    val capacity = if (stage == PromptStage.Criteria) {
+        if (context.existingCriteria != null) input.remainingCriteria else input.criteriaLimit
+    } else {
+        0
+    }
     private val sources by lazy { input.stageAttachments(stage) }
     private val rendered = mutableMapOf<String, String>()
     private val variant = context.variant.takeIf { stage == PromptStage.Execution || stage == PromptStage.Evaluation }
@@ -93,9 +100,14 @@ private class PromptValues(
         "rules" -> input.rules
         "params.prompt" -> input.prompt
         "params.expected" -> input.expected
+        "params.criteria_limit" -> input.criteriaLimit.toString()
+        "params.remaining_criteria" -> capacity.toString()
         "params.hypothesis_limit" -> input.limit.toString()
         "params.remaining" -> remaining.toString()
         "params.repeats" -> input.repeats.toString()
+        "criteria.existing" -> context.existingCriteria
+            ?.mapIndexed { index, text -> "${index + 1}. $text" }
+            ?.joinToString("\n")
         PromptAttachments.Prompt, PromptAttachments.Expected, PromptAttachments.Stage ->
             rendered.getOrPut(name) { attachmentData(name) }
         else -> runData(name)
@@ -106,12 +118,29 @@ private class PromptValues(
         "refinement" -> context.refinement?.details(refining = true)
         "hypothesis" -> variant?.details(refining = false) ?: if (preview) null else "null"
         "run.repeat" -> context.repeatNumber?.toString()
-        "evaluation.criteria" -> context.criteria?.mapIndexed { i, item -> "${i + 1}. $item" }?.joinToString("\n")
+        "evaluation.criteria" -> rubricText()
         "execution.diff" -> context.diff
         "execution.response" -> context.response
         "diagnostic" -> context.diagnostic
         else -> error("Неизвестный параметр $name")
     }
+
+    private fun rubricText(): String? = context.rubric?.criteria?.mapIndexed { index, criterion ->
+        buildString {
+            append("${index + 1}. ${criterion.title}")
+            if (criterion.description.isNotBlank()) append(" — ${criterion.description}")
+            append("\n   Вес ${criterion.weight.weightText()}")
+            criterion.gate?.let { append(", допуск не ниже $it/${criterion.levels.size}") }
+            criterion.levels.forEachIndexed { levelIndex, description ->
+                val level = levelIndex + 1
+                append("\n   $level/${criterion.levels.size} · ")
+                append(CriterionLevels.value(criterion.levels.size, level).valueText())
+                append(" — ${CriterionLevels.label(criterion.levels.size, level)}")
+                if (description.isNotBlank()) append(": $description")
+            }
+        }
+    }?.joinToString("\n")
+        ?: context.criteria?.mapIndexed { index, item -> "${index + 1}. $item" }?.joinToString("\n")
 
     private fun attachmentData(field: String): String {
         val scoped = sources.getValue(field)
@@ -142,6 +171,14 @@ private fun Hypothesis.details(refining: Boolean): String = buildJsonObject {
     }
 }.toString()
 
+private fun Double.valueText(): String {
+    val rounded = (this * 100).roundToInt() / 100.0
+    return if (rounded % 1.0 == 0.0) rounded.toInt().toString() else rounded.toString()
+}
+
+private fun Double.weightText(): String =
+    if (this % 1.0 == 0.0) toInt().toString() else toString()
+
 /** Parsing constraints only. Task instructions live in the editable stage templates. */
 private fun PromptStage.outputContract(limit: Int, count: Int?): String = when (this) {
     PromptStage.Execution -> ""
@@ -150,11 +187,15 @@ private fun PromptStage.outputContract(limit: Int, count: Int?): String = when (
             "Необязательное поле files — объект с ключами AGENTS.md или skills/<имя>/SKILL.md " +
             "и строковыми значениями либо null для удаления."
     PromptStage.Criteria ->
-        "Формат ответа — JSON-объект с полем criteria, непустым массивом уникальных непустых строк."
+        "Формат ответа — JSON-объект с полем criteria: массив до $limit объектов. " +
+            "Поля объекта — title и description (строки), levels (массив из 3–6 непустых строк " +
+            "от «не выполнен» к «выполнен»), weight (число от 0.25 до 4 с шагом 0.25), " +
+            "gate (необязательное целое от 2 до числа уровней)."
     PromptStage.Evaluation -> {
         val length = count?.let { "ровно $it" } ?: "по числу критериев"
         "Формат ответа — JSON-объект. Поле rows — массив объектов ($length), по одному на каждый критерий. " +
-            "Поля строки — id (номер критерия с 1), score (1, 0.5, 0 или null), evidence (непустая строка). " +
+            "Поля строки — id (номер критерия с 1), level (целое от 1 до числа уровней этого критерия " +
+            "или null), evidence (непустая строка). " +
             "Поле reportMarkdown — строка в Markdown. Поля checks и regressions — массивы строк. " +
             "Поле compilation — строка passed, failed или unknown. Поле compilerError — строка при failed."
     }

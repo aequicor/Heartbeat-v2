@@ -20,6 +20,11 @@ public enum class PromptStage(val label: String) {
                 put("run.repeat", "Номер повтора")
                 put("evaluation.criteria", "Критерии")
             }
+            if (this@PromptStage == Criteria) {
+                put("params.criteria_limit", "Лимит критериев")
+                put("params.remaining_criteria", "Осталось критериев")
+                put("criteria.existing", "Текущие критерии")
+            }
             if (this@PromptStage == Evaluation) {
                 put("execution.diff", "Изменения реализации")
                 put("execution.response", "Ответ исполнителя")

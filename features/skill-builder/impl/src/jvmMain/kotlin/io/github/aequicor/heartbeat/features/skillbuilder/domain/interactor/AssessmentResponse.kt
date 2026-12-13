@@ -1,6 +1,6 @@
 package io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor
 
-import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.rethrowCancellation
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.CriterionLevels
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -9,30 +9,42 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.doubleOrNull
 
-private val ValidScores = setOf(0.0, 0.5, 1.0)
+private val LegacyScores = setOf(0.0, 0.5, 1.0)
+private val LegacyLevels = mapOf(0.0 to 1, 0.5 to 2, 1.0 to 3)
 
-/** Parse each field independently so a malformed row cannot discard the report or compiler diagnostics. */
-internal class AssessmentResponse(text: String, count: Int) {
+/** Разбирает уровень каждого критерия по его собственной шкале; старый балл принимается для трёх уровней. */
+internal class AssessmentResponse(text: String, counts: List<Int>) {
 
-    private val envelope = runCatching { Json.parseToJsonElement(text.jsonBody()) as? JsonObject }
-        .rethrowCancellation().getOrNull()
+    private val envelope = runCatching { Json.parseToJsonElement(text.jsonBody()) as? JsonObject }.getOrNull()
     private val entries = envelope?.get("rows") as? JsonArray
     private val rows = entries.orEmpty().map { Row(it as? JsonObject) }
+    private val ordered = rows.sortedBy { it.id }
 
     val problem: String? = when {
         envelope == null -> "Не удалось прочитать ответ оценщика в формате JSON."
         entries == null -> "В ответе оценщика отсутствует массив оценок rows."
-        rows.size != count -> "Оценщик вернул ${rows.size} строк для $count критериев."
-        rows.any { it.id == null || it.id !in 1..count } -> "Ожидались целые номера критериев от 1 до $count."
-        rows.distinctBy { it.id }.size != count -> "Оценщик повторил номер критерия. Для каждого нужен один балл."
+        rows.size != counts.size -> "Оценщик вернул ${rows.size} строк для ${counts.size} критериев."
+        rows.any { it.id == null || it.id !in 1..counts.size } ->
+            "Ожидались целые номера критериев от 1 до ${counts.size}."
+        rows.distinctBy { it.id }.size != counts.size ->
+            "Оценщик повторил номер критерия. Для каждого нужен один уровень."
         else -> null
     }
 
-    // Only a complete, unambiguous set may be indexed by the frozen criteria.
-    private val ordered = if (problem == null) rows.sortedBy { it.id } else rows
-    val scores = if (problem == null) ordered.map { it.score } else List(count) { null }
-    val unmatchedScores = if (problem == null) listOf() else rows.map { it.reported }
-    val evidence = ordered.map { it.evidence }
+    private val effective = if (problem == null) {
+        ordered.mapIndexed { index, row -> row.levelFor(counts[index]) }
+    } else {
+        List(counts.size) { null }
+    }
+
+    val levels: List<Int?> = effective
+    val scores: List<Double?> = if (problem == null) {
+        effective.mapIndexed { index, level -> level?.let { CriterionLevels.value(counts[index], it) } }
+    } else {
+        List(counts.size) { null }
+    }
+    val unmatchedScores: List<Double?> = if (problem == null) listOf() else rows.map { it.reported }
+    val evidence: List<String> = ordered.mapIndexed { index, row -> row.evidence(counts[index]) }
     val reportMarkdown = envelope?.get("reportMarkdown").text.orEmpty()
     val checks = envelope?.get("checks").strings()
     val regressions = envelope?.get("regressions").strings()
@@ -41,17 +53,33 @@ internal class AssessmentResponse(text: String, count: Int) {
     private class Row(value: JsonObject?) {
 
         val id = value?.get("id").number?.content?.toIntOrNull()
-        private val field = value?.get("score")
+        private val levelField = value?.get("level")
+        private val scoreField = value?.get("score")
         private val reason = value?.get("evidence").text
-        val reported = field.number?.doubleOrNull?.takeIf { it in ValidScores }
-        val score = reported?.takeIf { reason != null }
-        val evidence = when {
-            field == null -> "Оценщик не указал балл. ${reason.orEmpty()}".trim()
-            field == JsonNull -> reason ?: "Недостаточно данных для оценки."
-            reported == null -> "Недопустимый балл. Ожидалось 0, 0.5 или 1. ${reason.orEmpty()}".trim()
-            reason == null -> "Оценщик не привёл обоснование балла."
+        private val rawLevel = levelField.number?.doubleOrNull?.takeIf { it % 1.0 == 0.0 }?.toInt()
+        private val legacyScore = scoreField.number?.doubleOrNull?.takeIf { it in LegacyScores }
+
+        val reported: Double? get() = rawLevel?.toDouble() ?: legacyScore
+
+        fun levelFor(count: Int): Int? = when {
+            rawLevel != null && rawLevel in 1..count -> rawLevel
+            levelField == null && legacyScore != null && count == 3 -> LegacyLevels.getValue(legacyScore)
+            else -> null
+        }
+
+        fun evidence(count: Int): String = when {
+            levelField == null && scoreField == null -> "Оценщик не указал уровень. ${reason.orEmpty()}".trim()
+            levelField == JsonNull || levelField == null && scoreField == JsonNull ->
+                reason ?: "Недостаточно данных для оценки."
+            invalid(count) -> "Недопустимый уровень. ${reason.orEmpty()}".trim()
+            levelFor(count) == null -> "Недостаточно данных для оценки. ${reason.orEmpty()}".trim()
+            reason == null -> "Оценщик не привёл обоснование уровня."
             else -> reason
         }
+
+        private fun invalid(count: Int): Boolean =
+            levelField != null && (rawLevel == null || rawLevel !in 1..count) ||
+                levelField == null && scoreField != null && (legacyScore == null || count != 3)
     }
 }
 

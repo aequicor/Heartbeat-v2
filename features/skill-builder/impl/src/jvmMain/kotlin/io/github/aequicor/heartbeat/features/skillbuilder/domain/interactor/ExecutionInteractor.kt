@@ -103,10 +103,11 @@ internal class ExecutionInteractor(
         worker: Reply,
         assessor: Reply,
     ): ExecutionResult {
-        val count = snapshot.rubric.criteria.size
-        val assessment = AssessmentResponse(assessor.text, count)
+        val counts = snapshot.rubric.criteria.map { it.levels.size }
+        val count = counts.size
+        val assessment = AssessmentResponse(assessor.text, counts)
         val failed = compilationFailure(worker, assessor, assessment)
-        val levels = if (failed == null) assessment.scores.map { it.asLevel() } else List(count) { null }
+        val levels = if (failed == null) assessment.levels else List(count) { null }
         val scored = RubricScoring.evaluate(snapshot.rubric, levels)
         val checks = buildList {
             if (failed != null) add(failed)
@@ -135,13 +136,6 @@ internal class ExecutionInteractor(
                 else -> Verification.Assessed
             },
         )
-    }
-
-    private fun Double?.asLevel(): Int? = when (this) {
-        0.0 -> 1
-        0.5 -> 2
-        1.0 -> 3
-        else -> null
     }
 
     private fun compilationFailure(worker: Reply, assessor: Reply, assessment: AssessmentResponse): String? =

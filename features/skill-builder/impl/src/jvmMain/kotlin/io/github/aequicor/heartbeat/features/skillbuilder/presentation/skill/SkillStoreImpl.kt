@@ -12,8 +12,8 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.Crit
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.ExecutionInteractor
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.ExperimentInteractor
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.HypothesisInteractor
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.RubricInteractor
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.AgentRequest
-import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Criterion
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.EngineProfile
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionSnapshot
@@ -22,7 +22,6 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesi
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ProjectSettings
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ProjectSettings.SnapshotExclusion
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptStage
-import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Rubric
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.hasRunPrompt
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.isReadMode
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.rethrowCancellation
@@ -92,6 +91,7 @@ internal class SkillStoreImpl(
         }
     }, ::log, ::publish)
     private val criteria = CriteriaInteractor(agent, workspace, dao)
+    private val rubric = RubricInteractor()
     private val hypotheses = HypothesisInteractor(agent, workspace, domain, dao)
     private val runner = ExecutionInteractor(
         dao, agent, { state.value.log }, { state.value.activity },
@@ -673,7 +673,7 @@ internal class SkillStoreImpl(
         private suspend fun prepareRun(input: Experiment, path: String): ExecutionSnapshot {
             val fingerprint = workspace.fingerprint(path)
             mutable.update { it.copy(authoringCriteria = true, busy = "Формирование критериев") }
-            val shared = try {
+            val generated = try {
                 withContext(defaultDispatcher) { criteria.generate(input, path).getOrThrow() }
             } finally {
                 if (input.writeInProject) withContext(NonCancellable) { afterGeneration(path) }
@@ -681,17 +681,8 @@ internal class SkillStoreImpl(
             check(current == input && !state.value.blocked && workspace.fingerprint(path) == fingerprint) {
                 "Условия изменились во время подготовки критериев. Повторите запуск."
             }
-            val rubric = Rubric(
-                criteria = shared.map {
-                    Criterion(
-                        title = it,
-                        levels = List(Criterion.DefaultLevels) { "" },
-                        generatedByAgent = true,
-                    )
-                },
-                version = 2,
-            )
-            return ExecutionSnapshot(input, fingerprint, rubric = rubric)
+            val next = rubric.applyGenerated(input, generated, append = false).getOrThrow()
+            return ExecutionSnapshot(input, fingerprint, rubric = next.rubric)
         }
 
         private suspend fun guarded(
