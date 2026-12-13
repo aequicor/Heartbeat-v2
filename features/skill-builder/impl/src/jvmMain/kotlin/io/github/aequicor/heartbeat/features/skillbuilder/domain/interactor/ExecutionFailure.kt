@@ -1,6 +1,7 @@
-package io.github.aequicor.heartbeat.features.skillbuilder.domain.util
+package io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor
 
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.redactSecrets
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import kotlin.coroutines.cancellation.CancellationException

@@ -25,8 +25,8 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ProjectSe
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptStage
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.hasRunPrompt
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.isReadMode
-import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.StructuredFailureException
-import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.failureOf
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.StructuredFailureException
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.failureOf
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.rethrowCancellation
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState.Phase
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState.Stage

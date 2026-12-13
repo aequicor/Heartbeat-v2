@@ -30,7 +30,6 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.unit.dp
 import io.github.aequicor.heartbeat.designsystem.components.HbIcon
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as Colors
@@ -128,7 +127,7 @@ internal fun SkillStatusBar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Layout.Space),
     ) {
-        Box(Modifier.size(7.dp).clip(CircleShape).background(ink))
+        Box(Modifier.size(Tokens.StatusDot).clip(CircleShape).background(ink))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Layout.SmallGap)) {
             SkillText(status.title, bold = true, size = CaptionSize, color = ink)
             status.detail?.let {

@@ -119,6 +119,7 @@ object HbSkillBuilder {
     val HypothesisTextIndent = 29.dp
     val IconTarget = 31.dp
     val SelectionTarget = 19.dp
+    val StatusDot = 7.dp
     val StepIndicator = 21.dp
     val StepRadius = 10.dp
     val ActionHeight = 32.dp

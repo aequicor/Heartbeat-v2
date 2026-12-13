@@ -1,4 +1,4 @@
-package io.github.aequicor.heartbeat.features.skillbuilder.domain.util
+package io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor
 
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
 import kotlin.coroutines.cancellation.CancellationException
