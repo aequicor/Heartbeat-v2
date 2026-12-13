@@ -25,7 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -222,7 +222,7 @@ private fun ExperimentTitle(
             }
         }, modifier)
     } else {
-        LaunchedEffect(restore) {
+        SideEffect {
             if (restore) {
                 titleFocus.requestFocus()
                 restore = false
@@ -261,7 +261,7 @@ private fun ExperimentNameInput(
             onFinish(if (save) draft.text.trim() else null, refocus)
         }
     }
-    LaunchedEffect(focus) { focus.requestFocus() }
+    SideEffect { focus.requestFocus() }
     BasicTextField(
         draft, { if (it.text.length <= TitleLimit || it.text.length <= draft.text.length) draft = it },
         modifier.width(Tokens.HeaderTitleLimit).border(Layout.Stroke, Tokens.FieldOutline, SkillUi.shape)

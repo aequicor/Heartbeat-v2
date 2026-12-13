@@ -34,12 +34,12 @@ internal fun DiffHint(hint: String) {
 }
 
 @Composable
-internal fun DiffRow(file: DiffFile, row: DiffFile.Row, mode: Mode, onToggle: (Int) -> Unit) {
+internal fun DiffRow(file: DiffFile, row: DiffFile.Row, mode: Mode, onToggle: () -> Unit) {
     when (row) {
         is DiffFile.Line -> CodeLine(row, mode, file.digits)
         is DiffFile.Hunk -> DisableSelection { DiffHunk(row.range) }
         is DiffFile.Gap -> DisableSelection {
-            DiffFoldButton(row) { onToggle(row.block.start) }
+            DiffFoldButton(row, onToggle)
         }
     }
 }

@@ -20,6 +20,7 @@ internal actual fun rememberOpenPlatform(): OpenPlatform {
     return remember(context) { AndroidOpenPlatform(context) }
 }
 
+@Suppress("InjectDispatcher") // Platform adapter created by the Compose entry point; there is no DI container here.
 private class AndroidOpenPlatform(private val context: Context) : OpenPlatform {
 
     override fun website(url: String): OpenPreview? = secureWebsite(url) { address, action ->

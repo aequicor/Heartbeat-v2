@@ -47,7 +47,9 @@ internal class ImplementationDiff(artifacts: ExecutionResult.Artifacts?) {
                 val hint = file.hint(mode)
                 if (hint != null) list.item(key = "$prefix-hint") { DiffHint(hint) }
                 list.items(section.rows, key = { "$prefix-${it.key}" }) { row ->
-                    DiffRow(file, row, mode, state::toggleContext)
+                    DiffRow(file, row, mode) {
+                        (row as? DiffFile.Gap)?.let { state.toggleContext(it.block.start) }
+                    }
                 }
             }
         }

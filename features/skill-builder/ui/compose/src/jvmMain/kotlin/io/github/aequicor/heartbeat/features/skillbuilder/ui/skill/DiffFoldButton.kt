@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.NonRestartableComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -41,6 +42,7 @@ private val HunkGutter = lerp(HunkBackground, Tokens.HeaderGeneration, 0.08f)
 private val CompactHunkWidth = Tokens.DiffLineNumber * 10
 
 @Composable
+@NonRestartableComposable
 internal fun DiffHunk(range: String) {
     HunkStrip(range)
 }

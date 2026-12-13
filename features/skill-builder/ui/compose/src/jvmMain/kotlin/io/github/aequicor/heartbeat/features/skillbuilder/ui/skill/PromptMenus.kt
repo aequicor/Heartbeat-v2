@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -149,7 +150,7 @@ private fun VariableSearch(
                 true
             },
         )
-        LaunchedEffect(focus) { focus.requestFocus() }
+        SideEffect { focus.requestFocus() }
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
             if (matches.isEmpty()) {
                 SkillText("Переменных не найдено", Modifier.padding(Layout.ChromeInset), color = Tokens.InputsMuted)

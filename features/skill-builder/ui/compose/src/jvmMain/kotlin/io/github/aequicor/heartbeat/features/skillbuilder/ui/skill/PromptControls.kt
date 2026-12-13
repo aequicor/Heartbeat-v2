@@ -45,9 +45,9 @@ internal fun PromptTool(
     val hover by interactions.collectIsHoveredAsState()
     val focus by interactions.collectIsFocusedAsState()
     val tint = if (hover || focus) Tokens.Ink else Tokens.PromptIconInk
-    HbTooltip(label, enabled = iconOnly) {
+    HbTooltip(label, modifier = modifier, enabled = iconOnly) {
         Row(
-            modifier.skillFocus().clip(SkillUi.shape)
+            Modifier.skillFocus().clip(SkillUi.shape)
                 .background(if (hover) Tokens.HeaderHover else Color.Transparent)
                 .then(if (focus) Modifier.border(Layout.FrameStroke, Tokens.InputsFocus, SkillUi.shape) else Modifier)
                 .pointerHoverIcon(PointerIcon.Hand)

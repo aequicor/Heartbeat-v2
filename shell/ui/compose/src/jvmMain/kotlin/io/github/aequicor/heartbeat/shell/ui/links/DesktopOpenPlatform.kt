@@ -18,6 +18,7 @@ import org.jetbrains.skia.Image
 @Composable
 internal actual fun rememberOpenPlatform(): OpenPlatform = DesktopOpenPlatform
 
+@Suppress("InjectDispatcher") // Platform adapter created by the Compose entry point; there is no DI container here.
 internal object DesktopOpenPlatform : OpenPlatform {
 
     private val systemName = System.getProperty("os.name").orEmpty()

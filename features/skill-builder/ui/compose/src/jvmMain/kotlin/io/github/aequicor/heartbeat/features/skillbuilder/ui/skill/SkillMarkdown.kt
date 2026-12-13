@@ -51,6 +51,7 @@ internal fun MarkdownScope(
 }
 
 @Composable
+@Suppress("UnnecessaryLaunchedEffect") // Report images are requested once per execution, not per recomposition.
 internal fun ReportMarkdown(execution: String, blocks: List<MarkdownBlock>) {
     val source = LocalReportSource.current
     val media = LocalMarkdownMedia.current

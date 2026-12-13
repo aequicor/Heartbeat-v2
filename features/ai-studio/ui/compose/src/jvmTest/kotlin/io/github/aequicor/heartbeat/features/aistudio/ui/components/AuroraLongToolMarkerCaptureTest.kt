@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asSkiaBitmap
 import androidx.compose.ui.graphics.toPixelMap
@@ -43,6 +44,7 @@ import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudio
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.WorkEvent
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.WorkEventKind
 import java.io.File
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.test.Test
@@ -55,6 +57,7 @@ import org.jetbrains.skia.Image
 @OptIn(ExperimentalTestApi::class)
 internal class AuroraLongToolMarkerCaptureTest {
     @Test
+    @Suppress("CyclomaticComplexMethod", "LongMethod") // One visual sequence; splitting hides the frame contract.
     fun capturesToolBurstWhileUpperSearchIsRapidlyToggled() = runDesktopComposeUiTest(1440, 1440) {
         val wallpaper = runBlocking { loadAuroraBackdrop() }
         val chat = Chat("fixture", "Проверка сборки", "Heartbeat", configuration = Selection(
@@ -63,10 +66,13 @@ internal class AuroraLongToolMarkerCaptureTest {
         val prompt = "Проверь зависимости и ход сборки Desktop."
         val groupTitle = "Исходный поиск"
         val firstTool = "Поиск зависимостей"
-        val first = WorkEvent("search", firstTool, firstTool, "Найдены настройки зависимостей.\nПроверены версии в каталоге.",
-            WorkEventKind.Search, StepStatus.Done, operation = ToolOperation.SEARCH)
+        val first = WorkEvent(
+            "search", firstTool, firstTool,
+            "Найдены настройки зависимостей.\nПроверены версии в каталоге.",
+            WorkEventKind.Search, StepStatus.Done, operation = ToolOperation.SEARCH,
+        )
         fun command(index: Int, status: StepStatus = StepStatus.Done) = WorkEvent(
-            "run-$index", "Проверка модуля %02d".format(index), "Вывод", "Модуль проверен.",
+            "run-$index", "Проверка модуля %02d".format(Locale.ROOT, index), "Вывод", "Модуль проверен.",
             WorkEventKind.Check, status, operation = ToolOperation.EXECUTE,
         )
         val upper = Step("upper", groupTitle, "", StepStatus.Done, listOf(first, command(0)))
@@ -97,11 +103,15 @@ internal class AuroraLongToolMarkerCaptureTest {
         val draft = MutableStateFlow(Draft())
         val engine = MutableStateFlow(LiveText("work"))
         var clicks = 0
-        var markerColors = emptyList<androidx.compose.ui.graphics.Color>()
+        var markerColors = listOf<Color>()
         mainClock.autoAdvance = false
         setContent {
             CompositionLocalProvider(LocalDensity provides Density(2f)) {
-                HbTheme(appearance = HbAppearance.Light, fontFamily = HbAuroraFont(), motion = HbMotionPreference.Full) {
+                HbTheme(
+                    appearance = HbAppearance.Light,
+                    fontFamily = HbAuroraFont(),
+                    motion = HbMotionPreference.Full,
+                ) {
                     markerColors = listOf(HbAuroraColors.Green, HbAuroraColors.WorkRunning, HbAuroraColors.Error)
                     HbDesktopFocusIndication(Modifier.fillMaxSize().testTag("chat")) {
                         AuroraWorkspace(data.value, draft, engine, wallpaper, false, { action ->
@@ -124,9 +134,16 @@ internal class AuroraLongToolMarkerCaptureTest {
         val promptNode = onNodeWithText(prompt, useUnmergedTree = true)
         val search = onNode(hasText(firstTool, substring = true) and hasClickAction())
         val watched = (4..19).associateWith {
-            onAllNodesWithText("Проверка модуля %02d".format(it), substring = true, useUnmergedTree = true)
+            onAllNodesWithText(
+                "Проверка модуля %02d".format(Locale.ROOT, it),
+                substring = true,
+                useUnmergedTree = true,
+            )
         }
-        fun anchors() = heading.fetchSemanticsNode().boundsInRoot.top to promptNode.fetchSemanticsNode().boundsInRoot.top
+        fun anchors() = CanvasAnchor(
+            heading.fetchSemanticsNode().boundsInRoot.top,
+            promptNode.fetchSemanticsNode().boundsInRoot.top,
+        )
         fun ImageBitmap.save(name: String) {
             Image.makeFromBitmap(asSkiaBitmap()).use { image ->
                 image.encodeToData()!!.use { result ->
@@ -136,10 +153,12 @@ internal class AuroraLongToolMarkerCaptureTest {
         }
         val samples = mutableSetOf<Int>()
         var hasStableAnchor = 0
-        fun capture(expected: Pair<Float, Float>, name: String? = null) {
+        fun capture(expected: CanvasAnchor, name: String? = null) {
             val actual = anchors()
-            assertTrue(abs(expected.first - actual.first) <= 1 && abs(expected.second - actual.second) <= 1,
-                "The prompt or search group moved: $expected to $actual")
+            assertTrue(
+                abs(expected.prompt - actual.prompt) <= 1 && abs(expected.search - actual.search) <= 1,
+                "The prompt or search group moved: $expected to $actual",
+            )
             hasStableAnchor++
             val bitmap = chatView.captureToImage()
             if (name != null) bitmap.save(name)
@@ -149,23 +168,27 @@ internal class AuroraLongToolMarkerCaptureTest {
                 (HbAuroraLayout.DesktopWorkAxis.value - HbAuroraLayout.Space.value)) * 2f).roundToInt()
             for ((index, node) in watched) {
                 val bounds = node.fetchSemanticsNodes().firstOrNull { it.boundsInRoot.height >= 34f }?.boundsInRoot
-                    ?: continue
-                val labelInk = (bounds.top.toInt() until bounds.bottom.toInt()).sumOf { y ->
-                    (bounds.left.toInt() until minOf(bounds.right.toInt(), bounds.left.toInt() + 280)).count { x ->
-                        val color = pixels[x, y]
-                        color.alpha > .9f && color.red < .36f && color.green < .4f && color.blue < .43f
+                if (bounds != null) {
+                    val labelInk = (bounds.top.toInt() until bounds.bottom.toInt()).sumOf { y ->
+                        (bounds.left.toInt() until minOf(bounds.right.toInt(), bounds.left.toInt() + 280)).count { x ->
+                            val color = pixels[x, y]
+                            color.alpha > .9f && color.red < .36f && color.green < .4f && color.blue < .43f
+                        }
+                    }
+                    if (labelInk >= 240) {
+                        val center = bounds.center.y.roundToInt()
+                        val marked = (maxOf(0, center - 11)..minOf(pixels.height - 1, center + 11)).any { y ->
+                            (axis - 9..axis + 9).any { x ->
+                                val pixel = pixels[x, y]
+                                markerColors.any { (r, g, b) ->
+                                    abs(pixel.red - r) + abs(pixel.green - g) + abs(pixel.blue - b) < .13f
+                                }
+                            }
+                        }
+                        assertTrue(marked, "Visible command $index has no marker at ($axis,$center)")
+                        samples += index
                     }
                 }
-                if (labelInk < 240) continue
-                val center = bounds.center.y.roundToInt()
-                val marked = (maxOf(0, center - 11)..minOf(pixels.height - 1, center + 11)).any { y ->
-                    (axis - 9..axis + 9).any { x ->
-                        val pixel = pixels[x, y]
-                        markerColors.any { (r, g, b) -> abs(pixel.red - r) + abs(pixel.green - g) + abs(pixel.blue - b) < .13f }
-                    }
-                }
-                assertTrue(marked, "Visible command $index has no marker at ($axis,$center)")
-                samples += index
             }
         }
         mainClock.advanceTimeBy(850)
@@ -204,3 +227,5 @@ internal class AuroraLongToolMarkerCaptureTest {
         )
     }
 }
+
+private data class CanvasAnchor(val prompt: Float, val search: Float)

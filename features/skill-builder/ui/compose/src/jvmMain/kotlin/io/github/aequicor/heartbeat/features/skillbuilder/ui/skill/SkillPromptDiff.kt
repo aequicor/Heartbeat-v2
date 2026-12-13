@@ -26,7 +26,11 @@ internal fun PromptChanges(
             val mode = state.mode
             val rows = remember(file, mode, state.opened) { file.rows(mode, state.opened) }
             file.hint(mode)?.let { DiffHint(it) }
-            rows.forEach { row -> DiffRow(file, row, mode, state::toggleContext) }
+            rows.forEach { row ->
+                DiffRow(file, row, mode) {
+                    (row as? DiffFile.Gap)?.let { state.toggleContext(it.block.start) }
+                }
+            }
         }
     }
 }
