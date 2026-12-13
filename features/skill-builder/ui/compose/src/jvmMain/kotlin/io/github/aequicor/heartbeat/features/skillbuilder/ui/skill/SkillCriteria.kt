@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -306,7 +307,8 @@ private fun CriterionCard(
 @Composable
 private fun GateBadge() {
     Row(
-        Modifier.background(surface, shape).border(Layout.Stroke, line, shape)
+        Modifier.heightIn(min = Tokens.ActionHeight)
+            .background(surface, shape).border(Layout.Stroke, line, shape)
             .padding(horizontal = Layout.ContentInset, vertical = Layout.SmallGap),
         horizontalArrangement = Arrangement.spacedBy(Layout.SmallGap),
         verticalAlignment = Alignment.CenterVertically,
