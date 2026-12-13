@@ -114,6 +114,16 @@ internal fun AssessmentLegend() {
 @Composable
 @Suppress("CyclomaticComplexMethod") // Rows differ only by the source of the label and the score.
 internal fun SkillAssessment(result: ExecutionResult, criteria: List<String>, rubric: Rubric? = null) {
+    val failure = result.failure
+    if (failure != null && result.scores.none { it != null }) {
+        SkillText("Оценка по критериям", Modifier.semantics { heading() }, bold = true)
+        SkillText(
+            "Критерии не оценены: проверка прервана на этапе «${failure.stage.label}». " +
+                "Повторите запуск, чтобы получить доказательства.",
+            size = TableSize, color = Tokens.QueueStatusInk,
+        )
+        return
+    }
     val unmatched = result.hasUnmatchedFeedback || result.scores.isNotEmpty() && result.scores.size != criteria.size
     val scores = if (unmatched) result.unmatchedScores.ifEmpty { result.scores } else result.scores
     val count = if (unmatched) maxOf(scores.size, result.evidence.size) else (rubric?.criteria?.size ?: criteria.size)

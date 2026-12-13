@@ -3,6 +3,7 @@ package io.github.aequicor.heartbeat.features.skillbuilder.data.datasource
 import io.github.aequicor.heartbeat.features.aiengine.api.session.PendingPermission
 import io.github.aequicor.heartbeat.features.aiengine.api.session.Session
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.AgentRequest
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.redactSecrets
 
 internal fun PendingPermission.toRequest(session: Session): AgentRequest {
     val choices = options.filter { it.kind == "reject_once" }.associate { it.id to "Отклонить" }

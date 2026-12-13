@@ -64,6 +64,17 @@ internal class ExperimentDao(
         }
     }
 
+    override suspend fun snapshot(id: String): ExecutionSnapshot? = access {
+        snapshotById(id).executeAsOneOrNull()?.let { row ->
+            FrozenInputsEntity.decode(row.frozen).toDomain(row.fingerprint, row.id).copy(
+                results = results(row.id).executeAsList().filter { it.evidence.isNotBlank() }.map {
+                    Json.decodeFromString<ExecutionResult>(it.evidence).copy(restored = it.restored == 1L)
+                },
+                applied = applied(row.id).executeAsList(),
+            )
+        }
+    }
+
     override suspend fun begin(
         snapshot: ExecutionSnapshot,
         path: String,

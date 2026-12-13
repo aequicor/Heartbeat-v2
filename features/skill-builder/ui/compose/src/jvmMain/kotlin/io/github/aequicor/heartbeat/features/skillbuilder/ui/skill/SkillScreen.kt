@@ -49,6 +49,7 @@ private fun SkillWorkspace(
 ) {
     var panel by remember { mutableStateOf("") }
     var sidebar by remember { mutableStateOf(false) }
+    var failureDialog by remember { mutableStateOf(false) }
     val openFolder = rememberSkillFolderPicker { action ->
         if (action is SkillAction.Folder.Open) sidebar = false
         onAction(action)
@@ -63,8 +64,13 @@ private fun SkillWorkspace(
                 if (input != null) {
                     SkillHeader(state, input, onAction, narrow, openFolder,
                         { sidebar = true }) { panel = "Запросы" }
+                    SkillStatusBar(
+                        state, onAction,
+                        onLog = { panel = "Работа агента" },
+                        onDetails = { failureDialog = true },
+                    )
                 }
-                ScreenBody(state, dispatchers, onAction) { panel = it }
+                ScreenBody(state, dispatchers, onAction, { panel = it }, { failureDialog = true })
             }
         }
         if (sidebar && narrow) {
@@ -80,6 +86,14 @@ private fun SkillWorkspace(
             key(input.id) { AgentSettingsDialog(state, input, onAction) }
         }
         ProjectSettingsDialog(state, onAction)
+        if (failureDialog) {
+            val failure = state.failureForDetails()
+            if (failure != null) {
+                SkillFailureDialog(failure, state.failureLog(), state.retry, onAction) { failureDialog = false }
+            } else {
+                failureDialog = false
+            }
+        }
     }
 }
 
@@ -89,9 +103,18 @@ private fun ScreenBody(
     dispatchers: SkillDispatchers,
     onAction: (SkillAction) -> Unit,
     onPanel: (String) -> Unit,
+    onFailureDetails: () -> Unit,
 ) {
     Column(Modifier.fillMaxSize()) {
-        if (state.error != null) OperationError(state, onAction)
+        state.failure?.let { failure ->
+            SkillFailurePanel(
+                failure,
+                Modifier.padding(horizontal = Layout.ChromeInset, vertical = Layout.Space),
+                retry = state.retry,
+                onAction = onAction,
+                onDetails = onFailureDetails,
+            )
+        }
         val input = state.current
         if (input == null) SkillText("Выберите проект для эксперимента", Modifier.padding(SkillTokens.PageInset))
         else {
@@ -124,7 +147,9 @@ private fun ScreenStep(
         Step.Inputs -> if (state.busy == null) {
             SkillInputs(input, dispatchers, onAction, state.promptLibrary)
         } else CurrentProgress(state, onRequests, onStop = { onAction(SkillAction.Stop) })
-        Step.Hypotheses -> Hypotheses(input, dispatchers, state.before, state.busy != null, state.error, onAction)
+        Step.Hypotheses -> Hypotheses(
+            input, dispatchers, state.before, state.busy != null, state.failure?.message, onAction,
+        )
         Step.Criteria -> SkillCriteria(state, input, onAction, onRequests)
         Step.Queue -> ExecutionQueue(state, input, onAction, onRequests)
         Step.Comparison -> SkillComparison(state, dispatchers, onAction)
@@ -146,22 +171,4 @@ private fun RunningBanner(state: SkillState, onStop: () -> Unit, onLog: () -> Un
 private fun SkillState.showsInlineAgent(): Boolean {
     val criteriaLog = step == Step.Criteria && runningStage == SkillState.Stage.Criteria
     return busy != null && (step == Step.Inputs || criteriaLog)
-}
-
-@Composable
-private fun OperationError(state: SkillState, onAction: (SkillAction) -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().background(surface).padding(Layout.ContentInset),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Layout.Space),
-    ) {
-        SkillText(state.error.orEmpty(), Modifier.weight(1f), bold = true)
-        val retry = state.retry
-        if (retry != null && state.busy == null) {
-            SkillButton("Повторить", { onAction(retry) }, primary = true)
-            if (retry is SkillAction.Generate) {
-                SkillButton("К вводу", { onAction(SkillAction.Navigate(Step.Inputs)) })
-            }
-        }
-    }
 }

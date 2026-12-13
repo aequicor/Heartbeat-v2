@@ -23,9 +23,48 @@ public data class ExecutionResult(
     val unmatchedScores: List<Double?> = listOf(),
     val reportMarkdown: String = "",
     val screenshotAvailable: Boolean? = null,
+    val failure: Failure? = null,
 ) {
 
     public enum class Verification { NotRequired, CompileFailed, Unavailable, Verified, Assessed }
+
+    /**
+     * A durable explanation of why a repeat stopped. The message is user-facing, while [technical]
+     * keeps the exception chain for diagnostics. Both are redacted before they are stored.
+     */
+    @Serializable
+    public data class Failure(
+        val stage: Stage = Stage.Unknown,
+        val kind: Kind = Kind.Error,
+        val message: String = "",
+        val hint: String? = null,
+        val technical: String = "",
+        val at: String = "",
+        val retryable: Boolean = true,
+    ) {
+
+        public enum class Stage(public val label: String) {
+            Prepare("Подготовка окружения"),
+            Execute("Исполнение"),
+            Evaluate("Оценка"),
+            Capture("Сохранение артефактов"),
+            Save("Запись результата"),
+            Restore("Восстановление окружения"),
+            Generation("Генерация гипотез"),
+            Criteria("Составление критериев"),
+            Settings("Настройки"),
+            Operation("Операция"),
+            Unknown("Неизвестный этап"),
+        }
+
+        public enum class Kind { Error, Cancelled }
+
+        public val logLine: String
+            get() = when (kind) {
+                Kind.Cancelled -> "Остановлено · ${stage.label}: $message"
+                Kind.Error -> "Ошибка · ${stage.label}: $message"
+            }
+    }
 
     @Serializable
     public data class Activity(
@@ -54,6 +93,9 @@ public data class ExecutionResult(
 
     val quality: Double?
         get() = weightedScore ?: legacyQuality
+
+    val interrupted: Boolean
+        get() = failure != null || !restored
 
     private val legacyQuality: Double?
         get() = when (verification) {

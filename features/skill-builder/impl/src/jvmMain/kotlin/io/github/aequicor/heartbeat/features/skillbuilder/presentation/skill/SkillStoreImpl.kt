@@ -25,6 +25,8 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ProjectSe
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptStage
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.hasRunPrompt
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.isReadMode
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.StructuredFailureException
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.failureOf
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.rethrowCancellation
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState.Phase
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState.Stage
@@ -121,7 +123,7 @@ internal class SkillStoreImpl(
     }
 
     override suspend fun dispatch(action: SkillAction) {
-        observeFailure {
+        observeFailure(stageFor(action)) {
             if (projectSettings.handle(action)) return@observeFailure
             if (handleRunAction(action)) return@observeFailure
             when (action) {
@@ -154,7 +156,7 @@ internal class SkillStoreImpl(
 
     private suspend fun editState(action: SkillAction) = lock.withLock {
         if (!state.value.accepts(action)) return@withLock
-        mutable.update { it.copy(error = null, retry = null) }
+        if (action.clearsFailure()) mutable.update { it.copy(failure = null, retry = null) }
         applyEdit(action)
     }
 
@@ -185,18 +187,22 @@ internal class SkillStoreImpl(
         }
     }
 
-    private suspend fun observeFailure(operation: suspend () -> Unit) {
+    private suspend fun observeFailure(
+        stage: ExecutionResult.Failure.Stage,
+        operation: suspend () -> Unit,
+    ) {
         runCatching { operation() }.rethrowCancellation().onFailure { cause ->
             if (cause !is Exception) throw cause
-            val message = if (cause is IllegalStateException) cause.message else null
-            mutable.update { it.copy(error = message ?: "Не удалось завершить операцию. Проверьте ввод и доступ.") }
+            val failure = (cause as? StructuredFailureException)?.failure ?: failureOf(stage, cause)
+            // Keep the first failure: a recovery error must not hide the failure that stopped the run.
+            mutable.update { if (it.failure == null) it.copy(failure = failure) else it }
         }
     }
 
     private inner class Folders {
 
         suspend fun handle(action: SkillAction.Folder) {
-            mutable.update { it.copy(folderName = null, error = null, retry = null) }
+            mutable.update { it.copy(folderName = null, failure = null, retry = null) }
             when (action) {
                 SkillAction.Folder.Cancel -> Unit
                 SkillAction.Folder.Failed -> error("Не удалось открыть окно выбора папки.")
@@ -204,13 +210,20 @@ internal class SkillStoreImpl(
                 is SkillAction.Folder.Rename -> change { catalog.rename(action.id, action.name) }
                 is SkillAction.Folder.Archive -> change { catalog.archive(action.id) }
                 is SkillAction.Folder.Restore -> change(action.id) { catalog.restore(action.id) }
-                is SkillAction.Folder.Delete -> change { catalog.delete(action.id) }
+                is SkillAction.Folder.Delete -> deleteProject(action.id)
             }
         }
 
         private suspend fun change(preferred: String? = null, operation: suspend () -> Result<Unit>) {
             withContext(defaultDispatcher) { operation().getOrThrow() }
             refresh(preferred)
+        }
+
+        private suspend fun deleteProject(id: String) {
+            val path = (state.value.projects + state.value.archivedProjects).firstOrNull { it.id == id }?.path
+            if (!path.isNullOrBlank()) execution.recoverWorkspace(path)
+            withContext(defaultDispatcher) { catalog.delete(id).getOrThrow() }
+            refresh()
         }
 
         private suspend fun open(action: SkillAction.Folder.Open) {
@@ -336,7 +349,7 @@ internal class SkillStoreImpl(
             mutable.update {
                 it.copy(current = input, image = null, imageExecution = null, reportImages = null,
                     run = latest, step = Step.Inputs,
-                    log = listOf(), blocked = true,
+                    log = listOf(), failure = null, retry = null, blocked = true,
                     choices = mapOf(), profileErrors = mapOf(), projectFiles = null,
                     before = mapOf(), writeEngine = null, deliveryUnknown = unknown, deliveryMessage = null,
                     requestReceipt = null, projectSettings = ProjectSettings(),
@@ -347,8 +360,21 @@ internal class SkillStoreImpl(
                 return
             }
             val directory = project(input).path
-            val guarded = dao.guardFor(directory) != null
-            mutable.update { it.copy(blocked = guarded) }
+            val recovery = if (state.value.busy == null && dao.guardFor(directory) != null) {
+                runCatching { execution.recoverWorkspace(directory) }
+            } else {
+                null
+            }
+            val recoveryFailure = recovery?.exceptionOrNull()
+            mutable.update {
+                it.copy(
+                    blocked = dao.guardFor(directory) != null,
+                    failure = recoveryFailure?.let {
+                        failureOf(ExecutionResult.Failure.Stage.Restore, it)
+                    },
+                    retry = if (recoveryFailure != null) SkillAction.Check else null,
+                )
+            }
         }
 
         suspend fun save(value: Experiment, receipt: Pair<ExecutionSnapshot, ExecutionResult>? = null) {
@@ -379,12 +405,12 @@ internal class SkillStoreImpl(
                     is SkillAction.GenerateCriteria -> Stage.Criteria
                     else -> Stage.Execution
                 }
-                it.copy(busy = label, runningStage = stage, log = listOf(label), error = null, retry = null,
+                it.copy(busy = label, runningStage = stage, log = listOf(label), failure = null, retry = null,
                     activity = listOf(), liveArtifacts = null)
             }
             launch(defaultDispatcher, start = CoroutineStart.LAZY) {
-                observeFailure(operation)
-                mutable.update { if (it.error != null) it.copy(retry = retry) else it }
+                observeFailure(stageFor(retry), operation)
+                mutable.update { if (it.failure != null) it.copy(retry = retry) else it }
             }.also { work = it }
         }
         val lifetime = scope.coroutineContext.job.invokeOnCompletion { task.cancel() }
@@ -395,7 +421,7 @@ internal class SkillStoreImpl(
             lifetime.dispose()
             withContext(NonCancellable) {
                 task.join()
-                observeFailure {
+                observeFailure(ExecutionResult.Failure.Stage.Operation) {
                     execution.checkDelivery(showStatus = false)
                 }
             }
@@ -500,7 +526,7 @@ internal class SkillStoreImpl(
                 if (!state.value.idle) return@coroutineScope
                 saved = state.value.choices
                 mutable.update {
-                    it.copy(settingsOpen = true, choices = mapOf(), profileErrors = mapOf(), error = null)
+                    it.copy(settingsOpen = true, choices = mapOf(), profileErrors = mapOf())
                 }
                 Stage.entries.forEach { stage -> launch { preview(SkillAction.Configure(stage), opening = true) } }
             }
@@ -511,8 +537,7 @@ internal class SkillStoreImpl(
             pending.values.forEach { it.cancel() }
             pending.clear()
             mutable.update {
-                it.copy(settingsOpen = false, choices = saved, profileErrors = mapOf(), loadingProfiles = setOf(),
-                    error = null)
+                it.copy(settingsOpen = false, choices = saved, profileErrors = mapOf(), loadingProfiles = setOf())
             }
         }
 
@@ -525,8 +550,7 @@ internal class SkillStoreImpl(
                 if (!state.settingsOpen && (opening || action.selection != null)) return@coroutineScope
                 pending[stage] = job
                 mutable.update {
-                    it.copy(loadingProfiles = it.loadingProfiles + stage, profileErrors = it.profileErrors - stage,
-                        error = null)
+                    it.copy(loadingProfiles = it.loadingProfiles + stage, profileErrors = it.profileErrors - stage)
                 }
                 action.selection ?: state.choices[stage]?.profile ?: stage.profile(current)
             }
@@ -570,7 +594,7 @@ internal class SkillStoreImpl(
             val next = current.withExecution(execution.profile).withAssessment(assessment.profile)
                 .withCriteriaProfile(criteria.profile)
                 .copy(generation = generation.profile)
-            mutable.update { it.copy(savingProfiles = true, error = null) }
+            mutable.update { it.copy(savingProfiles = true) }
             try {
                 if (next != current) drafts.save(next)
                 mutable.update { it.copy(settingsOpen = false).loaded(Stage.Execution, execution) }
@@ -745,7 +769,7 @@ internal class SkillStoreImpl(
                         operation(folder)
                     } finally {
                         withContext(NonCancellable) {
-                            observeFailure {
+                            observeFailure(ExecutionResult.Failure.Stage.Restore) {
                                 if (variant == null) agent.verifyRelease(snapshot.id)
                                 val latest = checkNotNull(dao.currentRun(snapshot.inputs.id))
                                 check(latest.id == snapshot.id)
@@ -808,7 +832,7 @@ internal class SkillStoreImpl(
                     input.hypotheses.map { it.copy(selected = false) }
                 }
                 drafts.save(input.copy(prompt = action.prompt, hypotheses = variants))
-                mutable.update { it.copy(step = Step.Queue, error = null) }
+                mutable.update { it.copy(step = Step.Queue, failure = null, retry = null) }
             }
         }
 
@@ -832,26 +856,28 @@ internal class SkillStoreImpl(
             mutable.update { it.copy(image = value, imageExecution = id) }
         }
 
-        suspend fun checkWorkspace() {
-            val path = drafts.project(current).path
+        suspend fun recoverWorkspace(path: String) {
             val guard = dao.guardFor(path)
-            if (guard != null) {
-                workspace.exclusive(guard.journal, path, "", null) {
-                    check(dao.guardFor(path) == guard) { "Состояние папки изменилось. Повторите проверку." }
-                    refresh()
-                    val snapshot = state.value.run?.takeIf { it.id == guard.snapshot }
-                        ?: error("Папка занята другим экспериментом. Проверьте его восстановление")
-                    when (guard.operation) {
-                        "run", "generate" -> agent.verifyRelease(snapshot.id)
-                    }
-                    val applied = guard.operation.startsWith("apply:") &&
-                        guard.operation.removePrefix("apply:") in snapshot.applied
-                    workspace.recover(guard.journal, path, snapshot.fingerprint, applied)
-                    dao.release(snapshot.id)
-                    if (guard.operation == "generate") refresh()
-                }
-                workspace.clean(guard.journal)
+            if (guard == null) return
+            val snapshot = checkNotNull(dao.snapshot(guard.snapshot)) {
+                "Снимок прерванного запуска недоступен. Проверьте проект."
             }
+            workspace.exclusive(guard.journal, path, "", null) {
+                check(dao.guardFor(path) == guard) { "Состояние папки изменилось. Повторите проверку." }
+                when (guard.operation) {
+                    "run", "generate" -> agent.verifyRelease(snapshot.id)
+                }
+                val applied = guard.operation.startsWith("apply:") &&
+                    guard.operation.removePrefix("apply:") in snapshot.applied
+                workspace.recover(guard.journal, path, snapshot.fingerprint, applied)
+                dao.release(snapshot.id)
+                refresh()
+            }
+            workspace.clean(guard.journal)
+        }
+
+        suspend fun checkWorkspace() {
+            recoverWorkspace(drafts.project(current).path)
             mutable.update { it.copy(blocked = false) }
         }
 
@@ -923,10 +949,26 @@ private fun SkillState.loaded(stage: Stage, result: SkillState.Choices): SkillSt
 }
 
 private fun SkillState.failed(stage: Stage, request: EngineProfile, message: String): SkillState =
-    if (!settingsOpen) copy(error = message) else copy(
-        choices = choices + (stage to SkillState.Choices(request, mapOf(), mapOf())),
-        profileErrors = profileErrors + (stage to message),
-    )
+    if (!settingsOpen) {
+        copy(failure = failureOf(ExecutionResult.Failure.Stage.Settings, IllegalStateException(message)))
+    } else {
+        copy(
+            choices = choices + (stage to SkillState.Choices(request, mapOf(), mapOf())),
+            profileErrors = profileErrors + (stage to message),
+        )
+    }
+
+private fun stageFor(action: SkillAction?): ExecutionResult.Failure.Stage = when (action) {
+    is SkillAction.Generate -> ExecutionResult.Failure.Stage.Generation
+    is SkillAction.GenerateCriteria -> ExecutionResult.Failure.Stage.Criteria
+    SkillAction.Start -> ExecutionResult.Failure.Stage.Execute
+    else -> ExecutionResult.Failure.Stage.Operation
+}
+
+private fun SkillAction.clearsFailure(): Boolean = when (this) {
+    is SkillAction.Navigate, is SkillAction.ViewImage, is SkillAction.LoadReportImages -> false
+    else -> true
+}
 
 private fun AgentDataSource.Settings.choices(requested: EngineProfile, bound: Boolean): SkillState.Choices {
     val profile = resolved(requested)

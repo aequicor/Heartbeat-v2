@@ -6,7 +6,7 @@ import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionTimelin
 import io.github.aequicor.heartbeat.features.aiengine.api.session.ToolCallKind
 import io.github.aequicor.heartbeat.features.aiengine.api.session.ToolCallStatus
 import io.github.aequicor.heartbeat.features.aiengine.api.session.ToolOutput
-import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.redactSecrets
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.redactSecrets
 
 private const val DiagnosticLimit = 360
 private val Ansi = Regex("""\x1B\[[0-?]*[ -/]*[@-~]""")

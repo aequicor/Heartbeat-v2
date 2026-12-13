@@ -178,7 +178,8 @@ internal class AcpTimeline(private val dshShellOutput: Boolean = false) {
             completedOutput,
             toolKind,
             command = if (hasInput) rawInput.stringField("command") else old?.command,
-            paths = locations?.map { it.path } ?: old?.paths.orEmpty(),
+            paths = (locations?.map { it.path }.orEmpty() + rawInput.patchPaths())
+                .distinct().ifEmpty { old?.paths.orEmpty() },
             inputPath = if (hasInput) {
                 rawInput.stringField("file_path") ?: rawInput.stringField("path")
             } else old?.inputPath,

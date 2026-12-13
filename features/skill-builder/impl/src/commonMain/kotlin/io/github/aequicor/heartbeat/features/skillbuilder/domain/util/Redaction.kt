@@ -1,4 +1,4 @@
-package io.github.aequicor.heartbeat.features.skillbuilder.data.datasource
+package io.github.aequicor.heartbeat.features.skillbuilder.domain.util
 
 private val SensitiveContent = Regex(
     "(?i)(sk-[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|" +

@@ -174,7 +174,7 @@ private fun TaskPreview(label: String, task: String, onRead: () -> Unit) {
 private fun ProgressOutcome(feed: ProgressFeed) {
     val result = feed.result
     Column(verticalArrangement = Arrangement.spacedBy(Layout.ContentInset)) {
-        feed.error?.let { AgentError(it) }
+        feed.failure?.let { SkillFailurePanel(it) }
         if (result != null) {
             val answered = feed.events.any { it.kind == "message" && it.phase == "Исполнение" }
             if (!answered && result.executorResponse.isNotBlank()) {
@@ -183,7 +183,7 @@ private fun ProgressOutcome(feed: ProgressFeed) {
             var showReport by rememberSaveable(result.id) { mutableStateOf(false) }
             RuleDisclosure("Проверки и оценка", showReport) { showReport = !showReport }
             if (showReport) SelectionContainer { SkillExecutionReport(result, feed.criteria, feed.rubric) }
-        } else if (feed.events.isEmpty() && feed.error == null) {
+        } else if (feed.events.isEmpty() && feed.failure == null) {
             val hint = if (feed.live) "Ожидаем первые сообщения и действия агента." else "События не сохранены."
             SkillText(hint, size = CaptionSize, color = Tokens.FieldMuted)
         }

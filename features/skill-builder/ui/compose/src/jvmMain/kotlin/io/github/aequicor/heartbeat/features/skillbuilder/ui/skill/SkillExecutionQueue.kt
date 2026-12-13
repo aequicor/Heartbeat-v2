@@ -36,6 +36,7 @@ import androidx.compose.ui.semantics.stateDescription
 import io.github.aequicor.heartbeat.designsystem.components.HbIcon
 import io.github.aequicor.heartbeat.designsystem.components.HbTooltip
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
+import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as Colors
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
 import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as SkillTokens
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
@@ -148,7 +149,8 @@ private fun QueueVariant(state: SkillState, input: Experiment, variant: Hypothes
     val id = variant?.id ?: "baseline"
     val name = variant?.name ?: "Исходное окружение"
     val snapshot = state.run?.takeIf { it.inputs == input }
-    val results = snapshot?.results.orEmpty().filter { it.environment == id && it.restored }
+    val results = snapshot?.results.orEmpty().filter { it.environment == id }
+    val failures = results.count { it.failure != null }
     Column {
         Row(
             Modifier.fillMaxWidth().heightIn(min = SkillTokens.QueueTitleHeight)
@@ -156,7 +158,11 @@ private fun QueueVariant(state: SkillState, input: Experiment, variant: Hypothes
             verticalAlignment = Alignment.CenterVertically,
         ) {
             SkillText(name, Modifier.weight(1f), bold = true, size = QueueLabelSize)
-            if (snapshot != null) SkillText("${results.size}/${input.repeats}", size = QueueLabelSize)
+            if (snapshot != null) {
+                val completed = results.count { it.restored }
+                val suffix = if (failures > 0) " · ошибок $failures" else ""
+                SkillText("$completed/${input.repeats}$suffix", size = QueueLabelSize)
+            }
         }
         repeat(input.repeats) { index ->
             val number = index + 1
@@ -176,10 +182,13 @@ private fun QueueRepeat(
     onRequests: () -> Unit,
 ) {
     var showLog by remember(state.run?.id, environment, number) { mutableStateOf(false) }
-    val completed = result != null
+    val failure = result?.failure
+    val completed = result?.restored == true
+    val active = result?.failure == null && !completed && state.busy != null &&
+        state.activeEnvironment == environment && state.activeRepeat == number
+    val interrupted = result != null && !completed && !active
     var expanded by remember(environment, number) { mutableStateOf(false) }
-    val active = !completed && state.activeEnvironment == environment && state.activeRepeat == number
-    val status = queueStatus(state, completed, active)
+    val status = queueStatus(state, result, active)
     Column {
         Row(
             Modifier.fillMaxWidth().heightIn(min = SkillTokens.QueueRowHeight)
@@ -187,9 +196,14 @@ private fun QueueRepeat(
                 .padding(end = Layout.ContentInset),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            RepeatDisclosure(number, completed, expanded, status, { expanded = !expanded }, Modifier.weight(1f))
+            RepeatDisclosure(
+                number, completed, interrupted, failure, expanded, status,
+                { expanded = !expanded }, Modifier.weight(1f),
+            )
             Box(Modifier.width(SkillTokens.QueueLogSlot), contentAlignment = Alignment.CenterEnd) {
-                if (active || completed) SkillIcon(HbIconGlyph.Message, "Работа агента") { showLog = true }
+                if (active || completed || interrupted) {
+                    SkillIcon(HbIconGlyph.Message, "Работа агента") { showLog = true }
+                }
             }
         }
         if (active && state.requests.isNotEmpty()) SkillButton("Открыть запрос", onRequests)
@@ -199,7 +213,7 @@ private fun QueueRepeat(
                 onRequests()
             }, { showLog = false })
         }
-        if (expanded) QueuePhases(state.phase, completed, active)
+        if (expanded) QueuePhases(state.phase, completed, active, failure) { showLog = true }
         Spacer(Modifier.fillMaxWidth().height(Layout.Stroke).background(line))
     }
 }
@@ -208,6 +222,8 @@ private fun QueueRepeat(
 private fun RepeatDisclosure(
     number: Int,
     completed: Boolean,
+    interrupted: Boolean,
+    failure: ExecutionResult.Failure?,
     expanded: Boolean,
     status: String?,
     onToggle: () -> Unit,
@@ -226,8 +242,16 @@ private fun RepeatDisclosure(
         horizontalArrangement = Arrangement.spacedBy(SkillTokens.NavigationActionGap),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (completed) HbIcon(HbIconGlyph.Check, tint = SkillTokens.Ink, size = Layout.DesktopWorkIconColumn)
-        else SkillText("▷", size = PlaySize, color = SkillTokens.MatrixMarker)
+        when {
+            completed -> HbIcon(HbIconGlyph.Check, tint = SkillTokens.Ink, size = Layout.DesktopWorkIconColumn)
+            failure != null -> HbIcon(
+                if (failure.kind == ExecutionResult.Failure.Kind.Cancelled) HbIconGlyph.Stop else HbIconGlyph.ShieldAlert,
+                tint = if (failure.kind == ExecutionResult.Failure.Kind.Cancelled) Colors.Warning else Colors.Error,
+                size = Layout.DesktopWorkIconColumn,
+            )
+            interrupted -> HbIcon(HbIconGlyph.Stop, tint = Colors.Warning, size = Layout.DesktopWorkIconColumn)
+            else -> SkillText("▷", size = PlaySize, color = SkillTokens.MatrixMarker)
+        }
         SkillText("Повтор $number", Modifier.weight(1f), size = QueueLabelSize)
         if (status != null) SkillText(status, size = QueueLabelSize, color = SkillTokens.QueueStatusInk)
         HbIcon(
@@ -239,16 +263,27 @@ private fun RepeatDisclosure(
     }
 }
 
-private fun queueStatus(state: SkillState, completed: Boolean, active: Boolean): String? = when {
-    completed -> "Завершено"
+private fun queueStatus(state: SkillState, result: ExecutionResult?, active: Boolean): String? = when {
     active && state.requests.isNotEmpty() -> "Ожидает ответа"
     active -> state.phase?.label.orEmpty()
+    result?.failure != null -> {
+        val label = if (result.failure.kind == ExecutionResult.Failure.Kind.Cancelled) "Остановлено" else "Ошибка"
+        "$label · ${result.failure.stage.label}"
+    }
+    result?.restored == true -> "Завершено"
+    result != null -> "Прервано"
     state.busy != null -> "В очереди"
     else -> null
 }
 
 @Composable
-private fun QueuePhases(current: SkillState.Phase?, completed: Boolean, active: Boolean) {
+private fun QueuePhases(
+    current: SkillState.Phase?,
+    completed: Boolean,
+    active: Boolean,
+    failure: ExecutionResult.Failure?,
+    onDetails: () -> Unit,
+) {
     Column(Modifier.padding(start = SkillTokens.QueueStepInset, bottom = Layout.Space)) {
         SkillState.Phase.entries.forEach { phase ->
             val prior = phase.ordinal < (current?.ordinal ?: -1)
@@ -258,6 +293,19 @@ private fun QueuePhases(current: SkillState.Phase?, completed: Boolean, active: 
                 else -> "○"
             }
             SkillText("$mark   ${phase.label}", Modifier.padding(Layout.Space), size = QueueLabelSize)
+        }
+        if (failure != null) {
+            val ink = if (failure.kind == ExecutionResult.Failure.Kind.Cancelled) Colors.Warning else Colors.Error
+            SkillText(
+                "${if (failure.kind == ExecutionResult.Failure.Kind.Cancelled) "Остановлено" else "Ошибка"} · " +
+                    failure.stage.label,
+                Modifier.padding(Layout.Space),
+                bold = true,
+                size = QueueLabelSize,
+                color = ink,
+            )
+            SkillText(failure.message, Modifier.padding(horizontal = Layout.Space), size = QueueLabelSize)
+            SkillButton("Журнал и разбор", onDetails)
         }
     }
 }

@@ -116,6 +116,9 @@ SELECT * FROM skill_snapshot WHERE experiment_id = ?
 ORDER BY id IN (SELECT snapshot_id FROM skill_workspace_guard) DESC, rowid DESC
 LIMIT 1;
 
+snapshotById:
+SELECT * FROM skill_snapshot WHERE id = ?;
+
 guardedExperiment:
 SELECT EXISTS (
     SELECT 1 FROM skill_snapshot AS snapshot

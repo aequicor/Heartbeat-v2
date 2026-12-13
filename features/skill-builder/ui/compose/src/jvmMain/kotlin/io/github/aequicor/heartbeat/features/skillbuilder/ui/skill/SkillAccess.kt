@@ -105,7 +105,7 @@ private fun SettingsActions(state: SkillState, inset: Dp, onCancel: () -> Unit, 
         Modifier.fillMaxWidth().padding(horizontal = inset, vertical = Layout.MenuGlyph),
         verticalArrangement = Arrangement.spacedBy(Layout.Space),
     ) {
-        state.error?.let { AgentError(it) }
+        state.failure?.message?.let { AgentError(it) }
         Row(
             Modifier.align(Alignment.End),
             horizontalArrangement = Arrangement.spacedBy(Layout.ChromeInset),

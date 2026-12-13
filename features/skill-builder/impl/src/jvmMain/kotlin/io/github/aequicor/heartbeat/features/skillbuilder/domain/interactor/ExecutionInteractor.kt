@@ -11,6 +11,8 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Gate
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesis
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptContext
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptStage
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.asStructuredFailure
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.failureOf
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.rethrowCancellation
 import kotlin.Throws as Throwable
 import kotlin.coroutines.cancellation.CancellationException
@@ -40,19 +42,25 @@ internal class ExecutionInteractor(
         val environment = variant?.id ?: "baseline"
         val context = PromptContext(variant = variant, criteria = snapshot.criteria, repeatNumber = number)
         val prompt = snapshot.inputs.render(PromptStage.Execution, context)
-        dao.start(id, snapshot.id, environment, number)
         var finished = false
         var response = ""
         var artifacts: ExecutionResult.Artifacts? = null
+        var stage = ExecutionResult.Failure.Stage.Prepare
+        var failure: ExecutionResult.Failure? = null
         try {
+            dao.start(id, snapshot.id, environment, number)
             val edited: suspend (Set<String>) -> Unit = { files -> updateFiles(trial, files) }
+            stage = ExecutionResult.Failure.Stage.Execute
             val worker = agent.ask(executor, trial.directory, "Исполнение", prompt, snapshot.id, id, edited)
             response = worker.text
+            stage = ExecutionResult.Failure.Stage.Capture
             artifacts = trial.capture()
             preview(artifacts)
             val pending = ExecutionResult(id, environment, number, response,
                 log = log(), artifacts = artifacts, activity = activity())
+            stage = ExecutionResult.Failure.Stage.Save
             dao.record(pending, finished = false)
+            stage = ExecutionResult.Failure.Stage.Evaluate
             evaluating(number)
             val review = context.copy(
                 diff = artifacts.implementationDiff,
@@ -62,13 +70,20 @@ internal class ExecutionInteractor(
             val request = snapshot.inputs.render(PromptStage.Evaluation, review)
             val assessor = agent.ask(evaluator, trial.directory, "Оценка", request, snapshot.id, id, edited)
             val result = evaluate(snapshot, pending, worker, assessor)
-            if (executor.writeInProject || evaluator.writeInProject) trial.capture()
+            if (executor.writeInProject || evaluator.writeInProject) {
+                stage = ExecutionResult.Failure.Stage.Capture
+                trial.capture()
+            }
             // Persist the report and its referenced images atomically before the checkout is restored.
+            stage = ExecutionResult.Failure.Stage.Save
             withContext(NonCancellable) {
                 dao.record(result, artifacts = worker.artifacts + assessor.artifacts)
                 finished = true
             }
             result
+        } catch (cause: kotlin.Throwable) {
+            failure = failureOf(stage, cause)
+            throw cause.asStructuredFailure(failure)
         } finally {
             if (!finished) withContext(NonCancellable) {
                 if (artifacts == null) {
@@ -84,8 +99,14 @@ internal class ExecutionInteractor(
                     levels = List(count) { null },
                     gate = Gate.Undetermined,
                     evidence = List(count) { "Проверка прервана. Доказательства неполные" },
-                    log = log(), artifacts = artifacts, activity = activity())
-                dao.record(interrupted)
+                    log = log() + listOfNotNull(failure?.logLine, failure?.hint),
+                    artifacts = artifacts, activity = activity(), failure = failure)
+                // Preserve the original failure even when the interrupted row cannot be written.
+                runCatching { dao.record(interrupted) }.rethrowCancellation().onFailure { cause ->
+                    System.err.println(
+                        "heartbeat.skill: не удалось сохранить прерванный повтор $id: ${cause.message}",
+                    )
+                }
             }
         }
     }.rethrowCancellation()

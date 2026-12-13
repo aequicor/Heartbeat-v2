@@ -18,7 +18,7 @@ internal data class ProgressFeed(
     val criteria: List<String> = listOf(),
     val rubric: Rubric? = null,
     val changes: ExecutionResult.Artifacts? = null,
-    val error: String? = null,
+    val failure: ExecutionResult.Failure? = null,
 )
 
 internal fun SkillState.currentFeed(): ProgressFeed {
@@ -27,10 +27,10 @@ internal fun SkillState.currentFeed(): ProgressFeed {
         task = criteria?.render(PromptStage.Criteria)?.text ?: current?.prompt.orEmpty(),
         taskLabel = if (criteria == null) "Исходная задача" else "Промпт · Критерии",
         events = activity.ifEmpty { legacyActivity(log.filterNot { it == busy }) },
-        status = busy ?: if (error == null) "Работа завершена" else "Работа прервана",
+        status = busy ?: if (failure == null) "Работа завершена" else "Работа прервана",
         live = busy != null,
         awaitingReply = requests.isNotEmpty(),
-        error = error,
+        failure = failure,
     )
 }
 
@@ -55,7 +55,7 @@ internal fun SkillState.repeatFeed(environment: String, number: Int): ProgressFe
             live = true,
             awaitingReply = requests.isNotEmpty(),
             changes = liveArtifacts ?: saved?.artifacts,
-            error = error,
+            failure = failure,
         )
     }
     val events = saved?.activity.orEmpty().ifEmpty { legacyActivity(saved?.log.orEmpty()) }
@@ -70,6 +70,7 @@ internal fun SkillState.repeatFeed(environment: String, number: Int): ProgressFe
         criteria = snapshot.criteria,
         rubric = snapshot.rubric,
         changes = saved?.artifacts,
+        failure = saved?.failure,
     )
 }
 

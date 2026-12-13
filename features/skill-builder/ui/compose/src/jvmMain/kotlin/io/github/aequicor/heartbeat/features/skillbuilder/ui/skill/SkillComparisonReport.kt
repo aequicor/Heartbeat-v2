@@ -11,21 +11,27 @@ import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.runtime.key
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
 import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as SkillTokens
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Rubric
+import kotlinx.coroutines.delay
 
 private const val Reassessment = "Повторная оценка сохранённой реализации."
 private const val ReportTextSize = 13
+private const val CopyFeedbackMillis = 1_800L
 
 internal val ExecutionResult.executorResponse: String
     get() = response.trimStart().removePrefix(Reassessment).trimStart()
@@ -40,6 +46,7 @@ internal fun SkillExecutionReport(
     key(result.id) {
         val report = remember(result.reportMarkdown) { parseMarkdown(result.reportMarkdown) }
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Layout.PaneGap)) {
+            result.failure?.let { SkillFailurePanel(it) }
             if (result.response.trimStart().startsWith(Reassessment)) {
                 SkillText("Оценщик проверил сохранённый код. Исполнитель повторно не запускался.",
                     color = SkillTokens.FieldMuted, size = ReportTextSize)
@@ -89,10 +96,14 @@ private fun SkillReportSummary(result: ExecutionResult) {
     Column(verticalArrangement = Arrangement.spacedBy(Layout.PaneGap)) {
         Column(verticalArrangement = Arrangement.spacedBy(Layout.Space)) {
             SkillText("Проверки", Modifier.semantics { heading() }, bold = true)
+            result.failure?.let {
+                val label = if (it.kind == ExecutionResult.Failure.Kind.Cancelled) "Проверка остановлена" else "Проверка не завершена"
+                SkillText("$label · ${it.stage.label}", size = ReportTextSize)
+            }
             if (result.verification == ExecutionResult.Verification.Verified) {
                 SkillText("Сборка и проверка интерфейса завершены", size = ReportTextSize)
             }
-            if (result.checks.isEmpty()) {
+            if (result.checks.isEmpty() && result.failure == null) {
                 SkillText("Оценщик не указал отдельные проверки.",
                     size = ReportTextSize, color = SkillTokens.FieldMuted)
             }
@@ -113,9 +124,35 @@ private fun SkillReportSummary(result: ExecutionResult) {
 @Composable
 internal fun SkillReportLogs(result: ExecutionResult) {
     var logs by remember(result.id) { mutableStateOf(false) }
+    var copied by remember(result.id) { mutableIntStateOf(0) }
+    val clipboard = LocalClipboardManager.current
+    val text = run {
+        val lines = result.log.toMutableList()
+        result.failure?.logLine?.takeIf { it !in lines }?.let(lines::add)
+        lines.joinToString("\n").ifBlank { "Журнал не сохранён." }
+    }
+    LaunchedEffect(copied) {
+        if (copied > 0) {
+            delay(CopyFeedbackMillis)
+            copied = 0
+        }
+    }
     Column(verticalArrangement = Arrangement.spacedBy(Layout.PaneGap)) {
-        DisableSelection { SkillButton(if (logs) "Скрыть журнал" else "Показать журнал", { logs = !logs }) }
-        if (logs) SkillCode(result.log.joinToString("\n").ifBlank { "Журнал не сохранён." })
+        DisableSelection {
+            Row(horizontalArrangement = Arrangement.spacedBy(Layout.Space)) {
+                SkillButton(if (logs) "Скрыть журнал" else "Показать журнал", { logs = !logs })
+                if (logs) {
+                    SkillButton(if (copied > 0) "Скопировано" else "Скопировать журнал", {
+                        copied = if (runCatching { clipboard.setText(AnnotatedString(text)) }.isSuccess) {
+                            copied + 1
+                        } else {
+                            0
+                        }
+                    })
+                }
+            }
+        }
+        if (logs) SkillCode(text)
     }
 }
 

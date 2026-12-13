@@ -29,6 +29,8 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.AgentRequ
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptMessage
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.containsSecrets
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.redactSecrets
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.rethrowCancellation
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS

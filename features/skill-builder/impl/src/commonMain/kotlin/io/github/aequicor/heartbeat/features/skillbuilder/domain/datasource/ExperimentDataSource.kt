@@ -14,6 +14,8 @@ internal interface ExperimentDataSource {
 
     suspend fun currentRun(id: String): ExecutionSnapshot?
 
+    suspend fun snapshot(id: String): ExecutionSnapshot?
+
     suspend fun begin(snapshot: ExecutionSnapshot, path: String, folder: String, generation: Boolean = false)
 
     suspend fun guardFor(path: String): Guard?

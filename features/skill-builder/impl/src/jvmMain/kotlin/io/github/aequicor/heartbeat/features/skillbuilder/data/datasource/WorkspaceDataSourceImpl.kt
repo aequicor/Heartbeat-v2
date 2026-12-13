@@ -4,6 +4,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.data.entity.WorkspaceJ
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.ProjectSettingsDataSource
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.WorkspaceDataSource
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.containsSecrets
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.rethrowCancellation
 import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
@@ -402,8 +403,53 @@ internal class WorkspaceDataSourceImpl(
                 }
             }
             check(digest(root, configuration, added, originals, value.excluded.toSet()) == value.fingerprint) {
-                "В проекте есть изменения без подтверждения агента. Проверка остановлена."
+                val files = runCatching { unconfirmedChanges(root, backup, value) }.getOrDefault(emptyList())
+                val suffix = files.takeIf { it.isNotEmpty() }
+                    ?.joinToString(prefix = " Файлы: ", postfix = ".")
+                    .orEmpty()
+                "В проекте есть изменения без подтверждения агента.$suffix Проверка остановлена."
             }
+        }
+
+        /**
+         * Lists the paths that explain a digest mismatch. The run is already failing here, so an
+         * extra tree walk is worth the actionable diagnostic instead of a generic rejection.
+         */
+        private suspend fun unconfirmedChanges(
+            root: Path,
+            backup: Path,
+            value: WorkspaceJournalEntity,
+        ): List<String> {
+            val reported = buildSet {
+                addAll(value.edits.keys)
+                addAll(value.changes.keys)
+                addAll(value.omitted)
+            }
+            val ignoredDirectories = value.directories.map { Path.of(it) }
+            fun ignored(relative: String): Boolean {
+                if (relative in reported) return true
+                val path = Path.of(relative)
+                return ignoredDirectories.any { path.startsWith(it) } ||
+                    relative.none(Char::isISOControl) && paths.isExcluded(path, value.excluded.toSet())
+            }
+            val current = tree(root, value.excluded.toSet()).asSequence()
+                .filter { Files.isRegularFile(it, NOFOLLOW_LINKS) }
+                .map { io.portable(root.relativize(it)) }
+                .filterNot { ignored(it) }
+                .toSet()
+            val original = tree(backup, value.excluded.toSet()).asSequence()
+                .filter { Files.isRegularFile(it, NOFOLLOW_LINKS) }
+                .map { io.portable(backup.relativize(it)) }
+                .toSet()
+            return (current + original).sorted().mapNotNull { relative ->
+                val before = backup.resolve(relative)
+                val after = root.resolve(relative)
+                val changed = when {
+                    !Files.exists(before, NOFOLLOW_LINKS) || !Files.exists(after, NOFOLLOW_LINKS) -> true
+                    else -> Files.mismatch(before, after) != -1L
+                }
+                relative.takeIf { changed }
+            }.take(10)
         }
 
         fun checkChanges(root: Path, changes: Map<String, WorkspaceJournalEntity.Change>, after: Boolean) {

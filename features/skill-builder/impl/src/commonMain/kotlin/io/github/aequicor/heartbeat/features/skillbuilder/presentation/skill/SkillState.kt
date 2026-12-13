@@ -30,7 +30,7 @@ public data class SkillState(
     val activeRepeat: Int = 0,
     val phase: Phase? = null,
     val busy: String? = null,
-    val error: String? = null,
+    val failure: ExecutionResult.Failure? = null,
     val retry: SkillAction? = null,
     val log: List<String> = listOf(),
     val activity: List<ExecutionResult.Activity> = listOf(),

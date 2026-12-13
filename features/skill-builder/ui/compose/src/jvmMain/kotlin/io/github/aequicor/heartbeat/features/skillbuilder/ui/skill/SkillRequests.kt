@@ -204,7 +204,7 @@ private fun RequestEntry(
             request.permission -> SecurityQuestion(request, state, onAction)
             else -> Questionnaire(request, state, answers, { drafts.answers[request] = it }, onClose, onAction)
         }
-        val failure = state.error
+        val failure = state.failure?.message
         if (failure != null) RequestText(failure, color = Tokens.RequestMuted)
     }
 }

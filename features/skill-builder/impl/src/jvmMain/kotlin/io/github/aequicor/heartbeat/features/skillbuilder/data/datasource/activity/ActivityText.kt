@@ -1,6 +1,6 @@
 package io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.activity
 
-import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.containsSecrets
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.containsSecrets
 
 private const val MessageLength = 1800
 private const val TitleLength = 120

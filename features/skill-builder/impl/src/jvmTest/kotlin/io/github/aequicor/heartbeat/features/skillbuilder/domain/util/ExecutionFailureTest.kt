@@ -1,0 +1,49 @@
+package io.github.aequicor.heartbeat.features.skillbuilder.domain.util
+
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
+import kotlin.coroutines.cancellation.CancellationException
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+
+class ExecutionFailureTest {
+
+    @Test
+    fun keepsTheStoppingStageAndTheCauseChain() {
+        val cause = IllegalStateException(
+            "В проекте есть изменения без подтверждения агента. Файлы: src/App.kt. Проверка остановлена.",
+        )
+
+        val failure = failureOf(ExecutionResult.Failure.Stage.Capture, cause)
+
+        assertEquals(ExecutionResult.Failure.Stage.Capture, failure.stage)
+        assertEquals(ExecutionResult.Failure.Kind.Error, failure.kind)
+        assertTrue(failure.message.contains("без подтверждения агента"))
+        assertTrue(failure.technical.contains("IllegalStateException"))
+        assertNotNull(failure.hint)
+        assertTrue(failure.hint!!.contains("не удалось связать"))
+    }
+
+    @Test
+    fun cancellationUsesTheCancelledKind() {
+        val failure = failureOf(
+            ExecutionResult.Failure.Stage.Execute,
+            CancellationException("Запуск остановлен пользователем."),
+        )
+
+        assertEquals(ExecutionResult.Failure.Kind.Cancelled, failure.kind)
+        assertEquals(ExecutionResult.Failure.Stage.Execute, failure.stage)
+    }
+
+    @Test
+    fun redactsSecretsFromStoredDetails() {
+        val failure = failureOf(
+            ExecutionResult.Failure.Stage.Evaluate,
+            IllegalStateException("token api_key=abcdefghijklmnop"),
+        )
+
+        assertTrue(failure.message.contains("[скрыто]"))
+        assertTrue(failure.technical.contains("[скрыто]"))
+    }
+}
