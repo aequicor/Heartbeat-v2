@@ -110,8 +110,7 @@ private fun ScreenBody(
             SkillFailurePanel(
                 failure,
                 Modifier.padding(horizontal = Layout.ChromeInset, vertical = Layout.Space),
-                retry = state.retry,
-                onAction = onAction,
+                onRetry = state.retry?.let { action -> { onAction(action) } },
                 onDetails = onFailureDetails,
             )
         }

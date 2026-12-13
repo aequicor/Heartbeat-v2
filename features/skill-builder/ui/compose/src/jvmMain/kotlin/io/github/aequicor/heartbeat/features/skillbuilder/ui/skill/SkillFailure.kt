@@ -160,9 +160,8 @@ internal fun SkillStatusBar(
 internal fun SkillFailurePanel(
     failure: ExecutionResult.Failure,
     modifier: Modifier = Modifier,
-    retry: SkillAction? = null,
     retryLabel: String = "Повторить",
-    onAction: ((SkillAction) -> Unit)? = null,
+    onRetry: (() -> Unit)? = null,
     onDetails: (() -> Unit)? = null,
 ) {
     val cancelled = failure.kind == ExecutionResult.Failure.Kind.Cancelled
@@ -202,9 +201,9 @@ internal fun SkillFailurePanel(
             DisableSelectionRule("Технические детали", technical) { technical = !technical }
             if (technical) SkillCode(failure.technical)
         }
-        if ((retry != null && onAction != null) || onDetails != null) {
+        if (onRetry != null || onDetails != null) {
             Row(horizontalArrangement = Arrangement.spacedBy(Layout.Space)) {
-                if (retry != null && onAction != null) SkillButton(retryLabel, { onAction(retry) }, primary = true)
+                if (onRetry != null) SkillButton(retryLabel, onRetry, primary = true)
                 if (onDetails != null) SkillButton("Журнал и разбор", onDetails)
             }
         }
@@ -242,7 +241,7 @@ internal fun SkillFailureDialog(
             Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(Layout.ContentInset),
         ) {
-            SkillFailurePanel(failure, retry = retry, onAction = onAction)
+            SkillFailurePanel(failure, onRetry = retry?.let { action -> { onAction(action) } })
             SkillText("Журнал", bold = true, size = BodySize)
             SelectionContainer {
                 SkillCode(log.joinToString("\n").ifBlank { "Журнал не сохранён." })
