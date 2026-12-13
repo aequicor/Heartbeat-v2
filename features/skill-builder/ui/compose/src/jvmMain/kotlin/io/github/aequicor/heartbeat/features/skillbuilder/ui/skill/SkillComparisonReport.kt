@@ -123,6 +123,7 @@ private fun SkillReportSummary(result: ExecutionResult) {
 }
 
 @Composable
+@Suppress("DEPRECATION") // The wizard uses the common clipboard API on Desktop.
 internal fun SkillReportLogs(result: ExecutionResult) {
     var logs by remember(result.id) { mutableStateOf(false) }
     var copied by remember(result.id) { mutableIntStateOf(0) }

@@ -174,7 +174,7 @@ private fun TaskPreview(label: String, task: String, onRead: () -> Unit) {
 private fun ProgressOutcome(feed: ProgressFeed) {
     val result = feed.result
     Column(verticalArrangement = Arrangement.spacedBy(Layout.ContentInset)) {
-        feed.failure?.let { SkillFailurePanel(it) }
+        if (result == null) feed.failure?.let { SkillFailurePanel(it) }
         if (result != null) {
             val answered = feed.events.any { it.kind == "message" && it.phase == "Исполнение" }
             if (!answered && result.executorResponse.isNotBlank()) {

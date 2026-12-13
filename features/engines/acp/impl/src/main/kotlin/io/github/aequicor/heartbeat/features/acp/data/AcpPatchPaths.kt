@@ -24,7 +24,6 @@ private fun collectPatchPaths(element: JsonElement?, target: MutableSet<String>,
         is JsonPrimitive -> if (element.isString) target.addAll(element.content.patchPathsFromText())
         is JsonObject -> element.values.forEach { collectPatchPaths(it, target, depth + 1) }
         is JsonArray -> element.forEach { collectPatchPaths(it, target, depth + 1) }
-        else -> Unit
     }
 }
 
