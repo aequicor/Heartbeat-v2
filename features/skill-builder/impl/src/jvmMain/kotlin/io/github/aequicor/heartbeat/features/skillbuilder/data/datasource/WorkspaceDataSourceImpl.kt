@@ -810,7 +810,7 @@ internal class WorkspaceDataSourceImpl(
          * agent's change and reverted from the baseline. Build/cache and configured exclusions are
          * outside the baseline and are never touched.
          */
-        @Suppress("CyclomaticComplexMethod") // One transactional restore: delete, overwrite, prune directories.
+        @Suppress("LongMethod", "CyclomaticComplexMethod") // One transactional restore: delete, overwrite, prune.
         private suspend fun restoreAll(owner: Path, directory: Path, value: WorkspaceJournalEntity) {
             val backup = owner.resolve("baseline")
             check(Files.isDirectory(backup, NOFOLLOW_LINKS)) { "Исходное состояние проекта недоступно." }
