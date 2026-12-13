@@ -778,6 +778,7 @@ internal class SkillStoreImpl(
             workspace.clean(guard.journal)
         }
 
+        @Suppress("TooGenericExceptionCaught") // Any failure must keep the retry action available.
         private suspend fun projectLock(label: String, action: SkillAction, block: suspend () -> Unit) {
             check(state.value.idle && state.value.blocked) { "Нет активной блокировки папки." }
             mutable.update { it.copy(busy = label, failure = null, retry = null) }

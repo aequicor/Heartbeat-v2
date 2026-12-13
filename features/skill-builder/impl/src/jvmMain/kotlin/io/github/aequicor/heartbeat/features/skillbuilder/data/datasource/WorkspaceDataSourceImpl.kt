@@ -35,6 +35,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 
 /** The working tree is never switched. The private journal holds preimages and confirmed edit receipts. */
+@Suppress("TooManyFunctions") // One adapter owns snapshots, trial capture, restore and apply.
 internal class WorkspaceDataSourceImpl(
     private val ioDispatcher: CoroutineDispatcher,
     private val settingsSource: ProjectSettingsDataSource,
