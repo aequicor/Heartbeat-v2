@@ -28,7 +28,6 @@ public data class Experiment(
     @kotlinx.serialization.SerialName("writeInCopy")
     private val legacyCopyPermission: Boolean = false,
     val writeInProject: Boolean = false,
-    val transactional: Boolean = false,
     val platform: String = "",
     val engine: String = "",
     val model: String = "",
@@ -168,13 +167,7 @@ public data class Experiment(
 
         fun fresh(project: String, engine: String): Experiment {
             val manual = Hypothesis(name = "Ручная гипотеза", prompt = "")
-            // Execution is the default; an engine cannot guarantee a real read-only mode.
-            return Experiment(
-                project,
-                engine = engine,
-                drafts = mapOf(manual.id to manual),
-                transactional = true,
-            )
+            return Experiment(project, engine = engine, drafts = mapOf(manual.id to manual))
         }
     }
 }

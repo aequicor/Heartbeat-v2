@@ -719,7 +719,8 @@ internal class SkillStoreImpl(
                     it.copy(blocked = true, run = snapshot, image = null, imageExecution = null, reportImages = null,
                         busy = Phase.Prepare.label)
                 }
-                workspace.prepare(folder, path, snapshot.fingerprint, snapshot.inputs.transactional)
+                // Execution always owns the folder: capture the whole tree and restore the baseline after each repeat.
+                workspace.prepare(folder, path, snapshot.fingerprint, transactional = true)
                 for (variant in listOf(null) + input.selected) {
                     for (number in 1..input.repeats) {
                         currentCoroutineContext().ensureActive()

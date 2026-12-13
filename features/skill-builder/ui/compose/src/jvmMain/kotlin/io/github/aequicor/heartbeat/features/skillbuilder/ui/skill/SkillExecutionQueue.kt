@@ -76,7 +76,11 @@ internal fun ExecutionQueue(
         ) {
             for (variant in listOf(null) + input.selected) QueueVariant(state, input, variant, onRequests)
             if (input.project != ":unbound:") {
-                TransactionalSetting(input) { onAction(SkillAction.Edit(it)) }
+                SkillText(
+                    "После серии папка вернётся к исходному состоянию. Не редактируйте её во время прогона.",
+                    size = QueueLabelSize,
+                    color = SkillTokens.FieldMuted,
+                )
             }
         }
         QueueFooter(running, ready, reason, onAction, {
