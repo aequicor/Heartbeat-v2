@@ -1,0 +1,22 @@
+package io.github.aequicor.heartbeat.features.skillbuilder.domain.model
+
+/** File keys identify the attachment field and name. Only the generated filename reaches the file system. */
+public data class PromptMessage(
+    val body: String,
+    val contract: String,
+    val files: Map<String, String> = mapOf(),
+    val substitutions: List<Substitution> = listOf(),
+) {
+
+    public enum class Kind { Value, Pending, Unknown, Empty }
+
+    /** UTF-16 offsets in body, excluding the technical contract. The end offset is exclusive. */
+    public data class Substitution(val name: String, val start: Int, val end: Int, val kind: Kind)
+
+    public val text: String
+        get() = when {
+            contract.isEmpty() -> body
+            body.isEmpty() -> contract
+            else -> "$body\n\n$contract"
+        }
+}

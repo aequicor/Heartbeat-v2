@@ -1,0 +1,59 @@
+package io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill
+
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.AgentRequest
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.EngineProfile
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesis
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptStage
+
+public sealed interface SkillAction {
+
+    public data object IndexFiles : SkillAction
+    public data object OpenSettings : SkillAction
+    public data object CancelSettings : SkillAction
+    public data object SaveSettings : SkillAction
+    public data class Configure(
+        val stage: SkillState.Stage,
+        val selection: EngineProfile? = null,
+    ) : SkillAction
+    public sealed interface Folder : SkillAction {
+
+        public data class Open(val directory: String, val name: String? = null) : Folder
+        public data class Rename(val id: String, val name: String) : Folder
+        public data class Archive(val id: String) : Folder
+        public data class Restore(val id: String) : Folder
+        public data class Delete(val id: String) : Folder
+        public data object Cancel : Folder
+        public data object Failed : Folder
+    }
+
+    public data object Load : SkillAction
+    public data class Create(val project: String) : SkillAction
+    public data class Select(val id: String) : SkillAction
+    public data class Edit(val value: Experiment) : SkillAction
+    public data class SavePromptTemplate(
+        val stage: PromptStage,
+        val name: String,
+        val text: String,
+    ) : SkillAction
+    public data class Draft(val experiment: String, val value: Hypothesis, val discard: Boolean = false) : SkillAction
+    public data class Commit(val experiment: String, val value: Hypothesis) : SkillAction
+    public data class Navigate(val step: SkillState.Step) : SkillAction
+    public data class Generate(val draft: Hypothesis? = null) : SkillAction
+    public data object Start : SkillAction
+    public data object Stop : SkillAction
+    public data object Check : SkillAction
+    public data object CheckDelivery : SkillAction
+    public data class ChangeConditions(
+        val request: AgentRequest,
+        val prompt: String,
+    ) : SkillAction
+    public data class Answer(
+        val request: AgentRequest,
+        val option: String,
+        val values: Map<String, List<String>> = mapOf(),
+    ) : SkillAction
+    public data class ViewImage(val execution: String?) : SkillAction
+    public data class LoadReportImages(val execution: String) : SkillAction
+    public data class Apply(val snapshot: String, val result: String) : SkillAction
+}

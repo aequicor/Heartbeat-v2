@@ -1,0 +1,51 @@
+package io.github.aequicor.heartbeat.features.skillbuilder.domain.model
+
+public enum class PromptStage(val label: String) {
+    Hypotheses("Гипотезы"),
+    Criteria("Критерии"),
+    Execution("Исполнение"),
+    Evaluation("Оценка");
+
+    /** Only canonical keys appear in the insertion menu. Existing shorthand remains editable. */
+    public val variables: Map<String, String> by lazy {
+        buildMap {
+            put("params.prompt", "Исходный промпт")
+            put("params.expected", "Ожидаемый результат")
+            put(PromptAttachments.Prompt, "Вложения промпта")
+            put(PromptAttachments.Expected, "Вложения ожидаемого результата")
+            put("params.hypothesis_limit", "Лимит гипотез")
+            put("params.repeats", "Повторов")
+            if (this@PromptStage == Execution || this@PromptStage == Evaluation) {
+                put("run.prompt", "Промпт варианта")
+                put("run.repeat", "Номер повтора")
+                put("evaluation.criteria", "Критерии")
+            }
+            if (this@PromptStage == Evaluation) {
+                put("execution.diff", "Изменения реализации")
+                put("execution.response", "Ответ исполнителя")
+                put("diagnostic", "Диагностика компилятора")
+            }
+            put(PromptAttachments.Stage, "Вложения этапа")
+            put("params.remaining", "Осталось гипотез")
+            if (this@PromptStage == Hypotheses) put("refinement", "Данные для доработки")
+            if (this@PromptStage == Execution || this@PromptStage == Evaluation) put("hypothesis", "Гипотеза")
+        }
+    }
+
+    public fun variableLabel(key: String): String? = canonicalKey(key)?.let(variables::get)
+
+    internal fun canonicalKey(key: String): String? {
+        val name = when (key) {
+            "prompt" -> if ("run.prompt" in variables) "run.prompt" else "params.prompt"
+            "original_prompt" -> "params.prompt"
+            "expected" -> "params.expected"
+            "params.gypothis_limit" -> "params.hypothesis_limit"
+            "repeat" -> "run.repeat"
+            "criteria" -> "evaluation.criteria"
+            "diff" -> "execution.diff"
+            "response" -> "execution.response"
+            else -> key
+        }
+        return name.takeIf { it in variables }
+    }
+}

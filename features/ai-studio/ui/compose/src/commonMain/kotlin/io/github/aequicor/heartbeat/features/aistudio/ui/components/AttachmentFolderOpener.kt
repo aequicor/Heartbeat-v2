@@ -1,10 +1,11 @@
 package io.github.aequicor.heartbeat.features.aistudio.ui.components
 
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.File
+import io.github.aequicor.heartbeat.navigation.compose.ExternalFileOpener
 import kotlin.Throws as Throwable
 import kotlin.coroutines.cancellation.CancellationException
 
-/** Dispatches attachment files to the operating system. */
+/** Prepares a file for the shell's external handoff. Explicit folder actions can reveal it directly. */
 internal interface AttachmentFolderOpener {
 
     val isAvailable: Boolean
@@ -12,7 +13,7 @@ internal interface AttachmentFolderOpener {
     fun canOpen(file: File): Boolean
 
     @Throwable(CancellationException::class)
-    suspend fun open(file: File): Result<Unit>
+    suspend fun open(file: File, opener: ExternalFileOpener): Result<Unit>
 
     @Throwable(CancellationException::class)
     suspend fun reveal(originalUri: String?, managedCopyPath: String?): Result<Unit>

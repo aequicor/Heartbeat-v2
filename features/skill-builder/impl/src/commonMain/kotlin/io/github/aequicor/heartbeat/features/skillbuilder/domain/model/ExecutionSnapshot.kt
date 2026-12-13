@@ -1,0 +1,36 @@
+package io.github.aequicor.heartbeat.features.skillbuilder.domain.model
+
+import kotlin.uuid.Uuid
+
+public data class ExecutionSnapshot(
+    val inputs: Experiment,
+    val fingerprint: String,
+    val id: String = Uuid.random().toString(),
+    val results: List<ExecutionResult> = listOf(),
+    val applied: List<String> = listOf(),
+    val criteria: List<String>,
+    val rubricVersion: Int = 1,
+) {
+
+    val completed: Int get() = results.count { it.restored }
+
+    public fun mean(environment: String): Double? {
+        val completed = results.filter { it.environment == environment && it.restored }
+        if (completed.isEmpty() || completed.any { it.scores.size != criteria.size || it.quality == null }) return null
+        return completed.mapNotNull { it.quality }.average()
+    }
+
+    public fun reviewedVariant(result: ExecutionResult): Hypothesis? {
+        val eligible = result.verification != ExecutionResult.Verification.CompileFailed &&
+            result.verification != ExecutionResult.Verification.Unavailable
+        val verified = result.restored && result.quality != null && result.scores.size == criteria.size
+        val complete = result.evidence.size == criteria.size &&
+            result.evidence.take(criteria.size).none(String::isBlank)
+        val usable = eligible && verified && complete
+        if (!usable || result !in results) return null
+        val before = result.artifacts?.configurationBefore.orEmpty()
+        return inputs.selected.singleOrNull { candidate ->
+            candidate.id == result.environment && candidate.id !in applied && candidate.files.keys.all { it in before }
+        }
+    }
+}

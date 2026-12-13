@@ -64,7 +64,7 @@ class HeartbeatDatabaseTest {
         )
         val database = HeartbeatDatabase(second)
 
-        assertEquals(25L, HeartbeatDatabase.Schema.version)
+        assertEquals(27L, HeartbeatDatabase.Schema.version)
         assertEquals("Before restart", database.noteQueries.selectById("n1").executeAsOneOrNull()?.title)
         assertNull(database.noteQueries.selectById("missing").executeAsOneOrNull())
         second.close()

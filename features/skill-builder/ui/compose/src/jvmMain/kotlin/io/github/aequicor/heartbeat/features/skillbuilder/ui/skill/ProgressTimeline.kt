@@ -1,0 +1,180 @@
+package io.github.aequicor.heartbeat.features.skillbuilder.ui.skill
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextOverflow
+import io.github.aequicor.heartbeat.designsystem.components.HbIcon
+import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
+import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
+import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as Tokens
+import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.launch
+
+private const val TaskWidth = 0.8f
+private const val ExpandedAngle = 180f
+private const val CaptionSize = 13
+private const val PreviewLines = 2
+
+@Composable
+internal fun ProgressTimeline(feed: ProgressFeed, onRequests: () -> Unit, modifier: Modifier = Modifier) {
+    val list = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val threshold = with(LocalDensity.current) { Tokens.QueueRowHeight.roundToPx() }
+    val atEnd by remember(list, threshold) { derivedStateOf { list.nearEnd(threshold) } }
+    var follow by rememberSaveable { mutableStateOf(feed.live) }
+    // The first and last rows are reserved for the prompt and outcome. The final spacer is our scroll target.
+    val end = feed.events.size + 2
+    LaunchedEffect(list, threshold) {
+        // Observe actual movement, not an increase in document height from the latest streaming message.
+        snapshotFlow { list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset }.drop(1).collect {
+            follow = list.nearEnd(threshold)
+        }
+    }
+    LaunchedEffect(feed.events, feed.result?.id) {
+        if (follow && !list.isScrollInProgress) list.scrollToItem(end)
+    }
+    Column(modifier) {
+        ProgressStatus(feed, onRequests)
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            LazyColumn(
+                Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(Layout.ContentInset),
+                verticalArrangement = Arrangement.spacedBy(Layout.ContentInset),
+            ) {
+                item(key = "task") { TaskPreview(feed.task) { follow = false } }
+                itemsIndexed(
+                    feed.events, key = { _, event -> "event-${event.phase}-${event.id}" },
+                ) { index, event ->
+                    val previous = feed.events.getOrNull(index - 1)?.phase
+                    ProgressEvent(event, previous != event.phase) { follow = false }
+                }
+                item(key = "outcome") { ProgressOutcome(feed) }
+                item(key = "end") { Spacer(Modifier.height(Layout.Stroke)) }
+            }
+            if (feed.live && !atEnd) {
+                SkillButton("К последним событиям", {
+                    scope.launch {
+                        list.scrollToItem(end)
+                        follow = true
+                    }
+                }, Modifier.align(Alignment.BottomCenter).padding(Layout.Space), primary = true)
+            }
+        }
+    }
+}
+
+private fun LazyListState.nearEnd(threshold: Int): Boolean {
+    val layout = layoutInfo
+    val last = layout.visibleItemsInfo.lastOrNull() ?: return true
+    return !canScrollForward || (last.index >= layout.totalItemsCount - 2 &&
+        last.offset + last.size <= layout.viewportEndOffset + threshold)
+}
+
+@Composable
+private fun ProgressStatus(feed: ProgressFeed, onRequests: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = Tokens.QueueRowHeight).padding(horizontal = Layout.ContentInset),
+        horizontalArrangement = Arrangement.spacedBy(Layout.Space),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        SkillText(
+            feed.status,
+            Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
+            bold = true, size = CaptionSize,
+        )
+        if (feed.awaitingReply) SkillButton("Ответить на запрос", onRequests, primary = true)
+    }
+}
+
+@Composable
+private fun TaskPreview(task: String, onRead: () -> Unit) {
+    if (task.isBlank()) return
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+        Row(
+            Modifier.fillMaxWidth(if (expanded) 1f else TaskWidth)
+                .clip(RoundedCornerShape(Tokens.DialogRadius)).background(Tokens.ControlSurface)
+                .semantics {
+                    contentDescription = "Исходная задача"
+                    stateDescription = if (expanded) "Развёрнута" else "Свёрнута"
+                }.clickable(role = Role.Button) {
+                    expanded = !expanded
+                    if (expanded) onRead()
+                }.padding(Layout.ContentInset),
+            horizontalArrangement = Arrangement.spacedBy(Layout.Space),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (expanded) {
+                Box(Modifier.weight(1f)) { SelectionContainer { SkillMarkdown(task) } }
+            } else {
+                BasicText(
+                    task, Modifier.weight(1f), maxLines = PreviewLines, overflow = TextOverflow.Ellipsis,
+                    style = HbTypography.Body.copy(
+                        color = Tokens.MatrixInk, fontSize = Tokens.BodySize, lineHeight = Tokens.BodyLineHeight,
+                    ),
+                )
+            }
+            HbIcon(HbIconGlyph.ChevronDown, Modifier.rotate(if (expanded) ExpandedAngle else 0f),
+                tint = Tokens.FieldMuted, size = Layout.MessageMenuChevron)
+        }
+    }
+}
+
+@Composable
+private fun ProgressOutcome(feed: ProgressFeed) {
+    val result = feed.result
+    Column(verticalArrangement = Arrangement.spacedBy(Layout.ContentInset)) {
+        feed.error?.let { AgentError(it) }
+        if (result != null) {
+            val answered = feed.events.any { it.kind == "message" && it.phase == "Исполнение" }
+            if (!answered && result.executorResponse.isNotBlank()) {
+                SelectionContainer { SkillMarkdown(result.executorResponse) }
+            }
+            var showReport by rememberSaveable(result.id) { mutableStateOf(false) }
+            RuleDisclosure("Проверки и оценка", showReport) { showReport = !showReport }
+            if (showReport) SelectionContainer { SkillExecutionReport(result, feed.criteria) }
+        } else if (feed.events.isEmpty() && feed.error == null) {
+            val hint = if (feed.live) "Ожидаем первые сообщения и действия агента." else "События не сохранены."
+            SkillText(hint, size = CaptionSize, color = Tokens.FieldMuted)
+        }
+    }
+}

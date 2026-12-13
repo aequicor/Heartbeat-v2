@@ -83,6 +83,7 @@ import io.github.aequicor.heartbeat.features.aistudio.ui.components.plantuml.Aur
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.Res
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.resize_files_pane
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.resize_projects_sessions_pane
+import io.github.aequicor.heartbeat.navigation.compose.LocalExternalFileOpener
 import kotlinx.coroutines.flow.StateFlow
 import org.jetbrains.compose.resources.stringResource
 
@@ -109,9 +110,12 @@ internal fun AiStudioScreen(
         state.fileToCopy?.let(copyFile)
     }
     val systemFiles = LocalAttachmentFolderOpener.current
+    val externalFiles = LocalExternalFileOpener.current
     LaunchedEffect(state.fileToOpenExternally) {
         val file = state.fileToOpenExternally ?: return@LaunchedEffect
-        val result = systemFiles?.takeIf { it.canOpen(file) }?.open(file)
+        val result = if (externalFiles != null && systemFiles?.canOpen(file) == true) {
+            systemFiles.open(file, externalFiles)
+        } else null
         onAction(AiStudioAction.ExternalFileOpenFinished(failed = result?.isSuccess != true))
     }
     val htmlLivePage = remember(state.chat?.id) { mutableStateOf<HtmlLivePage?>(null) }

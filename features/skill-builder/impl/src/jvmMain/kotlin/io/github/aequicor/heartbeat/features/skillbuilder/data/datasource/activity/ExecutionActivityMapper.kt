@@ -1,0 +1,115 @@
+package io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.activity
+
+import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionContent
+import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionState
+import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionTimelineItem
+import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionTurn
+import io.github.aequicor.heartbeat.features.aiengine.api.session.ToolCallKind
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.AgentRequest
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult.Activity
+import java.lang.ref.WeakReference
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
+
+private val ClockFormat = DateTimeFormatter.ofPattern("HH:mm:ss")
+private val Open = setOf("pending", "running")
+
+/** One mapper per agent turn. Revisions of an item share the same row and timestamp. */
+internal class ExecutionActivityMapper(
+    private val round: String,
+    private val phase: String,
+    private val directory: String,
+    private val submitted: (String) -> Boolean,
+    private val emit: (Activity) -> Unit,
+) {
+
+    private val rows = mutableMapOf<String, Activity>()
+    private val observed = mutableMapOf<String, WeakReference<SessionTimelineItem>>()
+    private var open = setOf<String>()
+
+    fun observe(state: SessionState, pending: List<AgentRequest>) {
+        items(state)
+        pending.forEach { request ->
+            val title = when {
+                request.sending -> "Передаёт ответ в сессию"
+                request.permission -> "Запрашивает разрешение"
+                else -> "Ждёт ответа на вопрос"
+            }
+            val command = request.command?.activityCommand(directory)
+            val text = if (command.isNullOrBlank()) request.title.activityTitle() else "$ $command"
+            val files = listOfNotNull(request.readPath?.activityPath(directory))
+            val status = if (request.sending) "running" else "pending"
+            update(request.id, Activity("", phase, "request", title, text, status, files = files))
+        }
+        val active = pending.map { it.id }.toSet()
+        (open - active).forEach { closeRequest(it) }
+        open = active
+    }
+
+    private fun closeRequest(id: String) {
+        val previous = rows["request:$id"] ?: return
+        val title = if (submitted(id)) "Ответ передан в сессию" else "Запрос закрыт"
+        update(id, previous.copy(title = title, status = "done"))
+    }
+
+    private fun items(state: SessionState) {
+        val items = state.messages.items
+        val streaming = state.turn?.status == SessionTurn.Status.Running
+        for (item in items) {
+            when (item) {
+                is SessionTimelineItem.AgentMessage -> {
+                    if (!item.reasoning) message(item, streaming && item === items.lastOrNull())
+                }
+                is SessionTimelineItem.ToolCall -> {
+                    if (item.kind != ToolCallKind.THINK) tool(item)
+                }
+                else -> Unit
+            }
+        }
+    }
+
+    private fun message(item: SessionTimelineItem.AgentMessage, streaming: Boolean) {
+        val key = "message:${item.id}"
+        val status = if (streaming) "running" else "done"
+        if (observed[key]?.get() === item && rows[key]?.status == status) return
+        observed[key] = WeakReference(item)
+        val text = item.content.filterIsInstance<SessionContent.Text>().joinToString("\n") { it.text }
+            .activityMessage(phase)
+        if (text.isNotBlank()) update(item.id, Activity("", phase, "message", text, status = status))
+    }
+
+    private fun tool(item: SessionTimelineItem.ToolCall) {
+        val key = "tool:${item.id}"
+        if (observed[key]?.get() === item) return
+        observed[key] = WeakReference(item)
+        update(item.id, item.activity(rows[key], directory, phase))
+    }
+
+    private fun update(native: String, incoming: Activity) {
+        val key = "${incoming.kind}:$native"
+        val previous = rows[key]
+        val change = incoming.copy(
+            id = previous?.id ?: "acp:$round:$phase:${rows.size}",
+            time = previous?.time ?: LocalTime.now().format(ClockFormat),
+        )
+        if (change != previous) {
+            rows[key] = change
+            emit(change)
+        }
+    }
+
+    fun finish(state: SessionState, outcome: String) {
+        items(state)
+        for ((key, item) in rows.filterValues { it.status in Open }) {
+            val resolved = when {
+                item.kind == "request" -> item.copy(title = "Запрос закрыт", status = outcome)
+                item.kind == "tool" && outcome == "done" -> item.copy(
+                    status = "", detail = listOf(item.detail, "Итог не получен").filter(String::isNotBlank)
+                        .joinToString("\n"),
+                )
+                else -> item.copy(status = outcome)
+            }
+            update(key.substringAfter(':'), resolved)
+        }
+    }
+}

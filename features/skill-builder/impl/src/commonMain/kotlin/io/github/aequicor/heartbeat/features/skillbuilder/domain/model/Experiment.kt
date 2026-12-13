@@ -1,0 +1,144 @@
+package io.github.aequicor.heartbeat.features.skillbuilder.domain.model
+
+import kotlin.uuid.Uuid
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonIgnoreUnknownKeys
+
+// Older experiments and frozen inputs may contain retired preferences.
+@OptIn(ExperimentalSerializationApi::class)
+@JsonIgnoreUnknownKeys
+@Serializable
+public data class Experiment(
+    val project: String,
+    val id: String = Uuid.random().toString(),
+    val name: String = "Новый эксперимент",
+    val revision: Long = 0,
+    val rules: String = "",
+    val executorRules: String = "",
+    val evaluatorRules: String = "",
+    val prompt: String = "",
+    val expected: String = "",
+    val limit: Int = 2,
+    // Persist even the default. Older records omit this field when there were two repeats.
+    @EncodeDefault
+    val repeats: Int = 1,
+    // A previously authorised copy is not permission to change the selected project.
+    @kotlinx.serialization.SerialName("writeInCopy")
+    private val legacyCopyPermission: Boolean = false,
+    val writeInProject: Boolean = false,
+    val platform: String = "",
+    val engine: String = "",
+    val model: String = "",
+    val effort: String = "",
+    val generation: EngineProfile? = null,
+    val hypotheses: List<Hypothesis> = listOf(),
+    val drafts: Map<String, Hypothesis> = mapOf(),
+    val deferred: Set<String> = setOf(),
+    val attachments: Map<String, String> = mapOf(),
+    val executorDetails: Details = Details(),
+    val evaluatorDetails: Details = Details(),
+    val executionMode: String = "",
+    val executionOptions: Map<String, String> = mapOf(),
+    val templates: PromptTemplates? = null,
+    val hypothesisDetails: Details = Details(),
+    val criteriaDetails: Details = Details(),
+    val promptDetails: Details = Details(attachments, deferred),
+    val expectedDetails: Details = Details(),
+) {
+
+    @Serializable
+    public data class Details(
+        val attachments: Map<String, String> = mapOf(),
+        val deferred: Set<String> = setOf(),
+    )
+
+    val executionProfile: EngineProfile
+        get() = EngineProfile(
+            engine, model, effort,
+            mode = executionMode.ifBlank { if (writeInProject) "workspace-write" else "" },
+            options = executionOptions,
+        )
+
+    // Legacy generation inherits model choices but never execution permissions.
+    val generationProfile: EngineProfile get() = generation ?: EngineProfile(engine, model, effort)
+
+    public fun withExecution(profile: EngineProfile): Experiment = copy(
+        engine = profile.engine,
+        model = profile.model,
+        effort = profile.effort,
+        generation = generationProfile,
+        executionMode = profile.mode,
+        executionOptions = profile.options,
+        writeInProject = profile.requiresGuard,
+    )
+
+    internal fun forGeneration(): Experiment = withExecution(generationProfile)
+
+    public fun detailsFor(stage: PromptStage): Details = when (stage) {
+        PromptStage.Hypotheses -> hypothesisDetails
+        PromptStage.Criteria -> criteriaDetails
+        PromptStage.Execution -> executorDetails
+        PromptStage.Evaluation -> evaluatorDetails
+    }
+
+    public fun withDetails(stage: PromptStage, details: Details): Experiment {
+        // Freeze the visible source before adding files so legacy defaults cannot insert an attachment token.
+        val visible = if (templates == null && details.attachments.isNotEmpty()) prompts else templates
+        return when (stage) {
+            PromptStage.Hypotheses -> copy(hypothesisDetails = details, templates = visible)
+            PromptStage.Criteria -> copy(criteriaDetails = details, templates = visible)
+            PromptStage.Execution -> copy(executorDetails = details, templates = visible)
+            PromptStage.Evaluation -> copy(evaluatorDetails = details, templates = visible)
+        }
+    }
+
+    public fun forRole(evaluating: Boolean): Experiment =
+        forStage(if (evaluating) PromptStage.Evaluation else PromptStage.Execution)
+
+    /** Only unchanged pre-v3 files keep their legacy binding to the stage attachment placeholder. */
+    public fun withPromptDetails(details: Details): Experiment {
+        val legacy = attachments.filter { (name, content) ->
+            details.attachments[name] == content && (name in deferred) == (name in details.deferred)
+        }
+        return copy(promptDetails = details, attachments = legacy, deferred = deferred.intersect(legacy.keys))
+    }
+
+    public fun forStage(stage: PromptStage): Experiment {
+        val transport = stageAttachments(stage).transport()
+        return copy(
+            attachments = transport.attachments,
+            deferred = transport.deferred,
+            executorDetails = Details(),
+            evaluatorDetails = Details(),
+            hypothesisDetails = Details(),
+            criteriaDetails = Details(),
+            promptDetails = Details(),
+            expectedDetails = Details(),
+        )
+    }
+
+    val selected: List<Hypothesis> get() = hypotheses.filter { it.selected }
+
+    val remainingGeneration: Int get() = (limit - hypotheses.count { it.generatedByAgent }).coerceAtLeast(0)
+
+    val total: Int get() = (1 + selected.size) * repeats
+
+    public fun render(
+        stage: PromptStage,
+        context: PromptContext = PromptContext(),
+        preview: Boolean = false,
+    ): PromptMessage = renderPrompt(stage, context, preview)
+
+    // A missing value denotes a legacy experiment. An explicitly cleared field stays empty.
+    public val prompts: PromptTemplates get() = templates ?: PromptTemplates.defaults(this)
+
+    internal companion object {
+
+        fun fresh(project: String, engine: String): Experiment {
+            val manual = Hypothesis(name = "Ручная гипотеза", prompt = "")
+            return Experiment(project, engine = engine, drafts = mapOf(manual.id to manual))
+        }
+    }
+}

@@ -202,7 +202,8 @@ class ArchitectureTest {
         val studio = Konsist.scopeFromProduction(moduleName = ":features:ai-studio..")
         val engineSettings = Konsist.scopeFromProduction(moduleName = ":features:ai-engine-facade:settings..")
         val mcp = Konsist.scopeFromProduction(moduleName = ":features:mcp..")
-        (featureScope - adapter - studio - engineSettings - mcp).assertArchitecture {
+        val skillBuilder = Konsist.scopeFromProduction(moduleName = ":features:skill-builder..")
+        (featureScope - adapter - studio - engineSettings - mcp - skillBuilder).assertArchitecture {
             val api = Layer("API", rolePattern("api"))
             val domain = Layer("Domain", rolePattern("domain"))
             val data = Layer("Data", rolePattern("data"))
@@ -218,6 +219,35 @@ class ArchitectureTest {
             di.dependsOn(api, domain, presentation)
             component.dependsOn(api)
             ui.dependsOn(api, component)
+        }
+    }
+
+    @Test
+    fun skillBuilderUsesItsOwnStoreContracts() {
+        val wizard = Konsist.scopeFromProduction(moduleName = ":features:skill-builder..")
+        require(wizard.files.isNotEmpty())
+        wizard.assertArchitecture {
+            val api = Layer("API", rolePattern("api"))
+            val models = Layer("Immutable models", rolePattern("domain.model"))
+            val contracts = Layer("Data source contracts", rolePattern("domain.datasource"))
+            val utilities = Layer("Domain utilities", rolePattern("domain.util"))
+            val interactor = Layer("Interactors", rolePattern("domain.interactor"))
+            val data = Layer("Data", rolePattern("data"))
+            val presentation = Layer("Presentation", rolePattern("presentation"))
+            val di = Layer("DI", rolePattern("di"))
+            val component = Layer("Component", rolePattern("component"))
+            val ui = Layer("UI", rolePattern("ui"))
+
+            api.dependsOnNothing()
+            models.dependsOnNothing()
+            utilities.dependsOnNothing()
+            contracts.dependsOn(api, models)
+            interactor.dependsOn(models, contracts, utilities)
+            data.dependsOn(api, models, contracts, utilities)
+            presentation.dependsOn(api, models, contracts, interactor, utilities)
+            di.dependsOn(api, data, contracts, presentation, interactor)
+            component.dependsOn(api, presentation)
+            ui.dependsOn(api, component, presentation, models)
         }
     }
 

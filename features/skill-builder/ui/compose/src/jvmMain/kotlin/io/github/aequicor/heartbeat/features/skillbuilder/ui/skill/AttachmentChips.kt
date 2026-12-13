@@ -1,0 +1,100 @@
+package io.github.aequicor.heartbeat.features.skillbuilder.ui.skill
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import io.github.aequicor.heartbeat.designsystem.components.HbIcon
+import io.github.aequicor.heartbeat.designsystem.components.HbTooltip
+import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
+import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
+import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as Tokens
+import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
+
+@Composable
+internal fun AttachmentChips(
+    attachments: Map<String, String>,
+    onPreview: (String) -> Unit,
+    onRemove: (String) -> Unit,
+) {
+    if (attachments.isEmpty()) return
+    FlowRow(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(Layout.SmallGap),
+        verticalArrangement = Arrangement.spacedBy(Layout.SmallGap),
+    ) {
+        attachments.forEach { (name, text) ->
+            key(name) { AttachmentChip(name, { onPreview(text) }, { onRemove(name) }) }
+        }
+    }
+}
+
+@Composable
+private fun AttachmentChip(name: String, onPreview: () -> Unit, onRemove: () -> Unit) {
+    Row(
+        Modifier.background(Tokens.PromptTabFill, RoundedCornerShape(Tokens.RequestControlRadius)),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        HbTooltip(name, Modifier.weight(1f, fill = false)) {
+            Box(
+                Modifier.chipAction("Просмотреть вложение $name", onPreview)
+                    .heightIn(min = Tokens.RequestControlSize)
+                    .padding(start = Layout.Space, end = Layout.SmallGap)
+                    .padding(vertical = Layout.SmallGap),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                BasicText(name, maxLines = 2, overflow = TextOverflow.Ellipsis, style = HbTypography.Label.copy(
+                    color = Tokens.InputsInk, fontSize = Tokens.DetailSize, fontWeight = FontWeight.Medium,
+                    lineHeight = Tokens.ComparisonDetailLine,
+                ))
+            }
+        }
+        Box(
+            Modifier.chipAction("Удалить вложение $name", onRemove).size(Tokens.RequestControlSize),
+            contentAlignment = Alignment.Center,
+        ) {
+            HbIcon(HbIconGlyph.Close, tint = Tokens.InputsMuted, size = Layout.SmallGlyph)
+        }
+    }
+}
+
+@Composable
+private fun Modifier.chipAction(label: String, onClick: () -> Unit): Modifier {
+    val source = remember { MutableInteractionSource() }
+    val hovered by source.collectIsHoveredAsState()
+    val focused by source.collectIsFocusedAsState()
+    val shape = RoundedCornerShape(Tokens.RequestControlRadius)
+    return skillFocus().clip(shape)
+        .background(if (hovered) Tokens.SelectionSurface else Color.Transparent)
+        .then(if (focused) Modifier.border(Layout.FrameStroke, Tokens.InputsFocus, shape) else Modifier)
+        .pointerHoverIcon(PointerIcon.Hand)
+        .semantics { contentDescription = label }
+        .clickable(source, null, role = Role.Button, onClick = onClick)
+}

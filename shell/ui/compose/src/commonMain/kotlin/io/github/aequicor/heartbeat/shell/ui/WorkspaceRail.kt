@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.width
@@ -128,7 +129,7 @@ private fun WorkspaceButton(item: WorkspaceRegistration, selected: Boolean, open
     } else Modifier
     HbWindowClientArea { client ->
         Column(
-            client.fillMaxWidth().height(Layout.WorkspaceItemHeight).clip(shape)
+            client.fillMaxWidth().heightIn(min = Layout.WorkspaceItemHeight).clip(shape)
                 .then(focus)
                 .selectable(selected, interactionSource = interaction, indication = null, role = Role.Tab) { open(item.route) },
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -139,8 +140,8 @@ private fun WorkspaceButton(item: WorkspaceRegistration, selected: Boolean, open
             BasicText(
                 item.label,
                 style = (if (item.inFooter) HbTypography.WorkspaceFooterLabel else HbTypography.WorkspaceLabel)
-                    .copy(color = ink),
-                maxLines = 1,
+                    .copy(color = ink, textAlign = TextAlign.Center),
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
         }

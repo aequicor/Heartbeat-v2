@@ -3,6 +3,8 @@ package io.github.aequicor.heartbeat.features.aistudio.ui.components
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.Named
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.File
+import io.github.aequicor.heartbeat.navigation.compose.ExternalFile
+import io.github.aequicor.heartbeat.navigation.compose.ExternalFileOpener
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.runInterruptible
 import java.awt.Desktop
@@ -39,28 +41,30 @@ internal class AttachmentFolderOpenerImpl(
             else -> false
         }
 
-    override fun canOpen(file: File): Boolean {
-        if (!file.hasDesktopLocation() && !file.hasSnapshotContent()) return false
-        return isAvailable || (!attachmentShouldReveal(file.name, file.mimeType) && canOpenDefault)
-    }
+    override fun canOpen(file: File): Boolean = file.hasDesktopLocation() || file.hasSnapshotContent()
 
     @Throwable(CancellationException::class)
-    override suspend fun open(file: File): Result<Unit> = useDesktop {
-        val path = desktopAttachmentOpenPath(dataDirectory, file)
-        val executable = !os.startsWith("Windows") && Files.isRegularFile(path) && Files.isExecutable(path)
-        val realName = path.toRealPath().fileName?.toString()
-        if (executable || attachmentShouldReveal(file.name, file.mimeType) ||
-            attachmentShouldReveal(path.fileName?.toString(), null) || attachmentShouldReveal(realName, null)
-        ) {
-            revealPath(path)
-        } else {
-            openAssociatedAttachment(path, ::openDefault, ::revealPath)
+    override suspend fun open(file: File, opener: ExternalFileOpener): Result<Unit> = useDesktop {
+        val request = runInterruptible(ioDispatcher) {
+            val path = desktopAttachmentOpenPath(dataDirectory, file)
+            val canonical = path.toRealPath()
+            val executable = !os.startsWith("Windows") && Files.isRegularFile(canonical) &&
+                Files.isExecutable(canonical)
+            val launcher = attachmentShouldReveal(file.name, file.mimeType) ||
+                attachmentShouldReveal(path.fileName?.toString(), null) ||
+                attachmentShouldReveal(canonical.fileName?.toString(), null)
+            ExternalFile(
+                canonical.toUri().toASCIIString(), file.name, file.mimeType, revealOnly = executable || launcher,
+            )
         }
+        opener.open(request).getOrThrow()
     }
 
     @Throwable(CancellationException::class)
     override suspend fun reveal(originalUri: String?, managedCopyPath: String?): Result<Unit> = useDesktop {
-        revealPath(attachmentPathForReveal(dataDirectory, originalUri, managedCopyPath, allowDirectories = true))
+        runInterruptible(ioDispatcher) {
+            revealPath(attachmentPathForReveal(dataDirectory, originalUri, managedCopyPath, allowDirectories = true))
+        }
     }
 
     private fun revealPath(path: Path) {
@@ -96,8 +100,8 @@ internal class AttachmentFolderOpenerImpl(
         }
     }
 
-    private suspend fun useDesktop(action: () -> Unit): Result<Unit> = try {
-        runInterruptible(ioDispatcher, action)
+    private suspend fun useDesktop(action: suspend () -> Unit): Result<Unit> = try {
+        action()
         Result.success(Unit)
     } catch (cancelled: CancellationException) {
         throw cancelled
@@ -105,9 +109,6 @@ internal class AttachmentFolderOpenerImpl(
         Result.failure(failure)
     }
 }
-
-internal fun openAssociatedAttachment(path: Path, open: (Path) -> Unit, reveal: (Path) -> Unit) =
-    withAttachmentFallback({ open(path) }) { reveal(path) }
 
 internal fun revealLinuxAttachment(path: Path, select: (Path) -> Unit, openFolder: (Path) -> Unit) =
     withAttachmentFallback({ select(path) }) { openFolder(path.parent ?: path) }

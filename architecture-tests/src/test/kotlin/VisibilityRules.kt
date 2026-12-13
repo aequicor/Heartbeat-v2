@@ -118,6 +118,8 @@ internal object VisibilityRules {
     ): Boolean = when (packageName) {
         "io.github.aequicor.heartbeat.features.aistudio.presentation.chat" ->
             declarationName in chatAdapterContracts
+        "io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill" ->
+            declarationName in setOf("SkillState", "SkillAction", "SkillStore", "SkillStoreFactory")
         "io.github.aequicor.heartbeat.features.mcp.presentation.wizard" ->
             declarationName in setOf("McpWizardState", "McpWizardAction", "McpWizardStore", "McpWizardStoreFactory")
         "io.github.aequicor.heartbeat.features.aistudio.presentation.contract" ->

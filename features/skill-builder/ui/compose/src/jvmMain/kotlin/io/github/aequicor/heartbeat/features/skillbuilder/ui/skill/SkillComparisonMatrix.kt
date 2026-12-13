@@ -1,0 +1,265 @@
+package io.github.aequicor.heartbeat.features.skillbuilder.ui.skill
+
+import androidx.compose.foundation.HorizontalScrollbar
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.rememberScrollbarAdapter
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.CollectionInfo
+import androidx.compose.ui.semantics.CollectionItemInfo
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.collectionInfo
+import androidx.compose.ui.semantics.collectionItemInfo
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
+import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
+import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as SkillTokens
+import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionSnapshot
+import java.util.Locale
+
+@Composable
+internal fun SkillMatrix(snapshot: ExecutionSnapshot, selected: String, onSelect: (String) -> Unit) {
+    val environments = listOf("baseline" to "Исходное окружение") +
+        snapshot.inputs.selected.map { it.id to it.name }
+    val scroll = rememberScrollState()
+    val density = LocalDensity.current
+    val measurer = rememberTextMeasurer()
+    val theme = HbTypography.Label
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val grid = remember(snapshot, maxWidth, density, measurer, theme) {
+            MatrixGeometry(snapshot, environments.size, maxWidth, density, measurer, theme)
+        }
+        Row(Modifier.fillMaxWidth().semantics {
+            collectionInfo = CollectionInfo(grid.labels.size + 1, environments.size + 1)
+        }) {
+            SkillCriteriaColumn(grid)
+            Column(Modifier.weight(1f)) {
+                Row(Modifier.fillMaxWidth().horizontalScroll(scroll)) {
+                    environments.forEachIndexed { index, (id, name) ->
+                        SkillEnvironmentColumn(snapshot, id, name, index + 1, selected == id, grid, { onSelect(id) })
+                    }
+                }
+                if (scroll.maxValue in 1 until Int.MAX_VALUE) {
+                    HorizontalScrollbar(rememberScrollbarAdapter(scroll), Modifier.fillMaxWidth())
+                }
+            }
+        }
+    }
+}
+
+// All columns share one measurement so the horizontal scroll pane and the pinned labels stay aligned.
+private class MatrixGeometry(
+    snapshot: ExecutionSnapshot,
+    columns: Int,
+    width: Dp,
+    val density: Density,
+    measurer: TextMeasurer,
+    theme: TextStyle,
+) {
+
+    private val scale = density.fontScale.coerceAtLeast(1f)
+    private val labelStyle = matrixTextStyle(theme)
+    private val minHeight = SkillTokens.MatrixRowHeight * scale
+    private val summaryHeight = SkillTokens.MatrixSummaryHeight * scale
+    private val minimumCriteria = minOf(width / 2, SkillTokens.MatrixCriteriaWidth * scale)
+    val valueWidth = ((width - minimumCriteria) / columns)
+        .coerceIn(SkillTokens.MatrixEnvironmentMinWidth, SkillTokens.MatrixEnvironmentMaxWidth)
+    val criteriaWidth = with(density) {
+        // The column widths round separately on fractional desktop scales.
+        val remaining = width.roundToPx() - valueWidth.roundToPx() * columns
+        remaining.toDp().coerceAtLeast(minimumCriteria)
+    }
+    val headerHeight = with(density) {
+        maxOf(summaryHeight, SkillTokens.ComparisonDetailLine.toDp() * HeaderLines + Layout.ControlGap * 2)
+    }
+    val labels = buildList<Pair<String, String?>> {
+        if (snapshot.completed < snapshot.inputs.total) add("Завершено повторов" to null)
+        snapshot.criteria.forEachIndexed { index, criterion -> add("${index + 1}. $criterion" to null) }
+        add("Сумма баллов" to null)
+        add("Полностью пройдено" to null)
+        add("Регрессии" to null)
+        add("Успешные исполнения" to null)
+        add("Диапазон оценок" to null)
+        add("Среднее качество" to "С частичным зачётом")
+        add("Прирост к исходной оценке" to "В процентных пунктах")
+    }
+    val rowHeights = labels.map { (title, note) ->
+        val height = if (note == null) textHeight(measurer, title, labelStyle)
+        else textHeight(measurer, title, matrixTextStyle(theme, emphasis = true)) +
+            textHeight(measurer, note, labelStyle)
+        val minimum = if (note == null) minHeight else summaryHeight
+        (height + Layout.ControlGap * 2).coerceAtLeast(minimum)
+    }
+
+    private fun textHeight(measurer: TextMeasurer, text: String, style: TextStyle): Dp = with(density) {
+        val bounds = Constraints(maxWidth = (criteriaWidth.roundToPx() - Layout.Space.roundToPx() * 2).coerceAtLeast(1))
+        measurer.measure(text, style, constraints = bounds).size.height.toDp()
+    }
+}
+
+@Composable
+private fun SkillCriteriaColumn(grid: MatrixGeometry) {
+    Column(Modifier.width(grid.criteriaWidth)) {
+        SkillMetricCell("Критерий", 0, 0, grid.headerHeight)
+        grid.labels.forEachIndexed { index, (title, note) ->
+            SkillMetricCell(title, index + 1, 0, grid.rowHeights[index], emphasis = note != null, note = note)
+        }
+    }
+}
+
+@Composable
+private fun SkillEnvironmentColumn(
+    snapshot: ExecutionSnapshot,
+    id: String,
+    name: String,
+    column: Int,
+    selected: Boolean,
+    grid: MatrixGeometry,
+    onSelect: () -> Unit,
+) {
+    val values = remember(snapshot, id) { snapshot.assessmentValues(id) }
+    Column(Modifier.width(grid.valueWidth).environmentSelection(name, selected, onSelect)) {
+        SkillMetricCell(name, 0, column, grid.headerHeight, selected = selected, onSelect = onSelect)
+        values.forEachIndexed { index, text ->
+            SkillMetricCell(text, index + 1, column, grid.rowHeights[index],
+                emphasis = grid.labels[index].second != null)
+        }
+    }
+}
+
+@Composable
+private fun Modifier.environmentSelection(name: String, selected: Boolean, onSelect: () -> Unit): Modifier {
+    val source = remember { MutableInteractionSource() }
+    val focused by source.collectIsFocusedAsState()
+    val hovered by source.collectIsHoveredAsState()
+    val surface = when {
+        selected -> SkillTokens.ComparisonColumnSelection
+        hovered -> SkillTokens.ControlSurface
+        else -> SkillTokens.Canvas
+    }
+    return skillFocus().semantics {
+        this.selected = selected
+        contentDescription = name
+    }.background(surface)
+        .then(if (focused) Modifier.border(Layout.FrameStroke, SkillTokens.MatrixMarker) else Modifier)
+        .clickable(source, LocalIndication.current, role = Role.Tab, onClick = onSelect)
+}
+
+@Composable
+private fun SkillMetricCell(
+    text: String,
+    row: Int,
+    column: Int,
+    rowHeight: Dp,
+    emphasis: Boolean = false,
+    selected: Boolean = false,
+    note: String? = null,
+    onSelect: () -> Unit = {},
+) {
+    val header = row == 0
+    val label = column == 0
+    val surface = when {
+        header -> SkillTokens.ControlSurface
+        emphasis -> SkillTokens.ComparisonSummary
+        else -> Color.Transparent
+    }
+    Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {
+        if (header) heading()
+        if (header && !label) onClick("Выбрать вариант") {
+            onSelect()
+            true
+        }
+        collectionItemInfo = CollectionItemInfo(row, 1, column, 1)
+    }) {
+        Box(
+            Modifier.fillMaxWidth().height(rowHeight)
+                .background(surface.copy(alpha = surface.alpha * SummaryTint)),
+            contentAlignment = if (label) Alignment.CenterStart else Alignment.Center,
+        ) {
+            if (selected) {
+                Box(Modifier.fillMaxWidth().align(Alignment.TopCenter).height(Layout.FrameStroke)
+                    .background(SkillTokens.MatrixMarker))
+            }
+            Column(
+                Modifier.padding(horizontal = Layout.Space),
+                horizontalAlignment = if (label) Alignment.Start else Alignment.CenterHorizontally,
+            ) {
+                CellText(text, label, header, emphasis)
+                if (note != null) CellText(note, label = label, note = true)
+            }
+        }
+        SkillComparisonDivider()
+    }
+}
+
+@Composable
+private fun CellText(
+    text: String,
+    label: Boolean,
+    header: Boolean = false,
+    emphasis: Boolean = false,
+    note: Boolean = false,
+) {
+    BasicText(
+        text,
+        maxLines = if (header) HeaderLines else Int.MAX_VALUE,
+        overflow = if (header) TextOverflow.Ellipsis else TextOverflow.Clip,
+        style = matrixTextStyle(HbTypography.Label, header, emphasis).copy(
+            textAlign = if (label) TextAlign.Start else TextAlign.Center,
+            color = if (note) SkillTokens.ComparisonNoteInk else SkillTokens.MatrixInk,
+        ),
+    )
+}
+
+private fun matrixTextStyle(theme: TextStyle, header: Boolean = false, emphasis: Boolean = false) =
+    theme.copy(
+        fontSize = if (header) SkillTokens.ComparisonColHeaderSize else SkillTokens.DetailSize,
+        fontWeight = if (header || emphasis) FontWeight.SemiBold else FontWeight.Normal,
+        lineHeight = SkillTokens.ComparisonDetailLine,
+        fontFeatureSettings = "tnum",
+    )
+
+@Composable
+internal fun SkillComparisonDivider() {
+    Box(Modifier.fillMaxWidth().height(Layout.Stroke).background(SkillTokens.MatrixOutline))
+}
+
+internal fun Double.skillNumber(): String = String.format(Locale.ROOT, "%.1f", this).removeSuffix(".0")
+
+private const val SummaryTint = 0.6f
+private const val HeaderLines = 2

@@ -1,0 +1,69 @@
+package io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor
+
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesis
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptContext
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptMessage
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptStage
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.includes
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.rethrowCancellation
+import kotlin.uuid.Uuid
+import kotlinx.serialization.json.Json
+
+private const val MaxVariants = 10
+private const val MaxRepeats = 10
+
+internal class ExperimentInteractor {
+
+    private fun allowedFile(path: String): Boolean =
+        path == "AGENTS.md" || path.matches(Regex("skills/[a-zA-Z0-9_-]+/SKILL[.]md"))
+
+    fun validate(input: Experiment): Result<Experiment> = runCatching {
+        require(input.limit in 1..MaxVariants && input.repeats in 1..MaxRepeats)
+        require(input.hypotheses.map { it.id }.distinct().size == input.hypotheses.size)
+        require(input.hypotheses.all { it.files.keys.all(::allowedFile) }) { "Недопустимый файл настроек" }
+        input
+    }.rethrowCancellation()
+
+    fun proposals(input: Experiment, response: String, refine: String?): Result<List<Hypothesis>> = runCatching {
+        val variants = Json.decodeFromString<List<Hypothesis>>(response.jsonBody())
+        require(variants.size in 1..if (refine == null) input.remainingGeneration else 1)
+        require(variants.all { it.name.isNotBlank() && it.prompt.isNotBlank() && it.files.keys.all(::allowedFile) })
+        if (refine == null) {
+            variants.map {
+                it.copy(id = Uuid.random().toString(), selected = true, draft = null,
+                    conversation = listOf(), attachments = mapOf(), generatedByAgent = true)
+            }
+        } else {
+            input.hypotheses.map {
+                if (it.id == refine) refined(it, variants.single()) else it
+            }
+        }
+    }.rethrowCancellation()
+
+    private fun refined(previous: Hypothesis, proposal: Hypothesis): Hypothesis {
+        val exchange = Hypothesis.Exchange(previous.draft.orEmpty(), proposal.description)
+        return proposal.copy(
+            id = previous.id,
+            generatedByAgent = previous.generatedByAgent,
+            selected = previous.selected,
+            draft = null,
+            attachments = previous.attachments,
+            conversation = previous.conversation + exchange,
+        )
+    }
+
+    fun generation(input: Experiment, refine: String?): Result<PromptMessage> = runCatching {
+        check(refine == null || input.hypotheses.any { it.id == refine })
+        check(refine != null || input.remainingGeneration > 0) { "Достигнут лимит генерации." }
+        val hypothesis = input.hypotheses.firstOrNull { it.id == refine }
+        check(refine == null || input.includes(PromptStage.Hypotheses, "refinement")) {
+            "Для доработки вставьте переменную «Данные для доработки» в промпт гипотез."
+        }
+        input.render(PromptStage.Hypotheses, PromptContext(refinement = hypothesis)).also {
+            check(it.body.isNotBlank()) { "Заполните промпт формирования гипотез." }
+        }
+    }.rethrowCancellation()
+}
+
+internal fun String.jsonBody(): String = trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim()

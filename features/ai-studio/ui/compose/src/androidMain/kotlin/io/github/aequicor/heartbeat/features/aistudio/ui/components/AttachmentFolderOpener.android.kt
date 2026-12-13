@@ -1,16 +1,17 @@
 package io.github.aequicor.heartbeat.features.aistudio.ui.components
 
-import android.content.ClipData
 import android.content.ContentResolver
 import android.content.Context
-import android.content.Intent
 import android.net.Uri
 import android.webkit.MimeTypeMap
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.Named
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.File as Attachment
+import io.github.aequicor.heartbeat.navigation.compose.ExternalFile
+import io.github.aequicor.heartbeat.navigation.compose.ExternalFileOpener
 import java.io.File
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -34,19 +35,28 @@ internal class AttachmentFolderOpenerImpl(
             )
 
     @Throwable(CancellationException::class)
-    override suspend fun open(file: Attachment): Result<Unit> = try {
-        withContext(ioDispatcher) { openAttachment(file) }
-        Result.success(Unit)
-    } catch (cancelled: CancellationException) {
-        throw cancelled
-    } catch (failure: Exception) {
-        Result.failure(failure)
+    override suspend fun open(file: Attachment, opener: ExternalFileOpener): Result<Unit> {
+        var staged: File? = null
+        return try {
+            val request = withContext(ioDispatcher) { prepare(file) { staged = it } }
+            currentCoroutineContext().ensureActive()
+            opener.open(request).getOrThrow()
+            staged = null
+            Result.success(Unit)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            Result.failure(failure)
+        } finally {
+            val unused = staged
+            if (unused != null) withContext(NonCancellable + ioDispatcher) { exports.discard(unused) }
+        }
     }
 
     override suspend fun reveal(originalUri: String?, managedCopyPath: String?): Result<Unit> =
         Result.failure(UnsupportedOperationException("No system file manager can reveal app-private attachments"))
 
-    private suspend fun openAttachment(file: Attachment) {
+    private suspend fun prepare(file: Attachment, onStaged: (File) -> Unit): ExternalFile {
         require(!androidUnsupportedAttachment(file.name, file.mimeType))
         val snapshot = file.hasAndroidSnapshot()
         val content = if (!snapshot && file.managedCopyPath == null) file.contentUri() else null
@@ -54,9 +64,7 @@ internal class AttachmentFolderOpenerImpl(
             val type = context.contentResolver.getType(content)
             require(!androidUnsupportedAttachment(content.lastPathSegment, type))
             checkNotNull(context.contentResolver.openAssetFileDescriptor(content, "r")).use { }
-            currentCoroutineContext().ensureActive()
-            view(content, type ?: file.mimeType, file.name)
-            return
+            return ExternalFile(content.toString(), file.name, type ?: file.mimeType)
         }
 
         val source = if (snapshot) null else file.localSource()
@@ -65,31 +73,18 @@ internal class AttachmentFolderOpenerImpl(
         }
         require(!androidUnsupportedAttachment(source?.name, sourceType))
         val export = exports.stage(file, source)
-        var launched = false
-        try {
-            val uri = AttachmentOpenFileProvider.uriFor(context, export)
-            val type = file.mimeType?.takeUnless { it == "application/octet-stream" }
-                ?: sourceType ?: context.contentResolver.getType(uri)
-            currentCoroutineContext().ensureActive()
-            view(uri, type, file.name)
-            launched = true
-        } finally {
-            if (!launched) exports.discard(export)
-        }
+        onStaged(export)
+        val uri = AttachmentOpenFileProvider.uriFor(context, export)
+        val type = file.mimeType?.takeUnless { it == "application/octet-stream" }
+            ?: sourceType ?: context.contentResolver.getType(uri)
+        require(!androidUnsupportedAttachment(export.name, type))
+        return ExternalFile(uri.toString(), file.name, type)
     }
 
     private fun Attachment.localSource(): File = managedCopyPath?.let { androidManagedAttachment(context.filesDir, it) }
         ?: androidOriginalAttachment(
             requireNotNull(originalFile()), File(context.applicationInfo.dataDir), context.filesDir,
         )
-
-    private fun view(uri: Uri, mimeType: String?, name: String) {
-        context.startActivity(Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, mimeType ?: "*/*")
-            clipData = ClipData.newRawUri(name, uri)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        })
-    }
 }
 
 private fun Attachment.contentUri(): Uri? =

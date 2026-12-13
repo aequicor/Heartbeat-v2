@@ -27,6 +27,7 @@ import io.github.aequicor.heartbeat.designsystem.theme.HbWindowCaption
 import io.github.aequicor.heartbeat.navigation.compose.ComposeFeatureRenderer
 import io.github.aequicor.heartbeat.navigation.compose.ComposeWindowOverlayHost
 import io.github.aequicor.heartbeat.shell.ShellComponent
+import io.github.aequicor.heartbeat.shell.ui.links.ExternalOpenHost
 import kotlinx.coroutines.launch
 
 /**
@@ -35,6 +36,15 @@ import kotlinx.coroutines.launch
  */
 @Composable
 fun ShellScreen(
+    component: ShellComponent,
+    renderers: Set<ComposeFeatureRenderer>,
+    modifier: Modifier = Modifier,
+) {
+    ExternalOpenHost { ShellContent(component, renderers, modifier) }
+}
+
+@Composable
+private fun ShellContent(
     component: ShellComponent,
     renderers: Set<ComposeFeatureRenderer>,
     modifier: Modifier = Modifier,

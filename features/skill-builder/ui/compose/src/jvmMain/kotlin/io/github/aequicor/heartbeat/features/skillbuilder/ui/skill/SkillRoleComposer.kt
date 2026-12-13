@@ -1,0 +1,249 @@
+package io.github.aequicor.heartbeat.features.skillbuilder.ui.skill
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.movableContentOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import io.github.aequicor.heartbeat.designsystem.components.HbIcon
+import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
+import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
+import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as Tokens
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptStage
+import kotlin.math.roundToInt
+
+private const val CharsPerToken = 3
+private const val DialogFraction = 0.9f
+
+@Composable
+internal fun SkillRoleComposer(
+    input: Experiment,
+    stage: PromptStage,
+    dispatchers: SkillDispatchers,
+    preview: Boolean,
+    onTogglePreview: () -> Unit,
+    onEdit: (Experiment) -> Unit,
+) {
+    val value = input.prompts[stage]
+    val message = remember(input, stage, preview) {
+        if (preview) input.render(stage, preview = true) else null
+    }
+    val details = input.detailsFor(stage)
+    var source by remember { mutableStateOf<String?>(null) }
+    var wide by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
+    val field = if (editing.text == value) editing else TextFieldValue(value, TextRange(value.length))
+    var target by remember { mutableStateOf<Pair<TextRange, IntRect>?>(null) }
+    val focus = remember { FocusRequester() }
+    var refocus by remember { mutableStateOf(false) }
+    fun change(next: TextFieldValue) {
+        editing = next
+        if (next.text != value) onEdit(input.copy(templates = input.prompts.with(stage, next.text)))
+    }
+    val editor = rememberAttachmentEditor(
+        dispatchers, input.id, details.attachments, allowDeferred = true,
+    ) { name, content, defer ->
+        onEdit(input.withDetails(stage, details.copy(
+            attachments = details.attachments + (name to content),
+            deferred = if (defer) details.deferred + name else details.deferred - name,
+        )))
+    }
+    PromptSurface(wide, stage, { wide = false }) {
+        PromptFrame(
+            preview, wide, message?.text?.length ?: value.length, editor,
+            { target = PromptChips(stage, value).expand(field.selection) to it },
+            onTogglePreview, { wide = !wide },
+            attachments = {
+                InstructionFiles(input, stage, editor, { source = it }, onEdit)
+            },
+        ) { modifier ->
+            if (message != null) PromptPreview(message, stage, wide, modifier)
+            else PromptEditing(input, stage, field, focus, ::change, { span, rect -> target = span to rect }, modifier)
+        }
+        val location = target
+        if (location != null) {
+            val (range, anchor) = location
+            val dismiss = {
+                target = null
+                refocus = true
+            }
+            PromptVariableMenu(anchor, input, stage, !range.collapsed, dismiss) { token ->
+                change(field.insertToken(token, range))
+                dismiss()
+            }
+        }
+        if (refocus) LaunchedEffect(focus) {
+            withFrameNanos { }
+            focus.requestFocus()
+            refocus = false
+        }
+        AttachmentDialog(editor, stage.label)
+        val text = source
+        if (text != null) MarkdownPreview(text) { source = null }
+    }
+}
+
+@Composable
+private fun InstructionFiles(
+    input: Experiment,
+    stage: PromptStage,
+    editor: AttachmentInput.Editor,
+    onPreview: (String) -> Unit,
+    onEdit: (Experiment) -> Unit,
+) {
+    val details = input.detailsFor(stage)
+    if (details.attachments.isEmpty() && !editor.reading && editor.error.isEmpty()) return
+    Column(Modifier.fillMaxWidth().padding(horizontal = Layout.ChromeInset, vertical = Layout.SmallGap)) {
+        AttachmentStatus(editor)
+        AttachmentChips(details.attachments, onPreview) { name ->
+            onEdit(input.withDetails(stage, details.copy(
+                attachments = details.attachments - name,
+                deferred = details.deferred - name,
+            )))
+        }
+    }
+}
+
+@Composable
+private fun PromptSurface(wide: Boolean, stage: PromptStage, onClose: () -> Unit, content: @Composable () -> Unit) {
+    val latest by rememberUpdatedState(content)
+    val surface = remember { movableContentOf { latest() } }
+    if (wide) {
+        Dialog(onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            Column(Modifier.fillMaxSize(DialogFraction).background(Tokens.Canvas, SkillUi.shape)
+                .padding(Layout.PaneGap), verticalArrangement = Arrangement.spacedBy(Layout.Space)) {
+                SkillText("Инструкции агентам · ${stage.label}", bold = true)
+                surface()
+            }
+        }
+    } else {
+        surface()
+    }
+}
+
+@Composable
+private fun PromptFrame(
+    preview: Boolean,
+    wide: Boolean,
+    length: Int,
+    editor: AttachmentInput.Editor,
+    onInsert: (IntRect) -> Unit,
+    onToggle: () -> Unit,
+    onExpand: () -> Unit,
+    attachments: @Composable () -> Unit,
+    content: @Composable (Modifier) -> Unit,
+) {
+    val shape = RoundedCornerShape(Tokens.InputsTextInset)
+    val frame = rememberAttachmentTransfer(editor).fillMaxWidth().clip(shape).background(Tokens.Canvas)
+        .border(Layout.Stroke, Tokens.InputsBorder, shape)
+    Column(frame) {
+        PromptBar(preview, wide, onInsert, onToggle, onExpand)
+        Spacer(Modifier.fillMaxWidth().height(Layout.Stroke).background(Tokens.InputsDivider))
+        val bounds = when {
+            wide -> Modifier.weight(1f)
+            preview -> Modifier
+            else -> Modifier.heightIn(min = Tokens.PromptBodyHeight, max = Tokens.PromptEditorMaxHeight)
+        }
+        content(bounds)
+        attachments()
+        Spacer(Modifier.fillMaxWidth().height(Layout.Stroke).background(Tokens.InputsDivider))
+        Row(Modifier.fillMaxWidth().heightIn(min = Tokens.PromptBarHeight)
+            .padding(start = Layout.Space, end = Layout.ChromeInset),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            PromptTool("Прикрепить", { editor.select(true) }) { AttachmentGlyph(it) }
+            Spacer(Modifier.weight(1f))
+            val estimate = (length + CharsPerToken - 1) / CharsPerToken
+            SkillText("≈ $estimate ток.", size = 12, color = Tokens.PromptMutedText)
+        }
+    }
+}
+
+@Composable
+private fun PromptBar(
+    preview: Boolean,
+    wide: Boolean,
+    onInsert: (IntRect) -> Unit,
+    onToggle: () -> Unit,
+    onExpand: () -> Unit,
+) {
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = Layout.Space)) {
+        val compact = maxWidth < Tokens.PromptMenuWidth * LocalDensity.current.fontScale
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = Tokens.PromptBarHeight),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (!preview) InsertVariable(onInsert)
+            Spacer(Modifier.weight(1f))
+            PromptTool(if (preview) "Редактировать" else "Предпросмотр", onToggle, iconOnly = compact && !preview) {
+                HbIcon(if (preview) HbIconGlyph.Edit else HbIconGlyph.Eye, tint = it, size = Layout.Glyph)
+            }
+            PromptTool(if (wide) "Свернуть редактор" else "Развернуть редактор", onExpand, iconOnly = true) {
+                ExpandGlyph(wide, it)
+            }
+        }
+    }
+}
+
+@Composable
+private fun InsertVariable(onInsert: (IntRect) -> Unit) {
+    var anchor by remember { mutableStateOf(IntRect.Zero) }
+    val position = Modifier.onGloballyPositioned {
+        val rect = it.boundsInWindow()
+        anchor = IntRect(
+            rect.left.roundToInt(), rect.top.roundToInt(), rect.right.roundToInt(), rect.bottom.roundToInt(),
+        )
+    }
+    PromptTool("Вставить переменную", { onInsert(anchor) }, position, trailing = true) {
+        SkillText("{  }", bold = true, size = 13, color = Tokens.VariableInk)
+    }
+}
+
+@Composable
+private fun ExpandGlyph(wide: Boolean, tint: Color) {
+    Canvas(Modifier.size(Tokens.PromptControlSize)) {
+        val inset = size.minDimension / 6
+        val arm = size.minDimension / 4
+        for (x in listOf(1, -1)) for (y in listOf(1, -1)) {
+            val edge = if (wide) inset + arm else inset
+            val corner = Offset(if (x > 0) edge else size.width - edge, if (y > 0) edge else size.height - edge)
+            val delta = if (wide) -arm else arm
+            drawLine(tint, corner, corner + Offset(delta * x, 0f), Layout.Stroke.toPx())
+            drawLine(tint, corner, corner + Offset(0f, delta * y), Layout.Stroke.toPx())
+        }
+    }
+}

@@ -1,0 +1,93 @@
+package io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill
+
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.AgentRequest
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.EngineProfile
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionSnapshot
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptStage
+
+public data class SkillState(
+    val projects: List<Project> = listOf(),
+    val experiments: List<Experiment> = listOf(),
+    val archivedProjects: List<Project> = listOf(),
+    val folderName: FolderName? = null,
+    val current: Experiment? = null,
+    val engines: Map<String, String> = mapOf(),
+    val projectFiles: List<String>? = null,
+    val before: Map<String, String?> = mapOf(),
+    val writeEngine: String? = null,
+    val choices: Map<Stage, Choices> = mapOf(),
+    val settingsOpen: Boolean = false,
+    val loadingProfiles: Set<Stage> = setOf(),
+    val profileErrors: Map<Stage, String> = mapOf(),
+    val savingProfiles: Boolean = false,
+    val runningStage: Stage? = null,
+    val run: ExecutionSnapshot? = null,
+    val step: Step = Step.Inputs,
+    val activeEnvironment: String? = null,
+    val activeRepeat: Int = 0,
+    val phase: Phase? = null,
+    val busy: String? = null,
+    val error: String? = null,
+    val retry: SkillAction.Generate? = null,
+    val log: List<String> = listOf(),
+    val activity: List<ExecutionResult.Activity> = listOf(),
+    val liveArtifacts: ExecutionResult.Artifacts? = null,
+    val deliveryMessage: String? = null,
+    val deliveryUnknown: Boolean = false,
+    val requests: List<AgentRequest> = listOf(),
+    val requestReceipt: Pair<String, String>? = null,
+    val image: String? = null,
+    val imageExecution: String? = null,
+    val reportImages: ReportImages? = null,
+    val authoringCriteria: Boolean = false,
+    val blocked: Boolean = false,
+    val promptLibrary: Map<PromptStage, Map<String, String>> = mapOf(),
+) {
+
+    val configuring: Stage? get() = loadingProfiles.firstOrNull()
+
+    public data class FolderName(val directory: String, val suggested: String, val error: String)
+
+    public data class Project(val id: String, val name: String, val path: String)
+
+    public data class ReportImages(val execution: String, val images: Map<String, String>?)
+
+    public enum class Stage(val label: String) {
+        Generation("Гипотезы"),
+        Execution("Исполнение");
+
+        public fun profile(input: Experiment): EngineProfile = when (this) {
+            Generation -> input.generationProfile
+            Execution -> input.executionProfile
+        }
+    }
+
+    public data class Choices(
+        val profile: EngineProfile,
+        val models: Map<String, String>,
+        val efforts: Map<String, String>,
+        val modes: Map<String, String> = mapOf(),
+        val options: List<Option> = listOf(),
+        val warning: String? = null,
+        internal val supportsWrite: Boolean = false,
+    )
+
+    public data class Option(
+        val id: String,
+        val name: String,
+        val description: String?,
+        val choices: Map<String, String>,
+        val toggle: Boolean,
+    )
+
+    public enum class Phase(val label: String) {
+        Prepare("Подготовка окружения"),
+        Execute("Исполнение задачи"),
+        Evaluate("Оценка результатов"),
+        Restore("Восстановление окружения"),
+    }
+
+    public enum class Step { Inputs, Hypotheses, Queue, Comparison }
+}

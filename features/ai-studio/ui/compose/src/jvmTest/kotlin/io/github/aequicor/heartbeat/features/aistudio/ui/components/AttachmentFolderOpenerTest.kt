@@ -1,6 +1,7 @@
 package io.github.aequicor.heartbeat.features.aistudio.ui.components
 
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.File
+import io.github.aequicor.heartbeat.navigation.compose.ExternalFile
 import java.io.IOException
 import java.net.URI
 import java.nio.file.Files
@@ -18,6 +19,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 
@@ -131,26 +133,58 @@ internal class AttachmentFolderOpenerTest {
             val file = File("missing", "missing.txt", "text", "", originalUri = missing)
             val opener = AttachmentFolderOpenerImpl(root.toString(), Dispatchers.IO)
 
-            assertIs<NoSuchFileException>(opener.open(file).exceptionOrNull())
+            assertIs<NoSuchFileException>(opener.open(file) { error("Unexpected handoff") }.exceptionOrNull())
             assertIs<NoSuchFileException>(opener.reveal(missing, null).exceptionOrNull())
         }
     }
 
     @Test
-    fun associatedApplicationTakesPrecedenceOverReveal() {
-        val file = Path.of("attachment.txt")
-        var opened: Path? = null
-        openAssociatedAttachment(file, open = { opened = it }, reveal = { error("Unexpected fallback") })
-        assertEquals(file, opened)
+    fun associatedApplicationGoesThroughTheShellWithACanonicalUri() = withTemporaryRoot { root ->
+        val source = root.resolve("Текст #1.txt")
+        source.writeText("Text")
+        val file = File("id", "Документ", "text", "", mimeType = "text/plain", originalUri = source.toUri().toString())
+        val opener = AttachmentFolderOpenerImpl(root.toString(), Dispatchers.IO)
+        val handedOff = mutableListOf<ExternalFile>()
+        runBlocking {
+            opener.open(file) {
+                handedOff += it
+                Result.success(Unit)
+            }.getOrThrow()
+        }
+        val expected = ExternalFile(source.toRealPath().toUri().toASCIIString(), file.name, "text/plain")
+        assertEquals(listOf(expected), handedOff)
     }
 
     @Test
-    fun absentAssociationOrOpenerFallsBackToSelectingTheSameFile() {
-        val file = Path.of("attachment.custom")
-        for (failure in listOf(IOException("No associated application"), UnsupportedOperationException())) {
+    fun executableTargetCanOnlyBeRevealedAndShellFailuresAreNotBypassed() = withTemporaryRoot { root ->
+        val source = root.resolve("Launcher.command")
+        source.writeText("Text")
+        val file = File("id", "Document.txt", "text", "", originalUri = source.toUri().toString())
+        val opener = AttachmentFolderOpenerImpl(root.toString(), Dispatchers.IO)
+        val failure = IOException("No file manager")
+        val result = runBlocking {
+            opener.open(file) {
+                assertTrue(it.revealOnly)
+                Result.failure(failure)
+            }
+        }
+        assertSame(failure, result.exceptionOrNull())
+        val cancelled = CancellationException()
+        runBlocking {
+            assertSame(cancelled, assertFailsWith<CancellationException> { opener.open(file) { throw cancelled } })
+            assertSame(cancelled, assertFailsWith<CancellationException> {
+                opener.open(file) { Result.failure(cancelled) }
+            })
+        }
+    }
+
+    @Test
+    fun absentFileManagerFallsBackToTheContainingFolder() {
+        val file = Path.of("parent", "attachment.custom")
+        for (failure in listOf(IOException("No file manager"), UnsupportedOperationException())) {
             var selected: Path? = null
-            openAssociatedAttachment(file, open = { throw failure }, reveal = { selected = it })
-            assertEquals(file, selected)
+            revealLinuxAttachment(file, select = { throw failure }, openFolder = { selected = it })
+            assertEquals(file.parent, selected)
         }
     }
 
@@ -176,7 +210,7 @@ internal class AttachmentFolderOpenerTest {
         val associationFailure = IOException("No associated application")
         val revealFailure = IOException("File manager unavailable")
         val result = assertFailsWith<IOException> {
-            openAssociatedAttachment(file, open = { throw associationFailure }, reveal = { throw revealFailure })
+            revealLinuxAttachment(file, select = { throw associationFailure }, openFolder = { throw revealFailure })
         }
         assertSame(revealFailure, result)
         assertEquals(listOf(associationFailure), result.suppressed.toList())

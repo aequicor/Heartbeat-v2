@@ -1,0 +1,846 @@
+package io.github.aequicor.heartbeat.features.skillbuilder.data.datasource
+
+import io.github.aequicor.heartbeat.features.skillbuilder.data.entity.WorkspaceJournalEntity
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.WorkspaceDataSource
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.rethrowCancellation
+import java.nio.ByteBuffer
+import java.nio.channels.FileChannel
+import java.nio.channels.OverlappingFileLockException
+import java.nio.charset.CodingErrorAction
+import java.nio.file.FileVisitResult
+import java.nio.file.Files
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
+import java.nio.file.Path
+import java.nio.file.SimpleFileVisitor
+import java.nio.file.StandardCopyOption.ATOMIC_MOVE
+import java.nio.file.StandardCopyOption.REPLACE_EXISTING
+import java.nio.file.StandardOpenOption.CREATE
+import java.nio.file.StandardOpenOption.CREATE_NEW
+import java.nio.file.StandardOpenOption.READ
+import java.nio.file.StandardOpenOption.WRITE
+import java.nio.file.attribute.BasicFileAttributes
+import java.nio.file.attribute.PosixFilePermissions
+import java.security.MessageDigest
+import java.util.Base64
+import java.util.HexFormat
+import java.util.UUID
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+
+/** The working tree is never switched. The private journal holds preimages and confirmed edit receipts. */
+internal class WorkspaceDataSourceImpl(private val ioDispatcher: CoroutineDispatcher) : WorkspaceDataSource {
+
+    private val io = FileIo()
+    private val paths = WorkspacePaths()
+    private val snapshots = WorkspaceSnapshots()
+    private val artifacts = WorkspaceArtifacts()
+    private val recovery = WorkspaceRecovery()
+
+    override suspend fun project(
+        directory: String,
+        index: Boolean,
+        reviewed: Set<String>,
+    ): WorkspaceDataSource.Project =
+        withContext(ioDispatcher) {
+            check(directory.isNotBlank()) { "Выберите проект с рабочей папкой" }
+            val root = Path.of(directory).toRealPath()
+            check(Files.isDirectory(root))
+            val files = if (index) snapshots.tree(root).asSequence()
+                .filter { Files.isRegularFile(it, NOFOLLOW_LINKS) }
+                .map(root::relativize)
+                .filterNot { relative -> relative.any { paths.sensitiveName(it.toString()) } }
+                .map(io::portable)
+                .filterNot { path -> path.any(Char::isISOControl) }
+                .toList() else listOf()
+            WorkspaceDataSource.Project(root.toString(), files, artifacts.settings(root, reviewed))
+        }
+
+    override suspend fun fingerprint(path: String): String =
+        withContext(ioDispatcher) { snapshots.digest(Path.of(path)) }
+
+    override suspend fun temporary(): String = withContext(ioDispatcher) {
+        val folder = Files.createTempDirectory("heartbeat-skill-")
+        io.protect(folder, true)
+        paths.writeJournal(folder, WorkspaceJournalEntity(UUID.randomUUID().toString()))
+        folder.toString()
+    }
+
+    override suspend fun exclusive(
+        folder: String,
+        root: String,
+        fingerprint: String,
+        operation: String?,
+        action: suspend () -> Unit,
+    ) = withContext(ioDispatcher) {
+        val target = paths.owned(folder)
+        // The journal is replaced atomically, so the lock must live on a separate stable inode.
+        FileChannel.open(target.resolve(".lease"), WRITE, CREATE, NOFOLLOW_LINKS).use { channel ->
+            val lease = try {
+                channel.tryLock()
+            } catch (_: OverlappingFileLockException) {
+                null
+            }
+            checkNotNull(lease) { "Мастер уже работает с этой папкой. Дождитесь завершения." }.use {
+                if (operation != null) {
+                    paths.writeJournal(target, paths.journal(target).copy(
+                        root = root, fingerprint = fingerprint, operation = operation,
+                    ))
+                }
+                action()
+            }
+        }
+    }
+
+    override suspend fun prepare(folder: String, root: String, fingerprint: String): Unit = withContext(ioDispatcher) {
+        val target = paths.owned(folder)
+        val directory = Path.of(root)
+        check(!target.toRealPath().startsWith(directory.toRealPath())) { "Журнал должен быть вне проекта" }
+        check(snapshots.digest(directory) == fingerprint) { "Изменения в рабочей папке" }
+        val omitted = snapshots.backup(directory, target.resolve("baseline"))
+        check(snapshots.digest(directory) == fingerprint) { "Папка изменилась во время сохранения исходного состояния" }
+        val journal = paths.journal(target)
+        paths.writeJournal(target, journal.copy(root = root, fingerprint = fingerprint, operation = "run",
+            omitted = omitted))
+    }
+
+    override suspend fun variant(
+        folder: String,
+        files: Map<String, String?>,
+    ): WorkspaceDataSource.Trial = withContext(ioDispatcher) {
+        val owner = paths.owned(folder)
+        val value = paths.journal(owner)
+        check(value.operation == "run" && value.edits.isEmpty()) { "Предыдущий повтор ещё не восстановлен." }
+        val root = checkNotNull(value.root)
+        val previous = artifacts.settings(owner.resolve("baseline"), files.keys)
+        check(files.keys.none { it in value.omitted }) { "Недоступен исходный файл настроек." }
+        installConfiguration(folder, root, checkNotNull(value.fingerprint), files, previous, "trial")
+        ProjectTrial(owner, root, files)
+    }
+
+    override suspend fun validate(files: Map<String, String?>): Unit = withContext(ioDispatcher) {
+        check(files.size <= ConfigurationFileLimit && files.all { (name, text) ->
+            paths.configuration.matches(name) && text.orEmpty().toByteArray().size <= ConfigurationContentLimit &&
+                !containsSecrets(text.orEmpty())
+        }) { "Допустимы только проверенные AGENTS.md и skills/<имя>/SKILL.md без секретов" }
+    }
+
+    /** Journal every preimage before the first write. A cancelled apply can always be inspected and recovered. */
+    override suspend fun apply(
+        folder: String,
+        root: String,
+        fingerprint: String,
+        files: Map<String, String?>,
+        reviewedBefore: Map<String, String?>,
+    ): Unit = installConfiguration(folder, root, fingerprint, files, reviewedBefore, "apply")
+
+    private suspend fun installConfiguration(
+        folder: String,
+        root: String,
+        fingerprint: String,
+        files: Map<String, String?>,
+        reviewedBefore: Map<String, String?>,
+        operation: String,
+    ): Unit =
+        withContext(ioDispatcher) {
+            validate(files)
+            val target = paths.owned(folder)
+            check(snapshots.digest(Path.of(root)) == fingerprint) { "Изменения в рабочей папке" }
+            val owner = paths.journal(target).owner
+            val changes = files.entries.mapIndexed { index, (name, text) ->
+                val path = paths.safeTarget(Path.of(root), name)
+                val staging = Path.of(name).parent?.resolve(".heartbeat-$owner-$index.tmp")
+                    ?: Path.of(".heartbeat-$owner-$index.tmp")
+                val before = io.read(path)
+                val previous = before?.let { io.decode(it).toString(Charsets.UTF_8) }
+                check(name in reviewedBefore && reviewedBefore[name] == previous) {
+                    "Текущий файл не совпадает с просмотренной версией"
+                }
+                check(text != null || before != null) { "Файл для удаления отсутствует" }
+                name to WorkspaceJournalEntity.Change(before, text?.let { io.encode(it.toByteArray()) },
+                    if (text == null) null else io.portable(staging))
+            }.toMap()
+            paths.writeJournal(target, paths.journal(target).copy(root = root, fingerprint = fingerprint,
+                operation = operation, changes = changes, directories = files.keys.flatMap { name ->
+                    generateSequence(Path.of(name).parent) { it.parent }.map(io::portable).toList()
+                }.distinct().filter { !Files.exists(Path.of(root).resolve(it), NOFOLLOW_LINKS) }))
+            changes.forEach { (name, change) ->
+                currentCoroutineContext().ensureActive()
+                io.install(Path.of(root), name, change)
+            }
+            snapshots.checkChanges(Path.of(root), changes, true)
+            snapshots.verifyAppliedBaseline(Path.of(root), paths.journal(target))
+        }
+
+    /** Keep committed reviewed files; roll back interrupted writes only when no third-party file has changed. */
+    override suspend fun recover(folder: String, root: String, fingerprint: String, applied: Boolean): Unit =
+        withContext(ioDispatcher) { recovery.recover(folder, root, fingerprint, applied) }
+
+    override suspend fun clean(folder: String): Unit = withContext(ioDispatcher) { io.removeTree(paths.owned(folder)) }
+
+    private inner class FileIo {
+
+        fun install(root: Path, name: String, change: WorkspaceJournalEntity.Change) {
+            val path = paths.safeTarget(root, name)
+            check(read(path) == change.before) { "Конфликт изменений. Применение остановлено" }
+            if (change.after == null) {
+                checkNotNull(change.before)
+                Files.delete(path)
+            } else {
+                Files.createDirectories(path.parent)
+                replace(path, decode(change.after), root.resolve(requireNotNull(change.staging))) {
+                    check(read(path) == change.before) { "Конфликт изменений. Применение остановлено" }
+                }
+            }
+        }
+
+        fun replace(
+            path: Path,
+            bytes: ByteArray,
+            knownStaging: Path? = null,
+            beforeMove: () -> Unit = {},
+        ) {
+            val permissions = if (Files.exists(path, NOFOLLOW_LINKS) &&
+                Files.getFileStore(path).supportsFileAttributeView("posix")) {
+                Files.getPosixFilePermissions(path)
+            } else null
+            val staging = if (knownStaging == null) Files.createTempFile(path.parent, ".heartbeat-", ".tmp")
+                else Files.createFile(knownStaging)
+            try {
+                protect(staging, false)
+                FileChannel.open(staging, WRITE).use { channel ->
+                    val buffer = ByteBuffer.wrap(bytes)
+                    while (buffer.hasRemaining()) channel.write(buffer)
+                    channel.force(true)
+                }
+                if (permissions != null) Files.setPosixFilePermissions(staging, permissions)
+                beforeMove()
+                Files.move(staging, path, ATOMIC_MOVE, REPLACE_EXISTING)
+                if (Files.getFileStore(path.parent).supportsFileAttributeView("posix")) {
+                    FileChannel.open(path.parent, READ).use { it.force(true) }
+                }
+            } finally {
+                Files.deleteIfExists(staging)
+            }
+        }
+
+        fun read(path: Path): String? = if (Files.exists(path, NOFOLLOW_LINKS)) {
+            check(Files.isRegularFile(path, NOFOLLOW_LINKS) && Files.size(path) <= ConfigurationContentLimit)
+            encode(readBytes(path, ConfigurationContentLimit))
+        } else null
+
+        fun readBytes(path: Path, maximum: Int): ByteArray =
+            Files.newInputStream(path, NOFOLLOW_LINKS).use { input ->
+                input.readNBytes(maximum + 1).also {
+                    check(it.size <= maximum) { "Файл слишком большой для безопасной операции" }
+                }
+            }
+
+        fun portable(path: Path): String = path.joinToString("/") { it.toString() }
+
+        fun encode(bytes: ByteArray): String = Base64.getEncoder().encodeToString(bytes)
+
+        fun decode(value: String): ByteArray = Base64.getDecoder().decode(value)
+
+        fun protect(path: Path, directory: Boolean) {
+            if (Files.getFileStore(path).supportsFileAttributeView("posix")) {
+                val permissions = PosixFilePermissions.fromString(if (directory) "rwx------" else "rw-------")
+                Files.setPosixFilePermissions(path, permissions)
+            }
+        }
+
+        fun copyAttributes(source: Path, target: Path) {
+            if (Files.getFileStore(source).supportsFileAttributeView("posix")) {
+                Files.setPosixFilePermissions(target, Files.getPosixFilePermissions(source, NOFOLLOW_LINKS))
+            }
+            Files.setLastModifiedTime(target, Files.getLastModifiedTime(source, NOFOLLOW_LINKS))
+        }
+
+        fun removeTree(path: Path) {
+            if (!Files.exists(path, NOFOLLOW_LINKS)) return
+            Files.walk(path).use { paths -> paths.sorted(Comparator.reverseOrder()).forEach(Files::delete) }
+        }
+    }
+
+    private inner class WorkspacePaths {
+
+        val excluded = setOf(".git", ".gradle", ".kotlin", ".idea", "build", "node_modules", ".tmp")
+        val marker = ".heartbeat-owner.json"
+        val configuration = Regex("AGENTS\\.md|skills/[A-Za-z0-9][A-Za-z0-9._-]*/SKILL\\.md")
+        fun sensitiveName(name: String): Boolean = name.lowercase().let {
+            it == ".env" || it.startsWith(".env.") || it in setOf(
+                ".ssh", ".aws", ".azure", ".codex", ".npmrc", ".pypirc", ".netrc", ".git-credentials",
+                "credentials", "credentials.json", "id_rsa", "id_ed25519", "id_ecdsa",
+            ) ||
+                it.endsWith(".pem") || it.endsWith(".key") || it.endsWith(".p12") || it.endsWith(".keystore")
+        }
+
+        fun owned(folder: String): Path {
+            val path = Path.of(folder).toAbsolutePath().normalize()
+            check(path.parent.toRealPath() == Path.of(System.getProperty("java.io.tmpdir")).toRealPath())
+            check(path.fileName.toString().startsWith("heartbeat-skill-") && !Files.isSymbolicLink(path))
+            check(Files.isDirectory(path, NOFOLLOW_LINKS) && journal(path).owner.isNotBlank())
+            return path
+        }
+
+        fun journal(folder: Path): WorkspaceJournalEntity {
+            val file = folder.resolve(marker)
+            check(Files.isRegularFile(file, NOFOLLOW_LINKS) && !Files.isSymbolicLink(file))
+            check(Files.size(file) <= JournalContentLimit)
+            val content = io.readBytes(file, JournalContentLimit).toString(Charsets.UTF_8)
+            val value = Json.decodeFromString<WorkspaceJournalEntity>(content)
+            UUID.fromString(value.owner)
+            check(value.changes.size <= ConfigurationFileLimit && value.changes.keys.all(configuration::matches))
+            check(value.directories.all { it == "skills" ||
+                Regex("skills/[A-Za-z0-9][A-Za-z0-9._-]*").matches(it) })
+            return value
+        }
+
+        fun writeJournal(folder: Path, value: WorkspaceJournalEntity) =
+            io.replace(folder.resolve(marker), Json.encodeToString(value).toByteArray())
+
+        fun stagingTarget(root: Path, name: String): Path {
+            val relative = Path.of(name)
+            check(!relative.isAbsolute && relative.normalize() == relative && relative.none { it.toString() == ".." })
+            check(relative.fileName.toString().matches(Regex("\\.heartbeat-[a-f0-9-]+-[0-9]+\\.tmp")))
+            val parent = relative.parent
+            check(parent == null || Regex("skills/[A-Za-z0-9][A-Za-z0-9._-]*").matches(io.portable(parent)))
+            var path = root
+            relative.forEach { part ->
+                path = path.resolve(part)
+                check(!Files.isSymbolicLink(path))
+            }
+            return path
+        }
+
+        fun safeTarget(root: Path, name: String): Path {
+            check(configuration.matches(name))
+            val path = root.resolve(name)
+            var parent: Path? = path
+            while (parent != null && parent != root) {
+                check(!Files.isSymbolicLink(parent)) { "Символические ссылки не поддерживаются" }
+                parent = parent.parent
+            }
+            check(!Files.exists(path, NOFOLLOW_LINKS) || Files.isRegularFile(path, NOFOLLOW_LINKS))
+            return path
+        }
+    }
+
+    private inner class WorkspaceSnapshots {
+
+        suspend fun verifyAppliedBaseline(root: Path, value: WorkspaceJournalEntity) {
+            val overrides = value.changes.mapKeys { root.resolve(it.key) }.mapValues { it.value.before }
+            val directories = value.directories.map { root.resolve(it) }.toSet()
+            check(digest(root, overrides, directories) == value.fingerprint) {
+                "Посторонние изменения в рабочей папке. Применение не подтверждено"
+            }
+        }
+
+        // Compare the entire working tree with the original before evaluating it. Mask only the
+        // individual verified paths, never a subtree: unreported siblings must still affect the digest.
+        suspend fun verifyTrialBaseline(root: Path, backup: Path, value: WorkspaceJournalEntity) {
+            val configuration = value.changes.mapKeys { root.resolve(it.key) }.mapValues { it.value.before }
+            val added = value.directories.mapTo(mutableSetOf()) { root.resolve(it) }
+            val originals = mutableMapOf<Path, Path>()
+            for ((name, edit) in value.edits) {
+                val relative = Path.of(name)
+                val file = root.resolve(relative)
+                if (edit.before == null) added.add(file) else originals[file] = backup.resolve(relative)
+                for (parent in generateSequence(relative.parent) { it.parent }) {
+                    val original = backup.resolve(parent)
+                    val current = root.resolve(parent)
+                    when {
+                        Files.notExists(original, NOFOLLOW_LINKS) -> {
+                            if (Files.isDirectory(current, NOFOLLOW_LINKS)) added.add(current)
+                        }
+                        edit.before != null && edit.after == null && Files.notExists(current, NOFOLLOW_LINKS) ->
+                            originals[current] = original
+                    }
+                }
+            }
+            check(digest(root, configuration, added, originals) == value.fingerprint) {
+                "В проекте есть изменения без подтверждения агента. Проверка остановлена."
+            }
+        }
+
+        fun checkChanges(root: Path, changes: Map<String, WorkspaceJournalEntity.Change>, after: Boolean) {
+            changes.forEach { (name, change) ->
+                check(io.read(paths.safeTarget(root, name)) == if (after) change.after else change.before) {
+                    "Конфликт изменений. Применение не подтверждено"
+                }
+            }
+        }
+
+        suspend fun digest(
+            root: Path,
+            overrides: Map<Path, String?> = mapOf(),
+            added: Set<Path> = setOf(),
+            originals: Map<Path, Path> = mapOf(),
+        ): String {
+            check(Files.isDirectory(root, NOFOLLOW_LINKS))
+            val hash = MessageDigest.getInstance("SHA-256")
+            val buffer = ByteArray(HashBufferSize)
+            // Reinsert preimages of removed files when comparing against the pre-application tree.
+            val entries = tree(root).toSortedSet()
+            entries.addAll(overrides.keys)
+            entries.addAll(originals.keys)
+            entries.forEach { file ->
+                currentCoroutineContext().ensureActive()
+                if (file in added || file in overrides && overrides[file] == null) return@forEach
+                val source = originals[file] ?: file
+                hash.update(root.relativize(file).toString().toByteArray())
+                hash.update(0.toByte())
+                check(!Files.isSymbolicLink(file)) { "Символические ссылки не поддерживаются" }
+                if (file in overrides || Files.isRegularFile(source, NOFOLLOW_LINKS)) {
+                    hash.update(1.toByte())
+                    hashContents(source, overrides[file], hash, buffer)
+                } else {
+                    check(Files.isDirectory(source, NOFOLLOW_LINKS)) { "Неподдерживаемый тип файла" }
+                    hash.update(2.toByte())
+                }
+                hash.update(0.toByte())
+            }
+            return HexFormat.of().formatHex(hash.digest())
+        }
+
+        private suspend fun hashContents(file: Path, before: String?, hash: MessageDigest, buffer: ByteArray) {
+            if (before != null) {
+                hash.update(io.decode(before))
+            } else {
+                Files.newInputStream(file, NOFOLLOW_LINKS).use { input ->
+                    while (true) {
+                        currentCoroutineContext().ensureActive()
+                        val size = input.read(buffer)
+                        if (size < 0) break
+                        hash.update(buffer, 0, size)
+                    }
+                }
+            }
+        }
+
+        suspend fun tree(root: Path): List<Path> {
+            val context = currentCoroutineContext()
+            val result = mutableListOf<Path>()
+            Files.walkFileTree(root, object : SimpleFileVisitor<Path>() {
+                override fun preVisitDirectory(directory: Path, attributes: BasicFileAttributes): FileVisitResult {
+                    context.ensureActive()
+                    if (directory != root && directory.fileName.toString() in paths.excluded) {
+                        return FileVisitResult.SKIP_SUBTREE
+                    }
+                    result.add(directory)
+                    check(result.size <= SnapshotEntryLimit) { "Слишком много файлов для журнала восстановления" }
+                    return FileVisitResult.CONTINUE
+                }
+
+                override fun visitFile(file: Path, attributes: BasicFileAttributes): FileVisitResult {
+                    context.ensureActive()
+                    if (file.fileName.toString() !in paths.excluded) result.add(file)
+                    check(result.size <= SnapshotEntryLimit) { "Слишком много файлов для журнала восстановления" }
+                    return FileVisitResult.CONTINUE
+                }
+            })
+            return result.sorted()
+        }
+
+        suspend fun backup(source: Path, target: Path): Set<String> {
+            val omitted = mutableSetOf<String>()
+            var total = 0L
+            tree(source).forEach { file ->
+                currentCoroutineContext().ensureActive()
+                check(!Files.isSymbolicLink(file)) { "Символические ссылки не поддерживаются" }
+                val relative = source.relativize(file)
+                if (relative.any { paths.sensitiveName(it.toString()) }) return@forEach
+                val copy = target.resolve(relative)
+                if (Files.isDirectory(file, NOFOLLOW_LINKS)) {
+                    Files.createDirectories(copy)
+                    io.protect(copy, true)
+                } else {
+                    check(Files.isRegularFile(file, NOFOLLOW_LINKS))
+                    total += Files.size(file)
+                    check(total <= SnapshotTotalLimit && Files.size(file) <= SnapshotFileLimit.toLong()) {
+                        "Проект слишком большой для журнала восстановления"
+                    }
+                    val bytes = io.readBytes(file, SnapshotFileLimit)
+                    if (containsSecrets(bytes.toString(Charsets.UTF_8))) {
+                        omitted.add(io.portable(relative))
+                        return@forEach
+                    }
+                    Files.write(copy, bytes, CREATE_NEW, WRITE)
+                    io.copyAttributes(file, copy)
+                }
+            }
+            return omitted
+        }
+    }
+
+    private inner class ProjectTrial(
+        private val owner: Path,
+        override val directory: String,
+        private val files: Map<String, String?>,
+    ) : WorkspaceDataSource.Trial {
+
+        private val root = Path.of(directory)
+        private val edits = CheckoutEdits(owner, root)
+
+        override suspend fun edited(paths: Set<String>): Unit = withContext(ioDispatcher) {
+            edits.record(paths)
+        }
+
+        override suspend fun preview(): ExecutionResult.Artifacts? = withContext(ioDispatcher) {
+            // A concurrent edit may temporarily invalidate the preview. The final capture always verifies the tree.
+            runCatching { readArtifacts(verifyTree = false) }.rethrowCancellation().getOrNull()
+        }
+
+        override suspend fun capture(): ExecutionResult.Artifacts = withContext(ioDispatcher) {
+            readArtifacts(verifyTree = true)
+        }
+
+        private suspend fun readArtifacts(verifyTree: Boolean): ExecutionResult.Artifacts {
+            val value = paths.journal(owner)
+            check(value.operation == "trial" && value.root == directory)
+            val backup = owner.resolve("baseline")
+            edits.verify(value)
+            if (verifyTree) snapshots.verifyTrialBaseline(root, backup, value)
+            val result = artifacts.capture(root, backup, files, value.edits.keys)
+            edits.verify(value)
+            return result
+        }
+    }
+
+    /** Only paths attributed to completed editor operations may be undone. Never derive ownership from git status. */
+    private inner class CheckoutEdits(private val owner: Path, private val root: Path) {
+
+        private val backup = owner.resolve("baseline")
+
+        fun record(changed: Set<String>) {
+            val journal = paths.journal(owner)
+            check(journal.operation == "trial" && journal.root == root.toString())
+            val updated = journal.edits.toMutableMap()
+            val failures = changed.mapNotNull { raw ->
+                runCatching { recordOne(raw, journal, updated) }.rethrowCancellation().exceptionOrNull()
+            }
+            // Persist valid receipts even when the same tool reported another, out-of-bounds path.
+            paths.writeJournal(owner, journal.copy(edits = updated))
+            failures.firstOrNull()?.also { throw it }
+        }
+
+        private fun recordOne(
+            raw: String,
+            journal: WorkspaceJournalEntity,
+            updated: MutableMap<String, WorkspaceJournalEntity.Edit>,
+        ) {
+            val file = root.resolve(raw).normalize()
+            check(file.startsWith(root) && file != root) { "Правка вне проекта. Запуск остановлен." }
+            val key = io.portable(root.relativize(file))
+            if (key in journal.changes) return
+            val relative = checkedPath(key, journal)
+            val before = stamp(backup.resolve(relative))
+            val after = stamp(root.resolve(relative))
+            updated[key] = WorkspaceJournalEntity.Edit(before, after)
+        }
+
+        private fun checkedPath(name: String, value: WorkspaceJournalEntity): Path {
+            val relative = Path.of(name)
+            check(!relative.isAbsolute && relative.normalize() == relative && name.isNotBlank())
+            check(relative.none { it.toString() == ".." || it.toString() in paths.excluded })
+            check(name !in value.omitted && relative.none { paths.sensitiveName(it.toString()) })
+            check(root.toRealPath() == root && Files.isDirectory(backup, NOFOLLOW_LINKS))
+            var parent = root
+            var original = backup
+            for (part in relative) {
+                parent = parent.resolve(part)
+                original = original.resolve(part)
+                check(!Files.isSymbolicLink(parent) && !Files.isSymbolicLink(original)) {
+                    "Символическая ссылка в пути. Восстановление остановлено."
+                }
+            }
+            return relative
+        }
+
+        private fun stamp(file: Path): String? {
+            if (Files.notExists(file, NOFOLLOW_LINKS)) return null
+            check(Files.isRegularFile(file, NOFOLLOW_LINKS))
+            val hash = MessageDigest.getInstance("SHA-256")
+            if (Files.getFileStore(file).supportsFileAttributeView("posix")) {
+                hash.update(PosixFilePermissions.toString(Files.getPosixFilePermissions(file)).toByteArray())
+            }
+            hash.update(io.readBytes(file, SnapshotFileLimit))
+            return HexFormat.of().formatHex(hash.digest())
+        }
+
+        fun verify(value: WorkspaceJournalEntity) {
+            value.edits.forEach { (name, edit) ->
+                val relative = checkedPath(name, value)
+                // The agent may already have undone a temporary test edit before returning its answer.
+                val current = stamp(root.resolve(relative))
+                val expected = current == edit.before || current == edit.after
+                check(stamp(backup.resolve(relative)) == edit.before && expected) {
+                    "Файл изменился после правки агента: $name. Проверьте рабочую папку."
+                }
+            }
+        }
+
+        fun restore(value: WorkspaceJournalEntity) {
+            val conflicts = mutableListOf<String>()
+            val parents = mutableSetOf<Path>()
+            value.edits.forEach { (name, edit) ->
+                val relative = checkedPath(name, value)
+                val file = root.resolve(relative)
+                val current = stamp(file)
+                when {
+                    stamp(backup.resolve(relative)) != edit.before -> conflicts.add(name)
+                    current == edit.before -> Unit
+                    current != edit.after -> conflicts.add(name)
+                    else -> restoreFile(file, relative, edit)
+                }
+                generateSequence(relative.parent) { it.parent }.takeWhile {
+                    Files.notExists(backup.resolve(it), NOFOLLOW_LINKS)
+                }.forEach { parents.add(root.resolve(it)) }
+            }
+            parents.sortedByDescending { it.nameCount }.forEach { path ->
+                if (Files.isDirectory(path, NOFOLLOW_LINKS)) Files.list(path).use { entries ->
+                    if (entries.findAny().isEmpty) Files.delete(path)
+                }
+            }
+            check(conflicts.isEmpty()) { "Сохранены сторонние изменения: ${conflicts.joinToString()}" }
+        }
+
+        private fun restoreFile(file: Path, relative: Path, edit: WorkspaceJournalEntity.Edit) {
+            val original = backup.resolve(relative)
+            check(stamp(file) == edit.after)
+            if (edit.before == null) {
+                Files.delete(file)
+            } else {
+                Files.createDirectories(file.parent)
+                io.replace(file, io.readBytes(original, SnapshotFileLimit)) {
+                    check(stamp(file) == edit.after) { "Конфликт восстановления: $relative" }
+                }
+                io.copyAttributes(original, file)
+            }
+        }
+    }
+
+    private inner class WorkspaceRecovery {
+
+        suspend fun recover(folder: String, root: String, fingerprint: String, applied: Boolean) {
+            val owner = paths.owned(folder)
+            val value = paths.journal(owner)
+            check(value.root == root && value.fingerprint == fingerprint) { "Неизвестное состояние рабочей папки" }
+            val directory = Path.of(root)
+            check(directory.toRealPath() == directory) { "Рабочая папка была заменена." }
+            if (value.operation == "apply" && applied) {
+                snapshots.checkChanges(directory, value.changes, true)
+                snapshots.verifyAppliedBaseline(directory, value)
+                return
+            }
+            if (value.operation == "trial") restoreTrial(owner, directory, value)
+            else if (value.operation == "apply") undoConfiguration(directory, value)
+            else check(value.operation == "run")
+            check(snapshots.digest(directory) == fingerprint) {
+                "Проект изменён вне прогона. Посторонние правки сохранены, запуск остановлен."
+            }
+            if (value.operation == "trial") {
+                paths.writeJournal(owner, value.copy(operation = "run", edits = mapOf(), changes = mapOf(),
+                    directories = listOf()))
+            }
+        }
+
+        private fun restoreTrial(owner: Path, directory: Path, value: WorkspaceJournalEntity) {
+            val backup = owner.resolve("baseline")
+            check(Files.isDirectory(backup, NOFOLLOW_LINKS))
+            try {
+                CheckoutEdits(owner, directory).restore(value)
+            } finally {
+                undoConfiguration(directory, value)
+                value.changes.forEach { (name, change) ->
+                    if (change.before != null) {
+                        val original = paths.safeTarget(backup, name)
+                        val restored = paths.safeTarget(directory, name)
+                        check(io.read(original) == change.before && io.read(restored) == change.before)
+                        io.copyAttributes(original, restored)
+                    }
+                }
+            }
+        }
+
+        private fun undoConfiguration(directory: Path, value: WorkspaceJournalEntity) {
+            preflight(directory, value)
+            value.changes.forEach { (name, change) -> restoreFile(directory, name, change) }
+            removeDirectories(directory, value.directories)
+        }
+
+        private fun preflight(directory: Path, value: WorkspaceJournalEntity) {
+            value.changes.forEach { (name, change) ->
+                check(io.read(paths.safeTarget(directory, name)) in setOf(change.before, change.after)) {
+                    "Конфликт восстановления. Изменённые файлы сохранены"
+                }
+                change.staging?.let { name ->
+                    val staging = paths.stagingTarget(directory, name)
+                    if (Files.exists(staging, NOFOLLOW_LINKS)) {
+                        check(io.read(staging) == change.after) { "Незавершённая запись требует проверки" }
+                    }
+                }
+            }
+        }
+
+        private fun restoreFile(directory: Path, name: String, change: WorkspaceJournalEntity.Change) {
+            change.staging?.also { Files.deleteIfExists(paths.stagingTarget(directory, it)) }
+            val path = paths.safeTarget(directory, name)
+            val current = io.read(path)
+            if (current != change.before) {
+                check(current == change.after) { "Конфликт восстановления. Изменённые файлы сохранены" }
+                if (change.before == null) {
+                    check(io.read(path) == change.after) { "Конфликт восстановления. Изменённые файлы сохранены" }
+                    Files.delete(path)
+                } else {
+                    io.replace(path, io.decode(change.before)) {
+                        check(io.read(path) == change.after) { "Конфликт восстановления. Изменённые файлы сохранены" }
+                    }
+                }
+            }
+        }
+
+        private fun removeDirectories(directory: Path, names: List<String>) {
+            names.sortedByDescending { Path.of(it).nameCount }.forEach { name ->
+                val path = directory.resolve(name)
+                check(!Files.isSymbolicLink(path))
+                if (Files.isDirectory(path, NOFOLLOW_LINKS)) Files.list(path).use { children ->
+                    if (children.findAny().isEmpty) Files.delete(path)
+                }
+            }
+        }
+    }
+
+    private inner class WorkspaceArtifacts {
+
+        suspend fun capture(
+            directory: Path,
+            baseline: Path,
+            reviewedFiles: Map<String, String?>,
+            names: Set<String>,
+        ): ExecutionResult.Artifacts {
+            check(Files.isDirectory(baseline, NOFOLLOW_LINKS))
+            val capture = DiffCapture(baseline, directory)
+            names.filter { it.isNotEmpty() && it !in reviewedFiles }.forEach { name ->
+                currentCoroutineContext().ensureActive()
+                capture.append(name)
+            }
+            check(settings(directory, reviewedFiles.keys) == reviewedFiles) {
+                "Агент изменил проверяемые настройки во время исполнения. Повторите запуск."
+            }
+            val before = settings(baseline, reviewedFiles.keys)
+            val content = capture.diff.toString()
+            return ExecutionResult.Artifacts(
+                changedFiles = capture.changedFiles.toList(),
+                implementationDiff = content,
+                configurationBefore = before,
+                sha256 = content.takeIf { it.isNotEmpty() }?.let {
+                    HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(it.toByteArray()))
+                },
+                missing = capture.missing(),
+                omittedFiles = capture.omittedFiles,
+            )
+        }
+
+        fun settings(root: Path, names: Set<String>): Map<String, String?> =
+            names.mapNotNull { name ->
+                if (!paths.configuration.matches(name)) return@mapNotNull null
+                val relative = Path.of(name)
+                if (!contained(root, relative)) return@mapNotNull null
+                val path = root.resolve(relative)
+                if (Files.notExists(path, NOFOLLOW_LINKS)) name to null else text(path)?.let { name to it }
+            }.toMap()
+
+        private fun contained(root: Path, relative: Path): Boolean {
+            var path = root
+            return relative.none { part ->
+                path = path.resolve(part)
+                Files.isSymbolicLink(path)
+            }
+        }
+
+        private fun text(path: Path): String? = when {
+            !Files.exists(path, NOFOLLOW_LINKS) -> ""
+            !Files.isRegularFile(path, NOFOLLOW_LINKS) || Files.size(path) > ArtifactFileLimit -> null
+            else -> decodeText(io.readBytes(path, ArtifactFileLimit))
+        }
+
+        private fun decodeText(bytes: ByteArray): String? {
+            val value = if (bytes.any { it == 0.toByte() }) null else try {
+                Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes)).toString()
+            } catch (_: java.nio.charset.CharacterCodingException) {
+                null
+            }
+            return value?.takeUnless(::containsSecrets)
+        }
+
+        private inner class DiffCapture(val baseline: Path, val directory: Path) {
+
+            val diff = StringBuilder()
+            private var omitted = 0
+            val omittedFiles: Boolean get() = omitted > 0
+            val changedFiles = mutableListOf<String>()
+
+            fun append(name: String) {
+                val relative = Path.of(name)
+                check(!relative.isAbsolute && relative.none { it.toString() == ".." })
+                if (unsafe(name, relative)) {
+                    omitted++
+                } else {
+                    appendFiles(name, baseline.resolve(relative), directory.resolve(relative))
+                }
+            }
+
+            private fun unsafe(name: String, relative: Path): Boolean {
+                val sensitive = relative.any { paths.sensitiveName(it.toString()) } ||
+                    containsSecrets(name)
+                val contained = contained(baseline, relative) && contained(directory, relative)
+                return sensitive || !contained || name.any(Char::isISOControl)
+            }
+
+            private fun appendFiles(name: String, before: Path, after: Path) {
+                if (Files.isDirectory(before, NOFOLLOW_LINKS) || Files.isDirectory(after, NOFOLLOW_LINKS)) return
+                val old = text(before)
+                val new = text(after)
+                if (old == null || new == null) {
+                    omitted++
+                } else if (old != new || Files.exists(before, NOFOLLOW_LINKS) != Files.exists(after, NOFOLLOW_LINKS)) {
+                    val section = section(name, old, new)
+                    val exceeded = diff.length + section.length > ArtifactDiffLimit
+                    if (changedFiles.size >= ConfigurationFileLimit || exceeded) {
+                        omitted++
+                    } else {
+                        diff.append(section)
+                        changedFiles.add(name)
+                    }
+                }
+            }
+
+            private fun section(name: String, old: String, new: String): String = buildString {
+                appendLine("--- a/$name")
+                appendLine("+++ b/$name")
+                if (old.isNotEmpty()) old.lineSequence().forEach { appendLine("-$it") }
+                if (new.isNotEmpty()) new.lineSequence().forEach { appendLine("+$it") }
+            }
+
+            fun missing(): List<String> = buildList {
+                if (changedFiles.isEmpty()) add("Агент не изменил текстовые файлы проекта.")
+                if (omitted > 0) add("Некоторые файлы исключены: приватные данные, двоичный формат или лимит размера.")
+            }
+        }
+    }
+}
+
+private const val ArtifactFileLimit = 65_536
+private const val ArtifactDiffLimit = 131_072
+private const val ConfigurationFileLimit = 32
+private const val ConfigurationContentLimit = 1_048_576
+private const val SnapshotFileLimit = 16_777_216
+private const val SnapshotTotalLimit = 536_870_912L
+private const val SnapshotEntryLimit = 100_000
+private const val JournalContentLimit = 70_000_000
+private const val HashBufferSize = 65_536

@@ -1,0 +1,287 @@
+CREATE TABLE skill_project (
+    id TEXT NOT NULL PRIMARY KEY,
+    name TEXT NOT NULL,
+    name_key TEXT UNIQUE,
+    canonical_path TEXT UNIQUE,
+    legacy_directory TEXT,
+    status TEXT NOT NULL CHECK (status IN ('ACTIVE', 'ARCHIVED', 'PENDING')),
+    CHECK ((status = 'PENDING' AND canonical_path IS NULL AND name_key IS NULL)
+        OR (status <> 'PENDING' AND canonical_path IS NOT NULL AND name_key IS NOT NULL AND legacy_directory IS NULL))
+);
+
+CREATE TABLE skill_experiment (
+    id TEXT NOT NULL PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    revision INTEGER NOT NULL,
+    inputs TEXT NOT NULL
+);
+CREATE INDEX skill_projects ON skill_experiment(project_id, name);
+
+CREATE TABLE skill_hypothesis (
+    id TEXT NOT NULL PRIMARY KEY,
+    experiment_id TEXT NOT NULL REFERENCES skill_experiment(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL,
+    content TEXT NOT NULL,
+    UNIQUE(experiment_id, position)
+);
+
+CREATE TABLE skill_snapshot (
+    id TEXT NOT NULL PRIMARY KEY,
+    experiment_id TEXT NOT NULL REFERENCES skill_experiment(id) ON DELETE CASCADE,
+    revision INTEGER NOT NULL,
+    frozen TEXT NOT NULL,
+    fingerprint TEXT NOT NULL,
+    repeats INTEGER NOT NULL CHECK(repeats BETWEEN 1 AND 10)
+);
+CREATE INDEX skill_series ON skill_snapshot(experiment_id);
+
+CREATE TABLE skill_result (
+    execution_id TEXT NOT NULL PRIMARY KEY,
+    snapshot_id TEXT NOT NULL REFERENCES skill_snapshot(id) ON DELETE CASCADE,
+    environment_key TEXT NOT NULL,
+    repeat_number INTEGER NOT NULL,
+    phase TEXT NOT NULL,
+    evidence TEXT NOT NULL,
+    restored INTEGER NOT NULL DEFAULT 0,
+    UNIQUE(snapshot_id, environment_key, repeat_number)
+);
+
+CREATE TABLE skill_session (
+    session_key TEXT NOT NULL PRIMARY KEY,
+    experiment_id TEXT NOT NULL REFERENCES skill_experiment(id) ON DELETE CASCADE,
+    snapshot_id TEXT REFERENCES skill_snapshot(id) ON DELETE CASCADE,
+    execution_id TEXT REFERENCES skill_result(execution_id) ON DELETE CASCADE,
+    phase TEXT NOT NULL,
+    confirmed_position INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX skill_sessions ON skill_session(experiment_id);
+
+CREATE TABLE skill_event (
+    session_key TEXT NOT NULL REFERENCES skill_session(session_key) ON DELETE CASCADE,
+    event_id TEXT NOT NULL,
+    sequence_number INTEGER NOT NULL,
+    kind TEXT NOT NULL,
+    request_id TEXT,
+    payload TEXT NOT NULL,
+    PRIMARY KEY(session_key, event_id),
+    UNIQUE(session_key, sequence_number)
+);
+CREATE INDEX skill_requests ON skill_event(session_key, request_id);
+
+CREATE TABLE skill_application (
+    execution_id TEXT NOT NULL REFERENCES skill_result(execution_id) ON DELETE CASCADE,
+    snapshot_id TEXT NOT NULL REFERENCES skill_snapshot(id) ON DELETE CASCADE,
+    environment_key TEXT NOT NULL,
+    state TEXT NOT NULL,
+    reviewed_digest TEXT NOT NULL,
+    PRIMARY KEY(snapshot_id, environment_key)
+);
+
+CREATE TABLE skill_workspace_guard (
+    canonical_path TEXT NOT NULL PRIMARY KEY,
+    snapshot_id TEXT NOT NULL UNIQUE REFERENCES skill_snapshot(id),
+    operation TEXT NOT NULL,
+    recovery_state TEXT NOT NULL,
+    ownership_journal_ref TEXT NOT NULL
+);
+
+experiments:
+SELECT * FROM skill_experiment ORDER BY rowid DESC;
+
+experiment:
+SELECT * FROM skill_experiment WHERE id = ?;
+
+variants:
+SELECT content FROM skill_hypothesis WHERE experiment_id = ? ORDER BY position;
+
+createExperiment:
+INSERT INTO skill_experiment VALUES (?, ?, ?, ?, ?);
+
+editExperiment:
+UPDATE skill_experiment SET name = ?, revision = ?, inputs = ? WHERE id = ?;
+
+clearVariants:
+DELETE FROM skill_hypothesis WHERE experiment_id = ?;
+
+addVariant:
+INSERT INTO skill_hypothesis VALUES (?, ?, ?, ?);
+
+freeze:
+INSERT INTO skill_snapshot VALUES (?, ?, ?, ?, ?, ?);
+
+-- A legacy run with an outstanding journal must remain reachable until recovery releases its guard.
+activeSnapshot:
+SELECT * FROM skill_snapshot WHERE experiment_id = ?
+ORDER BY id IN (SELECT snapshot_id FROM skill_workspace_guard) DESC, rowid DESC
+LIMIT 1;
+
+guardedExperiment:
+SELECT EXISTS (
+    SELECT 1 FROM skill_snapshot AS snapshot
+    JOIN skill_workspace_guard AS guard ON snapshot.id = guard.snapshot_id
+    WHERE snapshot.experiment_id = ?
+);
+
+-- The desktop driver enables foreign keys. Deleting the parent cascades to its results,
+-- application receipts, run-owned sessions, and their events (including private screenshots).
+pruneSnapshots:
+DELETE FROM skill_snapshot
+WHERE rowid NOT IN (
+    SELECT MAX(rowid) FROM skill_snapshot
+    WHERE id NOT IN (SELECT snapshot_id FROM skill_workspace_guard WHERE operation = 'generate')
+    GROUP BY experiment_id
+)
+  AND id NOT IN (SELECT snapshot_id FROM skill_workspace_guard);
+
+replacePreviousRun:
+DELETE FROM skill_snapshot
+WHERE experiment_id = :experiment AND id <> :currentId
+  AND id NOT IN (SELECT snapshot_id FROM skill_workspace_guard);
+
+acquire:
+INSERT INTO skill_workspace_guard VALUES (?, ?, ?, ?, ?);
+
+guard:
+SELECT * FROM skill_workspace_guard WHERE canonical_path = ?;
+
+isGenerationGuard:
+SELECT EXISTS (SELECT 1 FROM skill_workspace_guard WHERE snapshot_id = ? AND operation = 'generate');
+
+forgetGeneration:
+DELETE FROM skill_snapshot WHERE id = ?;
+
+releaseGuard:
+DELETE FROM skill_workspace_guard WHERE snapshot_id = ?;
+
+startRepeat:
+INSERT INTO skill_result VALUES (?, ?, ?, ?, 'running', '', 0);
+
+saveEvidence:
+UPDATE skill_result SET phase = ?, evidence = ? WHERE execution_id = ?;
+
+verifyRepeat:
+UPDATE skill_result SET restored = 1 WHERE execution_id = ?;
+
+results:
+SELECT * FROM skill_result WHERE snapshot_id = ? ORDER BY rowid;
+
+bindSession:
+INSERT INTO skill_session VALUES (?, ?, ?, ?, ?, 0);
+
+addEvent:
+INSERT OR IGNORE INTO skill_event(session_key, event_id, sequence_number, kind, request_id, payload)
+SELECT session_key, :event, confirmed_position + 1, :kind, :request, :content
+FROM skill_session WHERE session_key = :owner;
+
+acknowledge:
+UPDATE skill_session SET confirmed_position = (
+    SELECT MAX(sequence_number) FROM skill_event WHERE skill_event.session_key = skill_session.session_key
+) WHERE session_key = ?;
+
+recordApplication:
+INSERT INTO skill_application VALUES (?, ?, ?, 'applied', ?);
+
+applied:
+SELECT environment_key FROM skill_application WHERE snapshot_id = ?;
+
+sessionClosed:
+INSERT OR IGNORE INTO skill_event(session_key, event_id, sequence_number, kind, payload)
+SELECT session_key, 'session:closed', confirmed_position + 1, 'closed', ''
+FROM skill_session WHERE session_key = ?;
+
+confirmClose:
+UPDATE skill_session SET confirmed_position = (
+    SELECT sequence_number FROM skill_event
+    WHERE skill_event.session_key = skill_session.session_key AND event_id = 'session:closed'
+) WHERE session_key = ?;
+
+unconfirmedSessions:
+SELECT session_key FROM skill_session AS session
+WHERE snapshot_id = ? AND NOT EXISTS (
+    SELECT 1 FROM skill_event AS event
+    WHERE event.session_key = session.session_key AND event.event_id = 'session:closed'
+);
+
+-- Read-only support for images saved by older versions of the wizard.
+readScreenshot:
+SELECT event.payload FROM skill_event AS event
+JOIN skill_session AS session ON event.session_key = session.session_key
+WHERE session.experiment_id = ? AND session.execution_id = ? AND event.event_id = 'result:image'
+ORDER BY session.phase = 'Оценка' DESC LIMIT 1;
+
+-- Only the evaluator of a running repeat can attach files, while the original checkout is guarded.
+reportImageOwner:
+SELECT owner.session_key, guard.canonical_path
+FROM skill_result AS result
+JOIN skill_snapshot AS snapshot ON snapshot.id = result.snapshot_id
+JOIN skill_workspace_guard AS guard ON guard.snapshot_id = snapshot.id AND guard.operation = 'run'
+JOIN skill_session AS owner ON owner.execution_id = result.execution_id
+    AND owner.snapshot_id = snapshot.id AND owner.experiment_id = snapshot.experiment_id
+WHERE result.execution_id = ? AND result.phase = 'running' AND owner.phase = 'Оценка';
+
+readReportImages:
+SELECT event.payload FROM skill_event AS event
+JOIN skill_session AS owner ON event.session_key = owner.session_key
+JOIN skill_result AS result ON result.execution_id = owner.execution_id AND result.snapshot_id = owner.snapshot_id
+JOIN skill_snapshot AS snapshot ON snapshot.id = result.snapshot_id AND snapshot.experiment_id = owner.experiment_id
+WHERE owner.experiment_id = ? AND owner.execution_id = ? AND owner.phase = 'Оценка'
+    AND event.event_id = 'report:images' AND result.phase = 'saved';
+
+unresolvedAnswer:
+SELECT EXISTS (
+    SELECT 1 FROM skill_event AS closed
+    WHERE closed.session_key = session.session_key AND closed.event_id = 'session:closed'
+) AS closed
+FROM skill_session AS session
+JOIN skill_event AS attempt ON attempt.session_key = session.session_key
+WHERE session.experiment_id = ? AND attempt.kind = 'answer_attempt'
+AND NOT EXISTS (
+    SELECT 1 FROM skill_event AS terminal
+    WHERE terminal.session_key = session.session_key AND terminal.event_id = 'turn:complete'
+)
+ORDER BY attempt.rowid DESC LIMIT 1;
+
+catalogProjects:
+SELECT * FROM skill_project WHERE status <> 'PENDING' ORDER BY rowid DESC;
+
+catalogRecord:
+SELECT * FROM skill_project WHERE id = ? AND status <> 'PENDING';
+
+catalogDirectory:
+SELECT * FROM skill_project WHERE canonical_path = ?;
+
+catalogPending:
+SELECT * FROM skill_project WHERE status = 'PENDING' AND legacy_directory IN (?, ?)
+ORDER BY rowid;
+
+catalogName:
+SELECT id FROM skill_project WHERE name_key = ?;
+
+createCatalogProject:
+INSERT INTO skill_project(id, name, name_key, canonical_path, status) VALUES (?, ?, ?, ?, 'ACTIVE');
+
+reconnectProject:
+UPDATE skill_project
+SET name = ?, name_key = ?, canonical_path = ?, legacy_directory = NULL, status = 'ACTIVE'
+WHERE id = ? AND status = 'PENDING';
+
+renameCatalogProject:
+UPDATE skill_project SET name = ?, name_key = ? WHERE id = ? AND status = 'ACTIVE';
+
+changeCatalogStatus:
+UPDATE skill_project SET status = ? WHERE id = ? AND status <> 'PENDING';
+
+catalogGuarded:
+SELECT EXISTS (
+    SELECT 1 FROM skill_workspace_guard AS guard
+    JOIN skill_snapshot AS snapshot ON guard.snapshot_id = snapshot.id
+    JOIN skill_experiment AS experiment ON experiment.id = snapshot.experiment_id
+    WHERE experiment.project_id = ? OR guard.canonical_path = ?
+);
+
+deleteProjectExperiments:
+DELETE FROM skill_experiment WHERE project_id = ?;
+
+deleteCatalogProject:
+DELETE FROM skill_project WHERE id = ? AND status <> 'PENDING';

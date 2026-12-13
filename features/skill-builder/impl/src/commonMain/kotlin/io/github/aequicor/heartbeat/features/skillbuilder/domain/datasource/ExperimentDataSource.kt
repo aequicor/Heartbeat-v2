@@ -1,0 +1,37 @@
+package io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource
+
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionSnapshot
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
+
+internal interface ExperimentDataSource {
+
+    data class Guard(val snapshot: String, val operation: String, val journal: String)
+
+    suspend fun list(): List<Experiment>
+
+    suspend fun save(value: Experiment, receipt: Pair<ExecutionSnapshot, ExecutionResult>? = null)
+
+    suspend fun currentRun(id: String): ExecutionSnapshot?
+
+    suspend fun begin(snapshot: ExecutionSnapshot, path: String, folder: String, generation: Boolean = false)
+
+    suspend fun guardFor(path: String): Guard?
+
+    suspend fun acquireApplication(path: String, snapshot: ExecutionSnapshot, variant: String, folder: String)
+
+    suspend fun release(snapshot: String)
+
+    suspend fun start(id: String, snapshot: String, environment: String, number: Int)
+
+    suspend fun record(
+        result: ExecutionResult,
+        finished: Boolean = true,
+        artifacts: Map<String, String> = mapOf(),
+    )
+
+    /** Null for legacy reports. A missing entry in a captured report must never resolve from a later run. */
+    suspend fun reportImages(experiment: String, execution: String): Map<String, String>?
+
+    suspend fun verified(id: String)
+}

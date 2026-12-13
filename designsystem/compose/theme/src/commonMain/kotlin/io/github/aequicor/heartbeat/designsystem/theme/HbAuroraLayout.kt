@@ -46,6 +46,7 @@ object HbAuroraLayout {
     val ComposerContactRadius = 4.dp
     val DesktopTarget = 32.dp
     val SendCircle = 36.dp
+    val FilePreviewHeight = 150.dp
     val FileTile = 40.dp
     val ComposerMinRow = 44.dp
     val TouchTarget = 48.dp

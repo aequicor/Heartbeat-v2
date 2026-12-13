@@ -1,0 +1,150 @@
+package io.github.aequicor.heartbeat.features.skillbuilder.ui.skill
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.selection.DisableSelection
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
+import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as Tokens
+import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
+import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillAction
+import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState
+import io.github.aequicor.heartbeat.navigation.compose.LocalExternalFileOpener
+import kotlinx.coroutines.launch
+
+// A project-scoped file resolver follows the same composition as the platform's URI handler,
+// including nested preview dialogs. Never default to the process's working directory.
+@Suppress("CompositionLocalAllowlist")
+private val LocalMarkdownMedia = staticCompositionLocalOf<MarkdownMedia?> { null }
+
+private class ReportSource(val selection: SkillState.ReportImages?, val request: (SkillAction) -> Unit)
+
+@Suppress("CompositionLocalAllowlist")
+private val LocalReportSource = staticCompositionLocalOf<ReportSource?> { null }
+
+@Composable
+internal fun MarkdownScope(
+    media: MarkdownMedia,
+    state: SkillState,
+    onAction: (SkillAction) -> Unit,
+    content: @Composable () -> Unit,
+) {
+    val source = remember(state.reportImages, onAction) { ReportSource(state.reportImages, onAction) }
+    CompositionLocalProvider(LocalMarkdownMedia provides media, LocalReportSource provides source, content = content)
+}
+
+@Composable
+internal fun ReportMarkdown(execution: String, blocks: List<MarkdownBlock>) {
+    val source = LocalReportSource.current
+    val media = LocalMarkdownMedia.current
+    val selection = source?.selection?.takeIf { it.execution == execution }
+    if (source != null && selection == null) {
+        LaunchedEffect(execution) { source.request(SkillAction.LoadReportImages(execution)) }
+        SkillText("Загрузка отчёта…", color = Tokens.FieldMuted, size = 13)
+    } else {
+        val resolver = remember(execution, selection, media) {
+            media?.forReport(selection?.images.orEmpty())
+        }
+        CompositionLocalProvider(LocalMarkdownMedia provides resolver) { MarkdownBody(blocks) }
+    }
+}
+
+@Composable
+internal fun SkillMarkdown(value: String, modifier: Modifier = Modifier) {
+    val blocks = remember(value) { parseMarkdown(value) }
+    MarkdownBody(blocks, modifier)
+}
+
+@Composable
+internal fun MarkdownBody(blocks: List<MarkdownBlock>, modifier: Modifier = Modifier) {
+    val web = LocalUriHandler.current
+    val media = LocalMarkdownMedia.current
+    val opener = LocalExternalFileOpener.current
+    val scope = rememberCoroutineScope()
+    var failed by remember(media, blocks) { mutableStateOf(false) }
+    var preview by remember(media, blocks) { mutableStateOf<ImageBitmap?>(null) }
+    val links = remember(media, web, opener, scope, blocks) {
+        object : UriHandler {
+            override fun openUri(uri: String) {
+                failed = false
+                val url = MarkdownMedia.web(uri)?.takeUnless { media?.isSaved(uri) == true }
+                if (url == null) {
+                    scope.launch {
+                        if (media?.isPicture(uri) == true) {
+                            preview = media.image(uri)
+                            failed = preview == null
+                        } else {
+                            val file = media?.externalFile(uri)
+                            failed = file == null || opener?.open(file)?.isSuccess != true
+                        }
+                    }
+                } else {
+                    try {
+                        web.openUri(url)
+                    } catch (_: IllegalArgumentException) {
+                        failed = true
+                    } catch (_: IllegalStateException) {
+                        failed = true
+                    }
+                }
+            }
+        }
+    }
+    CompositionLocalProvider(LocalUriHandler provides links) {
+        MarkdownContent(blocks, modifier)
+    }
+    val image = preview
+    if (image != null) {
+        DisableSelection { PictureViewer("Изображение", image) { preview = null } }
+    }
+    if (failed) {
+        DisableSelection {
+            SkillDialog("Не удалось открыть ссылку", { failed = false }) {
+                SkillText("Проверьте адрес и доступ к файлу.")
+                SkillButton("Закрыть", { failed = false })
+            }
+        }
+    }
+}
+
+@Composable
+internal fun MarkdownContent(
+    blocks: List<MarkdownBlock>,
+    modifier: Modifier = Modifier,
+    header: Boolean = false,
+) {
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Layout.Space)) {
+        blocks.forEach { block ->
+            when (block) {
+                is MarkdownBlock.Code -> SkillCode(block.text)
+                is MarkdownBlock.Picture -> MarkdownPicture(block, LocalMarkdownMedia.current)
+                is MarkdownBlock.Table -> MarkdownTable(block)
+                is MarkdownBlock.Text -> BasicText(
+                    text = block.text,
+                    modifier = if (block.heading) Modifier.semantics { heading() } else Modifier,
+                    style = HbTypography.Body.copy(
+                        color = Tokens.Ink, fontSize = Tokens.BodySize, lineHeight = Tokens.BodyLineHeight,
+                        fontWeight = if (header || block.heading) FontWeight.SemiBold else FontWeight.Normal,
+                    ),
+                )
+            }
+        }
+    }
+}

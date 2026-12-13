@@ -121,3 +121,9 @@ Use the repository PR template. Link the issue when available, summarize the agr
 record verification commands, results, and CI links. For UI changes, link the design and
 include screenshots. Update the per-commit owner review checklist with the current HEAD SHA.
 [PR template](.github/pull_request_template.md)
+
+## UI Layout and Motion
+
+Before starting any task involving UI design, layout, visual refinement, responsive behavior, typography, component styling, interaction states, or animation, read `skills/ui-layout/SKILL.md` and apply it to the affected screens and components. This includes requests to implement a Figma design, improve an existing Compose UI, or fix visual and interaction defects.
+
+For implementation tasks, deliver the requested UI changes in the application source files. Edit agent instructions or skills only when the user explicitly requests configuration changes. Preserve the repository's Figma review requirements and the user's file scope.

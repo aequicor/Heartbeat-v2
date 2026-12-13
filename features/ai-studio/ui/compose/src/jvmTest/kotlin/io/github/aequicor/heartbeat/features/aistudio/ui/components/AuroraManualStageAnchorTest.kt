@@ -400,7 +400,7 @@ internal class AuroraManualStageAnchorTest {
         (bounds.top.roundToInt() until bounds.bottom.roundToInt()).sumOf { y ->
             (bounds.left.roundToInt() until bounds.right.roundToInt()).count { x ->
                 val pixel = this[x, y]
-                pixel.red < .7f && pixel.green < .7f
+                pixel.alpha > .9f && pixel.red < .7f && pixel.green < .7f
             }
         }
 

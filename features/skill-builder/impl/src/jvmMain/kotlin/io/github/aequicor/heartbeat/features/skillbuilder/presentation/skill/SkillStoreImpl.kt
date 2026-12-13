@@ -1,0 +1,770 @@
+package io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill
+
+import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionSettings
+import io.github.aequicor.heartbeat.features.skillbuilder.api.SkillBuilderProjectCatalog
+import io.github.aequicor.heartbeat.features.skillbuilder.api.SkillBuilderProjectCatalog.Outcome
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.ExperimentDataSource
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.WorkspaceDataSource
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.ApplyInteractor
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.CriteriaInteractor
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.ExecutionInteractor
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.ExperimentInteractor
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.HypothesisInteractor
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.AgentRequest
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.EngineProfile
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionSnapshot
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesis
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptStage
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.hasRunPrompt
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.isReadMode
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.rethrowCancellation
+import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState.Phase
+import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState.Stage
+import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState.Step
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.jsonObject
+
+private const val ActivityLimit = 240
+private const val RevisionWindow = 100
+
+internal class SkillStoreImpl(
+    private val dao: ExperimentDataSource,
+    agentFactory: (
+        (List<AgentRequest>) -> Unit,
+        (String) -> Unit,
+        (ExecutionResult.Activity) -> Unit,
+    ) -> AgentDataSource,
+    private val scope: CoroutineScope,
+    private val defaultDispatcher: CoroutineDispatcher,
+    private val workspace: WorkspaceDataSource,
+    private val catalog: SkillBuilderProjectCatalog,
+    private val library: PromptLibrary,
+) : SkillStore {
+
+    private val mutable = MutableStateFlow(SkillState())
+    override val state = mutable.asStateFlow()
+    private val current get() = requireNotNull(state.value.current)
+    private val lock = Mutex()
+    private val revisions = linkedMapOf<Pair<String, Long>, Experiment>()
+    private val editJson = Json { encodeDefaults = true }
+    private val domain = ExperimentInteractor()
+    private val application = ApplyInteractor(workspace)
+    private val agent = agentFactory({ list ->
+        val receipt = list.singleOrNull()?.takeIf { it.acknowledged }
+        mutable.update { state ->
+            if (receipt != null) state.copy(requestReceipt = receipt.session to receipt.id)
+            else state.copy(requests = list)
+        }
+    }, ::log, ::publish)
+    private val criteria = CriteriaInteractor(agent, workspace, dao)
+    private val hypotheses = HypothesisInteractor(agent, workspace, domain, dao)
+    private val runner = ExecutionInteractor(
+        dao, agent, { state.value.log }, { state.value.activity },
+        { artifacts -> mutable.update { it.copy(liveArtifacts = artifacts) } },
+    ) { number ->
+        mutable.update { it.copy(phase = Phase.Evaluate) }
+        log("Оценка · Повтор $number")
+    }
+    private val drafts = Drafts()
+    private val folders = Folders()
+    private val execution = Execution()
+    private val profiles = Profiles()
+
+    @Volatile
+    private var work: Job? = null
+
+    private fun log(line: String) = mutable.update { it.copy(log = it.log + line) }
+
+    private fun publish(item: ExecutionResult.Activity) = mutable.update { current ->
+        val rows = current.activity
+        val index = rows.indexOfLast { it.id == item.id && it.phase == item.phase }
+        val next = if (index < 0) (rows + item).takeLast(ActivityLimit)
+        else rows.toMutableList().apply { this[index] = item }
+        current.copy(activity = next)
+    }
+
+    override suspend fun dispatch(action: SkillAction) {
+        observeFailure {
+            when (action) {
+                SkillAction.CheckDelivery -> execution.checkDelivery()
+                SkillAction.IndexFiles -> drafts.indexFiles()
+                is SkillAction.LoadReportImages -> execution.loadReportImages(action.execution)
+                SkillAction.Stop -> work?.cancel()
+                is SkillAction.ChangeConditions -> execution.changeConditions(action)
+                is SkillAction.Answer -> agent.answer(action.request, action.option, action.values)
+                is SkillAction.Generate -> runWork("Создание гипотез", action) { generate(action.draft) }
+                SkillAction.Start -> runWork("Проверка окружения") { execution.execute() }
+                SkillAction.OpenSettings -> profiles.open()
+                SkillAction.CancelSettings -> profiles.cancel()
+                SkillAction.SaveSettings -> profiles.save()
+                is SkillAction.Configure -> profiles.preview(action)
+                else -> editState(action)
+            }
+        }
+    }
+
+    private suspend fun editState(action: SkillAction) = lock.withLock {
+        if (!state.value.accepts(action)) return@withLock
+        mutable.update { it.copy(error = null, retry = null) }
+        applyEdit(action)
+    }
+
+    private suspend fun applyEdit(action: SkillAction) {
+        when (action) {
+            is SkillAction.SavePromptTemplate -> {
+                val saved = library.save(action)
+                mutable.update { it.copy(promptLibrary = saved) }
+            }
+            SkillAction.Load -> {
+                folders.refresh()
+                val saved = library.load()
+                mutable.update { it.copy(promptLibrary = saved) }
+            }
+            is SkillAction.Folder -> folders.handle(action)
+            is SkillAction.Create -> drafts.create(action.project)
+            is SkillAction.Select -> drafts.select(state.value.experiments.first { it.id == action.id })
+            is SkillAction.Edit -> drafts.edit(action.value)
+            is SkillAction.Draft -> drafts.updateDraft(action)
+            is SkillAction.Commit -> drafts.commit(action)
+            is SkillAction.Navigate -> mutable.update { it.copy(step = action.step) }
+            SkillAction.Check -> execution.checkWorkspace()
+            is SkillAction.ViewImage -> execution.image(action.execution)
+            is SkillAction.Apply -> execution.applyResult(action)
+            else -> Unit
+        }
+    }
+
+    private suspend fun observeFailure(operation: suspend () -> Unit) {
+        runCatching { operation() }.rethrowCancellation().onFailure { cause ->
+            if (cause !is Exception) throw cause
+            val message = if (cause is IllegalStateException) cause.message else null
+            mutable.update { it.copy(error = message ?: "Не удалось завершить операцию. Проверьте ввод и доступ.") }
+        }
+    }
+
+    private inner class Folders {
+
+        suspend fun handle(action: SkillAction.Folder) {
+            mutable.update { it.copy(folderName = null, error = null, retry = null) }
+            when (action) {
+                SkillAction.Folder.Cancel -> Unit
+                SkillAction.Folder.Failed -> error("Не удалось открыть окно выбора папки.")
+                is SkillAction.Folder.Open -> open(action)
+                is SkillAction.Folder.Rename -> change { catalog.rename(action.id, action.name) }
+                is SkillAction.Folder.Archive -> change { catalog.archive(action.id) }
+                is SkillAction.Folder.Restore -> change(action.id) { catalog.restore(action.id) }
+                is SkillAction.Folder.Delete -> change { catalog.delete(action.id) }
+            }
+        }
+
+        private suspend fun change(preferred: String? = null, operation: suspend () -> Result<Unit>) {
+            withContext(defaultDispatcher) { operation().getOrThrow() }
+            refresh(preferred)
+        }
+
+        private suspend fun open(action: SkillAction.Folder.Open) {
+            val result = withContext(defaultDispatcher) { catalog.open(action.directory, action.name).getOrThrow() }
+            when (result) {
+                is Outcome.Opened -> refresh(result.id)
+                is Outcome.NameConflict -> requestName(action.directory, result.name, "Название уже занято.")
+                Outcome.InvalidDirectory -> error("Выберите доступную папку проекта.")
+                Outcome.InvalidName -> requestName(action.directory, action.name.orEmpty(), "Укажите другое название.")
+            }
+        }
+
+        private fun requestName(path: String, suggested: String, message: String) {
+            mutable.update { it.copy(folderName = SkillState.FolderName(path, suggested, message)) }
+        }
+
+        suspend fun refresh(preferred: String? = null) {
+            val projects = withContext(defaultDispatcher) { catalog.list().getOrThrow() }
+            val active = projects.filterNot { it.archived }.map { it.toState() } +
+                SkillState.Project(":unbound:", "Без папки", "")
+            val archived = projects.filter { it.archived }.map { it.toState() }
+            val ids = active.map { it.id }.toSet()
+            check(preferred == null || preferred in ids) { "Папка проекта больше недоступна." }
+            val experiments = dao.list().filter { it.project in ids }
+            val previous = state.value.current
+            val selected = experiments.firstOrNull { it.id == previous?.id }
+            val target = preferred ?: selected?.project ?: experiments.firstOrNull()?.project ?: active.first().id
+            val existing = selected?.takeIf { it.project == target } ?: experiments.firstOrNull { it.project == target }
+            val base = if (previous == existing && existing != null) state.value
+            else SkillState(promptLibrary = state.value.promptLibrary)
+            mutable.value = base.copy(
+                projects = active, archivedProjects = archived, experiments = experiments, engines = agent.engines,
+            )
+            if (existing == null) drafts.create(target)
+            else if (previous != existing || preferred != null) drafts.select(existing)
+        }
+
+        private fun SkillBuilderProjectCatalog.Project.toState(): SkillState.Project =
+            SkillState.Project(id, name, path)
+    }
+
+    private inner class Drafts {
+
+        suspend fun edit(value: Experiment) {
+            if (value.id != current.id) return
+            val proposed = mergeEdit(value)
+            check(proposed.project == current.project && proposed.generation == current.generation &&
+                proposed.executionProfile == current.executionProfile &&
+                proposed.writeInProject == current.writeInProject
+            ) { "Откройте параметры агентов, чтобы изменить настройки доступа." }
+            save(proposed)
+        }
+
+        suspend fun updateDraft(action: SkillAction.Draft) {
+            if (action.experiment != current.id) return
+            val value = action.value
+            val entries = if (action.discard) current.drafts - value.id else current.drafts + (value.id to value)
+            save(current.copy(drafts = entries))
+        }
+
+        suspend fun commit(action: SkillAction.Commit) {
+            if (action.experiment != current.id) return
+            val value = action.value
+            val original = current.hypotheses.firstOrNull { it.id == value.id }
+            val variants = if (original == null) current.hypotheses + value else current.hypotheses.map {
+                if (it.id == value.id) value.copy(selected = original.selected) else it
+            }
+            save(current.copy(hypotheses = variants, drafts = current.drafts - value.id))
+        }
+
+        private fun mergeEdit(value: Experiment): Experiment {
+            if (value.revision == current.revision) return value
+            val base = revisions[value.id to value.revision] ?: error("Эксперимент изменён. Откройте его заново.")
+            val previous = editJson.encodeToJsonElement(base).jsonObject
+            val proposed = editJson.encodeToJsonElement(value).jsonObject
+            val latest = editJson.encodeToJsonElement(current).jsonObject.toMutableMap()
+            proposed.forEach { (key, field) ->
+                if (key != "revision" && field != previous[key]) latest[key] = field
+            }
+            return Json.decodeFromJsonElement(JsonObject(latest))
+        }
+
+        private fun remember(value: Experiment) {
+            revisions[value.id to value.revision] = value
+            while (revisions.size > RevisionWindow) revisions.remove(revisions.keys.first())
+        }
+
+        suspend fun create(project: String) {
+            check(state.value.projects.any { it.id == project }) { "Проект недоступен." }
+            if (project != ":unbound:") {
+                withContext(defaultDispatcher) { catalog.directoryFor(project).getOrThrow() }
+            }
+            val input = Experiment.fresh(project, engine = agent.engines.keys.firstOrNull().orEmpty())
+            dao.save(input)
+            mutable.update { it.copy(experiments = listOf(input) + it.experiments) }
+            select(input)
+        }
+
+        suspend fun indexFiles() {
+            val input = current
+            if (input.project == ":unbound:") return
+            val data = project(input, true)
+            mutable.update {
+                if (it.current?.id == input.id) it.copy(projectFiles = data.files, before = data.before) else it
+            }
+        }
+
+        suspend fun project(input: Experiment, index: Boolean = false): WorkspaceDataSource.Project {
+            val project = state.value.projects.first { it.id == input.project }
+            val authorized = withContext(defaultDispatcher) { catalog.directoryFor(project.id).getOrThrow() }
+            check(authorized == project.path) { "Рабочая папка проекта изменилась. Откройте мастер заново." }
+            val reviewed = if (index) {
+                (input.hypotheses + input.drafts.values).flatMap { it.files.keys }.toSet()
+            } else setOf()
+            return workspace.project(authorized, index, reviewed)
+        }
+
+        suspend fun select(input: Experiment) {
+            val latest = dao.currentRun(input.id)
+            val unknown = agent.checkDelivery(input.id) == AgentDataSource.Delivery.Unknown
+            remember(input)
+            mutable.update {
+                it.copy(current = input, image = null, imageExecution = null, reportImages = null,
+                    run = latest, step = Step.Inputs,
+                    log = listOf(), blocked = true,
+                    choices = mapOf(), profileErrors = mapOf(), projectFiles = null,
+                    before = mapOf(), writeEngine = null, deliveryUnknown = unknown, deliveryMessage = null,
+                    requestReceipt = null)
+            }
+            if (input.project == ":unbound:") {
+                mutable.update { it.copy(blocked = false) }
+                return
+            }
+            val directory = project(input).path
+            val guarded = dao.guardFor(directory) != null
+            mutable.update { it.copy(blocked = guarded) }
+        }
+
+        suspend fun save(value: Experiment, receipt: Pair<ExecutionSnapshot, ExecutionResult>? = null) {
+            val next = withContext(defaultDispatcher) {
+                domain.validate(value.copy(revision = current.revision + 1)).getOrThrow()
+            }
+            // Keep the in-memory revision aligned with a durable write even when an autosave caller is cancelled.
+            withContext(NonCancellable) {
+                dao.save(next, receipt)
+                remember(next)
+                mutable.update { s ->
+                    s.copy(current = next, experiments = s.experiments.map { if (it.id == next.id) next else it })
+                }
+            }
+        }
+    }
+
+    private suspend fun runWork(
+        label: String,
+        retry: SkillAction.Generate? = null,
+        operation: suspend () -> Unit,
+    ) = coroutineScope {
+        val task = lock.withLock {
+            if (!state.value.idle) return@coroutineScope
+            mutable.update {
+                val stage = if (retry == null) Stage.Execution else Stage.Generation
+                it.copy(busy = label, runningStage = stage, log = listOf(label), error = null, retry = null,
+                    activity = listOf(), liveArtifacts = null)
+            }
+            launch(defaultDispatcher, start = CoroutineStart.LAZY) {
+                observeFailure(operation)
+                mutable.update { if (it.error != null) it.copy(retry = retry) else it }
+            }.also { work = it }
+        }
+        val lifetime = scope.coroutineContext.job.invokeOnCompletion { task.cancel() }
+        try {
+            task.start()
+            task.join()
+        } finally {
+            lifetime.dispose()
+            withContext(NonCancellable) {
+                task.join()
+                observeFailure {
+                    execution.checkDelivery(showStatus = false)
+                }
+            }
+            work = null
+            mutable.update {
+                it.copy(busy = null, requests = listOf(), runningStage = null, liveArtifacts = null,
+                    activeEnvironment = null, activeRepeat = 0, phase = null, authoringCriteria = false)
+            }
+        }
+    }
+
+    private inner class Profiles {
+
+        private var saved = mapOf<Stage, SkillState.Choices>()
+        private val pending = mutableMapOf<Stage, Job>()
+
+        suspend fun open() = coroutineScope {
+            lock.withLock {
+                if (!state.value.idle) return@coroutineScope
+                saved = state.value.choices
+                mutable.update {
+                    it.copy(settingsOpen = true, choices = mapOf(), profileErrors = mapOf(), error = null)
+                }
+                Stage.entries.forEach { stage -> launch { preview(SkillAction.Configure(stage), opening = true) } }
+            }
+        }
+
+        suspend fun cancel() = lock.withLock {
+            if (!state.value.settingsOpen) return@withLock
+            pending.values.forEach { it.cancel() }
+            pending.clear()
+            mutable.update {
+                it.copy(settingsOpen = false, choices = saved, profileErrors = mapOf(), loadingProfiles = setOf(),
+                    error = null)
+            }
+        }
+
+        suspend fun preview(action: SkillAction.Configure, opening: Boolean = false) = coroutineScope {
+            val stage = action.stage
+            val job = coroutineContext.job
+            val request = lock.withLock {
+                val state = state.value
+                if (state.busy != null || stage in pending) return@coroutineScope
+                if (!state.settingsOpen && (opening || action.selection != null)) return@coroutineScope
+                pending[stage] = job
+                mutable.update {
+                    it.copy(loadingProfiles = it.loadingProfiles + stage, profileErrors = it.profileErrors - stage,
+                        error = null)
+                }
+                action.selection ?: state.choices[stage]?.profile ?: stage.profile(current)
+            }
+            var loaded: SkillState.Choices? = null
+            var message = "Загрузка настроек прервана."
+            try {
+                runCatching { discover(request) }.rethrowCancellation()
+                    .onSuccess { loaded = it }
+                    .onFailure {
+                        if (it !is Exception) throw it
+                        message = (it as? IllegalStateException)?.message ?: "Не удалось получить настройки агента."
+                    }
+            } finally {
+                withContext(NonCancellable) {
+                    lock.withLock {
+                        if (pending[stage] == job) {
+                            pending.remove(stage)
+                            val result = loaded
+                            mutable.update {
+                                val next = it.copy(loadingProfiles = it.loadingProfiles - stage)
+                                if (result == null) next.failed(stage, request, message) else next.loaded(stage, result)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        suspend fun save() = lock.withLock {
+            val before = state.value
+            if (!before.settingsOpen || before.loadingProfiles.isNotEmpty() || before.profileErrors.isNotEmpty()) {
+                return@withLock
+            }
+            val generation = before.choices[Stage.Generation]?.profile ?: return@withLock
+            val execution = before.choices[Stage.Execution] ?: return@withLock
+            check(generation.mode.isNotBlank() && execution.profile.mode.isNotBlank()) {
+                "Выберите режим безопасности для каждого агента."
+            }
+            val next = current.withExecution(execution.profile).copy(generation = generation)
+            mutable.update { it.copy(savingProfiles = true, error = null) }
+            try {
+                if (next != current) drafts.save(next)
+                mutable.update { it.copy(settingsOpen = false).loaded(Stage.Execution, execution) }
+            } finally {
+                mutable.update { it.copy(savingProfiles = false) }
+            }
+        }
+
+        suspend fun prepare(stage: Stage) {
+            val input = current
+            val result = discover(stage.profile(input))
+            val profile = result.profile
+            check(profile.mode.isNotBlank()) { "Выберите режим доступа в параметрах агента." }
+            check(current == input) { "Эксперимент изменён. Выберите настройки ещё раз." }
+            val next = when (stage) {
+                Stage.Generation -> input.copy(generation = profile)
+                Stage.Execution -> input.withExecution(profile)
+            }
+            if (stage.profile(input) != profile) drafts.save(next)
+            mutable.update { it.loaded(stage, result) }
+        }
+
+        private suspend fun discover(requested: EngineProfile): SkillState.Choices = withContext(defaultDispatcher) {
+            val input = current
+            val bound = input.project != ":unbound:"
+            check(bound || !requested.requiresGuard) { "Для изменения файлов выберите папку проекта." }
+            val folder = if (bound) drafts.project(input).path else workspace.temporary()
+            try {
+                agent.discover(input.withExecution(requested), folder).choices(requested, bound)
+            } finally {
+                if (!bound) withContext(NonCancellable) { workspace.clean(folder) }
+            }
+        }
+    }
+
+    private suspend fun generate(draft: Hypothesis?) {
+        check(!state.value.blocked) { "Сначала проверьте состояние рабочей папки." }
+        profiles.prepare(Stage.Generation)
+        val input = current
+        val next = withContext(defaultDispatcher) {
+            val path = if (input.project == ":unbound:") null else drafts.project(input).path
+            try {
+                if (draft == null) input.copy(hypotheses = hypotheses.generate(input, null, path).getOrThrow())
+                else {
+                    val refined = hypotheses.refine(input, draft, path).getOrThrow()
+                    input.copy(drafts = input.drafts + (draft.id to refined))
+                }
+            } finally {
+                if (path != null && input.generationProfile.requiresGuard) {
+                    withContext(NonCancellable) { execution.afterGeneration(path) }
+                }
+            }
+        }
+        lock.withLock {
+            check(current == input) { "Эксперимент изменён во время генерации. Текущие правки сохранены." }
+            drafts.save(next)
+            mutable.update { it.copy(step = Step.Hypotheses) }
+        }
+    }
+
+    private inner class Execution {
+
+        suspend fun execute() {
+            profiles.prepare(Stage.Execution)
+            check(!current.writeInProject || state.value.writeEngine == current.engine) {
+                "Движок не подтвердил запись в проекте. Проверьте настройки агента."
+            }
+            val input = current
+            check(input.prompt.isNotBlank() && !state.value.blocked)
+            val path = drafts.project(input).path
+            input.selected.forEach { workspace.validate(it.files) }
+            for (stage in listOf(PromptStage.Criteria, PromptStage.Execution, PromptStage.Evaluation)) {
+                check(input.hasRunPrompt(stage)) {
+                    "Заполните промпт «${stage.label}» во входных параметрах."
+                }
+            }
+            val snapshot = prepareRun(input, path)
+            currentCoroutineContext().ensureActive()
+            guarded(snapshot, path, null) { folder ->
+                mutable.update {
+                    it.copy(blocked = true, run = snapshot, image = null, imageExecution = null, reportImages = null,
+                        busy = Phase.Prepare.label, authoringCriteria = false)
+                }
+                workspace.prepare(folder, path, snapshot.fingerprint)
+                for (variant in listOf(null) + input.selected) {
+                    for (number in 1..input.repeats) {
+                        currentCoroutineContext().ensureActive()
+                        val title = "${variant?.name ?: "Исходное окружение"} · Повтор $number"
+                        mutable.update {
+                            it.copy(busy = title, log = listOf(), activeEnvironment = variant?.id ?: "baseline",
+                                activeRepeat = number, phase = Phase.Prepare, activity = listOf(),
+                                liveArtifacts = null)
+                        }
+                        log(title)
+                        val trial = workspace.variant(folder, variant?.files.orEmpty())
+                        mutable.update { it.copy(phase = Phase.Execute) }
+                        val result = withContext(defaultDispatcher) {
+                            runner.execute(snapshot, trial, variant, number).getOrThrow()
+                        }
+                        mutable.update { it.copy(phase = Phase.Restore) }
+                        agent.verifyRelease(snapshot.id, input.engine)
+                        workspace.recover(folder, path, snapshot.fingerprint, applied = false)
+                        dao.verified(result.id)
+                        refresh()
+                    }
+                }
+            }
+        }
+
+        private suspend fun prepareRun(input: Experiment, path: String): ExecutionSnapshot {
+            val fingerprint = workspace.fingerprint(path)
+            mutable.update { it.copy(authoringCriteria = true, busy = "Формирование критериев") }
+            val shared = try {
+                withContext(defaultDispatcher) { criteria.generate(input, path).getOrThrow() }
+            } finally {
+                if (input.writeInProject) withContext(NonCancellable) { afterGeneration(path) }
+            }
+            check(current == input && !state.value.blocked && workspace.fingerprint(path) == fingerprint) {
+                "Условия изменились во время подготовки критериев. Повторите запуск."
+            }
+            return ExecutionSnapshot(input, fingerprint, criteria = shared, rubricVersion = 2)
+        }
+
+        private suspend fun guarded(
+            snapshot: ExecutionSnapshot,
+            path: String,
+            variant: String?,
+            operation: suspend (String) -> Unit,
+        ) {
+            val folder = workspace.temporary()
+            var retained = false
+            try {
+                val kind = if (variant == null) "run" else "apply"
+                workspace.exclusive(folder, path, snapshot.fingerprint, kind) {
+                    withContext(NonCancellable) {
+                        if (variant == null) dao.begin(snapshot, path, folder)
+                        else dao.acquireApplication(path, snapshot, variant, folder)
+                        retained = true
+                        mutable.update { it.copy(blocked = true) }
+                    }
+                    try {
+                        operation(folder)
+                    } finally {
+                        withContext(NonCancellable) {
+                            observeFailure {
+                                if (variant == null) agent.verifyRelease(snapshot.id, snapshot.inputs.engine)
+                                val latest = checkNotNull(dao.currentRun(snapshot.inputs.id))
+                                check(latest.id == snapshot.id)
+                                val applied = variant != null && variant in latest.applied
+                                workspace.recover(folder, path, snapshot.fingerprint, applied)
+                                dao.release(snapshot.id)
+                                retained = false
+                                mutable.update { it.copy(blocked = false) }
+                            }
+                            refresh()
+                            if (variant == null && state.value.run?.results?.isNotEmpty() == true) {
+                                mutable.update { it.copy(step = Step.Comparison) }
+                            }
+                        }
+                    }
+                }
+            } finally {
+                if (!retained) withContext(NonCancellable) { workspace.clean(folder) }
+            }
+        }
+
+        suspend fun afterGeneration(path: String) {
+            if (dao.guardFor(path) != null) {
+                mutable.update { it.copy(blocked = true) }
+                refresh()
+            }
+        }
+
+        private suspend fun refresh() {
+            val latest = dao.currentRun(current.id)
+            mutable.update { it.copy(run = latest) }
+        }
+
+        suspend fun checkDelivery(showStatus: Boolean = true) {
+            val id = current.id
+            val status = agent.checkDelivery(id)
+            val message = when (status) {
+                AgentDataSource.Delivery.NoOutstandingAnswer, AgentDataSource.Delivery.SessionClosed -> null
+                AgentDataSource.Delivery.Unknown -> "Нет подтверждения доставки или закрытия сессии."
+            }
+            mutable.update {
+                if (it.current?.id != id) it
+                else it.copy(deliveryUnknown = message != null, deliveryMessage = message.takeIf { showStatus })
+            }
+        }
+
+        suspend fun changeConditions(action: SkillAction.ChangeConditions) {
+            val input = current
+            val request = action.request
+            val live = request in state.value.requests && !request.sending && state.value.step == Step.Queue
+            check(live && action.prompt.isNotBlank()) { "Запрос больше не активен" }
+            val task = checkNotNull(work)
+            task.cancel()
+            state.first { it.busy == null }
+            lock.withLock {
+                check(current == input && !state.value.blocked && state.value.busy == null) {
+                    "Сначала проверьте состояние рабочей папки и эксперимента."
+                }
+                val variants = if (action.prompt == input.prompt) input.hypotheses else {
+                    input.hypotheses.map { it.copy(selected = false) }
+                }
+                drafts.save(input.copy(prompt = action.prompt, hypotheses = variants))
+                mutable.update { it.copy(step = Step.Queue, error = null) }
+            }
+        }
+
+        suspend fun loadReportImages(id: String) = lock.withLock {
+            val run = state.value.run ?: return@withLock
+            if (run.results.none { it.id == id }) return@withLock
+            if (state.value.reportImages?.execution == id) return@withLock
+            val images = dao.reportImages(run.inputs.id, id)
+            mutable.update {
+                if (it.run?.id == run.id) it.copy(reportImages = SkillState.ReportImages(id, images)) else it
+            }
+        }
+
+        suspend fun image(id: String?) {
+            val value = id?.let {
+                check(state.value.run?.results?.any { result -> result.id == id } == true)
+                checkNotNull(agent.legacyImage(current.id, id)) {
+                    "Снимок этого повтора недоступен."
+                }
+            }
+            mutable.update { it.copy(image = value, imageExecution = id) }
+        }
+
+        suspend fun checkWorkspace() {
+            val path = drafts.project(current).path
+            val guard = dao.guardFor(path)
+            if (guard != null) {
+                workspace.exclusive(guard.journal, path, "", null) {
+                    check(dao.guardFor(path) == guard) { "Состояние папки изменилось. Повторите проверку." }
+                    refresh()
+                    val snapshot = state.value.run?.takeIf { it.id == guard.snapshot }
+                        ?: error("Папка занята другим экспериментом. Проверьте его восстановление")
+                    when (guard.operation) {
+                        "run" -> agent.verifyRelease(snapshot.id, snapshot.inputs.engine)
+                        "generate" -> agent.verifyRelease(snapshot.id, snapshot.inputs.generationProfile.engine)
+                    }
+                    val applied = guard.operation.startsWith("apply:") &&
+                        guard.operation.removePrefix("apply:") in snapshot.applied
+                    workspace.recover(guard.journal, path, snapshot.fingerprint, applied)
+                    dao.release(snapshot.id)
+                    if (guard.operation == "generate") refresh()
+                }
+                workspace.clean(guard.journal)
+            }
+            mutable.update { it.copy(blocked = false) }
+        }
+
+        suspend fun applyResult(action: SkillAction.Apply) {
+            val snapshot = checkNotNull(state.value.run)
+            check(snapshot.id == action.snapshot && !state.value.blocked)
+            val result = snapshot.results.single { it.id == action.result && it.restored }
+            if (result.environment in snapshot.applied) return
+            val variant = withContext(defaultDispatcher) {
+                application.preview(current, snapshot, result).getOrThrow()
+            }
+            val directory = drafts.project(current).path
+            guarded(snapshot, directory, variant.id) { folder ->
+                val updated = withContext(defaultDispatcher) {
+                    application.confirm(folder, directory, snapshot, result).getOrThrow()
+                }
+                withContext(NonCancellable) { drafts.save(updated, snapshot to result) }
+            }
+        }
+    }
+}
+
+private val SkillState.idle: Boolean get() = busy == null && !settingsOpen && loadingProfiles.isEmpty()
+
+private fun SkillState.accepts(action: SkillAction): Boolean {
+    val edit = action is SkillAction.Edit || action is SkillAction.SavePromptTemplate
+    return idle || (busy == null && edit)
+}
+
+private fun SkillState.loaded(stage: Stage, result: SkillState.Choices): SkillState {
+    val updated = copy(choices = choices + (stage to result), profileErrors = profileErrors - stage)
+    return if (stage != Stage.Execution || settingsOpen) updated else updated.copy(
+        writeEngine = result.profile.engine.takeIf { result.supportsWrite },
+    )
+}
+
+private fun SkillState.failed(stage: Stage, request: EngineProfile, message: String): SkillState =
+    if (!settingsOpen) copy(error = message) else copy(
+        choices = choices + (stage to SkillState.Choices(request, mapOf(), mapOf())),
+        profileErrors = profileErrors + (stage to message),
+    )
+
+private fun AgentDataSource.Settings.choices(requested: EngineProfile, bound: Boolean): SkillState.Choices {
+    val profile = resolved(requested)
+    val modes = selectors.securityMode?.choices.orEmpty().filter { bound || it.id.isReadMode() }
+    val warning = when {
+        profile.mode.isBlank() && modes.isEmpty() -> "Для настройки доступа выберите папку проекта."
+        profile.mode.isBlank() -> "Выберите режим безопасности."
+        profile.mode == "danger-full-access" -> "Полный доступ разрешает изменения за пределами папки проекта."
+        profile.requiresGuard && profile.mode != "workspace-write" -> "Проверьте права выбранного режима."
+        else -> null
+    }
+    return SkillState.Choices(
+        profile,
+        selectors.model?.choices.orEmpty().associate { it.id to it.name },
+        selectors.reasoning?.choices.orEmpty().associate { it.id to it.name },
+        modes.associate { it.id to it.name },
+        additional.map { option ->
+            SkillState.Option(
+                option.id, option.name, option.description, option.choices.associate { it.id to it.name },
+                option.current is SessionSettings.Value.Toggle,
+            )
+        },
+        warning, bound && supportsProjectWrite,
+    )
+}

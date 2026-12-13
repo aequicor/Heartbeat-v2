@@ -1,0 +1,28 @@
+CREATE TABLE skill_project (
+    id TEXT NOT NULL PRIMARY KEY,
+    name TEXT NOT NULL,
+    name_key TEXT UNIQUE,
+    canonical_path TEXT UNIQUE,
+    legacy_directory TEXT,
+    status TEXT NOT NULL CHECK (status IN ('ACTIVE', 'ARCHIVED', 'PENDING')),
+    CHECK ((status = 'PENDING' AND canonical_path IS NULL AND name_key IS NULL)
+        OR (status <> 'PENDING' AND canonical_path IS NOT NULL AND name_key IS NOT NULL AND legacy_directory IS NULL))
+);
+
+-- Only former wizard associations are kept, without granting access to any chat directory.
+-- Reopening the exact folder reconnects the original experiment and recovery identifiers.
+INSERT INTO skill_project(id, name, legacy_directory, status)
+SELECT DISTINCT experiment.project_id,
+    COALESCE(NULLIF(studio.alias, ''), studio.name, 'Проект'),
+    COALESCE((
+        SELECT guard.canonical_path
+        FROM skill_workspace_guard AS guard
+        JOIN skill_snapshot AS snapshot ON snapshot.id = guard.snapshot_id
+        JOIN skill_experiment AS owner ON owner.id = snapshot.experiment_id
+        WHERE owner.project_id = experiment.project_id
+        LIMIT 1
+    ), NULLIF(studio.working_directory, '')),
+    'PENDING'
+FROM skill_experiment AS experiment
+LEFT JOIN studio_project AS studio ON studio.id = experiment.project_id
+WHERE experiment.project_id <> ':unbound:';

@@ -1,0 +1,554 @@
+package io.github.aequicor.heartbeat.features.skillbuilder.data.datasource
+
+import io.github.aequicor.heartbeat.features.aiengine.api.AiEngine
+import io.github.aequicor.heartbeat.features.aiengine.api.AiEngineEvent
+import io.github.aequicor.heartbeat.features.aiengine.api.AiEngineKey
+import io.github.aequicor.heartbeat.features.aiengine.api.AiEngineState
+import io.github.aequicor.heartbeat.features.aiengine.api.session.QuestionnaireAnswer
+import io.github.aequicor.heartbeat.features.aiengine.api.session.Session
+import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionConfig
+import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionContent
+import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionEvent
+import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionQuestionnaire
+import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionSettings
+import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionState
+import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionStatus
+import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionTimelineItem
+import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionTurn
+import io.github.aequicor.heartbeat.features.aiengine.api.session.ToolCallKind
+import io.github.aequicor.heartbeat.features.aiengine.api.session.ToolCallStatus
+import io.github.aequicor.heartbeat.features.aiengine.api.session.ToolOutput
+import io.github.aequicor.heartbeat.features.aienginefacade.api.AiEngineFacade
+import io.github.aequicor.heartbeat.features.skillbuilder.data.dao.ExperimentDao
+import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.activity.ExecutionActivityMapper
+import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.activity.activityTitle
+import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.evidence.CompilationEvidence
+import io.github.aequicor.heartbeat.features.skillbuilder.data.mapper.toArtifactMap
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.AgentRequest as Request
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptMessage
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.rethrowCancellation
+import java.nio.file.Files
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
+import java.nio.file.Path
+import java.nio.file.attribute.BasicFileAttributes
+import kotlin.uuid.Uuid
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.Json
+
+internal class AgentDataSourceImpl(
+    private val facade: AiEngineFacade,
+    private val dao: ExperimentDao,
+    private val requests: (List<Request>) -> Unit,
+    private val log: (String) -> Unit,
+    private val progress: (ExecutionResult.Activity) -> Unit,
+    private val ioDispatcher: CoroutineDispatcher,
+) : AgentDataSource {
+
+    @Volatile
+    private var active: Session? = null
+    private val delivery = Mutex()
+    private val sent = java.util.concurrent.ConcurrentHashMap.newKeySet<Pair<String, String>>()
+
+    override val engines get() = facade.availableEngines.value.associate { it.id to it.name }
+
+    private suspend fun connect(key: AiEngineKey): AiEngine {
+        val engine = facade.getEngine(key)
+        val initial = engine.state.value
+        if (initial == AiEngineState.Ready) return engine
+        if (initial != AiEngineState.Connecting) engine.dispatch(AiEngineEvent.Connect)
+        val status = withTimeoutOrNull(20_000) {
+            engine.state.first { state ->
+                state == AiEngineState.Ready || state is AiEngineState.AuthorizationRequired ||
+                    (state is AiEngineState.Failed && state !== initial)
+            }
+        }
+        check(status !is AiEngineState.AuthorizationRequired) { "Войдите в учётную запись движка в настройках." }
+        check(status == AiEngineState.Ready) { "Не удалось подключить движок. Проверьте настройки подключения." }
+        return engine
+    }
+
+    override suspend fun discover(input: Experiment, folder: String): AgentDataSource.Settings {
+        val key = facade.availableEngines.value.firstOrNull { it.id == input.engine }
+            ?: error("Выберите доступный движок")
+        val engine = connect(key)
+        val session = engine.getOrCreateSession(SessionConfig(workingDirectory = folder))
+        try {
+            dao.access { bindSession("${key.id}:${session.key.id}", input.id, null, null, "Настройки") }
+            if (input.project != ":unbound:") {
+                withContext(ioDispatcher) { verifyProjectDirectory(session.key.workingDirectory, folder) }
+            }
+            val selectors = session.configureProfile(input.executionProfile, preview = true)
+            val writable = supportsProjectWrite(selectors)
+            return AgentDataSource.Settings(selectors, writable)
+        } finally {
+            withContext(NonCancellable) { engine.closeSession(session.key) }
+        }
+    }
+
+    override suspend fun legacyImage(experiment: String, execution: String): String? =
+        dao.access { readScreenshot(experiment, execution).executeAsOneOrNull() }
+
+    override suspend fun checkDelivery(experiment: String): AgentDataSource.Delivery =
+        when (dao.access { unresolvedAnswer(experiment).executeAsOneOrNull() }) {
+            true -> AgentDataSource.Delivery.SessionClosed
+            false -> AgentDataSource.Delivery.Unknown
+            null -> AgentDataSource.Delivery.NoOutstandingAnswer
+        }
+
+    override suspend fun answer(request: Request, option: String, values: Map<String, List<String>>) {
+        delivery.withLock {
+            val session = active ?: return
+            val current = session.state.value
+            val valid = !request.sending && request.accepts(option) && request in pending(session, current)
+            val event = if (valid) current.responseEvent(request, option, values) else null
+            if (event == null) return
+            val token = "${session.key.engine.id}:${session.key.id}"
+            // A write-ahead marker never stores the user's answer. A lost connection must not cause an automatic retry.
+            dao.access {
+                val inserted = addEvent("answer:${request.id}", "answer_attempt", request.id, "", token)
+                check(inserted.value == 1L) { "Ответ уже отправлялся. Повторная отправка заблокирована." }
+                acknowledge(token)
+            }
+            if (session === active && request in pending(session, session.state.value)) {
+                sent.add(request.session to request.id)
+                session.dispatch(event)
+                requests(pending(session, session.state.value))
+            }
+        }
+    }
+
+    private fun pending(session: Session, state: SessionState): List<Request> {
+        val id = session.key.id
+        val permissions = (state.status as? SessionStatus.AwaitingPermission)?.requests.orEmpty().map {
+            it.toRequest(session)
+        }
+        val questions = state.questionnaires.map { question ->
+            val fields = question.fields.map { field ->
+                val choices = if (field.type == SessionQuestionnaire.Type.Boolean) {
+                    mapOf("true" to "Да", "false" to "Нет")
+                } else field.options.associate { it.value to it.label }
+                Request.Field(
+                    field.id, field.title.redactSecrets(), field.required,
+                    choices.mapValues { it.value.redactSecrets() },
+                    field.type == SessionQuestionnaire.Type.MultiChoice, field.freeText || choices.isEmpty(),
+                )
+            }
+            Request(id, question.id, question.message.redactSecrets(),
+                mapOf("submit" to "Ответить", "decline" to "Отменить запрос"),
+                fields = fields)
+        }
+        return (permissions + questions).map {
+            if (id to it.id in sent) it.copy(sending = true) else it
+        }
+    }
+
+    override suspend fun ask(
+        input: Experiment,
+        directory: String,
+        phase: String,
+        prompt: PromptMessage,
+        snapshot: String?,
+        execution: String?,
+        onEdited: suspend (Set<String>) -> Unit,
+    ): AgentDataSource.Reply {
+        check(prompt.body.isNotBlank()) { "Заполните шаблон этапа «$phase» во входных параметрах." }
+        val key = facade.availableEngines.value.firstOrNull { it.id == input.engine }
+            ?: error("Выберите доступный движок")
+        val write = input.writeInProject
+        check(write == input.executionProfile.requiresGuard) { "Подтвердите настройки доступа к проекту." }
+        check(!write || snapshot != null && input.project != ":unbound:") {
+            "Для изменения файлов нужен выбранный проект и журнал восстановления."
+        }
+        val engine = connect(key)
+        val session = engine.getOrCreateSession(SessionConfig(workingDirectory = directory))
+        val token = "${key.id}:${session.key.id}"
+        val activity = ExecutionActivityMapper(
+            execution ?: Uuid.random().toString(), phase, directory, { session.key.id to it in sent }, progress,
+        )
+        val journal = SessionJournal(token, phase, activity)
+        val edits = if (write) CompletedEdits(Path.of(directory), onEdited) else null
+        val turn = TurnResources(session, token, Path.of(directory), edits, activity)
+        active = session
+        return turn.use(engine) {
+            dao.access { bindSession(token, input.id, snapshot, execution, phase) }
+            if (execution != null) checkNotNull(snapshot)
+            if (input.project != ":unbound:" || write) {
+                withContext(ioDispatcher) { verifyProjectDirectory(session.key.workingDirectory, directory) }
+            }
+            val settings = session.configureProfile(input.executionProfile, preview = false)
+            verifyTurnSettings(session.state.value, settings)
+            log("$phase · ${dao.recordProfile(token, key, settings)}")
+            val message = prompt.text
+            check(!containsSecrets(message)) { "В запросе обнаружены секретные данные" }
+            val id = Uuid.random().toString()
+            turn.staged.prepare(input, prompt.files)
+            session.dispatch(SessionEvent.SendPrompt(message, turnId = id, validatedSettings = settings))
+            val result = awaitTurn(session, id, settings, turn.edits, journal)
+            result.contextWindowUsage?.also { log("$phase · Контекст: ${it.used} из ${it.size}") }
+            check(result.turn?.status == SessionTurn.Status.Completed) { "Агент не завершил задачу" }
+            dao.access {
+                addEvent("turn:complete", "turn_complete", null, "", token)
+                acknowledge(token)
+            }
+            sent.forEach { (sessionId, requestId) ->
+                requests(listOf(Request(sessionId, requestId, "", mapOf(), acknowledged = true)))
+            }
+            journal.reply(result)
+        }
+    }
+
+    override suspend fun verifyRelease(snapshot: String, engine: String) {
+        val unresolved = dao.access { unconfirmedSessions(snapshot).executeAsList() }
+        if (unresolved.isEmpty()) return
+        val key = engines.keys.firstOrNull { it == engine } ?: error("Движок недоступен для проверки сессии")
+        val runtime = facade.getEngine(facade.availableEngines.value.first { it.id == key })
+        for (token in unresolved) {
+            val session = runtime.sessions.value.keys.singleOrNull { "${key}:${it.id}" == token }
+            checkNotNull(session) { "Завершение сессии не подтверждено. Сохранены данные восстановления." }
+            runtime.closeSession(session)
+            dao.access {
+                sessionClosed(token)
+                confirmClose(token)
+            }
+        }
+    }
+
+    private suspend fun awaitTurn(
+        session: Session,
+        turn: String,
+        settings: SessionSettings,
+        edits: CompletedEdits?,
+        journal: SessionJournal,
+    ): SessionState {
+        return session.state.first { state ->
+            edits?.observe(state)
+            verifyTurnSettings(state, settings)
+            val pending = pending(session, state)
+            journal.observe(state, pending)
+            requests(pending)
+            when (state.status) {
+                SessionStatus.Closed, SessionStatus.Unavailable, is SessionStatus.Failed ->
+                    error("Связь с агентом прервана. Проверьте состояние сессии.")
+                else -> Unit
+            }
+            val ended = state.turn?.let { it.id == turn && it.status != SessionTurn.Status.Running } == true
+            check(!ended || pending.isEmpty()) { "Доставка ответа не подтверждена. Запуск остановлен." }
+            ended
+        }
+    }
+
+    private inner class TurnResources(
+        val session: Session,
+        val token: String,
+        directory: Path,
+        val edits: CompletedEdits?,
+        private val activity: ExecutionActivityMapper,
+    ) {
+
+        val staged = DeferredAttachments(directory)
+
+        suspend fun <T> use(engine: AiEngine, action: suspend () -> T): T {
+            var cancellation: CancellationException? = null
+            var outcome = "failed"
+            try {
+                val result = action()
+                outcome = "done"
+                return result
+            } catch (cancelled: CancellationException) {
+                outcome = "cancelled"
+                cancellation = cancelled
+                throw cancelled
+            } finally {
+                withContext(NonCancellable) {
+                    val cleanup = runCatching { release(engine) }.rethrowCancellation()
+                    activity.finish(session.state.value, outcome)
+                    if (cancellation == null) cleanup.getOrThrow()
+                    else cleanup.exceptionOrNull()?.also { cancellation.addSuppressed(it) }
+                }
+            }
+        }
+
+        private suspend fun release(engine: AiEngine) {
+            delivery.withLock {
+                active = null
+                sent.clear()
+                requests(listOf())
+            }
+            try {
+                stopAndClose(engine)
+            } finally {
+                try {
+                    edits?.observe(session.state.value)
+                } finally {
+                    staged.remove()
+                }
+            }
+        }
+
+        private suspend fun stopAndClose(engine: AiEngine) {
+            try {
+                edits?.observe(session.state.value)
+                if (session.state.value.turn?.status == SessionTurn.Status.Running) {
+                    session.dispatch(SessionEvent.Cancel)
+                }
+            } finally {
+                engine.closeSession(session.key)
+                dao.access {
+                    sessionClosed(token)
+                    confirmClose(token)
+                }
+            }
+        }
+    }
+
+    /** ACP can announce the diff at start and send only a status for the same id at completion. */
+    internal class CompletedEdits(
+        private val root: Path,
+        private val onEdited: suspend (Set<String>) -> Unit,
+    ) {
+
+        private val known = mutableMapOf<String, Set<String>>()
+        private val reported = mutableSetOf<String>()
+
+        suspend fun observe(state: SessionState) {
+            val edited = mutableSetOf<String>()
+            state.messages.items.filterIsInstance<SessionTimelineItem.ToolCall>().forEach { tool ->
+                if (tool.id !in reported) track(tool, edited)
+            }
+            // Snapshot just once for each completion, before a later writer can change the same path.
+            if (edited.isNotEmpty()) withContext(NonCancellable) { onEdited(edited) }
+        }
+
+        private fun track(tool: SessionTimelineItem.ToolCall, edited: MutableSet<String>) {
+            val paths = tool.editPaths()
+            if (paths.isNotEmpty()) known[tool.id] = paths
+            when (tool.status) {
+                ToolCallStatus.COMPLETED -> collect(tool.id, edited)
+                ToolCallStatus.FAILED -> {
+                    // A later failing command in a shell script does not undo an earlier write.
+                    if (tool.kind == ToolCallKind.EXECUTE) collect(tool.id, edited) else known.remove(tool.id)
+                }
+                ToolCallStatus.CANCELLED -> known.remove(tool.id)
+                ToolCallStatus.IN_PROGRESS, ToolCallStatus.PENDING -> Unit
+            }
+        }
+
+        private fun collect(id: String, edited: MutableSet<String>) {
+            val confirmed = known.remove(id) ?: return
+            reported.add(id)
+            edited.addAll(confirmed.filterNot(::temporaryOutput))
+        }
+
+        private fun temporaryOutput(name: String): Boolean {
+            val file = root.resolve(name).normalize()
+            if (file.startsWith(root)) return false
+            // The journal owns only project files. The engine may save test sources and captures in the OS temp dir.
+            return temporaryRoots.any { file.startsWith(it) }
+        }
+
+        private val temporaryRoots = buildList {
+            add(Path.of(System.getProperty("java.io.tmpdir")).toAbsolutePath().normalize())
+            if (java.io.File.separatorChar == '/') {
+                add(Path.of("/tmp"))
+                add(Path.of("/private/tmp"))
+            }
+        }
+
+        private fun SessionTimelineItem.ToolCall.editPaths(): Set<String> = buildSet {
+            if (kind in EditingKinds) {
+                addAll(paths.filter(String::isNotBlank))
+                inputPath?.takeIf(String::isNotBlank)?.also { add(it) }
+            }
+            addAll(commandWrites(root))
+            output.filterIsInstance<ToolOutput.Diff>().forEach { if (it.path.isNotBlank()) add(it.path) }
+        }
+    }
+
+    private class AttachmentIdentity(private val key: Any?, private val expected: ByteArray) {
+
+        fun removeUnchanged(path: Path) {
+            if (Files.notExists(path, NOFOLLOW_LINKS)) return
+            val current = Files.readAttributes(path, BasicFileAttributes::class.java, NOFOLLOW_LINKS)
+            check(current.isRegularFile && current.fileKey() == key && current.size() == expected.size.toLong())
+            val actual = Files.newInputStream(path, NOFOLLOW_LINKS).use { it.readNBytes(expected.size + 1) }
+            check(actual.contentEquals(expected))
+            check(Files.readAttributes(path, BasicFileAttributes::class.java, NOFOLLOW_LINKS).fileKey() == key)
+            Files.delete(path)
+        }
+    }
+
+    private inner class DeferredAttachments(private val directory: Path) {
+
+        private val created = mutableMapOf<Path, AttachmentIdentity>()
+
+        suspend fun prepare(input: Experiment, files: Map<String, String>): Unit = withContext(ioDispatcher) {
+            if (files.isEmpty()) return@withContext
+            check(Files.isDirectory(directory, NOFOLLOW_LINKS))
+            files.forEach { (name, generated) ->
+                require(name in input.deferred && DeferredFilename.matches(generated))
+                val content = input.attachments.getValue(name)
+                check(!containsSecrets(content)) { "Во вложении обнаружены секретные данные" }
+                val copy = Files.createFile(directory.resolve(generated))
+                val identity = Files.readAttributes(copy, BasicFileAttributes::class.java, NOFOLLOW_LINKS)
+                created[copy] = AttachmentIdentity(identity.fileKey(), content.toByteArray())
+                Files.writeString(copy, content, NOFOLLOW_LINKS)
+            }
+        }
+
+        suspend fun remove() = withContext(ioDispatcher) {
+            if (created.isEmpty()) return@withContext
+            check(Files.isDirectory(directory, NOFOLLOW_LINKS))
+            val failures = created.mapNotNull { (path, identity) ->
+                runCatching { identity.removeUnchanged(path) }.rethrowCancellation().exceptionOrNull()
+            }
+            if (failures.isNotEmpty()) {
+                throw IllegalStateException("Не удалось безопасно удалить временное вложение.", failures.first())
+            }
+        }
+    }
+
+    private inner class SessionJournal(
+        private val token: String,
+        private val phase: String,
+        private val activity: ExecutionActivityMapper,
+    ) {
+
+        private val seen = mutableSetOf<String>()
+        private var open = setOf<String>()
+        private val compilation = CompilationEvidence()
+
+        fun reply(result: SessionState): AgentDataSource.Reply {
+            // Intermediate messages belong in the progress feed. Evaluate only the final visible answer.
+            val answer = result.messages.items.filterIsInstance<SessionTimelineItem.AgentMessage>()
+                .lastOrNull { message -> !message.reasoning && message.content.any { it is SessionContent.Text } }
+            val text = answer?.content.orEmpty().filterIsInstance<SessionContent.Text>()
+                .joinToString("") { it.text }.redactSecrets()
+            check(text.isNotBlank()) { "Нет ответа агента" }
+            val compiled = when (compilation.verdict) {
+                CompilationEvidence.Verdict.Passed -> true
+                CompilationEvidence.Verdict.Failed -> false
+                CompilationEvidence.Verdict.Unknown -> null
+            }
+            return AgentDataSource.Reply(text, compiled, compilation.diagnostic, result.toArtifactMap())
+        }
+
+        suspend fun observe(state: SessionState, pending: List<Request>) {
+            activity.observe(state, pending)
+            compilation.observe(state)
+            state.messages.items.filterIsInstance<SessionTimelineItem.ToolCall>().forEach { item ->
+                if (item.kind != ToolCallKind.THINK) {
+                    record("tool:${item.id}", "tool", null, item.kind?.name ?: "Инструмент")
+                }
+            }
+            val current = pending.map { it.id }.toSet()
+            check(current.size == pending.size) { "У запросов совпадают идентификаторы. Запуск остановлен." }
+            pending.forEach { request ->
+                val kind = if (request.permission) "permission" else "questionnaire"
+                record("request:${request.id}", kind, request.id, phase)
+            }
+            for (id in open - current) {
+                record("removed:$id", "request_removed", id, phase)
+            }
+            open = current
+        }
+
+        private suspend fun record(id: String, kind: String, request: String?, value: String) {
+            if (!seen.add(id)) return
+            dao.access {
+                addEvent(id, kind, request, value, token)
+                acknowledge(token)
+            }
+        }
+    }
+}
+
+private fun SessionState.responseEvent(
+    request: Request,
+    option: String,
+    values: Map<String, List<String>>,
+): SessionEvent? {
+    val permission = (status as? SessionStatus.AwaitingPermission)?.requests?.firstOrNull { it.requestId == request.id }
+    return if (permission != null) {
+        when {
+            option == request.allowOnce && permission.options.any { it.id == option && it.kind == "allow_once" } ->
+                SessionEvent.AnswerPermission(request.id, option)
+            option == "cancel" -> SessionEvent.CancelPermission(request.id)
+            permission.options.any { it.id == option && it.kind == "reject_once" } ->
+                SessionEvent.AnswerPermission(request.id, option)
+            else -> null
+        }
+    } else {
+        questionnaires.firstOrNull { it.id == request.id }?.let { question ->
+            SessionEvent.AnswerQuestionnaire(question.id, question.answer(option, values))
+        }
+    }
+}
+
+private fun SessionQuestionnaire.answer(option: String, values: Map<String, List<String>>): QuestionnaireAnswer =
+    if (option == "decline") QuestionnaireAnswer.Decline else {
+        val answers = mutableMapOf<String, QuestionnaireAnswer.Value>()
+        for (field in fields) {
+            val selected = values[field.id].orEmpty().filter { it.isNotBlank() }
+            if (selected.isNotEmpty() || field.required) {
+                answers[field.id] = checkNotNull(field.toAnswer(selected)) {
+                    "Проверьте ответ на вопрос «${field.title}»"
+                }
+            }
+        }
+        QuestionnaireAnswer.Accept(answers)
+    }
+
+private fun SessionQuestionnaire.Field.toAnswer(values: List<String>): QuestionnaireAnswer.Value? {
+    val text = values.singleOrNull()
+    return when (type) {
+        SessionQuestionnaire.Type.Text -> text?.takeIf {
+            it.length in (minLength ?: 0)..(maxLength ?: Int.MAX_VALUE)
+        }?.let(QuestionnaireAnswer.Value::Text)
+        SessionQuestionnaire.Type.Choice -> text?.takeIf { freeText || accepts(it) }
+            ?.let(QuestionnaireAnswer.Value::Text)
+        SessionQuestionnaire.Type.MultiChoice -> multiple(values)
+        SessionQuestionnaire.Type.Boolean -> text?.toBooleanStrictOrNull()?.let(QuestionnaireAnswer.Value::Flag)
+        SessionQuestionnaire.Type.Integer -> integer(text)
+        SessionQuestionnaire.Type.Number -> number(text)
+    }
+}
+
+private fun SessionQuestionnaire.Field.accepts(value: String): Boolean = options.any { it.value == value }
+
+private fun SessionQuestionnaire.Field.multiple(values: List<String>): QuestionnaireAnswer.Value? = values.takeIf {
+    it.size.toLong() in (minItems ?: 1L)..(maxItems ?: Long.MAX_VALUE) && it.all { value -> freeText || accepts(value) }
+}?.let(QuestionnaireAnswer.Value::Choices)
+
+private fun SessionQuestionnaire.Field.integer(text: String?): QuestionnaireAnswer.Value? =
+    text?.trim()?.toLongOrNull()?.takeIf {
+        it in (minInteger ?: Long.MIN_VALUE)..(maxInteger ?: Long.MAX_VALUE)
+    }?.let(QuestionnaireAnswer.Value::Integer)
+
+private fun SessionQuestionnaire.Field.number(text: String?): QuestionnaireAnswer.Value? =
+    text?.trim()?.toDoubleOrNull()?.takeIf {
+        it.isFinite() && it in (minNumber ?: -Double.MAX_VALUE)..(maxNumber ?: Double.MAX_VALUE)
+    }?.let(QuestionnaireAnswer.Value::Number)
+
+private val EditingKinds = setOf(ToolCallKind.EDIT, ToolCallKind.DELETE, ToolCallKind.MOVE)
+
+private val DeferredFilename = Regex("[.]attachment-[a-f0-9-]{36}[.]txt")
+
+private suspend fun ExperimentDao.recordProfile(token: String, key: AiEngineKey, settings: SessionSettings): String {
+    val verified = listOfNotNull(key.name, settings.model?.current, settings.reasoning?.current)
+        .map { it.activityTitle() }
+    access {
+        addEvent("turn:profile", "profile", null, Json.encodeToString(verified), token)
+        acknowledge(token)
+    }
+    return verified.joinToString(" · ")
+}

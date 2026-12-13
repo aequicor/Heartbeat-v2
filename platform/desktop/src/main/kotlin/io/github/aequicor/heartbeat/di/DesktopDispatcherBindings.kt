@@ -24,6 +24,11 @@ public interface DesktopDispatcherBindings {
         public fun provideStudioDefaultDispatcher(): CoroutineDispatcher = Dispatchers.Default
 
         @Provides
+        @Named("skill-default")
+        @Suppress("InjectDispatcher")
+        public fun provideSkillDefaultDispatcher(): CoroutineDispatcher = Dispatchers.Default
+
+        @Provides
         @Named("mcp-default")
         @Suppress("InjectDispatcher")
         public fun provideMcpDefaultDispatcher(): CoroutineDispatcher = Dispatchers.Default

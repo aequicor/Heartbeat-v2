@@ -235,7 +235,8 @@ object ArchitectureRules {
     private val adapterDependencies = mapOf(
         // WorkspaceRegistration exposes the renderer-independent HbIconGlyph token.
         ":navigation:decompose" to ":designsystem:foundation",
-        // The MCP wizard's Store contracts live in its own implementation. Compose uses the adapter.
+        // Each desktop wizard exposes its own Store contracts through its Decompose adapter.
+        ":features:skill-builder:presentation:decompose" to ":features:skill-builder:impl",
         ":features:mcp:presentation:decompose" to ":features:mcp:impl",
         ":features:ai-studio:presentation:decompose" to ":features:ai-studio:impl",
         ":features:ai-studio:ui:compose" to ":features:ai-studio:impl",

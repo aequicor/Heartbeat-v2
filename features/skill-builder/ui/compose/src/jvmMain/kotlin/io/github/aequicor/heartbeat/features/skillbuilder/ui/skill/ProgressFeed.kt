@@ -1,0 +1,106 @@
+package io.github.aequicor.heartbeat.features.skillbuilder.ui.skill
+
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult.Activity
+import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState
+
+internal data class ProgressFeed(
+    val task: String,
+    val events: List<Activity>,
+    val status: String,
+    val live: Boolean,
+    val awaitingReply: Boolean,
+    val result: ExecutionResult? = null,
+    val criteria: List<String> = listOf(),
+    val changes: ExecutionResult.Artifacts? = null,
+    val error: String? = null,
+)
+
+internal fun SkillState.currentFeed(): ProgressFeed = ProgressFeed(
+    task = current?.prompt.orEmpty(),
+    events = activity.ifEmpty { legacyActivity(log.filterNot { it == busy }) },
+    status = busy ?: if (error == null) "Работа завершена" else "Работа прервана",
+    live = busy != null,
+    awaitingReply = requests.isNotEmpty(),
+    error = error,
+)
+
+/** Once this repeat has ended, never fall back to the mutable activity of a subsequent repeat. */
+internal fun SkillState.repeatFeed(environment: String, number: Int): ProgressFeed {
+    val snapshot = checkNotNull(run)
+    val input = snapshot.inputs
+    val task = input.hypotheses.firstOrNull { it.id == environment }?.prompt
+        ?.takeIf(String::isNotBlank) ?: input.prompt
+    val matching = activeEnvironment == environment && activeRepeat == number
+    val saved = snapshot.results.firstOrNull { it.environment == environment && it.number == number }
+    val live = matching && busy != null && saved?.restored != true
+    if (live) {
+        return ProgressFeed(
+            task = task,
+            events = activity.ifEmpty { legacyActivity(log.filterNot { it == busy }) },
+            status = phase?.label ?: "Подготовка",
+            live = true,
+            awaitingReply = requests.isNotEmpty(),
+            changes = liveArtifacts ?: saved?.artifacts,
+            error = error,
+        )
+    }
+    val events = saved?.activity.orEmpty().ifEmpty { legacyActivity(saved?.log.orEmpty()) }
+    return ProgressFeed(
+        task = task,
+        events = events,
+        status = saved.summary(),
+        live = false,
+        awaitingReply = false,
+        result = saved,
+        criteria = snapshot.criteria,
+        changes = saved?.artifacts,
+    )
+}
+
+private fun ExecutionResult?.summary(): String = when {
+    this == null -> "Повтор прерван"
+    !restored -> "Восстановление не подтверждено"
+    verification == ExecutionResult.Verification.CompileFailed -> "Ошибка сборки · 0%"
+    quality == null -> "Нет оценки"
+    else -> "Завершено · ${quality?.skillNumber()}%"
+}
+
+private val toolLabels = mapOf(
+    "READ" to "Чтение файла",
+    "EDIT" to "Правка файла",
+    "DELETE" to "Удаление файла",
+    "MOVE" to "Перемещение файла",
+    "SEARCH" to "Поиск",
+    "EXECUTE" to "Запуск команды",
+    "THINK" to "Обработка задачи",
+    "FETCH" to "Получение данных",
+    "SWITCH_MODE" to "Смена режима",
+    "OTHER" to "Вызов инструмента",
+)
+
+/** Older runs record only the operation type. Count consecutive calls without inventing commands or outcomes. */
+private fun legacyActivity(log: List<String>): List<Activity> = buildList {
+    var index = 0
+    while (index < log.size) {
+        val first = index
+        val line = log[index++].trim()
+        if (line.isBlank()) continue
+        val operation = line.substringAfter(" · ")
+        val tool = toolLabels[operation]
+        if (tool != null) {
+            while (index < log.size && log[index].trim() == line) index++
+        }
+        val phase = line.substringBefore(" · ", "").takeIf {
+            it == "Исполнение" || it == "Оценка" || it == "Гипотезы"
+        }.orEmpty()
+        val count = index - first
+        val name = tool ?: if (phase.isBlank()) line else operation
+        add(Activity(
+            id = "legacy-$first",
+            phase = phase,
+            kind = if (tool != null) "tool" else "stage",
+            title = if (count > 1) "$name × $count" else name,
+        ))
+    }
+}

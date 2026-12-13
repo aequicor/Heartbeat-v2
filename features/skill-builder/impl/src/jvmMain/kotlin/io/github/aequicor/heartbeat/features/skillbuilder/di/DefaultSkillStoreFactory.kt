@@ -1,0 +1,47 @@
+package io.github.aequicor.heartbeat.features.skillbuilder.di
+
+import dev.zacsweers.metro.ContributesBinding
+import dev.zacsweers.metro.Named
+import io.github.aequicor.heartbeat.core.database.DatabaseConnection
+import io.github.aequicor.heartbeat.core.preferences.api.PreferencesStoreFactory
+import io.github.aequicor.heartbeat.di.AppScope
+import io.github.aequicor.heartbeat.features.aienginefacade.api.AiEngineFacade
+import io.github.aequicor.heartbeat.features.skillbuilder.api.SkillBuilderProjectCatalog
+import io.github.aequicor.heartbeat.features.skillbuilder.data.dao.ExperimentDao
+import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.AgentDataSourceImpl
+import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.WorkspaceDataSourceImpl
+import io.github.aequicor.heartbeat.features.skillbuilder.data.mapper.ReportImageMapper
+import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.PromptLibrary
+import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillStore
+import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillStoreFactory
+import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillStoreImpl
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+
+@ContributesBinding(AppScope::class)
+public class DefaultSkillStoreFactory(
+    private val connection: DatabaseConnection,
+    private val facade: AiEngineFacade,
+    @Named("skill-default") private val defaultDispatcher: CoroutineDispatcher,
+    @Named("io") private val ioDispatcher: CoroutineDispatcher,
+    private val catalog: SkillBuilderProjectCatalog,
+    preferences: PreferencesStoreFactory,
+) : SkillStoreFactory {
+
+    private val library = PromptLibrary(preferences.forNamespace("skill-builder"), ioDispatcher)
+
+    override fun create(scope: CoroutineScope): SkillStore {
+        val dao = ExperimentDao(connection, ioDispatcher, ReportImageMapper::capture)
+        return SkillStoreImpl(
+            dao,
+            { requests, log, progress ->
+                AgentDataSourceImpl(facade, dao, requests, log, progress, ioDispatcher)
+            },
+            scope,
+            defaultDispatcher,
+            WorkspaceDataSourceImpl(ioDispatcher),
+            catalog,
+            library,
+        )
+    }
+}

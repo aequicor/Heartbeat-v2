@@ -26,6 +26,7 @@ configure<SqlDelightExtension> {
             dependency(project(":features:ai-studio:impl"))
             dependency(project(":features:ai-engine-facade:settings:impl"))
             dependency(project(":features:mcp:impl"))
+            dependency(project(":features:skill-builder:impl"))
             dependency(project(":core:preferences:sqlite"))
         }
     }
@@ -43,6 +44,7 @@ kotlin {
             implementation(project(":features:ai-studio:impl"))
             implementation(project(":features:ai-engine-facade:settings:impl"))
             implementation(project(":features:mcp:impl"))
+            implementation(project(":features:skill-builder:impl"))
         }
         getByName("jvmTest").dependencies {
             implementation(libs.sqldelight.sqlite.driver)
