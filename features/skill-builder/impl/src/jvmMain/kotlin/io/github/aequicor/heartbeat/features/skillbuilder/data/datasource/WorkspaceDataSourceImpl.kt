@@ -106,9 +106,9 @@ internal class WorkspaceDataSourceImpl(
             if (process.waitFor() == 0) {
                 output.lineSequence().map(String::trim).filter(String::isNotBlank).toSet()
             } else {
-                emptySet()
+                setOf()
             }
-        }.getOrDefault(emptySet())
+        }.getOrDefault(setOf())
         (untracked + setOf("hypotheses.json", "criteria.json", "evaluation.json", "result.json")).forEach { relative ->
             val file = target.resolve(relative).normalize()
             if (file.startsWith(target) && Files.isRegularFile(file, NOFOLLOW_LINKS)) Files.delete(file)
