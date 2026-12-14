@@ -758,6 +758,7 @@ internal class WorkspaceDataSourceImpl(
 
     private inner class WorkspaceRecovery {
 
+        @Suppress("ReturnCount", "LongMethod", "CyclomaticComplexMethod") // Keep, transactional and apply outcomes.
         suspend fun recover(folder: String, root: String, fingerprint: String, applied: Boolean) {
             val owner = paths.owned(folder)
             val value = paths.journal(owner)
