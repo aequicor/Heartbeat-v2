@@ -183,7 +183,8 @@ private fun Double.weightText(): String =
 private fun PromptStage.outputContract(limit: Int, count: Int?): String = when (this) {
     PromptStage.Execution -> ""
     PromptStage.Hypotheses ->
-        "Формат ответа — JSON-массив до $limit объектов. Поля name, prompt и description — строки. " +
+        "Каждая гипотеза — harness: её files должны превращать выполнение Задачи в Ожидаемый результат. " +
+            "Формат ответа — JSON-массив до $limit объектов. Поля name, prompt и description — строки. " +
             "Необязательное поле files — объект с ключами AGENTS.md или skills/<имя>/SKILL.md " +
             "и строковыми значениями либо null для удаления."
     PromptStage.Criteria ->
