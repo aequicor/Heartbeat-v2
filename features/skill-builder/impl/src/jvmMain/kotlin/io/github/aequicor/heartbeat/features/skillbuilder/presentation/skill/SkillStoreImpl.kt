@@ -24,6 +24,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesi
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ProjectSettings
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ProjectSettings.SnapshotExclusion
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptStage
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Subagent
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.hasRunPrompt
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.isReadMode
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.StructuredFailureException
@@ -70,6 +71,7 @@ internal class SkillStoreImpl(
         (List<AgentRequest>) -> Unit,
         (String) -> Unit,
         (ExecutionResult.Activity) -> Unit,
+        (List<Subagent>) -> Unit,
     ) -> AgentDataSource,
     private val scope: CoroutineScope,
     private val defaultDispatcher: CoroutineDispatcher,
@@ -93,7 +95,7 @@ internal class SkillStoreImpl(
             if (receipt != null) state.copy(requestReceipt = receipt.session to receipt.id)
             else state.copy(requests = list)
         }
-    }, ::log, ::publish)
+    }, ::log, ::publish, { list -> mutable.update { it.copy(subagents = list) } })
     private val criteria = CriteriaInteractor(agent, workspace, dao)
     private val rubric = RubricInteractor()
     private val hypotheses = HypothesisInteractor(agent, workspace, domain, dao)
@@ -355,6 +357,7 @@ internal class SkillStoreImpl(
                     run = latest, step = Step.Inputs,
                     log = listOf(), failure = null, retry = null, blocked = true,
                     choices = mapOf(), profileErrors = mapOf(), projectFiles = null,
+                    subagents = emptyList(),
                     before = mapOf(), writeEngine = null, deliveryUnknown = unknown, deliveryMessage = null,
                     requestReceipt = null, projectSettings = ProjectSettings(),
                     projectSettingsOpen = false, projectSettingsSaving = false, projectSettingsError = null)
@@ -410,7 +413,7 @@ internal class SkillStoreImpl(
                     else -> Stage.Execution
                 }
                 it.copy(busy = label, runningStage = stage, log = listOf(label), failure = null, retry = null,
-                    activity = listOf(), liveArtifacts = null)
+                    subagents = emptyList(), activity = listOf(), liveArtifacts = null)
             }
             launch(defaultDispatcher, start = CoroutineStart.LAZY) {
                 observeFailure(stageFor(retry), operation)

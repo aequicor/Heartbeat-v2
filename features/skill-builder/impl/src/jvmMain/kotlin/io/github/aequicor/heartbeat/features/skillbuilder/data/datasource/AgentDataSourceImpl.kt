@@ -12,6 +12,7 @@ import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionEvent
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionQuestionnaire
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionSettings
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionState
+import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionSubagents
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionStatus
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionTimelineItem
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionTurn
@@ -21,6 +22,7 @@ import io.github.aequicor.heartbeat.features.aiengine.api.session.ToolOutput
 import io.github.aequicor.heartbeat.features.aienginefacade.api.AiEngineFacade
 import io.github.aequicor.heartbeat.features.skillbuilder.data.dao.ExperimentDao
 import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.activity.ExecutionActivityMapper
+import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.activity.toSubagent
 import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.activity.activityTitle
 import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.evidence.CompilationEvidence
 import io.github.aequicor.heartbeat.features.skillbuilder.data.mapper.toArtifactMap
@@ -29,6 +31,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.AgentRequ
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptMessage
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Subagent
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.containsSecrets
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.redactSecrets
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.rethrowCancellation
@@ -40,7 +43,9 @@ import kotlin.uuid.Uuid
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -53,6 +58,7 @@ internal class AgentDataSourceImpl(
     private val requests: (List<Request>) -> Unit,
     private val log: (String) -> Unit,
     private val progress: (ExecutionResult.Activity) -> Unit,
+    private val publishSubagents: (List<Subagent>) -> Unit,
     private val ioDispatcher: CoroutineDispatcher,
 ) : AgentDataSource {
 
@@ -188,31 +194,45 @@ internal class AgentDataSourceImpl(
         val edits = CompletedEdits(Path.of(directory), onEdited)
         val turn = TurnResources(session, token, Path.of(directory), edits, activity)
         active = session
-        return turn.use(engine) {
-            dao.access { bindSession(token, input.id, snapshot, execution, phase) }
-            if (execution != null) checkNotNull(snapshot)
-            if (input.project != ":unbound:" || write) {
-                withContext(ioDispatcher) { verifyProjectDirectory(session.key.workingDirectory, directory) }
+        return coroutineScope {
+            val source = session as? SessionSubagents
+            val subagentJob = source?.let {
+                launch {
+                    it.subagents.collect { list -> publishSubagents(list.map { child -> child.toSubagent(directory) }) }
+                }
             }
-            val settings = session.configureProfile(input.executionProfile, preview = false)
-            verifyTurnSettings(session.state.value, settings)
-            log("$phase · ${dao.recordProfile(token, key, settings)}")
-            val message = prompt.text
-            check(!containsSecrets(message)) { "В запросе обнаружены секретные данные" }
-            val id = Uuid.random().toString()
-            turn.staged.prepare(input, prompt.files)
-            session.dispatch(SessionEvent.SendPrompt(message, turnId = id, validatedSettings = settings))
-            val result = awaitTurn(session, id, settings, turn.edits, journal)
-            result.contextWindowUsage?.also { log("$phase · Контекст: ${it.used} из ${it.size}") }
-            check(result.turn?.status == SessionTurn.Status.Completed) { "Агент не завершил задачу" }
-            dao.access {
-                addEvent("turn:complete", "turn_complete", null, "", token)
-                acknowledge(token)
+            publishSubagents(emptyList())
+            try {
+                turn.use(engine) {
+                    dao.access { bindSession(token, input.id, snapshot, execution, phase) }
+                    if (execution != null) checkNotNull(snapshot)
+                    if (input.project != ":unbound:" || write) {
+                        withContext(ioDispatcher) { verifyProjectDirectory(session.key.workingDirectory, directory) }
+                    }
+                    val settings = session.configureProfile(input.executionProfile, preview = false)
+                    verifyTurnSettings(session.state.value, settings)
+                    log("$phase · ${dao.recordProfile(token, key, settings)}")
+                    val message = prompt.text
+                    check(!containsSecrets(message)) { "В запросе обнаружены секретные данные" }
+                    val id = Uuid.random().toString()
+                    turn.staged.prepare(input, prompt.files)
+                    session.dispatch(SessionEvent.SendPrompt(message, turnId = id, validatedSettings = settings))
+                    val result = awaitTurn(session, id, settings, turn.edits, journal)
+                    result.contextWindowUsage?.also { log("$phase · Контекст: ${it.used} из ${it.size}") }
+                    check(result.turn?.status == SessionTurn.Status.Completed) { "Агент не завершил задачу" }
+                    dao.access {
+                        addEvent("turn:complete", "turn_complete", null, "", token)
+                        acknowledge(token)
+                    }
+                    sent.forEach { (sessionId, requestId) ->
+                        requests(listOf(Request(sessionId, requestId, "", mapOf(), acknowledged = true)))
+                    }
+                    journal.reply(result)
+                }
+            } finally {
+                subagentJob?.cancel()
+                publishSubagents(emptyList())
             }
-            sent.forEach { (sessionId, requestId) ->
-                requests(listOf(Request(sessionId, requestId, "", mapOf(), acknowledged = true)))
-            }
-            journal.reply(result)
         }
     }
 

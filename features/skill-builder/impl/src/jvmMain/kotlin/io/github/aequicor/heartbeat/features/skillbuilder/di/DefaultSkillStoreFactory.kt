@@ -36,8 +36,8 @@ public class DefaultSkillStoreFactory(
         val settings = ProjectSettingsDataSourceImpl(ioDispatcher)
         return SkillStoreImpl(
             dao,
-            { requests, log, progress ->
-                AgentDataSourceImpl(facade, dao, requests, log, progress, ioDispatcher)
+            { requests, log, progress, subagents ->
+                AgentDataSourceImpl(facade, dao, requests, log, progress, subagents, ioDispatcher)
             },
             scope,
             defaultDispatcher,

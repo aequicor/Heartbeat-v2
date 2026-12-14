@@ -5,6 +5,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Execution
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptContext
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptStage
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Rubric
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Subagent
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState
 
 internal data class ProgressFeed(
@@ -19,6 +20,7 @@ internal data class ProgressFeed(
     val rubric: Rubric? = null,
     val changes: ExecutionResult.Artifacts? = null,
     val failure: ExecutionResult.Failure? = null,
+    val subagents: List<Subagent> = listOf(),
 )
 
 internal fun SkillState.currentFeed(): ProgressFeed {
@@ -31,6 +33,7 @@ internal fun SkillState.currentFeed(): ProgressFeed {
         live = busy != null,
         awaitingReply = requests.isNotEmpty(),
         failure = failure,
+        subagents = subagents,
     )
 }
 
@@ -56,6 +59,7 @@ internal fun SkillState.repeatFeed(environment: String, number: Int): ProgressFe
             awaitingReply = requests.isNotEmpty(),
             changes = liveArtifacts ?: saved?.artifacts,
             failure = failure,
+            subagents = subagents,
         )
     }
     val events = saved?.activity.orEmpty().ifEmpty { legacyActivity(saved?.log.orEmpty()) }

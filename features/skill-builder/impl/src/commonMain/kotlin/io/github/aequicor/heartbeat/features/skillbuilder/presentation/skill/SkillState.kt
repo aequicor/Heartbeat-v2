@@ -7,6 +7,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Execution
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ProjectSettings
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptStage
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Subagent
 
 public data class SkillState(
     val projects: List<Project> = listOf(),
@@ -34,6 +35,7 @@ public data class SkillState(
     val retry: SkillAction? = null,
     val log: List<String> = listOf(),
     val activity: List<ExecutionResult.Activity> = listOf(),
+    val subagents: List<Subagent> = listOf(),
     val liveArtifacts: ExecutionResult.Artifacts? = null,
     val deliveryMessage: String? = null,
     val deliveryUnknown: Boolean = false,
