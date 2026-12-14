@@ -39,6 +39,7 @@ import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as Colors
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
 import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as SkillTokens
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ConflictPolicy
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesis
@@ -76,8 +77,16 @@ internal fun ExecutionQueue(
         ) {
             for (variant in listOf(null) + input.selected) QueueVariant(state, input, variant, onRequests)
             if (input.project != ":unbound:") {
+                val policyNote = when (input.conflictPolicy) {
+                    ConflictPolicy.Stop ->
+                        "При изменениях в папке серия приостановится и предложит выбор."
+                    ConflictPolicy.ContinueAndRestore ->
+                        "После серии папка вернётся к исходному состоянию."
+                    ConflictPolicy.ContinueAndKeep ->
+                        "Изменения останутся и станут новым исходным состоянием."
+                }
                 SkillText(
-                    "После серии папка вернётся к исходному состоянию. Не редактируйте её во время прогона.",
+                    policyNote,
                     size = QueueLabelSize,
                     color = SkillTokens.FieldMuted,
                 )

@@ -243,6 +243,30 @@ class WorkspaceDataSourceImplTest {
     }
 
     @Test
+    fun keptTrialLeavesTheCurrentTreeAsTheNextBaseline() = runBlocking {
+        withDirectory("heartbeat-workspace-") { parent ->
+            val project = Files.createDirectories(parent.resolve("project"))
+            Files.writeString(project.resolve("a.txt"), "A")
+            val workspace = workspace(parent.resolve("tmp"))
+            val before = workspace.fingerprint(project.toString())
+            val folder = workspace.temporary(project.toString())
+            try {
+                workspace.prepare(folder, project.toString(), before, transactional = true, keep = true)
+                workspace.variant(folder, mapOf())
+                Files.writeString(project.resolve("a.txt"), "kept")
+                Files.writeString(project.resolve("b.txt"), "new")
+
+                workspace.recover(folder, project.toString(), before, applied = false)
+
+                assertEquals("kept", Files.readString(project.resolve("a.txt")))
+                assertEquals("new", Files.readString(project.resolve("b.txt")))
+            } finally {
+                workspace.clean(folder)
+            }
+        }
+    }
+
+    @Test
     fun duplicateExclusionStaysPrivateWhenBothFilesContainIt() = runBlocking {
         withDirectory("heartbeat-workspace-") { parent ->
             val project = Files.createDirectories(parent.resolve("project"))

@@ -114,6 +114,7 @@ internal class WorkspaceDataSourceImpl(
         root: String,
         fingerprint: String,
         transactional: Boolean,
+        keep: Boolean,
     ): Unit = withContext(ioDispatcher) {
         val target = paths.owned(folder)
         val directory = Path.of(root)
@@ -126,7 +127,7 @@ internal class WorkspaceDataSourceImpl(
         }
         val journal = paths.journal(target)
         paths.writeJournal(target, journal.copy(root = root, fingerprint = fingerprint, operation = "run",
-            transactional = transactional, omitted = omitted, excluded = configured.toList()))
+            transactional = transactional, keep = keep, omitted = omitted, excluded = configured.toList()))
     }
 
     override suspend fun variant(
@@ -421,7 +422,7 @@ internal class WorkspaceDataSourceImpl(
                 val suffix = files.takeIf { it.isNotEmpty() }
                     ?.joinToString(prefix = " Файлы: ", postfix = ".")
                     .orEmpty()
-                "В проекте есть изменения без подтверждения агента.$suffix Проверка остановлена."
+                "Были внесены изменения в папку проекта. Дальнейшая работа приостановлена.$suffix"
             }
         }
 
@@ -763,6 +764,20 @@ internal class WorkspaceDataSourceImpl(
             check(value.root == root && value.fingerprint == fingerprint) { "Неизвестное состояние рабочей папки" }
             val directory = Path.of(root)
             check(directory.toRealPath() == directory) { "Рабочая папка была заменена." }
+            if (value.keep) {
+                // The user chose to keep the current tree as the next baseline.
+                paths.writeJournal(
+                    owner,
+                    value.copy(
+                        operation = "run",
+                        keep = false,
+                        edits = mapOf(),
+                        changes = mapOf(),
+                        directories = listOf(),
+                    ),
+                )
+                return
+            }
             if (value.transactional) {
                 restoreAll(owner, directory, value)
                 paths.writeJournal(

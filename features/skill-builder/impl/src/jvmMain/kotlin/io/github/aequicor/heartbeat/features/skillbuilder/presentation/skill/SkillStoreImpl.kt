@@ -14,6 +14,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.Expe
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.HypothesisInteractor
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.RubricInteractor
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.AgentRequest
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ConflictPolicy
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Criterion
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.EngineProfile
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
@@ -719,8 +720,14 @@ internal class SkillStoreImpl(
                     it.copy(blocked = true, run = snapshot, image = null, imageExecution = null, reportImages = null,
                         busy = Phase.Prepare.label)
                 }
-                // Execution always owns the folder: capture the whole tree and restore the baseline after each repeat.
-                workspace.prepare(folder, path, snapshot.fingerprint, transactional = true)
+                val policy = snapshot.inputs.conflictPolicy
+                workspace.prepare(
+                    folder,
+                    path,
+                    snapshot.fingerprint,
+                    transactional = policy != ConflictPolicy.Stop,
+                    keep = policy == ConflictPolicy.ContinueAndKeep,
+                )
                 for (variant in listOf(null) + input.selected) {
                     for (number in 1..input.repeats) {
                         currentCoroutineContext().ensureActive()

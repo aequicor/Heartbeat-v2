@@ -1,17 +1,87 @@
 package io.github.aequicor.heartbeat.features.skillbuilder.ui.skill
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
+import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as Tokens
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ConflictPolicy
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 
 @Composable
 internal fun RunSettings(input: Experiment, onEdit: (Experiment) -> Unit) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Layout.ContentInset)) {
-        SkillCount("Лимит гипотез", input.limit, { onEdit(input.copy(limit = it)) }, Modifier.weight(1f))
-        SkillCount("Повторов", input.repeats, { onEdit(input.copy(repeats = it)) }, Modifier.weight(1f))
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Layout.Space)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Layout.ContentInset)) {
+            SkillCount("Лимит гипотез", input.limit, { onEdit(input.copy(limit = it)) }, Modifier.weight(1f))
+            SkillCount("Повторов", input.repeats, { onEdit(input.copy(repeats = it)) }, Modifier.weight(1f))
+        }
+        ConflictPolicySetting(input, onEdit)
+    }
+}
+
+private data class PolicyOption(val policy: ConflictPolicy, val title: String, val detail: String)
+
+private val PolicyOptions = listOf(
+    PolicyOption(
+        ConflictPolicy.Stop,
+        "Остановить и показать выбор",
+        "Работа приостановится. Вы решите, откатить изменения или сохранить их.",
+    ),
+    PolicyOption(
+        ConflictPolicy.ContinueAndRestore,
+        "Продолжить, затем восстановить папку",
+        "Оценка продолжится, после серии папка вернётся к исходному состоянию.",
+    ),
+    PolicyOption(
+        ConflictPolicy.ContinueAndKeep,
+        "Продолжить и сохранить изменения",
+        "Оценка продолжится, изменения останутся и станут новым исходным состоянием.",
+    ),
+)
+
+@Composable
+private fun ConflictPolicySetting(input: Experiment, onEdit: (Experiment) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(Layout.SmallGap)) {
+        SkillText("Если папка проекта изменится", size = 13, bold = true)
+        PolicyOptions.forEach { option ->
+            val selected = input.conflictPolicy == option.policy
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = Tokens.ActionHeight)
+                    .selectable(selected = selected, role = Role.RadioButton) {
+                        if (!selected) onEdit(input.copy(conflictPolicy = option.policy))
+                    }
+                    .padding(vertical = Layout.SmallGap),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Layout.Space),
+            ) {
+                Box(
+                    Modifier.size(Tokens.SelectionTarget).clip(CircleShape)
+                        .border(Layout.Stroke, if (selected) Tokens.Ink else Tokens.FieldOutline, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (selected) {
+                        Box(Modifier.size(Tokens.RoleMark).clip(CircleShape).background(Tokens.Ink))
+                    }
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Layout.SmallGap)) {
+                    SkillText(option.title, size = 13, bold = selected)
+                    SkillText(option.detail, size = 12, color = Tokens.FieldMuted)
+                }
+            }
+        }
     }
 }
