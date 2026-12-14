@@ -17,7 +17,7 @@ internal class HypothesisInteractor(
     private val domain: ExperimentInteractor,
 ) {
 
-    private val preparation = PreparationInteractor(agent, workspace)
+    private val preparation = PreparationInteractor(agent)
 
     @Throwable(CancellationException::class)
     suspend fun refine(input: Experiment, draft: Hypothesis, directory: String?): Result<Hypothesis> = runCatching {

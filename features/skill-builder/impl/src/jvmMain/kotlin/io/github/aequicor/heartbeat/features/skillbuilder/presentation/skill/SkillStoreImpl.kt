@@ -96,7 +96,7 @@ internal class SkillStoreImpl(
             else state.copy(requests = list)
         }
     }, ::log, ::publish, { list -> mutable.update { it.copy(subagents = list) } })
-    private val criteria = CriteriaInteractor(agent, workspace)
+    private val criteria = CriteriaInteractor(agent)
     private val rubric = RubricInteractor()
     private val hypotheses = HypothesisInteractor(agent, workspace, domain)
     private val runner = ExecutionInteractor(

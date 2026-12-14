@@ -288,30 +288,6 @@ class WorkspaceDataSourceImplTest {
     }
 
     @Test
-    fun authoringJsonIsRestoredFromMemoryWithoutACopy() = runBlocking {
-        withDirectory("heartbeat-workspace-") { parent ->
-            val project = Files.createDirectories(parent.resolve("project"))
-            Files.writeString(project.resolve("Main.kt"), "fun main() = Unit")
-            Files.writeString(project.resolve("hypotheses.json"), "[]")
-            val nested = Files.createDirectories(project.resolve("data"))
-            Files.writeString(nested.resolve("criteria.json"), "{}")
-            val workspace = workspace(parent.resolve("tmp"))
-            val before = workspace.fingerprint(project.toString())
-            val snapshot = workspace.captureJson(project.toString())
-
-            Files.writeString(project.resolve("hypotheses.json"), "[{\"stale\":true}]")
-            Files.writeString(project.resolve("new.json"), "{}")
-            Files.delete(nested.resolve("criteria.json"))
-            workspace.restoreJson(project.toString(), snapshot)
-
-            assertEquals("[]", Files.readString(project.resolve("hypotheses.json")))
-            assertEquals("{}", Files.readString(nested.resolve("criteria.json")))
-            assertTrue(Files.notExists(project.resolve("new.json")))
-            assertEquals(before, workspace.fingerprint(project.toString()))
-        }
-    }
-
-    @Test
     fun duplicateExclusionStaysPrivateWhenBothFilesContainIt() = runBlocking {
         withDirectory("heartbeat-workspace-") { parent ->
             val project = Files.createDirectories(parent.resolve("project"))

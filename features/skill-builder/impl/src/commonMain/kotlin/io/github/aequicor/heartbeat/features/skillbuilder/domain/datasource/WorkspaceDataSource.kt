@@ -23,16 +23,6 @@ internal interface WorkspaceDataSource {
     @Throwable(CancellationException::class)
     suspend fun temporary(root: String? = null): String
 
-    /** In-memory preimages of project JSON, used to keep authoring output out of the tree. */
-    @Throwable(CancellationException::class)
-    suspend fun captureJson(root: String): JsonSnapshot
-
-    /** Restores JSON changed or created by an authoring agent without copying the whole project. */
-    @Throwable(CancellationException::class)
-    suspend fun restoreJson(root: String, snapshot: JsonSnapshot)
-
-    data class JsonSnapshot(val files: Map<String, ByteArray>, val paths: Set<String>)
-
     @Throwable(CancellationException::class)
     suspend fun exclusive(
         folder: String,
