@@ -288,21 +288,25 @@ class WorkspaceDataSourceImplTest {
     }
 
     @Test
-    fun authoringSandboxCopiesTheProjectButDropsGeneratedJson() = runBlocking {
+    fun authoringScratchLivesInPrivateAndIsRemoved() = runBlocking {
         withDirectory("heartbeat-workspace-") { parent ->
             val project = Files.createDirectories(parent.resolve("project"))
             Files.writeString(project.resolve("Main.kt"), "fun main() = Unit")
-            Files.writeString(project.resolve("hypotheses.json"), "[]")
-            Files.writeString(project.resolve("criteria.json"), "{}")
+            val private = Files.createDirectories(project.resolve(".heartbeat/private"))
+            Files.writeString(private.resolve("skill-builder.json"), "{}")
             val workspace = workspace(parent.resolve("tmp"))
-            val sandbox = workspace.sandbox(project.toString())
+            val before = workspace.fingerprint(project.toString())
+            val scratch = Path.of(workspace.scratch(project.toString()))
             try {
-                assertTrue(Files.exists(Path.of(sandbox, "Main.kt")))
-                assertTrue(Files.notExists(Path.of(sandbox, "hypotheses.json")))
-                assertTrue(Files.notExists(Path.of(sandbox, "criteria.json")))
+                assertTrue(scratch.startsWith(private))
+                assertTrue(Files.exists(scratch))
+                Files.writeString(scratch.resolve("hypotheses.json"), "[]")
+                assertEquals(before, workspace.fingerprint(project.toString()))
             } finally {
-                workspace.discard(sandbox)
+                workspace.discard(scratch.toString())
             }
+            assertTrue(Files.notExists(scratch))
+            assertTrue(Files.exists(private.resolve("skill-builder.json")))
         }
     }
 

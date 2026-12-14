@@ -23,13 +23,13 @@ internal interface WorkspaceDataSource {
     @Throwable(CancellationException::class)
     suspend fun temporary(root: String? = null): String
 
-    /** A disposable copy of the project for authoring; generated JSON is removed before it is read. */
+    /** A disposable working directory under .heartbeat/private for authoring scratch files. */
     @Throwable(CancellationException::class)
-    suspend fun sandbox(source: String): String
+    suspend fun scratch(source: String): String
 
-    /** Removes a sandbox created by [sandbox] without requiring an undo journal. */
+    /** Removes a scratch directory created by [scratch] without requiring an undo journal. */
     @Throwable(CancellationException::class)
-    suspend fun discard(sandbox: String)
+    suspend fun discard(scratch: String)
 
     @Throwable(CancellationException::class)
     suspend fun exclusive(

@@ -83,36 +83,25 @@ internal class WorkspaceDataSourceImpl(
         folder.toString()
     }
 
-    override suspend fun sandbox(source: String): String = withContext(ioDispatcher) {
+    override suspend fun scratch(source: String): String = withContext(ioDispatcher) {
         val root = Path.of(source).toRealPath()
-        val target = Files.createTempDirectory(paths.temporaryBase(source), "heartbeat-authoring-")
-        snapshots.backup(root, target, settingsSource.exclusions(source))
-        removeGeneratedJson(root, target)
+        val parent = root.resolve(".heartbeat/private")
+        Files.createDirectories(parent)
+        io.protect(parent, true)
+        val ignore = parent.resolve(".gitignore")
+        if (Files.notExists(ignore)) Files.writeString(ignore, "*\n!.gitignore\n")
+        Files.list(parent).use { children ->
+            children.filter { it.fileName.toString().startsWith("agent-") }.forEach { io.removeTree(it) }
+        }
+        val target = Files.createDirectory(parent.resolve("agent-${UUID.randomUUID()}"))
         target.toString()
     }
 
-    override suspend fun discard(sandbox: String): Unit = withContext(ioDispatcher) {
-        val target = Path.of(sandbox).toRealPath()
-        check(target.fileName.toString().startsWith("heartbeat-authoring-")) { "Неверная песочница" }
+    override suspend fun discard(scratch: String): Unit = withContext(ioDispatcher) {
+        val target = Path.of(scratch).toRealPath()
+        check(target.fileName.toString().startsWith("agent-")) { "Неверная временная папка" }
+        check(target.parent?.fileName?.toString() == "private") { "Временная папка должна быть в .heartbeat/private" }
         io.removeTree(target)
-    }
-
-    private fun removeGeneratedJson(root: Path, target: Path) {
-        val untracked = runCatching {
-            val process = ProcessBuilder(
-                "git", "-C", root.toString(), "ls-files", "--others", "--exclude-standard", "--", "*.json",
-            ).redirectErrorStream(true).start()
-            val output = process.inputStream.bufferedReader().use { it.readText() }
-            if (process.waitFor() == 0) {
-                output.lineSequence().map(String::trim).filter(String::isNotBlank).toSet()
-            } else {
-                setOf()
-            }
-        }.getOrDefault(setOf())
-        (untracked + setOf("hypotheses.json", "criteria.json", "evaluation.json", "result.json")).forEach { relative ->
-            val file = target.resolve(relative).normalize()
-            if (file.startsWith(target) && Files.isRegularFile(file, NOFOLLOW_LINKS)) Files.delete(file)
-        }
     }
 
     override suspend fun exclusive(
@@ -347,6 +336,9 @@ internal class WorkspaceDataSourceImpl(
 
         fun isExcluded(relative: Path, configured: Set<String>): Boolean =
             relative.any { it.toString() in globallyExcluded } ||
+                io.portable(relative).let {
+                    it == ".heartbeat/private" || it.startsWith(".heartbeat/private/")
+                } ||
                 configured.isNotEmpty() && io.portable(relative).let { path ->
                     configured.any { path == it || path.startsWith("$it/") }
                 }

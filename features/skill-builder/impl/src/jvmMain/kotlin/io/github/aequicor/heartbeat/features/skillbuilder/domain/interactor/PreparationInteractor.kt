@@ -27,12 +27,19 @@ internal class PreparationInteractor(
         if (!guardWrites || path.isBlank() || path == ":unbound:") {
             agent.ask(input, path, phase, prompt).text
         } else {
-            // The agent sees the project without generated JSON; writes stay in this disposable copy.
-            val sandbox = workspace.sandbox(path)
+            // The agent runs in a private scratch directory; the project stays readable at its absolute path.
+            val scratch = workspace.scratch(path)
             try {
-                agent.ask(input, sandbox, phase, prompt).text
+                val request = prompt.copy(
+                    contract = listOf(
+                        prompt.contract,
+                        "Проект для чтения: $path. Текущая рабочая папка: $scratch. " +
+                            "Пиши временные файлы только в текущую рабочую папку и не изменяй проект.",
+                    ).filter(String::isNotBlank).joinToString("\n\n"),
+                )
+                agent.ask(input, scratch, phase, request).text
             } finally {
-                withContext(NonCancellable) { workspace.discard(sandbox) }
+                withContext(NonCancellable) { workspace.discard(scratch) }
             }
         }
     }.rethrowCancellation()
