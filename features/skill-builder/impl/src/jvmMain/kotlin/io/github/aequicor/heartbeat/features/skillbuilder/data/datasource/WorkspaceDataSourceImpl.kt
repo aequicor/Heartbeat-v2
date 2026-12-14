@@ -83,26 +83,44 @@ internal class WorkspaceDataSourceImpl(
         folder.toString()
     }
 
-    override suspend fun scratch(source: String): String = withContext(ioDispatcher) {
-        val root = Path.of(source).toRealPath()
-        val parent = root.resolve(".heartbeat/private")
-        Files.createDirectories(parent)
-        io.protect(parent, true)
-        val ignore = parent.resolve(".gitignore")
-        if (Files.notExists(ignore)) Files.writeString(ignore, "*\n!.gitignore\n")
-        Files.list(parent).use { children ->
-            children.filter { it.fileName.toString().startsWith("agent-") }.forEach { io.removeTree(it) }
-        }
-        val target = Files.createDirectory(parent.resolve("agent-${UUID.randomUUID()}"))
-        target.toString()
+    override suspend fun captureJson(root: String): WorkspaceDataSource.JsonSnapshot = withContext(ioDispatcher) {
+        val directory = Path.of(root).toRealPath()
+        val configured = settingsSource.exclusions(root)
+        val paths = jsonPaths(directory, configured)
+        val files = paths.mapNotNull { relative ->
+            val file = directory.resolve(relative)
+            if (Files.size(file) > JsonFileLimit) null else relative to Files.readAllBytes(file)
+        }.toMap()
+        WorkspaceDataSource.JsonSnapshot(files, paths)
     }
 
-    override suspend fun discard(scratch: String): Unit = withContext(ioDispatcher) {
-        val target = Path.of(scratch).toRealPath()
-        check(target.fileName.toString().startsWith("agent-")) { "Неверная временная папка" }
-        check(target.parent?.fileName?.toString() == "private") { "Временная папка должна быть в .heartbeat/private" }
-        io.removeTree(target)
+    override suspend fun restoreJson(
+        root: String,
+        snapshot: WorkspaceDataSource.JsonSnapshot,
+    ): Unit = withContext(ioDispatcher) {
+        val directory = Path.of(root).toRealPath()
+        val current = jsonPaths(directory, settingsSource.exclusions(root))
+        (current - snapshot.paths).forEach { relative ->
+            val file = directory.resolve(relative).normalize()
+            if (file.startsWith(directory)) Files.deleteIfExists(file)
+        }
+        snapshot.files.forEach { (relative, bytes) ->
+            val file = directory.resolve(relative).normalize()
+            if (!file.startsWith(directory)) return@forEach
+            if (Files.notExists(file, NOFOLLOW_LINKS) || !Files.readAllBytes(file).contentEquals(bytes)) {
+                Files.createDirectories(file.parent)
+                Files.write(file, bytes)
+            }
+        }
     }
+
+    private suspend fun jsonPaths(directory: Path, configured: Set<String>): Set<String> =
+        snapshots.tree(directory, configured).asSequence()
+            .filter { Files.isRegularFile(it, NOFOLLOW_LINKS) && it.fileName.toString().endsWith(".json") }
+            .map { directory.relativize(it) }
+            .filterNot { relative -> relative.any { paths.sensitiveName(it.toString()) } }
+            .map(io::portable)
+            .toSet()
 
     override suspend fun exclusive(
         folder: String,
@@ -1183,3 +1201,4 @@ private const val SnapshotEntryLimit = 100_000
 private const val JournalContentLimit = 70_000_000
 private const val HashBufferSize = 65_536
 private const val JournalDirectory = ".heartbeat-skill-journal"
+private const val JsonFileLimit = 1_048_576L

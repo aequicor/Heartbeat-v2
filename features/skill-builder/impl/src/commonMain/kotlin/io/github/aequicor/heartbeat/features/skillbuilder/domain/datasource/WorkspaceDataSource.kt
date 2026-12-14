@@ -23,13 +23,15 @@ internal interface WorkspaceDataSource {
     @Throwable(CancellationException::class)
     suspend fun temporary(root: String? = null): String
 
-    /** A disposable working directory under .heartbeat/private for authoring scratch files. */
+    /** In-memory preimages of project JSON, used to keep authoring output out of the tree. */
     @Throwable(CancellationException::class)
-    suspend fun scratch(source: String): String
+    suspend fun captureJson(root: String): JsonSnapshot
 
-    /** Removes a scratch directory created by [scratch] without requiring an undo journal. */
+    /** Restores JSON changed or created by an authoring agent without copying the whole project. */
     @Throwable(CancellationException::class)
-    suspend fun discard(scratch: String)
+    suspend fun restoreJson(root: String, snapshot: JsonSnapshot)
+
+    data class JsonSnapshot(val files: Map<String, ByteArray>, val paths: Set<String>)
 
     @Throwable(CancellationException::class)
     suspend fun exclusive(

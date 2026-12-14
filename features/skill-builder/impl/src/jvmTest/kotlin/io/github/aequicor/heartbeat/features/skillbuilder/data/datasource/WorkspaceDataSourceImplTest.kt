@@ -288,25 +288,26 @@ class WorkspaceDataSourceImplTest {
     }
 
     @Test
-    fun authoringScratchLivesInPrivateAndIsRemoved() = runBlocking {
+    fun authoringJsonIsRestoredFromMemoryWithoutACopy() = runBlocking {
         withDirectory("heartbeat-workspace-") { parent ->
             val project = Files.createDirectories(parent.resolve("project"))
             Files.writeString(project.resolve("Main.kt"), "fun main() = Unit")
-            val private = Files.createDirectories(project.resolve(".heartbeat/private"))
-            Files.writeString(private.resolve("skill-builder.json"), "{}")
+            Files.writeString(project.resolve("hypotheses.json"), "[]")
+            val nested = Files.createDirectories(project.resolve("data"))
+            Files.writeString(nested.resolve("criteria.json"), "{}")
             val workspace = workspace(parent.resolve("tmp"))
             val before = workspace.fingerprint(project.toString())
-            val scratch = Path.of(workspace.scratch(project.toString()))
-            try {
-                assertTrue(scratch.startsWith(private))
-                assertTrue(Files.exists(scratch))
-                Files.writeString(scratch.resolve("hypotheses.json"), "[]")
-                assertEquals(before, workspace.fingerprint(project.toString()))
-            } finally {
-                workspace.discard(scratch.toString())
-            }
-            assertTrue(Files.notExists(scratch))
-            assertTrue(Files.exists(private.resolve("skill-builder.json")))
+            val snapshot = workspace.captureJson(project.toString())
+
+            Files.writeString(project.resolve("hypotheses.json"), "[{\"stale\":true}]")
+            Files.writeString(project.resolve("new.json"), "{}")
+            Files.delete(nested.resolve("criteria.json"))
+            workspace.restoreJson(project.toString(), snapshot)
+
+            assertEquals("[]", Files.readString(project.resolve("hypotheses.json")))
+            assertEquals("{}", Files.readString(nested.resolve("criteria.json")))
+            assertTrue(Files.notExists(project.resolve("new.json")))
+            assertEquals(before, workspace.fingerprint(project.toString()))
         }
     }
 
