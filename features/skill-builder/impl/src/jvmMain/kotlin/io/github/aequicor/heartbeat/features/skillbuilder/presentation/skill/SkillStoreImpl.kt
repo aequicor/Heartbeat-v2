@@ -357,7 +357,7 @@ internal class SkillStoreImpl(
                     run = latest, step = Step.Inputs,
                     log = listOf(), failure = null, retry = null, blocked = true,
                     choices = mapOf(), profileErrors = mapOf(), projectFiles = null,
-                    subagents = emptyList(),
+                    subagents = listOf(),
                     before = mapOf(), writeEngine = null, deliveryUnknown = unknown, deliveryMessage = null,
                     requestReceipt = null, projectSettings = ProjectSettings(),
                     projectSettingsOpen = false, projectSettingsSaving = false, projectSettingsError = null)
@@ -413,7 +413,7 @@ internal class SkillStoreImpl(
                     else -> Stage.Execution
                 }
                 it.copy(busy = label, runningStage = stage, log = listOf(label), failure = null, retry = null,
-                    subagents = emptyList(), activity = listOf(), liveArtifacts = null)
+                    subagents = listOf(), activity = listOf(), liveArtifacts = null)
             }
             launch(defaultDispatcher, start = CoroutineStart.LAZY) {
                 observeFailure(stageFor(retry), operation)

@@ -52,6 +52,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 
+@Suppress("LongParameterList") // The data source receives the store's four UI callbacks.
 internal class AgentDataSourceImpl(
     private val facade: AiEngineFacade,
     private val dao: ExperimentDao,
@@ -198,10 +199,12 @@ internal class AgentDataSourceImpl(
             val source = session as? SessionSubagents
             val subagentJob = source?.let {
                 launch {
-                    it.subagents.collect { list -> publishSubagents(list.map { child -> child.toSubagent(directory) }) }
+                    it.subagents.collect { list ->
+                        publishSubagents(list.map { child -> child.toSubagent(directory) })
+                    }
                 }
             }
-            publishSubagents(emptyList())
+            publishSubagents(listOf())
             try {
                 turn.use(engine) {
                     dao.access { bindSession(token, input.id, snapshot, execution, phase) }
@@ -231,7 +234,7 @@ internal class AgentDataSourceImpl(
                 }
             } finally {
                 subagentJob?.cancel()
-                publishSubagents(emptyList())
+                publishSubagents(listOf())
             }
         }
     }
