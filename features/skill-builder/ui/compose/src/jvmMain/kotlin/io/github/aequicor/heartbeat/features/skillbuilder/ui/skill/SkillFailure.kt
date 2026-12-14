@@ -215,6 +215,8 @@ internal fun SkillFailurePanel(
 internal fun SkillUnlockDialog(
     failure: ExecutionResult.Failure?,
     busy: Boolean,
+    canResume: Boolean,
+    onResume: () -> Unit,
     onRestore: () -> Unit,
     onRelease: () -> Unit,
     onClose: () -> Unit,
@@ -227,6 +229,17 @@ internal fun SkillUnlockDialog(
         failure?.message?.let {
             SkillText("Изменения, которые мешают восстановлению:", size = CaptionSize, color = Tokens.HeaderMuted)
             SkillCode(it)
+        }
+        if (canResume) {
+            Column(verticalArrangement = Arrangement.spacedBy(Layout.SmallGap)) {
+                SkillText("Продолжить оценку", bold = true, size = BodySize)
+                SkillText(
+                    "Оценить текущие файлы, затем вернуть папку к baseline. Правки агента сохранятся в результате.",
+                    size = CaptionSize,
+                    color = Tokens.HeaderMuted,
+                )
+                SkillButton("Продолжить оценку", onResume, primary = true, enabled = !busy)
+            }
         }
         Column(verticalArrangement = Arrangement.spacedBy(Layout.SmallGap)) {
             SkillText("Восстановить исходное состояние", bold = true, size = BodySize)

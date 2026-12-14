@@ -23,6 +23,7 @@ import androidx.compose.ui.draw.blur
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
 import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as SkillTokens
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillAction
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState.Step
@@ -104,6 +105,13 @@ private fun SkillWorkspace(
             SkillUnlockDialog(
                 failure = state.failure,
                 busy = state.busy != null,
+                canResume = state.run?.results?.any {
+                    it.failure?.stage == ExecutionResult.Failure.Stage.Capture && it.response.isNotBlank()
+                } == true,
+                onResume = {
+                    unlockDialog = false
+                    onAction(SkillAction.ResumeEvaluation)
+                },
                 onRestore = {
                     unlockDialog = false
                     onAction(SkillAction.RestoreProject)

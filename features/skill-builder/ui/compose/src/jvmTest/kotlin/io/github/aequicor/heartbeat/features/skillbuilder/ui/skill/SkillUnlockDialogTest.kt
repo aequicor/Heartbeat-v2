@@ -17,6 +17,7 @@ class SkillUnlockDialogTest {
     fun offersRestoreAndKeepFileChoices() = runComposeUiTest {
         var restored = false
         var released = false
+        var resumed = false
         val failure = ExecutionResult.Failure(
             stage = ExecutionResult.Failure.Stage.Restore,
             message = "Проект изменён вне прогона.",
@@ -27,6 +28,8 @@ class SkillUnlockDialogTest {
                 SkillUnlockDialog(
                     failure = failure,
                     busy = false,
+                    canResume = true,
+                    onResume = { resumed = true },
                     onRestore = { restored = true },
                     onRelease = { released = true },
                     onClose = {},
@@ -34,9 +37,11 @@ class SkillUnlockDialogTest {
             }
         }
 
+        onNode(hasText("Продолжить оценку") and hasClickAction()).performClick()
         onNode(hasText("Восстановить исходное состояние") and hasClickAction()).performClick()
         onNode(hasText("Оставить файлы и разблокировать") and hasClickAction()).performClick()
 
+        assertTrue(resumed)
         assertTrue(restored)
         assertTrue(released)
     }

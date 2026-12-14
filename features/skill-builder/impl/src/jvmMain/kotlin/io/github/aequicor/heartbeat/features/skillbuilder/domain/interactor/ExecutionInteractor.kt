@@ -109,6 +109,36 @@ internal class ExecutionInteractor(
         }
     }.rethrowCancellation()
 
+    /** Runs only the evaluator over a stopped execution whose response and tree are still available. */
+    @Throwable(CancellationException::class)
+    suspend fun resume(
+        snapshot: ExecutionSnapshot,
+        trial: WorkspaceDataSource.Trial,
+        pending: ExecutionResult,
+        number: Int,
+    ): Result<ExecutionResult> = runCatching {
+        val evaluator = snapshot.inputs.forRole(evaluating = true)
+        val variant = snapshot.inputs.hypotheses.firstOrNull { it.id == pending.environment }
+        val context = PromptContext(variant = variant, criteria = snapshot.criteria, repeatNumber = number)
+        evaluating(number)
+        val before = trial.captureAll()
+        val request = snapshot.inputs.render(
+            PromptStage.Evaluation,
+            context.copy(diff = before.implementationDiff, response = pending.response, diagnostic = ""),
+        )
+        val assessor = agent.ask(evaluator, trial.directory, "Оценка", request, snapshot.id, pending.id) {}
+        val after = trial.captureAll()
+        val worker = Reply(pending.response)
+        val result = evaluate(
+            snapshot,
+            pending.copy(artifacts = after, failure = null),
+            worker,
+            assessor,
+        )
+        dao.record(result, artifacts = assessor.artifacts)
+        result
+    }.rethrowCancellation()
+
     private suspend fun updateFiles(trial: WorkspaceDataSource.Trial, files: Set<String>) {
         trial.edited(files)
         val current = trial.preview()

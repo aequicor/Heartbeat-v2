@@ -150,6 +150,7 @@ internal class SkillStoreImpl(
             SkillAction.Stop -> work?.cancel()
             SkillAction.RestoreProject -> execution.restoreProject()
             SkillAction.ReleaseProjectLock -> execution.releaseProjectLock()
+            SkillAction.ResumeEvaluation -> execution.resumeEvaluation()
             is SkillAction.ChangeConditions -> execution.changeConditions(action)
             is SkillAction.Answer -> agent.answer(action.request, action.option, action.values)
             else -> return false
@@ -786,6 +787,32 @@ internal class SkillStoreImpl(
             workspace.clean(guard.journal)
         }
 
+        suspend fun resumeEvaluation() = projectLock("Продолжение оценки", SkillAction.ResumeEvaluation) {
+            val path = drafts.project(current).path
+            val guard = checkNotNull(dao.guardFor(path)) { "Блокировка уже снята." }
+            val snapshot = checkNotNull(dao.snapshot(guard.snapshot)) {
+                "Снимок прерванного запуска недоступен."
+            }
+            val pending = checkNotNull(
+                state.value.run?.results?.lastOrNull { it.failure?.stage == ExecutionResult.Failure.Stage.Capture },
+            ) { "Нет остановленного исполнения для оценки." }
+            check(pending.response.isNotBlank()) { "Ответ исполнителя не сохранён." }
+            val files = snapshot.inputs.hypotheses.firstOrNull { it.id == pending.environment }?.files.orEmpty()
+            workspace.exclusive(guard.journal, path, "", null) {
+                check(dao.guardFor(path) == guard) { "Состояние папки изменилось. Повторите проверку." }
+                val trial = workspace.resume(guard.journal, path, files)
+                val result = runner.resume(snapshot, trial, pending, pending.number).getOrThrow()
+                trial.markRestore()
+                agent.verifyRelease(snapshot.id)
+                workspace.recover(guard.journal, path, snapshot.fingerprint, applied = false)
+                dao.verified(result.id)
+                dao.release(snapshot.id)
+                refresh()
+            }
+            mutable.update { it.copy(blocked = false) }
+            workspace.clean(guard.journal)
+        }
+
         @Suppress("TooGenericExceptionCaught") // Any failure must keep the retry action available.
         private suspend fun projectLock(label: String, action: SkillAction, block: suspend () -> Unit) {
             check(state.value.idle && state.value.blocked) { "Нет активной блокировки папки." }
@@ -1033,6 +1060,7 @@ private fun stageFor(action: SkillAction?): ExecutionResult.Failure.Stage = when
     is SkillAction.GenerateCriteria -> ExecutionResult.Failure.Stage.Criteria
     SkillAction.Start -> ExecutionResult.Failure.Stage.Execute
     SkillAction.RestoreProject, SkillAction.ReleaseProjectLock -> ExecutionResult.Failure.Stage.Restore
+    SkillAction.ResumeEvaluation -> ExecutionResult.Failure.Stage.Evaluate
     else -> ExecutionResult.Failure.Stage.Operation
 }
 

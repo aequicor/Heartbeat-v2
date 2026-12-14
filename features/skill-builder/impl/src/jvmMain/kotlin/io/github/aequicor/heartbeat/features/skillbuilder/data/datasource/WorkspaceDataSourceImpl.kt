@@ -144,6 +144,19 @@ internal class WorkspaceDataSourceImpl(
         ProjectTrial(owner, root, files)
     }
 
+    override suspend fun resume(
+        folder: String,
+        root: String,
+        files: Map<String, String?>,
+    ): WorkspaceDataSource.Trial = withContext(ioDispatcher) {
+        val owner = paths.owned(folder)
+        val value = paths.journal(owner)
+        check(value.operation == "trial" && value.root == root) {
+            "Прерванное исполнение недоступно. Запустите серию заново."
+        }
+        ProjectTrial(owner, root, files)
+    }
+
     override suspend fun validate(files: Map<String, String?>): Unit = withContext(ioDispatcher) {
         check(files.size <= ConfigurationFileLimit && files.all { (name, text) ->
             paths.configuration.matches(name) && text.orEmpty().toByteArray().size <= ConfigurationContentLimit &&
@@ -625,6 +638,19 @@ internal class WorkspaceDataSourceImpl(
 
         override suspend fun capture(): ExecutionResult.Artifacts = withContext(ioDispatcher) {
             readArtifacts(verifyTree = true)
+        }
+
+        override suspend fun captureAll(): ExecutionResult.Artifacts = withContext(ioDispatcher) {
+            val value = paths.journal(owner)
+            check(value.operation == "trial" && value.root == directory) {
+                "Прерванное исполнение недоступно. Запустите серию заново."
+            }
+            artifacts.captureAll(root, owner.resolve("baseline"), files, value)
+        }
+
+        override suspend fun markRestore(): Unit = withContext(ioDispatcher) {
+            val value = paths.journal(owner)
+            paths.writeJournal(owner, value.copy(transactional = true))
         }
 
         private suspend fun readArtifacts(verifyTree: Boolean): ExecutionResult.Artifacts {

@@ -43,6 +43,10 @@ internal interface WorkspaceDataSource {
     @Throwable(CancellationException::class)
     suspend fun variant(folder: String, files: Map<String, String?>): Trial
 
+    /** Reopens a stopped trial so its captured tree can be evaluated. */
+    @Throwable(CancellationException::class)
+    suspend fun resume(folder: String, root: String, files: Map<String, String?>): Trial
+
     interface Trial {
 
         val directory: String
@@ -52,6 +56,14 @@ internal interface WorkspaceDataSource {
 
         @Throwable(CancellationException::class)
         suspend fun capture(): ExecutionResult.Artifacts
+
+        /** Captures the whole tree, including changes the journal cannot attribute. */
+        @Throwable(CancellationException::class)
+        suspend fun captureAll(): ExecutionResult.Artifacts
+
+        /** Marks this trial for a whole-tree restore after evaluation. */
+        @Throwable(CancellationException::class)
+        suspend fun markRestore()
 
         @Throwable(CancellationException::class)
         suspend fun preview(): ExecutionResult.Artifacts? = null
