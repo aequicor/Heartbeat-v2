@@ -39,7 +39,9 @@ internal class HypothesisInteractor(
         val folder = directory ?: workspace.temporary()
         try {
             val prompt = domain.generation(input, refine).getOrThrow()
-            val response = preparation.ask(generator, folder, "Гипотезы", prompt).getOrThrow()
+            val response = preparation.ask(
+                generator, folder, "Гипотезы", prompt, guardWrites = directory != null,
+            ).getOrThrow()
             val proposals = domain.proposals(input, response, refine).getOrElse { cause ->
                 throw IllegalStateException("Не удалось распознать гипотезы. Повторите запрос.", cause)
             }

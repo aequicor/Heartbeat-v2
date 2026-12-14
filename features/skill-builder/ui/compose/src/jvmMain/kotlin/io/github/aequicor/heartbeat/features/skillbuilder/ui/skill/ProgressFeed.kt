@@ -24,10 +24,19 @@ internal data class ProgressFeed(
 )
 
 internal fun SkillState.currentFeed(): ProgressFeed {
-    val criteria = current?.takeIf { runningStage == SkillState.Stage.Criteria }
+    val stage = when (runningStage) {
+        SkillState.Stage.Generation -> PromptStage.Hypotheses
+        SkillState.Stage.Criteria -> PromptStage.Criteria
+        else -> null
+    }
+    val prompt = stage?.let { current?.render(it)?.text }
     return ProgressFeed(
-        task = criteria?.render(PromptStage.Criteria)?.text ?: current?.prompt.orEmpty(),
-        taskLabel = if (criteria == null) "Исходная задача" else "Промпт · Критерии",
+        task = prompt ?: current?.prompt.orEmpty(),
+        taskLabel = when (stage) {
+            PromptStage.Hypotheses -> "Промпт · Гипотезы"
+            PromptStage.Criteria -> "Промпт · Критерии"
+            else -> "Исходная задача"
+        },
         events = activity.ifEmpty { legacyActivity(log.filterNot { it == busy }) },
         status = busy ?: if (failure == null) "Работа завершена" else "Работа прервана",
         live = busy != null,

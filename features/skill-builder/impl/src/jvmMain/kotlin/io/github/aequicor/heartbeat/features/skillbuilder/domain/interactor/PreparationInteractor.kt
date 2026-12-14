@@ -26,8 +26,9 @@ internal class PreparationInteractor(
         path: String,
         phase: String,
         prompt: PromptMessage,
+        guardWrites: Boolean = false,
     ): Result<String> = runCatching {
-        if (input.writeInProject) proposeInProject(input, path, phase, prompt)
+        if (guardWrites && path.isNotBlank() && path != ":unbound:") proposeInProject(input, path, phase, prompt)
         else agent.ask(input, path, phase, prompt).text
     }.rethrowCancellation()
 
@@ -50,7 +51,8 @@ internal class PreparationInteractor(
                     retained = true
                 }
                 try {
-                    workspace.prepare(folder, path, snapshot.fingerprint)
+                    // Authoring may be tempted to execute the task; restore the whole tree afterwards.
+                    workspace.prepare(folder, path, snapshot.fingerprint, transactional = true)
                     val trial = workspace.variant(folder, mapOf())
                     reply = agent.ask(input, path, phase, prompt, snapshot.id, onEdited = trial::edited).text
                 } finally {

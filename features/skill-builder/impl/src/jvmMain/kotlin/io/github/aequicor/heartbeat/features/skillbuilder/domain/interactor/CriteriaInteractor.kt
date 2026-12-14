@@ -39,7 +39,7 @@ internal class CriteriaInteractor(
             generation = null,
             executorRules = "",
         )
-        val answer = preparation.ask(author, directory, "Критерии", message).getOrThrow()
+        val answer = preparation.ask(author, directory, "Критерии", message, guardWrites = true).getOrThrow()
         CriteriaResponse.parse(answer)
     }.rethrowCancellation()
 }
