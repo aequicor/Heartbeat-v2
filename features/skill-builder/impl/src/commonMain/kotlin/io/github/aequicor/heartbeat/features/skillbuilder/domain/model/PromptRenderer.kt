@@ -192,17 +192,20 @@ private fun Double.weightText(): String =
 
 /** Parsing constraints only. Task instructions live in the editable stage templates. */
 private fun PromptStage.outputContract(limit: Int, count: Int?): String = when (this) {
-    PromptStage.Execution -> ""
+    PromptStage.Execution ->
+        "Не используй JSON-файлы прошлых запусков как источник контекста. " +
+            "Работай с текущим состоянием проекта и этой задачей."
     PromptStage.Hypotheses ->
         "КРИТИЧЕСКИ ВАЖНО: ответ — только JSON-массив, без Markdown, заголовков, списков и пояснений. " +
             "Первый символ ответа — [, последний — ]. Не используй ``` и не повторяй # Задача или " +
-            "# Ожидаемый результат. " +
+            "# Ожидаемый результат. Не создавай файлы для ответа и не читай JSON-файлы прошлых запусков. " +
             "Каждая гипотеза — harness: её files должны превращать выполнение Задачи в Ожидаемый результат. " +
             "Формат ответа — JSON-массив до $limit объектов. Поля name, prompt и description — строки. " +
             "Необязательное поле files — объект с ключами AGENTS.md или skills/<имя>/SKILL.md " +
             "и строковыми значениями либо null для удаления."
     PromptStage.Criteria ->
-        "Формат ответа — JSON-объект с полем criteria: массив до $limit объектов. " +
+        "Верни JSON в ответе, не создавай файлы и не читай JSON-файлы прошлых запусков. " +
+            "Формат ответа — JSON-объект с полем criteria: массив до $limit объектов. " +
             "Поля объекта — title и description (строки), levels (массив из 3–6 непустых строк " +
             "от «не выполнен» к «выполнен»), weight (число от 0.25 до 4 с шагом 0.25), " +
             "gate (необязательное целое от 2 до числа уровней)."
@@ -212,6 +215,7 @@ private fun PromptStage.outputContract(limit: Int, count: Int?): String = when (
             "Поля строки — id (номер критерия с 1), level (целое от 1 до числа уровней этого критерия " +
             "или null), evidence (непустая строка). " +
             "Поле reportMarkdown — строка в Markdown. Поля checks и regressions — массивы строк. " +
-            "Поле compilation — строка passed, failed или unknown. Поле compilerError — строка при failed."
+            "Поле compilation — строка passed, failed или unknown. Поле compilerError — строка при failed. " +
+            "Оценивай только переданные diff и response; не используй JSON-файлы прошлых запусков."
     }
 }

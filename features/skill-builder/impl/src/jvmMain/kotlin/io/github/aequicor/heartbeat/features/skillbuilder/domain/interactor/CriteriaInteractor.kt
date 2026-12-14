@@ -1,7 +1,6 @@
 package io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor
 
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource
-import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.ExperimentDataSource
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.WorkspaceDataSource
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Criterion
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
@@ -16,10 +15,9 @@ import kotlinx.serialization.json.Json
 internal class CriteriaInteractor(
     agent: AgentDataSource,
     workspace: WorkspaceDataSource,
-    dao: ExperimentDataSource,
 ) {
 
-    private val preparation = PreparationInteractor(agent, workspace, dao)
+    private val preparation = PreparationInteractor(agent, workspace)
 
     @Throwable(CancellationException::class)
     suspend fun generate(

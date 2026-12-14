@@ -1,7 +1,6 @@
 package io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor
 
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource
-import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.ExperimentDataSource
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.WorkspaceDataSource
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesis
@@ -16,10 +15,9 @@ internal class HypothesisInteractor(
     agent: AgentDataSource,
     private val workspace: WorkspaceDataSource,
     private val domain: ExperimentInteractor,
-    dao: ExperimentDataSource,
 ) {
 
-    private val preparation = PreparationInteractor(agent, workspace, dao)
+    private val preparation = PreparationInteractor(agent, workspace)
 
     @Throwable(CancellationException::class)
     suspend fun refine(input: Experiment, draft: Hypothesis, directory: String?): Result<Hypothesis> = runCatching {
