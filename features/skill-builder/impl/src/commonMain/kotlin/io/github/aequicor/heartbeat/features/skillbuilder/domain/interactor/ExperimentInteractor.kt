@@ -89,6 +89,7 @@ internal fun String.jsonBody(): String {
         ?: text
 }
 
+@Suppress("CyclomaticComplexMethod") // Bracket depth, strings and escapes in one linear scan.
 private fun String.jsonCandidates(): Sequence<String> = sequence {
     var start = indexOfFirst { it == '{' || it == '[' }
     while (start >= 0) {
