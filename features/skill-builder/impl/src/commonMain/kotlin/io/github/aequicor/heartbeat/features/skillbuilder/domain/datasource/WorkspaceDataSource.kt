@@ -5,6 +5,7 @@ import kotlin.Throws as Throwable
 import kotlinx.coroutines.CancellationException
 
 /** Runs use the selected project. Only the undo journal and evidence live outside it. */
+@Suppress("TooManyFunctions") // One contract owns project snapshots, trials, recovery and apply.
 internal interface WorkspaceDataSource {
 
     data class Project(val path: String, val files: List<String>, val before: Map<String, String?>)
