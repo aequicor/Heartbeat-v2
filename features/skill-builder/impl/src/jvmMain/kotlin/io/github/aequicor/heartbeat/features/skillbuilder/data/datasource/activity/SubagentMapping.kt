@@ -23,7 +23,9 @@ internal fun SessionSubagents.Subagent.toSubagent(directory: String): Subagent =
     events = items.takeLast(EventLimit).mapNotNull { item ->
         when (item) {
             is SessionTimelineItem.ToolCall -> item.activity(previous = null, directory, "Субагент")
-            is SessionTimelineItem.AgentMessage -> message(item, "Агент", running = activity == SessionSubagents.Activity.Running)
+            is SessionTimelineItem.AgentMessage -> message(
+                item, "Агент", running = activity == SessionSubagents.Activity.Running,
+            )
             is SessionTimelineItem.UserMessage -> message(item, "Запрос", running = false)
             else -> null
         }

@@ -167,6 +167,7 @@ internal class AgentDataSourceImpl(
         }
     }
 
+    @Suppress("LongMethod") // One turn: session, profile, prompt, stream and journal.
     override suspend fun ask(
         input: Experiment,
         directory: String,
