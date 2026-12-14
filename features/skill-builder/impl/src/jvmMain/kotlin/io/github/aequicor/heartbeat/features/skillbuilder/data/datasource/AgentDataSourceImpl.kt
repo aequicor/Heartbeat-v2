@@ -46,6 +46,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -67,6 +68,10 @@ internal class AgentDataSourceImpl(
     private var active: Session? = null
     private val delivery = Mutex()
     private val sent = java.util.concurrent.ConcurrentHashMap.newKeySet<Pair<String, String>>()
+
+    private companion object {
+        const val InactivityMillis = 5 * 60 * 1000L
+    }
 
     override val engines get() = facade.availableEngines.value.associate { it.id to it.name }
 
@@ -265,20 +270,24 @@ internal class AgentDataSourceImpl(
         edits: CompletedEdits?,
         journal: SessionJournal,
     ): SessionState {
-        return session.state.first { state ->
-            edits?.observe(state)
-            verifyTurnSettings(state, settings)
-            val pending = pending(session, state)
-            journal.observe(state, pending)
+        var current = session.state.value
+        while (true) {
+            edits?.observe(current)
+            verifyTurnSettings(current, settings)
+            val pending = pending(session, current)
+            journal.observe(current, pending)
             requests(pending)
-            when (state.status) {
+            when (current.status) {
                 SessionStatus.Closed, SessionStatus.Unavailable, is SessionStatus.Failed ->
                     error("Связь с агентом прервана. Проверьте состояние сессии.")
                 else -> Unit
             }
-            val ended = state.turn?.let { it.id == turn && it.status != SessionTurn.Status.Running } == true
+            val ended = current.turn?.let { it.id == turn && it.status != SessionTurn.Status.Running } == true
             check(!ended || pending.isEmpty()) { "Доставка ответа не подтверждена. Запуск остановлен." }
-            ended
+            if (ended) return current
+            current = withTimeoutOrNull(InactivityMillis) {
+                session.state.first { it != current }
+            } ?: error("Агент не отвечает: нет событий 5 минут. Проверьте сессию.")
         }
     }
 
