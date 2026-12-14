@@ -23,6 +23,14 @@ internal interface WorkspaceDataSource {
     @Throwable(CancellationException::class)
     suspend fun temporary(root: String? = null): String
 
+    /** A disposable copy of the project for authoring; generated JSON is removed before it is read. */
+    @Throwable(CancellationException::class)
+    suspend fun sandbox(source: String): String
+
+    /** Removes a sandbox created by [sandbox] without requiring an undo journal. */
+    @Throwable(CancellationException::class)
+    suspend fun discard(sandbox: String)
+
     @Throwable(CancellationException::class)
     suspend fun exclusive(
         folder: String,

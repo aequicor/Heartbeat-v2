@@ -27,12 +27,12 @@ internal class PreparationInteractor(
         if (!guardWrites || path.isBlank() || path == ":unbound:") {
             agent.ask(input, path, phase, prompt).text
         } else {
-            // The authoring agent may write scratch JSON; it must never reach the project or another run.
-            val sandbox = workspace.temporary(path)
+            // The agent sees the project without generated JSON; writes stay in this disposable copy.
+            val sandbox = workspace.sandbox(path)
             try {
                 agent.ask(input, sandbox, phase, prompt).text
             } finally {
-                withContext(NonCancellable) { workspace.clean(sandbox) }
+                withContext(NonCancellable) { workspace.discard(sandbox) }
             }
         }
     }.rethrowCancellation()

@@ -288,6 +288,25 @@ class WorkspaceDataSourceImplTest {
     }
 
     @Test
+    fun authoringSandboxCopiesTheProjectButDropsGeneratedJson() = runBlocking {
+        withDirectory("heartbeat-workspace-") { parent ->
+            val project = Files.createDirectories(parent.resolve("project"))
+            Files.writeString(project.resolve("Main.kt"), "fun main() = Unit")
+            Files.writeString(project.resolve("hypotheses.json"), "[]")
+            Files.writeString(project.resolve("criteria.json"), "{}")
+            val workspace = workspace(parent.resolve("tmp"))
+            val sandbox = workspace.sandbox(project.toString())
+            try {
+                assertTrue(Files.exists(Path.of(sandbox, "Main.kt")))
+                assertTrue(Files.notExists(Path.of(sandbox, "hypotheses.json")))
+                assertTrue(Files.notExists(Path.of(sandbox, "criteria.json")))
+            } finally {
+                workspace.discard(sandbox)
+            }
+        }
+    }
+
+    @Test
     fun duplicateExclusionStaysPrivateWhenBothFilesContainIt() = runBlocking {
         withDirectory("heartbeat-workspace-") { parent ->
             val project = Files.createDirectories(parent.resolve("project"))

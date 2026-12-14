@@ -83,6 +83,38 @@ internal class WorkspaceDataSourceImpl(
         folder.toString()
     }
 
+    override suspend fun sandbox(source: String): String = withContext(ioDispatcher) {
+        val root = Path.of(source).toRealPath()
+        val target = Files.createTempDirectory(paths.temporaryBase(source), "heartbeat-authoring-")
+        snapshots.backup(root, target, settingsSource.exclusions(source))
+        removeGeneratedJson(root, target)
+        target.toString()
+    }
+
+    override suspend fun discard(sandbox: String): Unit = withContext(ioDispatcher) {
+        val target = Path.of(sandbox).toRealPath()
+        check(target.fileName.toString().startsWith("heartbeat-authoring-")) { "Неверная песочница" }
+        io.removeTree(target)
+    }
+
+    private fun removeGeneratedJson(root: Path, target: Path) {
+        val untracked = runCatching {
+            val process = ProcessBuilder(
+                "git", "-C", root.toString(), "ls-files", "--others", "--exclude-standard", "--", "*.json",
+            ).redirectErrorStream(true).start()
+            val output = process.inputStream.bufferedReader().use { it.readText() }
+            if (process.waitFor() == 0) {
+                output.lineSequence().map(String::trim).filter(String::isNotBlank).toSet()
+            } else {
+                emptySet()
+            }
+        }.getOrDefault(emptySet())
+        (untracked + setOf("hypotheses.json", "criteria.json", "evaluation.json", "result.json")).forEach { relative ->
+            val file = target.resolve(relative).normalize()
+            if (file.startsWith(target) && Files.isRegularFile(file, NOFOLLOW_LINKS)) Files.delete(file)
+        }
+    }
+
     override suspend fun exclusive(
         folder: String,
         root: String,
