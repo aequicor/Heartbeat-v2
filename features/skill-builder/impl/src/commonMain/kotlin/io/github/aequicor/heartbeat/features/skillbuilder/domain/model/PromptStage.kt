@@ -24,6 +24,7 @@ public enum class PromptStage(val label: String) {
                 put("params.criteria_limit", "Лимит критериев")
                 put("params.remaining_criteria", "Осталось критериев")
                 put("criteria.existing", "Текущие критерии")
+                put("params.hypotheses", "Гипотезы")
             }
             if (this@PromptStage == Evaluation) {
                 put("execution.diff", "Изменения реализации")

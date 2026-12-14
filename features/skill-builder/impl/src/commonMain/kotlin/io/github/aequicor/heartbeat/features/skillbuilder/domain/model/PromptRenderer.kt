@@ -105,6 +105,7 @@ private class PromptValues(
         "params.hypothesis_limit" -> input.limit.toString()
         "params.remaining" -> remaining.toString()
         "params.repeats" -> input.repeats.toString()
+        "params.hypotheses" -> input.hypotheses.takeIf { it.isNotEmpty() }?.criteriaText()
         "criteria.existing" -> context.existingCriteria
             ?.mapIndexed { index, text -> "${index + 1}. $text" }
             ?.joinToString("\n")
@@ -170,6 +171,16 @@ private fun Hypothesis.details(refining: Boolean): String = buildJsonObject {
         put("attachments", Json.encodeToJsonElement(attachments))
     }
 }.toString()
+
+private fun List<Hypothesis>.criteriaText(): String = mapIndexed { index, hypothesis ->
+    buildString {
+        append("${index + 1}. ${hypothesis.name}")
+        if (hypothesis.description.isNotBlank()) append("\n   ${hypothesis.description}")
+        if (hypothesis.files.isNotEmpty()) {
+            append("\n   Файлы harness: ${hypothesis.files.keys.sorted().joinToString()}")
+        }
+    }
+}.joinToString("\n")
 
 private fun Double.valueText(): String {
     val rounded = (this * 100).roundToInt() / 100.0

@@ -17,4 +17,27 @@ class PromptTemplatesTest {
         assertTrue("КРИТИЧЕСКИ ВАЖНО" in prompt)
         assertTrue("Первый символ ответа" in prompt)
     }
+
+    @Test
+    fun criteriaPromptListsTheVariants() {
+        val input = Experiment(
+            "project",
+            prompt = "Build a sandbox",
+            hypotheses = listOf(
+                Hypothesis(
+                    name = "Reuse the shared module",
+                    prompt = "Build a sandbox",
+                    description = "Keep the common implementation shared.",
+                    files = mapOf("AGENTS.md" to "Use shared."),
+                ),
+            ),
+        )
+
+        val prompt = input.render(PromptStage.Criteria).text
+
+        assertTrue("# Гипотезы" in prompt)
+        assertTrue("Reuse the shared module" in prompt)
+        assertTrue("Keep the common implementation shared." in prompt)
+        assertTrue("AGENTS.md" in prompt)
+    }
 }
