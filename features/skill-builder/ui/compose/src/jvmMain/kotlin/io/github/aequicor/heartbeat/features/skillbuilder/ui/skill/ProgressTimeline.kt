@@ -109,7 +109,8 @@ internal fun ProgressTimeline(
             }
         }
     }
-    selectedSubagent?.let { SubagentDialog(it) { selectedSubagent = null } }
+    val subagent = selectedSubagent
+    if (subagent != null) SubagentDialog(subagent) { selectedSubagent = null }
 }
 
 @Composable
