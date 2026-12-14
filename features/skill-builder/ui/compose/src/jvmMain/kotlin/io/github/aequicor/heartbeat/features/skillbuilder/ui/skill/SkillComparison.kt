@@ -55,7 +55,10 @@ internal fun SkillComparison(
 ) {
     val snapshot = state.run
     var environment by remember(snapshot?.id) {
-        mutableStateOf(snapshot?.inputs?.selected?.firstOrNull()?.id ?: "baseline")
+        mutableStateOf(
+            snapshot?.inputs?.selected?.firstOrNull()?.id
+                ?: if (snapshot?.inputs?.skipBaseline == false) "baseline" else "",
+        )
     }
     var repeat by remember(snapshot?.id, environment) { mutableIntStateOf(1) }
     var preview by remember(snapshot?.id, environment, repeat) { mutableStateOf(false) }
@@ -147,7 +150,7 @@ private fun ComparisonContent(
         }
         val hypothesis = snapshot.inputs.hypotheses.firstOrNull { it.id == environment }
         DisableSelection { ComparisonOverview(hypothesis, snapshot.inputs.repeats, repeat, onRepeatChange) }
-        if (environment == "baseline") {
+        if (environment == "baseline" && snapshot.inputs.skipBaseline.not()) {
             val message = if (snapshot.inputs.selected.isEmpty()) {
                 "Проверено исходное окружение. Выберите гипотезы для сравнения."
             } else {

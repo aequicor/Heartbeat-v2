@@ -702,6 +702,9 @@ internal class SkillStoreImpl(
             profiles.prepare(Stage.Assessment)
             val input = current
             check(input.prompt.isNotBlank() && !state.value.blocked)
+            check(input.executionVariants.isNotEmpty()) {
+                "Выберите гипотезу или включите прогон исходного окружения."
+            }
             check(input.rubric.criteria.isNotEmpty()) { "Составьте критерии перед запуском." }
             check(input.rubric.criteria.all { it.levels.size in Criterion.MinLevels..Criterion.MaxLevels }) {
                 "Проверьте уровни критериев перед запуском."
@@ -728,7 +731,7 @@ internal class SkillStoreImpl(
                     transactional = policy != ConflictPolicy.Stop,
                     keep = policy == ConflictPolicy.ContinueAndKeep,
                 )
-                for (variant in listOf(null) + input.selected) {
+                for (variant in input.executionVariants) {
                     for (number in 1..input.repeats) {
                         currentCoroutineContext().ensureActive()
                         val title = "${variant?.name ?: "Исходное окружение"} · Повтор $number"

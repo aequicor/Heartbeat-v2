@@ -75,7 +75,7 @@ internal fun ExecutionQueue(
                 ),
             verticalArrangement = Arrangement.spacedBy(Layout.PaneGap),
         ) {
-            for (variant in listOf(null) + input.selected) QueueVariant(state, input, variant, onRequests)
+            for (variant in input.executionVariants) QueueVariant(state, input, variant, onRequests)
             if (input.project != ":unbound:") {
                 val policyNote = when (input.conflictPolicy) {
                     ConflictPolicy.Stop ->
@@ -117,6 +117,7 @@ private fun startBlockReason(state: SkillState, input: Experiment, path: String)
     state.blocked -> "Проверьте состояние рабочей папки."
     input.prompt.isBlank() -> "Заполните задачу во входных параметрах."
     input.rubric.criteria.isEmpty() -> "Составьте критерии перед запуском."
+    input.executionVariants.isEmpty() -> "Выберите гипотезу или включите прогон исходного окружения."
     input.engine !in state.engines -> "Выберите доступный движок исполнения."
     input.assessmentProfile.engine !in state.engines -> "Выберите доступный движок оценки."
     else -> null

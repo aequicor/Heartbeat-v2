@@ -3,6 +3,7 @@ package io.github.aequicor.heartbeat.features.skillbuilder.ui.skill
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,11 +13,15 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
+import io.github.aequicor.heartbeat.designsystem.components.HbIcon
+import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
+import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as Colors
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
 import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as Tokens
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ConflictPolicy
@@ -29,7 +34,57 @@ internal fun RunSettings(input: Experiment, onEdit: (Experiment) -> Unit) {
             SkillCount("Лимит гипотез", input.limit, { onEdit(input.copy(limit = it)) }, Modifier.weight(1f))
             SkillCount("Повторов", input.repeats, { onEdit(input.copy(repeats = it)) }, Modifier.weight(1f))
         }
+        BaselineSetting(input, onEdit)
         ConflictPolicySetting(input, onEdit)
+    }
+}
+
+@Composable
+private fun BaselineSetting(input: Experiment, onEdit: (Experiment) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(Layout.SmallGap)) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = Tokens.ActionHeight)
+                .toggleable(
+                    value = input.skipBaseline,
+                    role = Role.Checkbox,
+                ) { checked ->
+                    onEdit(input.copy(skipBaseline = checked))
+                }
+                .padding(vertical = Layout.SmallGap),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Layout.Space),
+        ) {
+            val box = RoundedCornerShape(Tokens.ChoiceRadius)
+            Box(
+                Modifier.size(Tokens.SelectionTarget).clip(box)
+                    .background(if (input.skipBaseline) Tokens.Ink else Tokens.Canvas)
+                    .border(Layout.Stroke, Tokens.FieldOutline, box),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (input.skipBaseline) {
+                    HbIcon(HbIconGlyph.Check, tint = Tokens.OnAction, size = Tokens.CriterionToggleKnob)
+                }
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Layout.SmallGap)) {
+                SkillText(
+                    "Без прогона исполнения в исходном окружении",
+                    size = 13,
+                    bold = input.skipBaseline,
+                )
+                SkillText(
+                    "Запускать только выбранные гипотезы, без baseline.",
+                    size = 12,
+                    color = Tokens.FieldMuted,
+                )
+            }
+        }
+        if (input.skipBaseline && input.selected.isEmpty()) {
+            SkillText(
+                "Выберите хотя бы одну гипотезу, иначе запускать нечего.",
+                size = 12,
+                color = Colors.Warning,
+            )
+        }
     }
 }
 

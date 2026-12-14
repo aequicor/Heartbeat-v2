@@ -54,8 +54,11 @@ import java.util.Locale
 
 @Composable
 internal fun SkillMatrix(snapshot: ExecutionSnapshot, selected: String, onSelect: (String) -> Unit) {
-    val environments = listOf("baseline" to "Исходное окружение") +
-        snapshot.inputs.selected.map { it.id to it.name }
+    val environments = buildList {
+        if (!snapshot.inputs.skipBaseline) add("baseline" to "Исходное окружение")
+        addAll(snapshot.inputs.selected.map { it.id to it.name })
+    }
+    if (environments.isEmpty()) return
     val scroll = rememberScrollState()
     val density = LocalDensity.current
     val measurer = rememberTextMeasurer()

@@ -18,6 +18,20 @@ class ExperimentTest {
     }
 
     @Test
+    fun skipBaselineRemovesTheBaselineFromTheRunAndTheTotal() {
+        val hypothesis = Hypothesis(name = "Hypothesis", prompt = "task")
+        val input = Experiment(
+            "project",
+            repeats = 2,
+            hypotheses = listOf(hypothesis),
+            skipBaseline = true,
+        )
+
+        assertEquals(listOf(hypothesis), input.executionVariants)
+        assertEquals(2, input.total)
+    }
+
+    @Test
     fun separateAssessmentDoesNotChangeExecution() {
         val input = experiment().withAssessment(EngineProfile("assess", "assess-model", "high"))
 

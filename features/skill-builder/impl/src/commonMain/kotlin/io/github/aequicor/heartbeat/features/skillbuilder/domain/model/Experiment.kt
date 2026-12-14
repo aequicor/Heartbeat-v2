@@ -28,6 +28,7 @@ public data class Experiment(
     @kotlinx.serialization.SerialName("writeInCopy")
     private val legacyCopyPermission: Boolean = false,
     val writeInProject: Boolean = false,
+    val skipBaseline: Boolean = false,
     val conflictPolicy: ConflictPolicy = ConflictPolicy.Stop,
     val platform: String = "",
     val engine: String = "",
@@ -153,7 +154,13 @@ public data class Experiment(
 
     val remainingGeneration: Int get() = (limit - hypotheses.count { it.generatedByAgent }).coerceAtLeast(0)
 
-    val total: Int get() = (1 + selected.size) * repeats
+    val executionVariants: List<Hypothesis?>
+        get() = buildList {
+            if (!skipBaseline) add(null)
+            addAll(selected)
+        }
+
+    val total: Int get() = executionVariants.size * repeats
 
     public fun render(
         stage: PromptStage,
