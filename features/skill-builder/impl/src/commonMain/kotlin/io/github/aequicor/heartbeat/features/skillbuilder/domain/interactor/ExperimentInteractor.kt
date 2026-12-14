@@ -76,4 +76,53 @@ internal class ExperimentInteractor {
     }.rethrowCancellation()
 }
 
-internal fun String.jsonBody(): String = trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
+/**
+ * Agents sometimes wrap JSON in prose or a Markdown fence. Prefer a complete JSON value and only
+ * fall back to the raw text when no candidate parses.
+ */
+internal fun String.jsonBody(): String {
+    val text = trim()
+    val fenced = Regex("```(?:json)?\\s*([\\s\\S]*?)```").find(text)?.groupValues?.get(1)
+    return (listOfNotNull(fenced) + text + text.jsonCandidates())
+        .map(String::trim)
+        .firstOrNull { candidate -> runCatching { Json.parseToJsonElement(candidate) }.isSuccess }
+        ?: text
+}
+
+private fun String.jsonCandidates(): Sequence<String> = sequence {
+    var start = indexOfFirst { it == '{' || it == '[' }
+    while (start >= 0) {
+        val open = this@jsonCandidates[start]
+        val close = if (open == '{') '}' else ']'
+        var depth = 0
+        var inString = false
+        var escaped = false
+        var end = -1
+        for (index in start until length) {
+            val char = this@jsonCandidates[index]
+            if (inString) {
+                when {
+                    escaped -> escaped = false
+                    char == '\\' -> escaped = true
+                    char == '"' -> inString = false
+                }
+            } else {
+                when (char) {
+                    '"' -> inString = true
+                    open -> depth++
+                    close -> {
+                        depth--
+                        if (depth == 0) {
+                            end = index
+                            break
+                        }
+                    }
+                }
+            }
+        }
+        if (end >= 0) yield(substring(start, end + 1))
+        start = (start + 1 until length).firstOrNull {
+            this@jsonCandidates[it] == '{' || this@jsonCandidates[it] == '['
+        } ?: -1
+    }
+}
