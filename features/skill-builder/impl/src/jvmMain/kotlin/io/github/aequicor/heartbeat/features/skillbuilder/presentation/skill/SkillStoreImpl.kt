@@ -794,7 +794,10 @@ internal class SkillStoreImpl(
                 "Снимок прерванного запуска недоступен."
             }
             val pending = checkNotNull(
-                state.value.run?.results?.lastOrNull { it.failure?.stage == ExecutionResult.Failure.Stage.Capture },
+                state.value.run?.results?.lastOrNull {
+                    it.failure?.stage == ExecutionResult.Failure.Stage.Capture ||
+                        it.failure?.stage == ExecutionResult.Failure.Stage.Evaluate
+                },
             ) { "Нет остановленного исполнения для оценки." }
             check(pending.response.isNotBlank()) { "Ответ исполнителя не сохранён." }
             val files = snapshot.inputs.hypotheses.firstOrNull { it.id == pending.environment }?.files.orEmpty()

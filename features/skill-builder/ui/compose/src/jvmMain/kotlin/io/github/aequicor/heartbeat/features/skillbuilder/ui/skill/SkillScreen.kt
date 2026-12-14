@@ -106,7 +106,9 @@ private fun SkillWorkspace(
                 failure = state.failure,
                 busy = state.busy != null,
                 canResume = state.run?.results?.any {
-                    it.failure?.stage == ExecutionResult.Failure.Stage.Capture && it.response.isNotBlank()
+                    (it.failure?.stage == ExecutionResult.Failure.Stage.Capture ||
+                        it.failure?.stage == ExecutionResult.Failure.Stage.Evaluate) &&
+                        it.response.isNotBlank()
                 } == true,
                 onResume = {
                     unlockDialog = false

@@ -683,15 +683,23 @@ internal class WorkspaceDataSourceImpl(
             failures.firstOrNull()?.also { throw it }
         }
 
+        @Suppress("ReturnCount") // Out-of-project, excluded and sensitive paths are intentionally skipped.
         private fun recordOne(
             raw: String,
             journal: WorkspaceJournalEntity,
             updated: MutableMap<String, WorkspaceJournalEntity.Edit>,
         ) {
             val file = root.resolve(raw).normalize()
-            check(file.startsWith(root) && file != root) { "Правка вне проекта. Запуск остановлен." }
+            // The evaluator may write outside the project (temporary reports, caches). Such files
+            // are not ours to restore and must not stop the run.
+            if (!file.startsWith(root) || file == root) return
             val key = io.portable(root.relativize(file))
             if (key in journal.changes) return
+            if (paths.isExcluded(Path.of(key), journal.excluded.toSet()) ||
+                key in journal.omitted || Path.of(key).any { paths.sensitiveName(it.toString()) }
+            ) {
+                return
+            }
             val relative = checkedPath(key, journal)
             val before = stamp(backup.resolve(relative))
             val after = stamp(root.resolve(relative))
