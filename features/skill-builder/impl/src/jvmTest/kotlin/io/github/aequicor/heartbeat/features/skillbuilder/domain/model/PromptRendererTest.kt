@@ -1,6 +1,7 @@
 package io.github.aequicor.heartbeat.features.skillbuilder.domain.model
 
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class PromptRendererTest {
@@ -59,6 +60,23 @@ class PromptRendererTest {
         assertTrue("Старый шаблон гипотез" in rendered.body)
         assertTrue("Исполнитель получает только дословный текст Задачи" in rendered.contract)
         assertTrue("не сработает ни разу" in rendered.contract)
+    }
+
+    @Test
+    fun executionPromptIsTheVerbatimTaskWithoutAnAppendix() {
+        val rendered = experiment().render(PromptStage.Execution)
+
+        assertEquals("Задача", rendered.text)
+        assertTrue(rendered.contract.isEmpty())
+    }
+
+    @Test
+    fun executionPromptIsTheVerbatimHypothesisTask() {
+        val variant = Hypothesis(name = "Вариант", prompt = "Сверстай шапку")
+
+        val rendered = experiment().render(PromptStage.Execution, PromptContext(variant = variant))
+
+        assertEquals("Сверстай шапку", rendered.text)
     }
 
     private fun experiment(): Experiment = Experiment("project", prompt = "Задача", expected = "Ожидание")

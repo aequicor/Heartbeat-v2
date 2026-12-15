@@ -192,13 +192,11 @@ private fun Double.weightText(): String =
 
 /** Parsing constraints only. Task instructions live in the editable stage templates. */
 private fun PromptStage.outputContract(limit: Int, count: Int?): String = when (this) {
-    PromptStage.Execution ->
-        "Не используй JSON-файлы прошлых запусков как источник контекста. " +
-            "Работай с текущим состоянием проекта и этой задачей."
+    PromptStage.Execution -> ""
     PromptStage.Hypotheses ->
         "КРИТИЧЕСКИ ВАЖНО: ответ — только JSON-массив, без Markdown, заголовков, списков и пояснений. " +
             "Первый символ ответа — [, последний — ]. Не используй ``` и не повторяй # Задача или " +
-            "# Ожидаемый результат. Не создавай файлы для ответа и не читай JSON-файлы прошлых запусков. " +
+            "# Ожидаемый результат. Не создавай файлы для ответа. " +
             "Каждая гипотеза — harness: её files должны превращать выполнение Задачи в Ожидаемый результат. " +
             "Исполнитель получает только дословный текст Задачи: Ожидаемый результат и вложения мастера " +
             "ему не передаются. Поэтому files обязаны сами содержать конкретные требования Ожидаемого " +
@@ -208,7 +206,7 @@ private fun PromptStage.outputContract(limit: Int, count: Int?): String = when (
             "Необязательное поле files — объект с ключами AGENTS.md или skills/<имя>/SKILL.md " +
             "и строковыми значениями либо null для удаления."
     PromptStage.Criteria ->
-        "Верни JSON в ответе, не создавай файлы и не читай JSON-файлы прошлых запусков. " +
+        "Верни JSON в ответе и не создавай файлы. " +
             "Формат ответа — JSON-объект с полем criteria: массив до $limit объектов. " +
             "Поля объекта — title и description (строки), levels (массив из 3–6 непустых строк " +
             "от «не выполнен» к «выполнен»), weight (число от 0.25 до 4 с шагом 0.25), " +
@@ -220,6 +218,6 @@ private fun PromptStage.outputContract(limit: Int, count: Int?): String = when (
             "или null), evidence (непустая строка). " +
             "Поле reportMarkdown — строка в Markdown. Поля checks и regressions — массивы строк. " +
             "Поле compilation — строка passed, failed или unknown. Поле compilerError — строка при failed. " +
-            "Оценивай только переданные diff и response; не используй JSON-файлы прошлых запусков."
+            "Оценивай только переданные diff и response."
     }
 }
