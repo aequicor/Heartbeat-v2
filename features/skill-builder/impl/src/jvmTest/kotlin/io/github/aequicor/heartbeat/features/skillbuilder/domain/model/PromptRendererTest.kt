@@ -50,5 +50,16 @@ class PromptRendererTest {
         assertTrue("level" in rendered.contract)
     }
 
+    @Test
+    fun hypothesesContractReachesAnExperimentWithItsOwnTemplate() {
+        val legacy = experiment().copy(templates = PromptTemplates("Старый шаблон гипотез", "", "", ""))
+
+        val rendered = legacy.render(PromptStage.Hypotheses)
+
+        assertTrue("Старый шаблон гипотез" in rendered.body)
+        assertTrue("Исполнитель получает только дословный текст Задачи" in rendered.contract)
+        assertTrue("не сработает ни разу" in rendered.contract)
+    }
+
     private fun experiment(): Experiment = Experiment("project", prompt = "Задача", expected = "Ожидание")
 }

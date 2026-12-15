@@ -19,6 +19,19 @@ class PromptTemplatesTest {
     }
 
     @Test
+    fun hypothesesPromptCarriesTheExpectedResultIntoTheHarness() {
+        val prompt = Experiment(
+            "project",
+            prompt = "Build a sandbox",
+            expected = "Match https://example.dev/menu",
+        ).render(PromptStage.Hypotheses).body
+
+        assertTrue("Исполнитель получает только дословный текст Задачи" in prompt)
+        assertTrue("впиши конкретные требования Ожидаемого результата и ссылку на референс" in prompt)
+        assertTrue("не сработает ни разу" in prompt)
+    }
+
+    @Test
     fun criteriaPromptListsTheVariants() {
         val input = Experiment(
             "project",
