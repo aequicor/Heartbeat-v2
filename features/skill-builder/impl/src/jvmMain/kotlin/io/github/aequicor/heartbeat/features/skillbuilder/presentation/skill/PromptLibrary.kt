@@ -27,6 +27,7 @@ internal class PromptLibrary(
 
     suspend fun save(action: SkillAction.SavePromptTemplate): Map<PromptStage, Map<String, String>> =
         withContext(ioDispatcher) {
+            require(action.stage != PromptStage.Execution) { "Исполнитель получает исходную задачу." }
             val name = action.name.trim()
             check(name.isNotEmpty()) { "Укажите название шаблона." }
             writes.withLock {
@@ -45,7 +46,8 @@ internal class PromptLibrary(
     }.rethrowCancellation().getOrElse { fail("Не удалось загрузить шаблоны.", it) }
 
     private fun StoredPrompts.byStage(): Map<PromptStage, Map<String, String>> =
-        PromptStage.entries.mapNotNull { stage -> this[stage.name]?.let { stage to it } }.toMap()
+        PromptStage.entries.filterNot { it == PromptStage.Execution }
+            .mapNotNull { stage -> this[stage.name]?.let { stage to it } }.toMap()
 
     private fun fail(message: String, cause: Throwable): Nothing {
         if (cause !is Exception) throw cause

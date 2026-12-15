@@ -6,6 +6,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -42,6 +43,7 @@ import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesis
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillAction
+import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState.Step
 import io.github.aequicor.heartbeat.features.skillbuilder.ui.skill.SkillUi.ink
 import io.github.aequicor.heartbeat.features.skillbuilder.ui.skill.SkillUi.line
@@ -53,50 +55,25 @@ private const val HypothesisTitleSize = 16
 
 @Composable
 internal fun Hypotheses(
+    state: SkillState,
     input: Experiment,
     dispatchers: SkillDispatchers,
-    before: Map<String, String?> = mapOf(),
-    busy: Boolean = false,
-    error: String? = null,
     onAction: (SkillAction) -> Unit,
 ) {
-    val dispatch by rememberUpdatedState(onAction)
-    val paths = (input.hypotheses + input.drafts.values).flatMap { it.files.keys }.toSet()
-    SideEffect(paths) { if (paths.isNotEmpty()) dispatch(SkillAction.IndexFiles) }
     var editor by remember { mutableStateOf<Hypothesis?>(null) }
     var deleting by remember { mutableStateOf<Hypothesis?>(null) }
-    if (busy) {
+    val automatic = state.automaticEdit?.takeIf { state.busy != null && state.step == Step.Hypotheses }
+    if (state.busy != null && automatic == null) {
         SkillText("Агент готовит изменения…", Modifier.padding(Layout.ContentInset))
         return
     }
-    fun save(h: Hypothesis) {
-        val variants = input.hypotheses.map { if (it.id == h.id) h else it }
-        onAction(SkillAction.Edit(input.copy(hypotheses = variants)))
+    if (automatic == null) {
+        val dispatch by rememberUpdatedState(onAction)
+        val paths = (input.hypotheses + input.drafts.values).flatMap { it.files.keys }.toSet()
+        SideEffect(paths) { if (paths.isNotEmpty()) dispatch(SkillAction.IndexFiles) }
+        HypothesesPage(state, input, onAction, { editor = it }, { deleting = it })
     }
-    SkillPage({ onAction(SkillAction.Navigate(Step.Inputs)) }, "К критериям  →", true,
-        { onAction(SkillAction.Navigate(Step.Criteria)) }) {
-        if (input.hypotheses.isEmpty() && input.drafts.isEmpty()) {
-            SkillText("Гипотез пока нет. Можно проверить исходное окружение.")
-        }
-        input.hypotheses.forEachIndexed { index, h ->
-            key(h.id) {
-                HypothesisCard(h, input.prompt, before, index == 0, ::save,
-                    { editor = it }, { deleting = h })
-            }
-        }
-        input.drafts.values.forEach { draft ->
-            Row(horizontalArrangement = Arrangement.spacedBy(Layout.Space)) {
-                SkillButton("Черновик · ${draft.name.ifBlank { "Новая гипотеза" }}", { editor = draft },
-                    Modifier.weight(1f))
-                SkillButton("Удалить черновик", { onAction(SkillAction.Draft(input.id, draft, discard = true)) })
-            }
-        }
-        SkillButton("＋  Новая гипотеза", {
-            editor = Hypothesis("", input.prompt)
-        })
-        if (input.selected.isEmpty()) SkillText("Только исходное окружение")
-    }
-    val deletingHypothesis = deleting
+    val deletingHypothesis = deleting.takeIf { automatic == null }
     if (deletingHypothesis != null) {
         HypothesisDeleteDialog(deletingHypothesis, { deleting = null }) {
             onAction(SkillAction.Edit(input.copy(
@@ -106,13 +83,17 @@ internal fun Hypotheses(
             deleting = null
         }
     }
-    val editing = editor
+    val editing = automatic?.parent ?: editor
     if (editing != null) {
-        HypothesisEditor(input.drafts[editing.id] ?: editing, input, dispatchers, before, error, {
-            editor = null
-        }, {
-            onAction(SkillAction.Draft(input.id, it))
-        }) { value, refine ->
+        val original = automatic?.parent ?: input.drafts[editing.id] ?: editing
+        val before = if (automatic == null) state.before else state.before + state.run?.results
+            ?.lastOrNull { it.variant == automatic.parent }?.artifacts?.configurationBefore.orEmpty()
+        HypothesisEditor(
+            original, input, dispatchers, before, state.failure?.message,
+            automatic = automatic,
+            onClose = { editor = null },
+            onDraftChange = { onAction(SkillAction.Draft(input.id, it)) },
+        ) { value, refine ->
             if (refine) onAction(SkillAction.Generate(value))
             else {
                 onAction(SkillAction.Commit(input.id, value))
@@ -120,6 +101,80 @@ internal fun Hypotheses(
             }
         }
     }
+}
+
+@Composable
+private fun HypothesesPage(
+    state: SkillState,
+    input: Experiment,
+    onAction: (SkillAction) -> Unit,
+    onEdit: (Hypothesis) -> Unit,
+    onDelete: (Hypothesis) -> Unit,
+) {
+    var confirm by remember(input.id, state.run?.id) { mutableStateOf(false) }
+    val through = input.hasThroughHypotheses
+    val reason = if (through) startBlockReason(state, input) else null
+    val criteria = { onAction(SkillAction.Navigate(Step.Criteria)) }
+    fun proceed() {
+        when {
+            !through -> criteria()
+            state.run != null -> confirm = true
+            else -> onAction(SkillAction.Start)
+        }
+    }
+    SkillPage(
+        onBack = { onAction(SkillAction.Navigate(Step.Inputs)) },
+        label = if (through) "Запустить цикл" else "К критериям  →",
+        enabled = reason == null,
+        onProceed = ::proceed,
+    ) {
+        HypothesisList(input, state.before, onAction, onEdit, onDelete)
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(Layout.Space),
+            verticalArrangement = Arrangement.spacedBy(Layout.Space),
+        ) {
+            SkillButton("＋  Новая гипотеза", { onEdit(Hypothesis("", input.prompt)) })
+            if (through) SkillButton("К критериям  →", criteria)
+        }
+        if (reason != null) SkillText(reason, size = 13, color = Colors.Warning)
+        if (input.selected.isEmpty() && !input.skipBaseline) SkillText("Только исходное окружение")
+    }
+    if (confirm) ConfirmNewRun({ confirm = false }, onAction)
+}
+
+@Composable
+private fun HypothesisList(
+    input: Experiment,
+    before: Map<String, String?>,
+    onAction: (SkillAction) -> Unit,
+    onEdit: (Hypothesis) -> Unit,
+    onDelete: (Hypothesis) -> Unit,
+) {
+    if (input.hypotheses.isEmpty() && input.drafts.isEmpty()) {
+        SkillText("Гипотез пока нет. Можно проверить исходное окружение.")
+    }
+    input.hypotheses.forEachIndexed { index, h ->
+        key(h.id) {
+            HypothesisCard(h, before, index == 0,
+                { onAction(SkillAction.Edit(input.withCardEdit(h, it))) }, onEdit, { onDelete(h) })
+        }
+    }
+    input.drafts.values.forEach { draft ->
+        Row(horizontalArrangement = Arrangement.spacedBy(Layout.Space)) {
+            SkillButton("Черновик · ${draft.name.ifBlank { "Новая гипотеза" }}", { onEdit(draft) },
+                Modifier.weight(1f))
+            SkillButton("Удалить черновик", { onAction(SkillAction.Draft(input.id, draft, discard = true)) })
+        }
+    }
+}
+
+private fun Experiment.withCardEdit(previous: Hypothesis, next: Hypothesis): Experiment {
+    val draft = drafts[next.id]
+    // Committing an older text draft must not revert a limit changed on the card.
+    val updatedDrafts = if (draft != null && previous.throughRepeatLimit != next.throughRepeatLimit) {
+        drafts + (next.id to draft.copy(throughRepeatLimit = next.throughRepeatLimit))
+    } else drafts
+    return copy(hypotheses = hypotheses.map { if (it.id == next.id) next else it }, drafts = updatedDrafts)
 }
 
 @Composable
@@ -133,14 +188,13 @@ private fun HypothesisDeleteDialog(value: Hypothesis, onClose: () -> Unit, onDel
 @Composable
 private fun HypothesisCard(
     h: Hypothesis,
-    prompt: String,
     before: Map<String, String?>,
     initiallyExpanded: Boolean,
     onSave: (Hypothesis) -> Unit,
     onEdit: (Hypothesis) -> Unit,
     onDelete: () -> Unit,
 ) {
-    val changes = remember(h.prompt, h.files, prompt, before) { HypothesisChanges(h, prompt, before) }
+    val changes = remember(h.files, before) { HypothesisChanges(h, before) }
     var expanded by remember { mutableStateOf(initiallyExpanded) }
     var menu by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().border(Layout.Stroke, line, shape).clip(shape)) {
@@ -154,11 +208,11 @@ private fun HypothesisCard(
             ) {
                 HypothesisDescription(h.description)
                 HypothesisBadges(h, changes)
+                ThroughHypothesisSetting(h, onSave)
             }
         }
         if (expanded && changes.count > 0) {
             DiffPreview {
-                if (changes.prompt) PromptChanges(prompt, h.prompt)
                 changes.files.forEach { (file, text) -> PromptChanges(before[file], text, file, file in before) }
             }
         }
@@ -215,7 +269,6 @@ private fun HypothesisMenu(
 private fun HypothesisBadges(h: Hypothesis, changes: HypothesisChanges) {
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Layout.Space)) {
         HypothesisBadge(if (h.selected) "В очереди" else "Пропустить при запуске")
-        if (changes.prompt) HypothesisBadge("Промпт")
         if (changes.files.isNotEmpty()) HypothesisBadge("Настройки · ${changes.files.size}")
         if (!h.draft.isNullOrBlank()) HypothesisBadge("Есть черновик доработки")
     }

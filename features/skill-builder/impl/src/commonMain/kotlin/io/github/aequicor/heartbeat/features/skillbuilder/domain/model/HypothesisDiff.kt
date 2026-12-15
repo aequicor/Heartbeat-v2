@@ -1,4 +1,4 @@
-package io.github.aequicor.heartbeat.features.skillbuilder.ui.skill
+package io.github.aequicor.heartbeat.features.skillbuilder.domain.model
 
 private const val MaxMatchesPerLine = 16
 

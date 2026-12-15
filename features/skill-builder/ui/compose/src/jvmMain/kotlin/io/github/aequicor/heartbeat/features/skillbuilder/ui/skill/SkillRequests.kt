@@ -51,7 +51,10 @@ internal fun BoxScope.SkillRequests(
 ) {
     val drafts = remember(state.current?.id) { RequestDrafts() }
     SideEffect(state.requests) {
-        drafts.answers.keys.retainAll(state.requests.map { it.copy(sending = false) }.toSet())
+        val active = state.requests.map { it.copy(sending = false) }.toSet()
+        drafts.answers.keys.retainAll(active)
+        if (active.none { it.permission == drafts.security }) drafts.security = null
+        if (active.none { it.session to it.id == drafts.selected }) drafts.selected = null
     }
     if (!visible) return
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -66,7 +69,7 @@ internal fun BoxScope.SkillRequests(
                 .padding(horizontal = Tokens.RequestPanelEnd)
                 .padding(top = Tokens.RequestPanelTop, bottom = Tokens.RequestPanelInset)
                 .widthIn(max = width).heightIn(max = height)) {
-                RequestContent(state, drafts, onAction, onClose)
+                key(state.current?.id) { RequestContent(state, drafts, onAction, onClose) }
             }
         }
     }

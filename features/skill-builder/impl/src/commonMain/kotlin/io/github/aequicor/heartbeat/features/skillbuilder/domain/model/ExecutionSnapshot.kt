@@ -2,6 +2,8 @@ package io.github.aequicor.heartbeat.features.skillbuilder.domain.model
 
 import kotlin.uuid.Uuid
 
+private const val FullQuality = 100.0
+
 public data class ExecutionSnapshot(
     val inputs: Experiment,
     val fingerprint: String,
@@ -9,6 +11,13 @@ public data class ExecutionSnapshot(
     val results: List<ExecutionResult> = listOf(),
     val applied: List<String> = listOf(),
     val rubric: Rubric = Rubric(),
+    val appliedResults: List<String> = listOf(),
+    /** Stable IDs only. Null means automatic discovery did not run, including historic series. */
+    val availableChecks: List<String>? = null,
+    val usesOriginalPrompt: Boolean = false,
+    val independentTask: Experiment? = null,
+    /** Frozen at launch. Historical runs never gain an extra model call on resume. */
+    val repairCompilation: Boolean = false,
 ) {
 
     /** Совместимый вид для отчётов, которые ещё показывают только названия критериев. */
@@ -18,8 +27,77 @@ public data class ExecutionSnapshot(
 
     val completed: Int get() = results.count { it.restored }
 
-    public fun mean(environment: String): Double? {
-        val completed = results.filter { it.environment == environment && it.restored }
+    public val planned: Int
+        get() = inputs.executionVariants.sumOf { plannedRepeats(it?.id ?: "baseline") }
+
+    public fun plannedRepeats(environment: String): Int {
+        val limit = inputs.selected.singleOrNull { it.id == environment }?.throughRepeatLimit
+            ?: return inputs.repeats
+        val rows = results.filter { it.environment == environment }
+        val rounds = rows.count { it.restored } / inputs.repeats
+        val finished = rounds >= limit + 1 || isStable(environment)
+        return (if (finished) rounds else rounds + 1) * inputs.repeats
+    }
+
+    public fun variantFor(result: ExecutionResult): Hypothesis? {
+        val original = inputs.selected.singleOrNull { it.id == result.environment } ?: return null
+        return if (original.throughRepeatLimit == null) original else result.variant?.takeIf {
+            it.id == original.id && it.selected && it.throughRepeatLimit == original.throughRepeatLimit
+        }
+    }
+
+    /** A perfect single run still needs an independent confirmation of the same configuration. */
+    public fun isStable(environment: String): Boolean {
+        val series = results.filter { it.environment == environment }
+        val required = maxOf(2, inputs.repeats)
+        if (series.size < required || series.size % inputs.repeats != 0) return false
+        val latest = variantFor(series.last())
+        return latest?.throughRepeatLimit != null && series.takeLast(required).all {
+            it.variant == latest && isCompleteMatch(it)
+        }
+    }
+
+    internal fun isCompleteMatch(result: ExecutionResult): Boolean =
+        rubric.criteria.isNotEmpty() && result.restored && result.failure == null &&
+            result.verification == ExecutionResult.Verification.Assessed && result.gate == Gate.Passed &&
+            result.scores.size == rubric.criteria.size && result.scores.all { it == 1.0 } &&
+            result.evidence.size == rubric.criteria.size && result.evidence.none(String::isBlank) &&
+            verifiedChecks(result) && result.regressions.isEmpty() && result.quality == FullQuality
+
+    public fun executionPrompt(result: ExecutionResult): PromptMessage {
+        if (usesOriginalPrompt) return inputs.originalTask(preview = true)
+        val context = PromptContext(variant = variantFor(result), criteria = criteria, repeatNumber = result.number)
+        val source = inputs.templates?.execution ?: "\${run.prompt}"
+        val legacy = inputs.copy(templates = inputs.prompts.with(PromptStage.Execution, source))
+        return legacy.renderPrompt(PromptStage.Execution, context, preview = false)
+    }
+
+    public val verificationLabels: List<String>
+        get() = buildList {
+            if (availableChecks != null) add(VerificationOutcome.Automatic)
+            addAll(inputs.taskChecks.map { it.label })
+            if (independentTask != null) add(VerificationOutcome.Transfer)
+            if (!usesOriginalPrompt) addAll(inputs.verificationPlan.labels)
+        }
+
+    public val versions: List<ExecutionVersion> by lazy { comparisonVersions() }
+
+    /** Pareto-efficient completed versions in deterministic parent preference order. */
+    public fun candidateVersions(environment: String): List<Int> = CandidateArchive(this, environment).versions
+
+    public fun versionOf(result: ExecutionResult): ExecutionVersion? = versions.firstOrNull { column ->
+        column.environment == result.environment && column.results.any { it.id == result.id }
+    }
+
+    public fun previousVersion(column: ExecutionVersion): ExecutionVersion? {
+        val number = column.number ?: return null
+        return versions.lastOrNull { it.environment == column.environment && (it.number ?: 0) < number }
+    }
+
+    public fun mean(environment: String): Double? = versions.lastOrNull { it.environment == environment }?.let(::mean)
+
+    public fun mean(column: ExecutionVersion): Double? {
+        val completed = column.results.filter { it.restored }
         val count = rubric.criteria.size
         if (completed.isEmpty() || completed.any { it.scores.size != count || it.quality == null }) return null
         return completed.mapNotNull { it.quality }.average()
@@ -34,11 +112,24 @@ public data class ExecutionSnapshot(
             (result.gate == null || result.gate == Gate.Passed)
         val complete = result.evidence.size == count &&
             result.evidence.take(count).none(String::isBlank)
-        val usable = eligible && verified && complete
+        val usable = eligible && verified && complete && verifiedChecks(result)
         if (!usable || result !in results) return null
         val before = result.artifacts?.configurationBefore.orEmpty()
-        return inputs.selected.singleOrNull { candidate ->
-            candidate.id == result.environment && candidate.id !in applied && candidate.files.keys.all { it in before }
+        return variantFor(result)?.takeIf { candidate ->
+            candidate.id !in applied && candidate.files.keys.all { it in before }
         }
     }
+}
+
+private fun ExecutionSnapshot.verifiedChecks(result: ExecutionResult): Boolean {
+    if (result.artifacts?.omittedFiles == true || result.artifacts?.compactOmitted == true) return false
+    val required = verificationLabels
+    val checks = result.finalOutcomes
+    return checks.all { it.passed == true } && checks.map { it.label }.containsAll(required)
+}
+
+/** Project the plan after a successful restore without marking the actual result as verified. */
+internal fun ExecutionSnapshot.hasMoreAfter(result: ExecutionResult): Boolean {
+    val next = copy(results = results + result.copy(restored = true))
+    return next.completed < next.planned
 }

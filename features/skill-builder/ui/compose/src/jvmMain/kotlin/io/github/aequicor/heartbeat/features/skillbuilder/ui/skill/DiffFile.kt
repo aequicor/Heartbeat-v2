@@ -1,5 +1,7 @@
 package io.github.aequicor.heartbeat.features.skillbuilder.ui.skill
 
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesis
+
 /** Complete file data used by both the editor and the lazily rendered execution evidence. */
 internal class DiffFile(
     val path: String,
@@ -80,7 +82,7 @@ internal class DiffFile(
         val original = before.orEmpty()
         val updated = after.orEmpty()
         val newlineChanged = original.endsWith('\n') != updated.endsWith('\n')
-        return hypothesisDiff(original, updated).mapIndexed { index, (kind, value) ->
+        return Hypothesis.diff(original, updated).mapIndexed { index, (kind, value) ->
             if (kind != '+') old++
             if (kind != '-') new++
             val missing = newlineChanged && kind != ' ' && !value.endsWith('\n')

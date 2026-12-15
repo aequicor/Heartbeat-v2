@@ -23,6 +23,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Criterion
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.CriterionLevels
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionSnapshot
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionVersion
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Gate
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Rubric
 import java.util.Locale
@@ -49,11 +50,11 @@ internal fun ExecutionResult.criterionScore(index: Int, count: Int): Double? {
 }
 
 @Suppress("CyclomaticComplexMethod") // One pass over the table rows; each branch adds one row.
-internal fun ExecutionSnapshot.assessmentValues(environment: String): List<String> = buildList {
-    val results = this@assessmentValues.results.filter { it.environment == environment && it.restored }
-    val average = mean(environment)
+internal fun ExecutionSnapshot.assessmentValues(column: ExecutionVersion): List<String> = buildList {
+    val results = column.results.filter { it.restored }
+    val average = mean(column)
     val known = average != null
-    if (completed < inputs.total) add("${results.size}/${inputs.repeats}")
+    if (completed < planned) add("${results.size}/${column.planned}")
     val points = criteria.indices.map { results.criterionTotal(it, criteria.size) }
     points.forEach { value -> add(value?.let { "${it.levelPoints()}/${results.size}" } ?: "—") }
     val maximum = criteria.size * results.size
@@ -63,8 +64,11 @@ internal fun ExecutionSnapshot.assessmentValues(environment: String): List<Strin
     add(if (validated) "$passed/$maximum" else "—")
     val regressions = results.sumOf { it.regressions.size }
     add(if (known || regressions > 0) regressions.toString() else "—")
-    val successful = results.count { it.quality == 100.0 && it.regressions.isEmpty() }
+    val successful = results.count {
+        it.quality == 100.0 && it.regressions.isEmpty() && (it.gate == null || it.gate == Gate.Passed)
+    }
     add(if (known) "$successful/${results.size}" else "—")
+    addAll(verificationLabels.map { results.outcomeTotal(it) })
     val gates = results.map { it.gate }
     add(
         when {
@@ -72,7 +76,17 @@ internal fun ExecutionSnapshot.assessmentValues(environment: String): List<Strin
             else -> "${gates.count { it == Gate.Passed }}/${results.size}"
         },
     )
-    addAll(qualityValues(results, average, mean("baseline"), environment))
+    addAll(qualityValues(results, average))
+    if (!inputs.skipBaseline) add(gainText(average, mean("baseline").takeIf { column.hypothesis != null }))
+    if (inputs.hasThroughHypotheses) add(gainText(average, previousVersion(column)?.let(::mean)))
+}
+
+private fun List<ExecutionResult>.outcomeTotal(label: String): String {
+    val states = map { row -> row.finalOutcomes.firstOrNull { it.label == label }?.passed }
+    if (states.isEmpty()) return "—"
+    val unknown = states.count { it == null }
+    val suffix = if (unknown == 0) "" else " · ? $unknown"
+    return "${states.count { it == true }}/$size$suffix"
 }
 
 private fun List<ExecutionResult>.criterionTotal(index: Int, criteria: Int): Double? {
@@ -83,29 +97,33 @@ private fun List<ExecutionResult>.criterionTotal(index: Int, criteria: Int): Dou
 private fun qualityValues(
     results: List<ExecutionResult>,
     mean: Double?,
-    baseMean: Double?,
-    id: String,
 ): List<String> {
     val quality = if (mean != null) results.mapNotNull { it.quality } else listOf()
     val range = quality.takeIf { it.isNotEmpty() }?.let {
         if (it.min() == it.max()) "${it.min().skillPoints()}%"
         else "${it.min().skillPoints()}–${it.max().skillPoints()}%"
     }
-    val gain = if (mean != null && baseMean != null && id != "baseline") mean - baseMean else null
-    val gainText = gain?.let { "${if (it > 0) "+" else ""}${it.skillPoints()} п.п." }
-    return listOf(range ?: "—", mean?.let { "${it.skillPoints()}%" } ?: "—", gainText ?: "—")
+    return listOf(range ?: "—", mean?.let { "${it.skillPoints()}%" } ?: "—")
+}
+
+private fun gainText(value: Double?, reference: Double?): String {
+    if (value == null || reference == null) return "—"
+    val gain = value - reference
+    return "${if (gain > 0) "+" else ""}${gain.skillPoints()} п.п."
 }
 
 @Composable
 internal fun AssessmentLegend() {
     Column(verticalArrangement = Arrangement.spacedBy(Layout.SmallGap)) {
         SkillText(
-            "Балл уровня — от 0 до 1; вес задаёт вклад критерия в итоговую оценку. " +
-                "Обязательные критерии проверяются отдельно: допуск пройден, не пройден или не определён.",
+            "Уровень даёт от 0 до 1 балла. Вес задаёт вклад критерия в итог. " +
+                "Для допуска нужно пройти каждый обязательный порог и все проверки.",
             size = TableSize, color = Tokens.ComparisonNoteInk,
         )
         SkillText(
-            "Оценка = сумма (вес × балл) / сумма весов × 100%. Прочерк означает, что данных недостаточно.",
+            "Оценка = сумма (вес × балл) / сумма весов × 100%. Прочерк означает, что данных недостаточно. " +
+                "Сначала сравниваем допуск и регрессии, затем результат независимых проверок, средний балл " +
+                "и худший повтор. При равенстве предпочтение получает более ранняя версия.",
             size = TableSize, color = Tokens.ComparisonNoteInk,
         )
     }

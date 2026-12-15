@@ -59,27 +59,37 @@ internal fun SkillCount(
     onValueChange: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(Layout.Space)) {
+        InputLabel(label)
+        val height = Tokens.InputsCountHeight * LocalDensity.current.fontScale.coerceAtLeast(1f)
+        SkillCountField(label, value, onValueChange, Modifier.fillMaxWidth().height(height))
+    }
+}
+
+@Composable
+internal fun SkillCountField(
+    label: String,
+    value: Int,
+    onValueChange: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
     val hovered by source.collectIsHoveredAsState()
     val stroke = if (focused) Tokens.InputsFocus else Tokens.InputsBorder
     val shape = RoundedCornerShape(Tokens.InputsCountRadius)
-    val height = Tokens.InputsCountHeight * LocalDensity.current.fontScale.coerceAtLeast(1f)
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(Layout.Space)) {
-        InputLabel(label)
-        Row(
-            Modifier.fillMaxWidth().height(height).hoverable(source).background(Tokens.Canvas, shape)
-                .border(Layout.Stroke, stroke, shape)
-                .padding(start = Tokens.InputsTextInset, end = Layout.SmallGap),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            CountInput(label, value, source, onValueChange, Modifier.weight(1f))
-            Column(Modifier.fillMaxHeight().padding(vertical = Layout.Stroke)) {
-                CountArrow("Увеличить: $label", true, value < MaxCount, focused || hovered,
-                    { onValueChange(value + 1) }, Modifier.weight(1f))
-                CountArrow("Уменьшить: $label", false, value > MinCount, focused || hovered,
-                    { onValueChange(value - 1) }, Modifier.weight(1f))
-            }
+    Row(
+        modifier.hoverable(source).background(Tokens.Canvas, shape)
+            .border(Layout.Stroke, stroke, shape)
+            .padding(start = Tokens.InputsTextInset, end = Layout.SmallGap),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CountInput(label, value, source, onValueChange, Modifier.weight(1f))
+        Column(Modifier.fillMaxHeight().padding(vertical = Layout.Stroke)) {
+            CountArrow("Увеличить: $label", true, value < MaxCount, focused || hovered,
+                { onValueChange(value + 1) }, Modifier.weight(1f))
+            CountArrow("Уменьшить: $label", false, value > MinCount, focused || hovered,
+                { onValueChange(value - 1) }, Modifier.weight(1f))
         }
     }
 }

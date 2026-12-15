@@ -4,7 +4,9 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.AgentRequ
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.EngineProfile
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionSnapshot
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionVersion
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesis
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ProjectSettings
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptStage
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Subagent
@@ -29,6 +31,10 @@ public data class SkillState(
     val step: Step = Step.Inputs,
     val activeEnvironment: String? = null,
     val activeRepeat: Int = 0,
+    val activeVariant: Hypothesis? = null,
+    val refinementPrompt: String? = null,
+    val automaticEdit: AutomaticEdit? = null,
+    val comparedResult: String? = null,
     val phase: Phase? = null,
     val busy: String? = null,
     val failure: ExecutionResult.Failure? = null,
@@ -54,11 +60,47 @@ public data class SkillState(
 
     val configuring: Stage? get() = loadingProfiles.firstOrNull()
 
+    /** A run-scoped view of the same draft and response used by the hypothesis editor. */
+    public data class AutomaticEdit(
+        val parent: Hypothesis,
+        val feedback: String,
+        val proposal: Hypothesis? = null,
+    )
+
+    public val recommendation: SeriesRecommendation?
+        get() = if (busy == null && !blocked) run?.recommendation() else null
+
+    /** An advisory result for the whole series. The selected cell and the apply confirmation are independent. */
+    public data class SeriesRecommendation(
+        val leader: ExecutionVersion?,
+        val verdict: Verdict,
+        val score: Double? = null,
+        val gain: Double? = null,
+        val gains: List<String> = listOf(),
+        val concerns: List<String> = listOf(),
+        val declines: List<String> = listOf(),
+        val regressions: Int = 0,
+        val passed: Int = 0,
+        val excluded: Int = 0,
+    ) {
+
+        public enum class Verdict {
+            Insufficient, Unconfirmed, Failed, Regressions, Decline, AlreadyApplied, CheckBaseline, KeepBaseline,
+            Repeat, CheckTransfer, Review,
+        }
+    }
+
     public data class FolderName(val directory: String, val suggested: String, val error: String)
 
     public data class Project(val id: String, val name: String, val path: String)
 
-    public data class ReportImages(val execution: String, val images: Map<String, String>?)
+    public data class ReportImages(
+        val execution: String,
+        val images: Map<String, String>?,
+        val illustrations: Map<String, String> = mapOf(),
+        val saving: Boolean = false,
+        val error: String? = null,
+    )
 
     public enum class Stage(val label: String) {
         Generation("Гипотезы"),

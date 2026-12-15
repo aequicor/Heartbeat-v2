@@ -24,7 +24,21 @@ public data class ExecutionResult(
     val reportMarkdown: String = "",
     val screenshotAvailable: Boolean? = null,
     val failure: Failure? = null,
+    /** Exact version used in a through run, including the configuration reviewed for application. */
+    val variant: Hypothesis? = null,
+    val outcomes: List<VerificationOutcome> = listOf(),
+    val elapsedMillis: Long? = null,
+    val charges: List<Charge> = listOf(),
+    /** Private checkpoint, removed atomically when evidence is committed to the evaluator report. */
+    val assessmentReady: Boolean = false,
+    val pendingImages: Map<String, String> = mapOf(),
+    val pendingCaptions: Map<String, String> = mapOf(),
+    val buildRepair: BuildRepair? = null,
 ) {
+
+    /** One entry per agent turn, even when the provider did not publish a price. */
+    @Serializable
+    public data class Charge(val amount: Double? = null, val currency: String? = null)
 
     public enum class Verification { NotRequired, CompileFailed, Unavailable, Verified, Assessed }
 
@@ -87,7 +101,13 @@ public data class ExecutionResult(
         val sha256: String? = null,
         val missing: List<String> = listOf(),
         val omittedFiles: Boolean = false,
+        /** Context hunks for assessment. Null when implementationDiff already contains hunks or for legacy data. */
+        val compactDiff: String? = null,
+        val compactOmitted: Boolean = false,
     )
+
+    /** Retain failed first attempts for review without holding a corrected result against the agent. */
+    val finalOutcomes: List<VerificationOutcome> get() = outcomes.associateBy { it.label }.values.toList()
 
     val hasUnmatchedFeedback: Boolean
         get() = unmatchedScores.isNotEmpty() || evidence.isNotEmpty() && evidence.size != scores.size

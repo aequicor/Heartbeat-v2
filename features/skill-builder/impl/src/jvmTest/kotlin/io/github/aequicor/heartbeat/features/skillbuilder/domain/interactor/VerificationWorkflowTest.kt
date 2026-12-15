@@ -1,0 +1,513 @@
+package io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor
+
+import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.ProjectCheckCatalogImpl
+import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.ProjectSettingsDataSourceImpl
+import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.TaskCheckDataSourceImpl
+import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.WorkspaceDataSourceImpl
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource.Reply
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.CheckDataSource
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.ExperimentDataSource
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.AgentRequest
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Criterion
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionSnapshot
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Gate
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesis
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptMessage
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Rubric
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.VerificationOutcome
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.VerificationPlan
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.forOriginalTask
+import java.lang.reflect.Proxy
+import java.nio.file.Files
+import java.nio.file.Path
+import kotlin.coroutines.cancellation.CancellationException
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+
+class VerificationWorkflowTest {
+
+    private val candidate = Hypothesis("private-name", "main-task", throughRepeatLimit = 1,
+        files = mapOf("AGENTS.md" to "private-rule"))
+    private val rubric = Rubric(listOf(Criterion(title = "correct", gate = 3)))
+    private val workspace = WorkspaceDataSourceImpl(Dispatchers.IO, ProjectSettingsDataSourceImpl(Dispatchers.IO))
+    private var proposal: String? = null
+    private var includeSecondSource = false
+    private val promptLog = mutableListOf<Pair<String, String>>()
+    private val records = mutableListOf<ExecutionResult>()
+    private val temporary = mutableSetOf<Path>()
+    private val frames = mutableListOf<List<String>>()
+    private val storedImages = mutableListOf<Map<String, String>>()
+    private var evaluation = """{"rows":[{"id":1,"level":3,"evidence":"done"}],"regressions":[]}"""
+
+    @Test
+    fun oneOrdinaryTurnForAStaleExperimentEvenWhenTheIndependentCheckFails() = runBlocking {
+        val commands = mutableListOf<String>()
+        val result = execute(CheckDataSource { directory, command ->
+            commands.add(command)
+            val copy = Path.of(directory)
+            temporary.add(copy)
+            Files.writeString(copy.resolve("probe.log"), "temporary")
+            CheckDataSource.Outcome(1, "failed test")
+        })
+        assertEquals(listOf("npm run test"), commands)
+        assertEquals(listOf("Исполнение", "Оценка"), promptLog.map { it.first })
+        assertEquals("main-task", promptLog.first().second)
+        assertEquals(Gate.Failed, result.gate)
+        assertEquals(100.0, result.quality)
+        assertTrue(temporary.none { Files.exists(it) })
+        assertEquals(2, records.size)
+        assertEquals(result, Json.decodeFromString<ExecutionResult>(Json.encodeToString(result)))
+    }
+
+    @Test
+    fun inaccessibleCommandNeverGrantsAdmission() = runBlocking {
+        val result = execute(CheckDataSource { _, _ -> CheckDataSource.Outcome(null, "not found") })
+        assertEquals(Gate.Undetermined, result.gate)
+    }
+
+    @Test
+    fun hostCompilerErrorOverridesPerfectReviewAndSurvivesCheckpoint() = runBlocking {
+        val diagnostic = "src/cart.ts(11,21): error TS2304: Cannot find name 'currency'."
+        val output = "$diagnostic\n" + "additional output\n".repeat(300) + "specific failure"
+        val result = execute(CheckDataSource { _, _ -> CheckDataSource.Outcome(1, output) })
+        val pending = Json.decodeFromString<ExecutionResult>(Json.encodeToString(records.first()))
+        val replay = resume(pending)
+
+        assertEquals(listOf("Исполнение", "Оценка", "Оценка"), promptLog.map { it.first })
+        assertTrue(promptLog.drop(1).all { diagnostic in it.second })
+        for (row in listOf(result, replay)) {
+            assertEquals(ExecutionResult.Verification.CompileFailed, row.verification)
+            assertEquals(0.0, row.quality)
+            assertEquals(listOf<Double?>(0.0), row.scores)
+            assertEquals(listOf<Int?>(null), row.levels)
+            assertEquals(Gate.Failed, row.gate)
+            assertTrue(diagnostic in row.reportMarkdown)
+            assertTrue(diagnostic in row.evidence.single())
+            val completed = snapshot(row.copy(restored = true))
+            assertTrue(diagnostic in completed.refinementFeedback(candidate))
+            assertEquals(0.0, completed.mean(candidate.id))
+        }
+    }
+
+    @Test
+    fun previousAutomaticGradleCheckIsRecognizedWhenResumingWithoutAnyNewCommands() = runBlocking {
+        val diagnostic = "e: ./lib/src/main/kotlin/Index.kt:11:6 Unresolved reference 'tokenCount'."
+        val check = VerificationOutcome(VerificationOutcome.Automatic, false,
+            "Тесты\nКод завершения 1\n> Task :lib:compileKotlin FAILED\n$diagnostic\nBUILD FAILED",
+            target = "gradle:lib:test")
+        val row = resume(checkpoint(check))
+        assertEquals(0.0, row.quality)
+        assertEquals(ExecutionResult.Verification.CompileFailed, row.verification)
+        assertTrue(diagnostic in promptLog.single().second)
+        val retry = resume(checkpoint(check, check.copy(attempt = 2, passed = true, detail = "BUILD SUCCESSFUL")))
+        assertEquals(Gate.Passed, retry.gate)
+        assertEquals(100.0, retry.quality)
+        assertFalse(diagnostic in promptLog.last().second)
+    }
+
+    @Test
+    fun aFailedTaskOrUnavailableToolDoesNotProveACompilerFailure() = runBlocking {
+        val check = VerificationOutcome(VerificationOutcome.Automatic, false,
+            "> Task :lib:compileKotlin FAILED\nCould not resolve dependencies.\nBUILD FAILED",
+            target = "gradle:lib:test")
+        val result = resume(checkpoint(check))
+        assertEquals(Gate.Failed, result.gate)
+        assertEquals(ExecutionResult.Verification.Assessed, result.verification)
+        assertEquals(100.0, result.quality)
+
+        val timeout = resume(checkpoint(check.copy(passed = null, detail = "Index.java:47: error: timed out")))
+        assertEquals(Gate.Undetermined, timeout.gate)
+        assertEquals(100.0, timeout.quality)
+    }
+
+    @Test
+    fun legacyBuildStillZerosTheScoreAndANonBuildCheckDoesNot() = runBlocking {
+        val build = VerificationOutcome("Сборка", false, "nonzero exit")
+        assertEquals(0.0, resume(checkpoint(build)).quality)
+        val different = build.copy(label = "Тесты", detail = "e: src/Index.kt:3:12 Syntax error")
+        assertEquals(100.0, resume(checkpoint(different)).quality)
+    }
+
+    @Test
+    fun oldAssessmentCheckpointDeduplicatesBeforePromptPersistenceAndReport() = runBlocking {
+        val first = VerificationOutcome("Cart", true, "OK", control = true)
+        val second = VerificationOutcome("Label", true, "OK", control = true)
+        val third = VerificationOutcome("Payment", true, "OK", control = true)
+        val initial = checkpoint(first, second, third).copy(
+            pendingImages = linkedMapOf("a.png" to "cart", "b.png" to "cart", "c.png" to "payment"),
+            pendingCaptions = mapOf("a.png" to "Cart", "b.png" to "Label", "c.png" to "Payment"),
+        )
+        val result = resume(Json.decodeFromString<ExecutionResult>(Json.encodeToString(initial)))
+        assertEquals(listOf("cart", "payment"), frames.single())
+        val expected = mapOf("a.png" to "cart", "c.png" to "payment")
+        assertEquals(expected, records.first().pendingImages)
+        assertEquals(expected, storedImages.last())
+        assertEquals("Cart\nLabel", records.first().pendingCaptions["a.png"])
+        assertEquals(2, result.reportMarkdown.lines().count { it.startsWith("![") })
+        assertTrue("![Cart · Label](a.png)" in result.reportMarkdown)
+        assertTrue("![Payment](c.png)" in result.reportMarkdown)
+        assertTrue(result.pendingImages.isEmpty())
+    }
+
+    @Test
+    fun aPassingCheckDoesNotHideAnUnverifiedSecondModuleOrItsCompilerError() = runBlocking {
+        val successful = VerificationOutcome(VerificationOutcome.Automatic, true, "BUILD SUCCESSFUL",
+            target = "gradle:shop:jvmTest")
+        val row = checkpoint(successful).copy(artifacts = ExecutionResult.Artifacts(
+            changedFiles = listOf("shop/src/Price.kt", "shop/src/Cart.kt", "billing/src/Invoice.kt"),
+        ))
+        val available = listOf("gradle:shop:jvmTest", "gradle:billing:jvmTest")
+        val unverified = resume(row, available)
+        assertEquals(Gate.Undetermined, unverified.gate)
+        assertNull(unverified.finalOutcomes.single().passed)
+        assertTrue("BUILD SUCCESSFUL" in unverified.finalOutcomes.single().detail)
+        assertTrue("нет подтверждения" in promptLog.single().second)
+
+        val error = "e: billing/src/Invoice.kt:5:3 Unresolved reference 'total'"
+        evaluation = """{"rows":[{"id":1,"level":3,"evidence":"done"}],"regressions":[],
+            "compilation":"failed","compilerError":"$error"}"""
+        val failed = resume(row, available)
+        assertEquals(Gate.Failed, failed.gate)
+        assertEquals(0.0, failed.quality)
+        assertEquals(ExecutionResult.Verification.CompileFailed, failed.verification)
+        assertTrue(error in failed.reportMarkdown)
+
+        val covered = resume(row.copy(artifacts = ExecutionResult.Artifacts(
+            changedFiles = listOf("shop/src/Price.kt", "shop/src/Cart.kt"),
+        )), available)
+        assertEquals(Gate.Passed, covered.gate)
+        assertEquals(100.0, covered.quality)
+    }
+
+    @Test
+    fun freshRunKeepsTheSingleConfiguredCommandButDoesNotClaimFullCoverage() = runBlocking {
+        val commands = mutableListOf<String>()
+        val result = execute(CheckDataSource { _, command ->
+            commands.add(command)
+            CheckDataSource.Outcome(0, "OK")
+        }, secondModule = true)
+        assertEquals(listOf("npm run test"), commands)
+        assertEquals(Gate.Undetermined, result.gate)
+        assertNull(result.finalOutcomes.single().passed)
+        assertNull(records.first().finalOutcomes.single().passed)
+        assertTrue("не охватывает" in result.finalOutcomes.single().detail)
+    }
+
+    @Test
+    fun rootCheckDoesNotCoverEditsToAChildWithItsOwnTarget() = runBlocking {
+        val successful = VerificationOutcome(VerificationOutcome.Automatic, true, "OK", target = "npm:build")
+        val row = checkpoint(successful).copy(artifacts = ExecutionResult.Artifacts(
+            changedFiles = listOf("index.ts", "nested/src/Cart.ts"),
+        ))
+        val result = resume(row, listOf("npm:build", "npm:nested:build"))
+        assertEquals(Gate.Undetermined, result.gate)
+        assertNull(result.finalOutcomes.single().passed)
+    }
+
+    @Test
+    fun cancellationCleansTheCopyAndRetainsEvidence() = runBlocking {
+        assertFailsWith<CancellationException> {
+            execute(CheckDataSource { path, _ ->
+                temporary.add(Path.of(path))
+                throw CancellationException("cancelled")
+            })
+        }
+        assertTrue(temporary.none { Files.exists(it) })
+        assertEquals(ExecutionResult.Failure.Kind.Cancelled, records.last().failure?.kind)
+    }
+
+    @Test
+    fun defaultRunDiscoversTheCheckByEditedPathAndPreservesVerbatimReply() = runBlocking {
+        val result = execute(CheckDataSource { _, _ -> CheckDataSource.Outcome(0, "ok") })
+        assertEquals("npm:test", result.finalOutcomes.single().target)
+        assertEquals(Gate.Passed, result.gate)
+        assertEquals("private-worker", result.response)
+    }
+
+    private fun checkpoint(vararg checks: VerificationOutcome) = ExecutionResult(
+        "row", candidate.id, 1, variant = candidate, outcomes = checks.toList(),
+        artifacts = ExecutionResult.Artifacts(), assessmentReady = true,
+    )
+
+    private fun snapshot(row: ExecutionResult) = ExecutionSnapshot(
+        Experiment("p", prompt = "main-task", hypotheses = listOf(candidate), rubric = rubric).forOriginalTask(),
+        "hash", rubric = rubric, results = listOf(row), usesOriginalPrompt = true,
+    )
+
+    private suspend fun resume(row: ExecutionResult, available: List<String>? = null): ExecutionResult {
+        val directory = Files.createTempDirectory("heartbeat-replay-").toRealPath()
+        return try {
+            val verification = VerificationInteractor(
+                workspace, CheckDataSource { _, _ -> error("unexpected check on resume") },
+                ProjectCheckCatalogImpl(Dispatchers.IO), TaskCheckDataSourceImpl(Dispatchers.IO, workspace),
+            ) {}
+            val runner = ExecutionInteractor(
+                dao(), ScriptedAgent(directory), workspace, verification, { listOf() }, { listOf() }, {},
+            ) {}
+            runner.resumeAssessment(snapshot(row).copy(availableChecks = available), row, directory.toString())
+                .getOrThrow()
+        } finally {
+            directory.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun compilerRepairIsAnIndependentTurnOverAnIsolatedCopyWithBothChecksRecorded() = runBlocking {
+        val row = correctBuild(testExit = 0)
+        assertEquals(listOf("Исполнение", "Исправление сборки", "Оценка"), promptLog.map { it.first })
+        assertEquals("main-task", promptLog.first().second)
+        assertEquals(listOf(false, true), row.outcomes.map { it.passed })
+        assertEquals(listOf(1, 2), row.outcomes.map { it.attempt })
+        assertEquals(Gate.Passed, row.gate)
+        assertEquals(3, row.charges.size)
+        assertTrue(checkNotNull(row.buildRepair).accepted)
+        assertTrue("missing" in checkNotNull(row.buildRepair).original.implementationDiff)
+        assertTrue("value = price" in checkNotNull(row.artifacts).implementationDiff)
+        assertEquals(3, records.size)
+        assertEquals(records[0].artifacts, row.buildRepair.original)
+        assertEquals(row, Json.decodeFromString<ExecutionResult>(Json.encodeToString(row)))
+        assertTrue(temporary.none { Files.exists(it) })
+        val replay = resume(records[1])
+        assertEquals(row.artifacts, replay.artifacts)
+        assertEquals(row.outcomes, replay.outcomes)
+        assertEquals(1, promptLog.count { it.first == "Исправление сборки" })
+    }
+
+    @Test
+    fun failureOfATestAfterTheFixKeepsTheOriginalFailureInsteadOfAwardingPoints() = runBlocking {
+        val row = correctBuild(testExit = 1)
+        assertEquals(0.0, row.quality)
+        assertEquals(Gate.Failed, row.gate)
+        val repair = checkNotNull(row.buildRepair)
+        assertFalse(repair.accepted)
+        assertEquals(false, repair.retest.single().passed)
+        assertEquals(row.artifacts, repair.original)
+        assertEquals(false, row.finalOutcomes.single().passed)
+    }
+
+    @Test
+    fun aBrokenReplyDoesNotReexecuteTheWorkerOrModifyThePatch() = runBlocking {
+        proposal = "not a valid correction"
+        var checks = 0
+        val row = execute(CheckDataSource { _, _ ->
+            checks++
+            CheckDataSource.Outcome(1, "Cart.ts(2,15): error TS2304: Cannot find name 'missing'.")
+        })
+        assertEquals(1, checks)
+        assertEquals(1, promptLog.count { it.first == "Исполнение" })
+        assertEquals(0.0, row.quality)
+        assertEquals(row.artifacts, checkNotNull(row.buildRepair).original)
+    }
+
+    @Test
+    fun interruptedCorrectionKeepsRawEvidenceAndNeverRequestsAnotherCorrectionOnResume() = runBlocking {
+        proposal = "cancel"
+        assertFailsWith<CancellationException> {
+            execute(CheckDataSource { _, _ ->
+                CheckDataSource.Outcome(1, "Cart.ts(2,15): error TS2304: Cannot find name 'missing'.")
+            })
+        }
+        val pending = records.last()
+        assertTrue(pending.assessmentReady)
+        val row = resume(pending)
+        assertEquals(0.0, row.quality)
+        assertEquals(listOf("Исполнение", "Исправление сборки", "Оценка"), promptLog.map { it.first })
+        assertTrue(temporary.none { Files.exists(it) })
+    }
+
+    @Test
+    fun twoFilesShareOneReviewerAndOneRetest() = runBlocking {
+        includeSecondSource = true
+        proposal = """
+            {"files":[
+                {"source":1,"edits":[{"line":2,"replacement":"const value = price;"}]},
+                {"source":2,"edits":[{"line":2,"replacement":"const item = sku;"}]}
+            ]}
+        """.trimIndent()
+        var checks = 0
+        val row = execute(CheckDataSource { directory, _ ->
+            if (++checks == 1) {
+                CheckDataSource.Outcome(1, """
+                    Cart.ts(2,15): error TS2304: Cannot find name 'missing'.
+                    Basket.ts(2,14): error TS2304: Cannot find name 'unknownKey'.
+                """.trimIndent())
+            } else {
+                assertTrue("value = price" in Files.readString(Path.of(directory, "Cart.ts")))
+                assertTrue("item = sku" in Files.readString(Path.of(directory, "Basket.ts")))
+                CheckDataSource.Outcome(0, "OK")
+            }
+        })
+        assertEquals(2, checks)
+        assertEquals(listOf("Исполнение", "Исправление сборки", "Оценка"), promptLog.map { it.first })
+        assertEquals(listOf("Cart.ts", "Basket.ts"), checkNotNull(row.buildRepair).paths)
+        assertTrue(row.buildRepair.accepted)
+        assertEquals(Gate.Passed, row.gate)
+    }
+
+    private suspend fun correctBuild(testExit: Int): ExecutionResult {
+        proposal = """{"edits":[{"line":2,"replacement":"const value = price;"}]}"""
+        var runs = 0
+        val row = execute(CheckDataSource { directory, command ->
+            assertEquals("npm run test", command)
+            val code = Files.readString(Path.of(directory).resolve("Cart.ts"))
+            if (++runs == 1) {
+                assertTrue("missing" in code)
+                CheckDataSource.Outcome(1, "Cart.ts(2,15): error TS2304: Cannot find name 'missing'.")
+            } else {
+                assertTrue("const value = price;" in code)
+                CheckDataSource.Outcome(testExit, if (testExit == 0) "OK" else "Failed test")
+            }
+        })
+        assertEquals(2, runs)
+        return row
+    }
+
+    private suspend fun execute(checker: CheckDataSource, secondModule: Boolean = false): ExecutionResult {
+        val root = Files.createTempDirectory("heartbeat-verification-").toRealPath()
+        val directory = root.toString()
+        val folder = workspace.temporary(directory)
+        try {
+            Files.writeString(root.resolve("task.txt"), "original")
+            Files.writeString(root.resolve("package.json"), """{"scripts":{"test":"check-mock"}}""")
+            if (secondModule) {
+                val child = Files.createDirectory(root.resolve("orders"))
+                Files.writeString(child.resolve("package.json"), """{"scripts":{"test":"check-mock"}}""")
+            }
+            if (proposal != null) Files.writeString(root.resolve("Cart.ts"), "const price = 3;")
+            if (includeSecondSource) Files.writeString(root.resolve("Basket.ts"), "const sku = 7;")
+            val hash = workspace.fingerprint(directory)
+            val retired = VerificationPlan(
+                tests = "obsolete",
+                task = VerificationPlan.Case("second-task", "second-secret"),
+                counterexample = VerificationPlan.Case("unrelated-task", "negative-secret"),
+            )
+            val input = Experiment(
+                "p", prompt = "main-task", writeInProject = true,
+                verificationPlan = retired, hypotheses = listOf(candidate), rubric = rubric,
+            ).forOriginalTask()
+            val agent = ScriptedAgent(root)
+            val catalog = ProjectCheckCatalogImpl(Dispatchers.IO)
+            val verification = VerificationInteractor(
+                workspace, checker, catalog, TaskCheckDataSourceImpl(Dispatchers.IO, workspace),
+            ) {}
+            val available = verification.availableChecks(directory).getOrThrow()
+            val snapshot = ExecutionSnapshot(
+                input, hash, rubric = rubric, availableChecks = available, usesOriginalPrompt = true,
+                repairCompilation = proposal != null,
+            )
+            val runner = ExecutionInteractor(dao(), agent, workspace, verification, { listOf() }, { listOf() }, {}) {}
+            workspace.prepare(folder, directory, hash, transactional = true)
+            try {
+                val trial = workspace.variant(folder, candidate.files)
+                return runner.execute(snapshot, trial, candidate, 1).getOrThrow()
+            } finally {
+                workspace.recover(folder, directory, hash, applied = false)
+                assertEquals(hash, workspace.fingerprint(directory))
+            }
+        } finally {
+            workspace.clean(folder)
+            root.toFile().deleteRecursively()
+        }
+    }
+
+    private fun dao(): ExperimentDataSource {
+        val type = ExperimentDataSource::class.java
+        return Proxy.newProxyInstance(type.classLoader, arrayOf(type)) { _, method, args ->
+            when (method.name) {
+                "start" -> Unit
+                "record" -> {
+                    records.add(args[0] as ExecutionResult)
+                    @Suppress("UNCHECKED_CAST")
+                    storedImages.add(args[2] as Map<String, String>)
+                    Unit
+                }
+                else -> error(method.name)
+            }
+        } as ExperimentDataSource
+    }
+
+    private inner class ScriptedAgent(private val project: Path) : AgentDataSource {
+
+        override val engines = mapOf<String, String>()
+
+        override suspend fun legacyImage(experiment: String, execution: String): String? = null
+
+        override suspend fun verifyRelease(snapshot: String) = Unit
+
+        override suspend fun discover(input: Experiment, folder: String) = error("unexpected")
+
+        override suspend fun checkDelivery(experiment: String) = error("unexpected")
+
+        override suspend fun answer(request: AgentRequest, option: String, values: Map<String, List<String>>) =
+            error("unexpected")
+
+        override suspend fun ask(
+            input: Experiment,
+            directory: String,
+            phase: String,
+            prompt: PromptMessage,
+            snapshot: String?,
+            execution: String?,
+            onEdited: suspend (Set<String>) -> Unit,
+        ): Reply {
+            val path = Path.of(directory)
+            if (path != project) temporary.add(path)
+            promptLog.add(phase to prompt.text)
+            return when (phase) {
+                "Оценка" -> {
+                    assertFalse(Files.exists(path.resolve("AGENTS.md")))
+                    assertFalse(Files.exists(path.resolve("task.txt")))
+                    for (token in listOf("private-rule", "private-worker", "private-name", "negative-secret",
+                        "second-secret", "control-output", "specific failure")) {
+                        assertFalse(token in prompt.text, token)
+                    }
+                    frames.add(prompt.frames)
+                    Reply(evaluation)
+                }
+                "Исправление сборки" -> {
+                    assertTrue(Files.list(path).use { it.findAny().isEmpty })
+                    assertTrue("Cannot find name" in prompt.text)
+                    assertFalse("private-worker" in prompt.text || "private-rule" in prompt.text)
+                    assertFalse(input.writeInProject)
+                    assertTrue(input.attachments.isEmpty() && prompt.files.isEmpty())
+                    if (proposal == "cancel") throw CancellationException("Stopped")
+                    Reply(checkNotNull(proposal))
+                }
+                "Исполнение" -> {
+                    assertEquals(project, path)
+                    assertEquals("main-task", prompt.text)
+                    assertTrue(prompt.contract.isEmpty())
+                    assertEquals("original", Files.readString(path.resolve("task.txt")))
+                    Files.writeString(path.resolve("task.txt"), "result")
+                    val edits = mutableSetOf("task.txt")
+                    if (proposal != null) {
+                        Files.writeString(path.resolve("Cart.ts"), "const price = 3;\nconst value = missing;")
+                        if (includeSecondSource) {
+                            Files.writeString(path.resolve("Basket.ts"), "const sku = 7;\nconst item = unknownKey;")
+                            edits.add("Basket.ts")
+                        }
+                        edits.add("Cart.ts")
+                    }
+                    if (Files.isDirectory(path.resolve("orders"))) {
+                        edits += listOf("orders/Order.ts", "Price.ts")
+                        Files.writeString(path.resolve("orders/Order.ts"), "order")
+                        Files.writeString(path.resolve("Price.ts"), "price")
+                    }
+                    onEdited(edits)
+                    Reply("private-worker")
+                }
+                else -> error(phase)
+            }
+        }
+    }
+}

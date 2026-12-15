@@ -24,6 +24,8 @@ import androidx.compose.ui.text.font.FontWeight
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
 import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as Tokens
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionSnapshot
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillAction
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState
 import io.github.aequicor.heartbeat.navigation.compose.LocalExternalFileOpener
@@ -34,7 +36,12 @@ import kotlinx.coroutines.launch
 @Suppress("CompositionLocalAllowlist")
 private val LocalMarkdownMedia = staticCompositionLocalOf<MarkdownMedia?> { null }
 
-private class ReportSource(val selection: SkillState.ReportImages?, val request: (SkillAction) -> Unit)
+private class ReportSource(
+    val selection: SkillState.ReportImages?,
+    val snapshot: ExecutionSnapshot?,
+    val editable: Boolean,
+    val request: (SkillAction) -> Unit,
+)
 
 @Suppress("CompositionLocalAllowlist")
 private val LocalReportSource = staticCompositionLocalOf<ReportSource?> { null }
@@ -46,13 +53,17 @@ internal fun MarkdownScope(
     onAction: (SkillAction) -> Unit,
     content: @Composable () -> Unit,
 ) {
-    val source = remember(state.reportImages, onAction) { ReportSource(state.reportImages, onAction) }
+    val editable = state.busy == null && !state.blocked && state.run?.inputs == state.current
+    val source = remember(state.reportImages, state.run, editable, onAction) {
+        ReportSource(state.reportImages, state.run, editable, onAction)
+    }
     CompositionLocalProvider(LocalMarkdownMedia provides media, LocalReportSource provides source, content = content)
 }
 
 @Composable
 @Suppress("UnnecessaryLaunchedEffect") // Report images are requested once per execution, not per recomposition.
-internal fun ReportMarkdown(execution: String, blocks: List<MarkdownBlock>) {
+internal fun ReportMarkdown(result: ExecutionResult, blocks: List<MarkdownBlock>) {
+    val execution = result.id
     val source = LocalReportSource.current
     val media = LocalMarkdownMedia.current
     val selection = source?.selection?.takeIf { it.execution == execution }
@@ -60,9 +71,14 @@ internal fun ReportMarkdown(execution: String, blocks: List<MarkdownBlock>) {
         LaunchedEffect(execution) { source.request(SkillAction.LoadReportImages(execution)) }
         SkillText("Загрузка отчёта…", color = Tokens.FieldMuted, size = 13)
     } else {
-        val resolver = remember(execution, selection, media) {
+        val resolver = remember(execution, selection?.images, media) {
             media?.forReport(selection?.images.orEmpty())
         }
+        if (selection != null && media != null) {
+            ReportIllustrations(selection, media, source.editable && result.restored, source.request)
+        }
+        val snapshot = source?.snapshot
+        if (snapshot != null) ReportCriterionChart(snapshot, result)
         CompositionLocalProvider(LocalMarkdownMedia provides resolver) { MarkdownBody(blocks) }
     }
 }

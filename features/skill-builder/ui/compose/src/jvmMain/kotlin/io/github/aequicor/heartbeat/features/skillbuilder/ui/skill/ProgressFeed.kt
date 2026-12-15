@@ -2,7 +2,6 @@ package io.github.aequicor.heartbeat.features.skillbuilder.ui.skill
 
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult.Activity
-import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptContext
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptStage
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Rubric
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Subagent
@@ -29,7 +28,7 @@ internal fun SkillState.currentFeed(): ProgressFeed {
         SkillState.Stage.Criteria -> PromptStage.Criteria
         else -> null
     }
-    val prompt = stage?.let { current?.render(it)?.text }
+    val prompt = refinementPrompt ?: stage?.let { current?.render(it)?.text }
     return ProgressFeed(
         task = prompt ?: current?.prompt.orEmpty(),
         taskLabel = when (stage) {
@@ -50,18 +49,16 @@ internal fun SkillState.currentFeed(): ProgressFeed {
 internal fun SkillState.repeatFeed(environment: String, number: Int): ProgressFeed {
     val snapshot = checkNotNull(run)
     val input = snapshot.inputs
-    val variant = input.hypotheses.firstOrNull { it.id == environment }
-    val prompt = input.render(
-        PromptStage.Execution,
-        PromptContext(variant = variant, criteria = snapshot.criteria, repeatNumber = number),
-    ).text
     val matching = activeEnvironment == environment && activeRepeat == number
     val saved = snapshot.results.firstOrNull { it.environment == environment && it.number == number }
+    val prompt = saved?.let { snapshot.executionPrompt(it).text }
+        ?: input.render(PromptStage.Execution, preview = true).text
+    val taskLabel = if (snapshot.usesOriginalPrompt) "Исходный промпт" else "Промпт · Исполнение"
     val live = matching && busy != null && saved?.restored != true
     if (live) {
         return ProgressFeed(
             task = prompt,
-            taskLabel = "Промпт · Исполнение",
+            taskLabel = taskLabel,
             events = activity.ifEmpty { legacyActivity(log.filterNot { it == busy }) },
             status = phase?.label ?: "Подготовка",
             live = true,
@@ -74,7 +71,7 @@ internal fun SkillState.repeatFeed(environment: String, number: Int): ProgressFe
     val events = saved?.activity.orEmpty().ifEmpty { legacyActivity(saved?.log.orEmpty()) }
     return ProgressFeed(
         task = prompt,
-        taskLabel = "Промпт · Исполнение",
+        taskLabel = taskLabel,
         events = events,
         status = saved.summary(),
         live = false,

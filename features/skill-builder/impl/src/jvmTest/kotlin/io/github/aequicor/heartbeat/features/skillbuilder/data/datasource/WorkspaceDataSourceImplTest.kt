@@ -177,6 +177,27 @@ class WorkspaceDataSourceImplTest {
     }
 
     @Test
+    fun retryingASavedAssessmentDoesNotRevertUnrelatedEdits() = runBlocking {
+        withDirectory("heartbeat-assessment-") { parent ->
+            val project = Files.createDirectories(parent.resolve("project"))
+            val file = Files.writeString(project.resolve("a.txt"), "before")
+            val source = workspace(parent.resolve("tmp"))
+            val fingerprint = source.fingerprint(project.toString())
+            val folder = source.temporary(project.toString())
+            try {
+                source.prepare(folder, project.toString(), fingerprint, transactional = true)
+                Files.writeString(file, "changed after recovery")
+                assertFailsWith<IllegalStateException> {
+                    source.recover(folder, project.toString(), fingerprint, applied = false)
+                }
+                assertEquals("changed after recovery", Files.readString(file))
+            } finally {
+                source.clean(folder)
+            }
+        }
+    }
+
+    @Test
     fun transactionalTrialCapturesUnreportedChangesAndRestoresTheWholeTree() = runBlocking {
         withDirectory("heartbeat-workspace-") { parent ->
             val project = Files.createDirectories(parent.resolve("project"))
@@ -336,7 +357,8 @@ class WorkspaceDataSourceImplTest {
     }
 
     private inline fun withDirectory(prefix: String, block: (Path) -> Unit) {
-        val directory = Files.createTempDirectory(prefix)
+        // Production uses the canonical project path. On macOS java.io.tmpdir starts with the /var symlink.
+        val directory = Files.createTempDirectory(prefix).toRealPath()
         try {
             block(directory)
         } finally {

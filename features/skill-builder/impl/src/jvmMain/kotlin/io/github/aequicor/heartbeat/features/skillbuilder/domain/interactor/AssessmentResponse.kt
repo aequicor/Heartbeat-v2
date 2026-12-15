@@ -1,6 +1,7 @@
 package io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor
 
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.CriterionLevels
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.rethrowCancellation
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -14,9 +15,10 @@ private val LegacyLevels = mapOf(0.0 to 1, 0.5 to 2, 1.0 to 3)
 private const val LegacyLevelsCount = 3
 
 /** Разбирает уровень каждого критерия по его собственной шкале; старый балл принимается для трёх уровней. */
-internal class AssessmentResponse(text: String, counts: List<Int>) {
+internal class AssessmentResponse(text: String, counts: List<Int>, through: Boolean = false) {
 
-    private val envelope = runCatching { Json.parseToJsonElement(text.jsonBody()) as? JsonObject }.getOrNull()
+    private val envelope = runCatching { Json.parseToJsonElement(text.jsonBody()) as? JsonObject }
+        .rethrowCancellation().getOrNull()
     private val entries = envelope?.get("rows") as? JsonArray
     private val rows = entries.orEmpty().map { Row(it as? JsonObject) }
     private val ordered = rows.sortedBy { it.id }
@@ -29,6 +31,10 @@ internal class AssessmentResponse(text: String, counts: List<Int>) {
             "Ожидались целые номера критериев от 1 до ${counts.size}."
         rows.distinctBy { it.id }.size != counts.size ->
             "Оценщик повторил номер критерия. Для каждого нужен один уровень."
+        through && rows.any { it.reason == null } ->
+            "Для сквозной проверки нужны обоснования всех уровней."
+        through && !envelope["regressions"].isStringArray() ->
+            "Оценщик должен перечислить регрессии в массиве regressions или вернуть пустой массив."
         else -> null
     }
 
@@ -49,14 +55,16 @@ internal class AssessmentResponse(text: String, counts: List<Int>) {
     val reportMarkdown = envelope?.get("reportMarkdown").text.orEmpty()
     val checks = envelope?.get("checks").strings()
     val regressions = envelope?.get("regressions").strings()
-    val compilerError = envelope?.get("compilerError").text?.takeIf { envelope?.get("compilation").text == "failed" }
+    val compilerError = if (envelope?.get("compilation").text == "failed") {
+        envelope?.get("compilerError").text ?: if (through) "Оценщик сообщил об ошибке компиляции." else null
+    } else null
 
     private class Row(value: JsonObject?) {
 
         val id = value?.get("id").number?.content?.toIntOrNull()
         private val levelField = value?.get("level")
         private val scoreField = value?.get("score")
-        private val reason = value?.get("evidence").text
+        val reason = value?.get("evidence").text
         private val rawLevel = levelField.number?.doubleOrNull?.takeIf { it % 1.0 == 0.0 }?.toInt()
         private val legacyScore = scoreField.number?.doubleOrNull?.takeIf { it in LegacyScores }
 
@@ -93,3 +101,5 @@ private val JsonElement?.text: String?
     get() = (this as? JsonPrimitive)?.takeIf { it.isString && it.content.isNotBlank() }?.content
 
 private fun JsonElement?.strings(): List<String> = (this as? JsonArray).orEmpty().mapNotNull { it.text }
+
+private fun JsonElement?.isStringArray(): Boolean = this is JsonArray && all { it.text != null }

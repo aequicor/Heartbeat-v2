@@ -30,6 +30,19 @@ class PromptRendererTest {
     }
 
     @Test
+    fun legacyCriteriaInstructionsReceiveTaskAndObservableCoverageRequirements() {
+        val legacy = experiment().copy(templates = PromptTemplates("", "Старая инструкция", "", ""))
+        val message = legacy.render(PromptStage.Criteria)
+        assertTrue("Старая инструкция" in message.body)
+        assertTrue(legacy.prompt in message.body)
+        assertTrue(legacy.expected in message.body)
+        assertTrue("полном контексте" in message.contract)
+        assertTrue("path, fixture и click" in message.contract)
+        assertTrue("контрпример" in message.contract)
+        assertEquals(legacy.prompt, legacy.render(PromptStage.Execution).text)
+    }
+
+    @Test
     fun evaluationPromptRendersLevelsWeightAndGate() {
         val rubric = Rubric(
             listOf(
@@ -58,25 +71,56 @@ class PromptRendererTest {
         val rendered = legacy.render(PromptStage.Hypotheses)
 
         assertTrue("Старый шаблон гипотез" in rendered.body)
-        assertTrue("Исполнитель получает только дословный текст Задачи" in rendered.contract)
-        assertTrue("не сработает ни разу" in rendered.contract)
+        assertTrue("Исполнитель получает исходную задачу дословно" in rendered.contract)
+        assertTrue("только переносимые инструкции" in rendered.contract)
+        assertTrue("Не ссылайся на них" in rendered.contract)
+        assertTrue("AGENTS.md верни только добавку" in rendered.contract)
     }
 
     @Test
-    fun executionPromptIsTheVerbatimTaskWithoutAnAppendix() {
-        val rendered = experiment().render(PromptStage.Execution)
+    fun executionUsesOnlyOriginalPromptForLegacyAndNewInputs() {
+        val text = "  Исходная задача \${hypothesis}\nвторая строка  "
+        val old = experiment().copy(
+            prompt = text, rules = "hidden", executorRules = "override", expected = "evaluation only",
+            templates = experiment().prompts.copy(execution = "custom \${run.prompt} \${params.expected}"),
+            executorDetails = Experiment.Details(mapOf("secrets.txt" to "private")),
+        )
+        val alternative = Hypothesis("name", "changed")
+        listOf(old, old.copy(templates = null), old.copy(templates = old.prompts.copy(execution = ""))).forEach {
+            val rendered = it.render(PromptStage.Execution, PromptContext(variant = alternative))
+            assertEquals(PromptMessage(text, ""), rendered)
+            assertEquals(text, it.render(PromptStage.Execution, preview = true).text)
+            assertTrue(it.forRole(false).attachments.isEmpty())
+        }
+    }
 
+    @Test
+    fun onlyTaskAttachmentsFollowTheOriginalPrompt() {
+        val task = experiment().copy(
+            promptDetails = Experiment.Details(mapOf("a" to "own", "b" to "file"), setOf("b")),
+            evaluatorDetails = Experiment.Details(mapOf("should-not" to "private")),
+            executorDetails = Experiment.Details(mapOf("also-hidden" to "private")),
+        )
+        val rendered = task.render(PromptStage.Execution)
         assertEquals("Задача", rendered.text)
-        assertTrue(rendered.contract.isEmpty())
+        assertEquals(setOf("a", "b"), rendered.taskAttachments.values.toSet())
+        assertEquals("own", task.forRole(false).attachments["params.prompt_attachments/a"])
+        assertTrue("private" !in rendered.body)
+        assertEquals(setOf("params.prompt_attachments/b"), rendered.files.keys)
+        assertEquals(task.forRole(false).deferred, rendered.files.keys)
+        assertTrue(rendered.contract.isBlank())
     }
 
     @Test
-    fun executionPromptIsTheVerbatimHypothesisTask() {
-        val variant = Hypothesis(name = "Вариант", prompt = "Сверстай шапку")
-
-        val rendered = experiment().render(PromptStage.Execution, PromptContext(variant = variant))
-
-        assertEquals("Сверстай шапку", rendered.text)
+    fun legacyHistoryRetainsTheActualTemplate() {
+        val variant = Hypothesis("H", "old task")
+        val saved = experiment().copy(
+            hypotheses = listOf(variant), templates = experiment().prompts.copy(execution = "custom \${run.prompt}"),
+        )
+        val row = ExecutionResult("one", variant.id, 1)
+        val previous = ExecutionSnapshot(saved, "hash", results = listOf(row))
+        assertEquals("custom old task", previous.executionPrompt(row).text)
+        assertEquals(saved.prompt, previous.copy(usesOriginalPrompt = true).executionPrompt(row).text)
     }
 
     private fun experiment(): Experiment = Experiment("project", prompt = "Задача", expected = "Ожидание")

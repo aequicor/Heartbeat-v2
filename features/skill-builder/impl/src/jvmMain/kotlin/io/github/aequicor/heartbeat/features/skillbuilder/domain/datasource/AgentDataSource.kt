@@ -4,6 +4,7 @@ import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionSetting
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.AgentRequest
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.EngineProfile
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptMessage
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.isReadMode
 
@@ -16,6 +17,9 @@ internal interface AgentDataSource {
 
     /** Confirms closure of every session bound to the snapshot, including a separate evaluator engine. */
     suspend fun verifyRelease(snapshot: String)
+
+    /** Called only after explicit operator confirmation, while holding the recovery journal's exclusive lease. */
+    suspend fun verifyRecovery(snapshot: String) = verifyRelease(snapshot)
 
     data class Settings(
         val selectors: SessionSettings,
@@ -50,6 +54,7 @@ internal interface AgentDataSource {
         val diagnostic: String? = null,
         // In-memory references only. The report determines which artifacts become evidence.
         val artifacts: Map<String, String> = mapOf(),
+        val charge: ExecutionResult.Charge = ExecutionResult.Charge(),
     )
 
     suspend fun ask(

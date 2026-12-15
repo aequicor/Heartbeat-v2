@@ -21,6 +21,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.rememberScrollbarAdapter
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -50,14 +51,22 @@ import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
 import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as SkillTokens
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionSnapshot
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionVersion
 import java.util.Locale
 
-@Composable
-internal fun SkillMatrix(snapshot: ExecutionSnapshot, selected: String, onSelect: (String) -> Unit) {
-    val environments = buildList {
-        if (!snapshot.inputs.skipBaseline) add("baseline" to "Исходное окружение")
-        addAll(snapshot.inputs.selected.map { it.id to it.name })
+internal val ExecutionVersion.title: String
+    get() {
+        val name = hypothesis?.name ?: "Исходное окружение"
+        return if (number == null) name else "Версия $number · $name"
     }
+
+@Composable
+internal fun SkillMatrix(
+    snapshot: ExecutionSnapshot,
+    selected: ExecutionVersion,
+    onSelect: (ExecutionVersion) -> Unit,
+) {
+    val environments = snapshot.versions
     if (environments.isEmpty()) return
     val scroll = rememberScrollState()
     val density = LocalDensity.current
@@ -67,14 +76,25 @@ internal fun SkillMatrix(snapshot: ExecutionSnapshot, selected: String, onSelect
         val grid = remember(snapshot, maxWidth, density, measurer, theme) {
             MatrixGeometry(snapshot, environments.size, maxWidth, density, measurer, theme)
         }
+        val viewport = maxWidth - grid.criteriaWidth
+        LaunchedEffect(selected.key, grid.valueWidth, viewport) {
+            val index = environments.indexOfFirst { it.key == selected.key }
+            val width = with(density) { grid.valueWidth.roundToPx() }
+            val start = index * width
+            val end = start + width - with(density) { viewport.roundToPx() }
+            if (start < scroll.value) scroll.scrollTo(start)
+            else if (end > scroll.value) scroll.scrollTo(end)
+        }
         Row(Modifier.fillMaxWidth().semantics {
             collectionInfo = CollectionInfo(grid.labels.size + 1, environments.size + 1)
         }) {
             SkillCriteriaColumn(grid)
             Column(Modifier.weight(1f)) {
                 Row(Modifier.fillMaxWidth().horizontalScroll(scroll)) {
-                    environments.forEachIndexed { index, (id, name) ->
-                        SkillEnvironmentColumn(snapshot, id, name, index + 1, selected == id, grid, { onSelect(id) })
+                    environments.forEachIndexed { index, version ->
+                        SkillEnvironmentColumn(snapshot, version, index + 1, selected.key == version.key, grid) {
+                            onSelect(version)
+                        }
                     }
                 }
                 if (scroll.maxValue in 1 until Int.MAX_VALUE) {
@@ -100,8 +120,11 @@ private class MatrixGeometry(
     private val minHeight = SkillTokens.MatrixRowHeight * scale
     private val summaryHeight = SkillTokens.MatrixSummaryHeight * scale
     private val minimumCriteria = minOf(width / 2, SkillTokens.MatrixCriteriaWidth * scale)
+    private val maximumWidth = if (snapshot.inputs.hasThroughHypotheses) {
+        SkillTokens.MatrixEnvironmentMinWidth * 2
+    } else SkillTokens.MatrixEnvironmentMaxWidth
     val valueWidth = ((width - minimumCriteria) / columns)
-        .coerceIn(SkillTokens.MatrixEnvironmentMinWidth, SkillTokens.MatrixEnvironmentMaxWidth)
+        .coerceIn(SkillTokens.MatrixEnvironmentMinWidth, maximumWidth)
     val criteriaWidth = with(density) {
         // The column widths round separately on fractional desktop scales.
         val remaining = width.roundToPx() - valueWidth.roundToPx() * columns
@@ -111,16 +134,18 @@ private class MatrixGeometry(
         maxOf(summaryHeight, SkillTokens.ComparisonDetailLine.toDp() * HeaderLines + Layout.ControlGap * 2)
     }
     val labels = buildList<Pair<String, String?>> {
-        if (snapshot.completed < snapshot.inputs.total) add("Завершено повторов" to null)
+        if (snapshot.completed < snapshot.planned) add("Завершено повторов" to null)
         snapshot.criteria.forEachIndexed { index, criterion -> add("${index + 1}. $criterion" to null) }
         add("Сумма баллов" to null)
         add("Полностью пройдено" to null)
         add("Регрессии" to null)
         add("Успешные исполнения" to null)
+        snapshot.verificationLabels.forEach { add(it to null) }
         add("Допуск" to null)
         add("Диапазон оценок" to null)
         add("Среднее качество" to "С частичным зачётом")
-        add("Прирост к исходной оценке" to "В процентных пунктах")
+        if (!snapshot.inputs.skipBaseline) add("Прирост к исходной оценке" to "В процентных пунктах")
+        if (snapshot.inputs.hasThroughHypotheses) add("К предыдущей версии" to "В процентных пунктах")
     }
     val rowHeights = labels.map { (title, note) ->
         val height = if (note == null) textHeight(measurer, title, labelStyle)
@@ -149,14 +174,14 @@ private fun SkillCriteriaColumn(grid: MatrixGeometry) {
 @Composable
 private fun SkillEnvironmentColumn(
     snapshot: ExecutionSnapshot,
-    id: String,
-    name: String,
+    version: ExecutionVersion,
     column: Int,
     selected: Boolean,
     grid: MatrixGeometry,
     onSelect: () -> Unit,
 ) {
-    val values = remember(snapshot, id) { snapshot.assessmentValues(id) }
+    val name = version.title
+    val values = remember(snapshot, version.key) { snapshot.assessmentValues(version) }
     Column(Modifier.width(grid.valueWidth).environmentSelection(name, selected, onSelect)) {
         SkillMetricCell(name, 0, column, grid.headerHeight, selected = selected, onSelect = onSelect)
         values.forEachIndexed { index, text ->

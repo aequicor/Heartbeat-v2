@@ -15,6 +15,22 @@ import org.intellij.markdown.parser.CancellationToken
 import org.intellij.markdown.parser.LinkMap
 import org.intellij.markdown.parser.MarkdownParser
 
+private const val MaxIllustrationBytes = 16 * 1024 * 1024
+
+/** Explicitly selected files are decoded once. Only the normalized PNG enters the report. */
+@Suppress("TooGenericExceptionCaught") // File and codec exceptions may disclose local paths.
+internal fun String.toReportIllustration(): String = try {
+    val path = Path.of(this)
+    require(path.isAbsolute && Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS))
+    val bytes = Files.newInputStream(path, LinkOption.NOFOLLOW_LINKS).use { it.readNBytes(MaxIllustrationBytes + 1) }
+    require(bytes.size in 1..MaxIllustrationBytes)
+    bytes.toReportPng()
+} catch (cancelled: CancellationException) {
+    throw cancelled
+} catch (cause: Exception) {
+    throw IllegalStateException("Не удалось прочитать изображение. Выберите локальный файл до 16 МиБ.", cause)
+}
+
 /** Capture on the caller's IO dispatcher while the assessed checkout still exists. */
 internal object ReportImageMapper {
 

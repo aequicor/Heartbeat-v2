@@ -1,0 +1,179 @@
+package io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor
+
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Criterion
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionSnapshot
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Gate
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesis
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptContext
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptStage
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Rubric
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.VerificationPlan
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.hasRunPrompt
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+class BlindAssessmentTest {
+
+    private val first = Hypothesis(
+        "LEAK_name", "LEAK_prompt", "LEAK_description", throughRepeatLimit = 2,
+        files = mapOf("AGENTS.md" to "LEAK_rule"),
+    )
+    private val second = first.copy(version = 2, description = "LEAK_update")
+    private val input = Experiment(
+        "project", prompt = "TASK", expected = "REFERENCE", hypotheses = listOf(first),
+        executorDetails = Experiment.Details(mapOf("executor.txt" to "LEAK_executor_attachment")),
+    )
+    private val frozen = Rubric(listOf(Criterion(title = "CHECK", description = "FULL_DETAIL",
+        levels = listOf("LOW", "MID", "TOP"), weight = 2.0, gate = 3)))
+    private val context = PromptContext(
+        variant = second, repeatNumber = 974, response = "LEAK_answer ![LEAK_path](secret.png)",
+        diff = "IMPLEMENTATION", diagnostic = "LEAK_diagnostic", criteria = listOf("LEAK_context"),
+    )
+    private val old = ExecutionResult(
+        "one", first.id, 1, weightedScore = 50.0, scores = listOf(0.5), gate = Gate.Failed, levels = listOf(2),
+        variant = first, restored = true, evidence = listOf("LEAK_evidence"),
+        checks = listOf("LEAK_check"), regressions = listOf("LEAK_regression"),
+        reportMarkdown = "LEAK_old_report", verification = ExecutionResult.Verification.Assessed,
+    )
+    private val next = old.copy(
+        id = "next", number = 2, variant = second, weightedScore = 100.0, gate = Gate.Passed,
+        scores = listOf(1.0), levels = listOf(3), regressions = listOf(), restored = false,
+        reportMarkdown = "Independent verdict", checks = listOf("PASS"),
+    )
+    private val run = ExecutionSnapshot(input, "fingerprint", results = listOf(old), rubric = frozen)
+
+    @Test
+    fun baselineOrdinaryAndRevisedSeeExactlyTheSameEvidence() {
+        val base = run.copy(results = listOf()).evaluationPrompt(context.copy(variant = null, repeatNumber = 1))
+        val ordinary = run.evaluationPrompt(context.copy(variant = first.copy(throughRepeatLimit = null)))
+        val through = run.evaluationPrompt(context)
+        assertEquals(base, ordinary)
+        assertEquals(base, through)
+        assertFalse("LEAK" in through.text)
+        assertFalse("974" in through.text)
+        listOf("TASK", "REFERENCE", "CHECK", "FULL_DETAIL", "TOP", "Вес 2", "3/3", "IMPLEMENTATION").forEach {
+            assertTrue(it in through.body, it)
+        }
+    }
+
+    @Test
+    fun verificationPlanIsNeverRenderedIntoPromptsOrPreviews() {
+        val planned = input.copy(
+            verificationPlan = VerificationPlan(
+                build = "PRIVATE_BUILD",
+                tests = "PRIVATE_TEST",
+                diagnostics = "PRIVATE_CHECKS",
+                task = VerificationPlan.Case("PRIVATE_TASK", "PRIVATE_GOAL"),
+                counterexample = VerificationPlan.Case("PRIVATE_COUNTEREXAMPLE", "PRIVATE_EXCEPTION"),
+            ),
+        )
+        for (stage in PromptStage.entries) {
+            assertEquals(input.render(stage, context), planned.render(stage, context))
+            assertEquals(input.render(stage, preview = true), planned.render(stage, preview = true))
+        }
+        val snapshot = run.copy(inputs = planned)
+        assertEquals(run.evaluationPrompt(context), snapshot.evaluationPrompt(context))
+        assertFalse("PRIVATE_" in snapshot.refinementFeedback(first))
+    }
+
+    @Test
+    fun customTemplatesCannotInterpolateSelfAssessmentOrRunLabels() {
+        val source = "CUSTOM \${prompt} \${hypothesis} \${run.repeat} \${repeat} \${execution.response} " +
+            "\${response} \${diagnostic} \${run.prompt} \${expected} \${diff} \${criteria}"
+        val custom = input.copy(templates = input.prompts.with(PromptStage.Evaluation, source))
+        val request = run.copy(inputs = custom).evaluationPrompt(context)
+        assertTrue("CUSTOM" in request.body)
+        assertFalse("LEAK" in request.text)
+        assertFalse("974" in request.text)
+        for (value in listOf("REFERENCE", "IMPLEMENTATION", "FULL_DETAIL")) {
+            assertTrue(value in request.body)
+            assertEquals(request.body.indexOf(value), request.body.lastIndexOf(value))
+        }
+        assertEquals(source, custom.prompts.evaluation)
+        assertFalse("LEAK_answer" in custom.render(PromptStage.Evaluation, context, preview = true).text)
+        val workerPrompt = custom.render(PromptStage.Execution, context).body
+        assertEquals("TASK", workerPrompt)
+        assertTrue(custom.forRole(false).attachments.isEmpty())
+    }
+
+    @Test
+    fun omittedFieldsAreAddedAndOnlyExplicitAttachmentScopesAreAvailable() {
+        val custom = input.copy(
+            templates = input.prompts.with(PromptStage.Evaluation, "CUSTOM \${params.expected_attachments}"),
+            expectedDetails = Experiment.Details(mapOf("target.txt" to "EXPECTED_FILE")),
+        )
+        val request = run.copy(inputs = custom).evaluationPrompt(
+            context, incomplete = true, checks = listOf("GOOD_TEST", "api_key=abcdefghijklmnopqrstuv"),
+        )
+        listOf("TASK", "REFERENCE", "EXPECTED_FILE", "FULL_DETAIL", "IMPLEMENTATION", "GOOD_TEST", "часть файлов")
+            .forEach { assertTrue(it in request.body, it) }
+        assertFalse("LEAK" in request.text)
+        assertFalse("abcdefghijkl" in request.body)
+        assertTrue(request.files.isEmpty())
+    }
+
+    @Test
+    fun clearedTemplateStaysClearedEvenIfVerificationIsAvailable() {
+        val cleared = input.copy(templates = input.prompts.with(PromptStage.Evaluation, ""))
+        assertFalse(cleared.hasRunPrompt(PromptStage.Evaluation))
+        assertTrue(cleared.render(PromptStage.Evaluation, preview = true).body.isBlank())
+        assertFailsWith<IllegalStateException> {
+            run.copy(inputs = cleared).evaluationPrompt(context, checks = listOf("PASS"))
+        }
+    }
+
+    @Test
+    fun responseOnlyLegacyTemplateGetsRequiredEvidenceAndPreservesSavedText() {
+        val source = "\${execution.response}"
+        val custom = input.copy(rubric = frozen, templates = input.prompts.with(PromptStage.Evaluation, source))
+        val preview = custom.render(PromptStage.Evaluation, preview = true)
+        assertTrue("FULL_DETAIL" in preview.body)
+        assertTrue(custom.hasRunPrompt(PromptStage.Evaluation))
+        val request = run.copy(inputs = custom).evaluationPrompt(context)
+        assertFalse("LEAK" in request.text)
+        assertTrue("IMPLEMENTATION" in request.body)
+        assertEquals(source, custom.prompts.evaluation)
+    }
+
+    @Test
+    fun comparisonChangesOnlyMarkdownAndExcludesUnrelatedAndInterruptedRuns() {
+        val baseline = old.copy(id = "base", environment = "baseline", weightedScore = 20.0, variant = null)
+        val unrelated = old.copy(id = "other", environment = "other", weightedScore = 0.0)
+        val interrupted = old.copy(id = "aborted", number = 2, restored = false, weightedScore = 10.0)
+        val snapshot = run.copy(results = listOf(baseline, unrelated, old, interrupted))
+        val current = next.copy(number = 3)
+        val answer = snapshot.withComparison(current)
+        assertEquals(current, answer.copy(reportMarkdown = current.reportMarkdown))
+        assertTrue(answer.reportMarkdown.startsWith("Independent verdict"))
+        assertTrue("+80 п.п." in answer.reportMarkdown)
+        assertTrue("+50 п.п." in answer.reportMarkdown)
+        assertTrue("2 → 3" in answer.reportMarkdown)
+        assertFalse("LEAK" in answer.reportMarkdown)
+        assertFalse("+90 п.п." in answer.reportMarkdown)
+    }
+
+    @Test
+    fun comparisonDoesNotRoundBeforeSubtractionOrSubstituteZero() {
+        val previous = old.copy(weightedScore = 30.006)
+        val current = next.copy(weightedScore = 50.004)
+        val report = run.copy(results = listOf(previous)).withComparison(current).reportMarkdown
+        assertTrue("+20 п.п." in report)
+        val unknown = old.copy(weightedScore = null, scores = listOf(null))
+        val incomplete = run.copy(results = listOf(unknown)).withComparison(current)
+        assertFalse("п.п." in incomplete.reportMarkdown)
+        assertEquals(current, run.copy(results = listOf()).withComparison(current))
+    }
+
+    @Test
+    fun refinementOfBetterEarlierParentReceivesBothVersionsAndChecks() {
+        val latest = next.copy(restored = true, evidence = listOf("latest evidence"), checks = listOf("latest check"))
+        val feedback = run.copy(results = listOf(old, latest)).refinementFeedback(first)
+        listOf("Основа доработки — версия 1", "LEAK_evidence", "LEAK_check", "latest evidence", "latest check",
+            "с версии 1 до версии 2").forEach { assertTrue(it in feedback, it) }
+    }
+}

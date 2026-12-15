@@ -6,6 +6,10 @@ public data class PromptMessage(
     val contract: String,
     val files: Map<String, String> = mapOf(),
     val substitutions: List<Substitution> = listOf(),
+    /** Original task attachments travel separately from the unmodified user text. */
+    val taskAttachments: Map<String, String> = mapOf(),
+    /** Only baseline-derived UI probes, for a multimodal evaluator. */
+    val frames: List<String> = listOf(),
 ) {
 
     public enum class Kind { Value, Pending, Unknown, Empty }

@@ -17,7 +17,10 @@ internal class ImplementationDiff(artifacts: ExecutionResult.Artifacts?) {
     private val sections = files.map { Section(it) }
     val empty: Boolean get() = patch.isEmpty()
     val unlisted = if (files.isEmpty()) {
-        artifacts?.changedFiles.orEmpty().filterNot { patch.contains("--- a/$it\n+++ b/$it") }
+        val lines = patch.lineSequence().toSet()
+        artifacts?.changedFiles.orEmpty().filterNot { name ->
+            "--- a/$name" in lines || "+++ b/$name" in lines || "diff --git a/$name b/$name" in lines
+        }
     } else listOf()
 
     private class Section(val file: DiffFile) {

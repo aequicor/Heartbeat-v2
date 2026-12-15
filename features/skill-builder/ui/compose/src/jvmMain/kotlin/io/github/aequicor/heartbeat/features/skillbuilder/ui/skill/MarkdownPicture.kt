@@ -68,7 +68,7 @@ private fun PictureContent(picture: MarkdownBlock.Picture, media: MarkdownMedia?
     }
     val bitmap = image
     if (bitmap != null) {
-        PictureThumbnail(picture, bitmap)
+        PictureThumbnail(picture, bitmap, saved = media?.isSaved(picture.source) == true)
     } else {
         Column(
             Modifier.fillMaxWidth().background(Tokens.ControlSurface, SkillUi.shape).padding(Layout.ChromeInset),
@@ -88,19 +88,22 @@ private fun PictureContent(picture: MarkdownBlock.Picture, media: MarkdownMedia?
 }
 
 @Composable
-private fun PictureThumbnail(picture: MarkdownBlock.Picture, image: ImageBitmap) {
+private fun PictureThumbnail(picture: MarkdownBlock.Picture, image: ImageBitmap, saved: Boolean) {
     val interactions = remember { MutableInteractionSource() }
     val focused by interactions.collectIsFocusedAsState()
     val hovered by interactions.collectIsHoveredAsState()
     val border = if (focused || hovered) Tokens.FieldMuted else Tokens.Outline
     val action = if (picture.link == null) "Увеличить" else "Открыть ссылку"
     val links = LocalUriHandler.current
+    val ratio = image.width.toFloat() / image.height
+    // An exact full width can otherwise force a tall report image beyond its measured height.
+    val maxWidth = if (saved) minOf(image.width.dp, Tokens.DialogMaxHeight * ratio) else image.width.dp
     var expanded by remember { mutableStateOf(false) }
     Image(
         bitmap = image,
         contentDescription = picture.label,
-        modifier = Modifier.skillFocus().widthIn(max = image.width.dp).heightIn(max = Tokens.DialogMaxHeight)
-            .fillMaxWidth().aspectRatio(image.width.toFloat() / image.height)
+        modifier = Modifier.skillFocus().widthIn(max = maxWidth).heightIn(max = Tokens.DialogMaxHeight)
+            .fillMaxWidth().aspectRatio(ratio)
             .clip(SkillUi.shape).background(Tokens.Canvas)
             .border(if (focused) Layout.FrameStroke else Layout.Stroke, border, SkillUi.shape)
             .pointerHoverIcon(PointerIcon.Hand)

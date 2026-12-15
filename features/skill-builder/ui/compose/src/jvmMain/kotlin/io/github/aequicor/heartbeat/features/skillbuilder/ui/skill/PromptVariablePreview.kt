@@ -39,7 +39,9 @@ private const val PreviewLines = 5
 internal fun Experiment.previewVariable(stage: PromptStage, name: String): String {
     val template = prompts.with(stage, "\${$name}")
     return try {
-        copy(templates = template).render(stage, preview = true).body.ifBlank { "Нет значения" }
+        val message = copy(templates = template).render(stage, preview = true)
+        message.substitutions.firstOrNull()?.let { message.body.substring(it.start, it.end) }
+            .orEmpty().ifBlank { "Нет значения" }
     } catch (_: IllegalArgumentException) {
         "Значение пока недоступно"
     }

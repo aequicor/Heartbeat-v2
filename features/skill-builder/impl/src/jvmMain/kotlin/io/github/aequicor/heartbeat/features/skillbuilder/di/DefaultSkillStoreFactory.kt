@@ -9,9 +9,13 @@ import io.github.aequicor.heartbeat.features.aienginefacade.api.AiEngineFacade
 import io.github.aequicor.heartbeat.features.skillbuilder.api.SkillBuilderProjectCatalog
 import io.github.aequicor.heartbeat.features.skillbuilder.data.dao.ExperimentDao
 import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.AgentDataSourceImpl
+import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.CheckDataSourceImpl
+import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.ProjectCheckCatalogImpl
 import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.ProjectSettingsDataSourceImpl
+import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.TaskCheckDataSourceImpl
 import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.WorkspaceDataSourceImpl
 import io.github.aequicor.heartbeat.features.skillbuilder.data.mapper.ReportImageMapper
+import io.github.aequicor.heartbeat.features.skillbuilder.data.mapper.toReportIllustration
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.PromptLibrary
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillStore
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillStoreFactory
@@ -32,8 +36,11 @@ public class DefaultSkillStoreFactory(
     private val library = PromptLibrary(preferences.forNamespace("skill-builder"), ioDispatcher)
 
     override fun create(scope: CoroutineScope): SkillStore {
-        val dao = ExperimentDao(connection, ioDispatcher, ReportImageMapper::capture)
+        val dao = ExperimentDao(
+            connection, ioDispatcher, ReportImageMapper::capture, String::toReportIllustration,
+        )
         val settings = ProjectSettingsDataSourceImpl(ioDispatcher)
+        val workspace = WorkspaceDataSourceImpl(ioDispatcher, settings)
         return SkillStoreImpl(
             dao,
             { requests, log, progress, subagents ->
@@ -41,10 +48,13 @@ public class DefaultSkillStoreFactory(
             },
             scope,
             defaultDispatcher,
-            WorkspaceDataSourceImpl(ioDispatcher, settings),
+            workspace,
             settings,
             catalog,
             library,
+            CheckDataSourceImpl(ioDispatcher),
+            ProjectCheckCatalogImpl(ioDispatcher),
+            TaskCheckDataSourceImpl(ioDispatcher, workspace),
         )
     }
 }

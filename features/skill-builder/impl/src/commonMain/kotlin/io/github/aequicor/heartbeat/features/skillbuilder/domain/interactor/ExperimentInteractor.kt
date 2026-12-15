@@ -24,6 +24,9 @@ internal class ExperimentInteractor {
         require(input.limit in 1..MaxVariants && input.repeats in 1..MaxRepeats)
         require(input.hypotheses.map { it.id }.distinct().size == input.hypotheses.size)
         require(input.hypotheses.all { it.files.keys.all(::allowedFile) }) { "Недопустимый файл настроек" }
+        require((input.hypotheses + input.drafts.values).all {
+            it.throughRepeatLimit == null || it.throughRepeatLimit in 1..Hypothesis.MaxThroughRepeatLimit
+        }) { "Проверьте лимит сквозных повторов." }
         val criteria = input.rubric.criteria
         require(input.criteriaLimit in 1..MaxCriteria)
         require(criteria.map { it.title.trim().lowercase() }.distinct().size == criteria.size)
@@ -32,7 +35,10 @@ internal class ExperimentInteractor {
         require(criteria.all { Criterion.isValidWeight(it.weight) })
         require(criteria.all { it.gate == null || it.gate in 2..it.levels.size })
         require(criteria.filter { it.generatedByAgent }.all { it.levels.none(String::isBlank) })
-        input
+        input.copy(
+            hypotheses = input.hypotheses.map { it.copy(prompt = input.prompt) },
+            drafts = input.drafts.mapValues { it.value.copy(prompt = input.prompt) },
+        )
     }.rethrowCancellation()
 
     fun proposals(input: Experiment, response: String, refine: String?): Result<List<Hypothesis>> = runCatching {
@@ -41,21 +47,26 @@ internal class ExperimentInteractor {
         require(variants.all { it.name.isNotBlank() && it.prompt.isNotBlank() && it.files.keys.all(::allowedFile) })
         if (refine == null) {
             variants.map {
-                it.copy(id = Uuid.random().toString(), selected = true, draft = null,
-                    conversation = listOf(), attachments = mapOf(), generatedByAgent = true)
+                it.copy(id = Uuid.random().toString(), prompt = input.prompt, selected = true, draft = null,
+                    conversation = listOf(), attachments = mapOf(), generatedByAgent = true,
+                    throughRepeatLimit = null, version = 1, parentVersion = null)
             }
         } else {
             input.hypotheses.map {
-                if (it.id == refine) refined(it, variants.single()) else it
+                if (it.id == refine) refined(it, variants.single(), input.prompt) else it
             }
         }
     }.rethrowCancellation()
 
-    private fun refined(previous: Hypothesis, proposal: Hypothesis): Hypothesis {
+    private fun refined(previous: Hypothesis, proposal: Hypothesis, task: String): Hypothesis {
         val exchange = Hypothesis.Exchange(previous.draft.orEmpty(), proposal.description)
         return proposal.copy(
             id = previous.id,
+            prompt = task,
             generatedByAgent = previous.generatedByAgent,
+            throughRepeatLimit = previous.throughRepeatLimit,
+            version = previous.version,
+            parentVersion = previous.parentVersion,
             selected = previous.selected,
             draft = null,
             attachments = previous.attachments,

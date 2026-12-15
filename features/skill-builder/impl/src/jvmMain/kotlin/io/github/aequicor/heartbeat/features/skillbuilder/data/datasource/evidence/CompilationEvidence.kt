@@ -6,9 +6,8 @@ import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionTimelin
 import io.github.aequicor.heartbeat.features.aiengine.api.session.ToolCallKind
 import io.github.aequicor.heartbeat.features.aiengine.api.session.ToolCallStatus
 import io.github.aequicor.heartbeat.features.aiengine.api.session.ToolOutput
-import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.redactSecrets
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.compilerDiagnostic
 
-private const val DiagnosticLimit = 360
 private val Ansi = Regex("""\x1B\[[0-?]*[ -/]*[@-~]""")
 private val Invocation = Regex(
     """(?im)(?:^|&&|;|\s-l?c\s+['"]?)\s*(?:\w+=\S+\s+)*(?:[\w./:\\-]*[/\\])?""" +
@@ -19,10 +18,6 @@ private val GradleTask = Regex(
 )
 private val NoBuild = Regex("""(?:^|\s)(?:--dry-run|-m|--?version|-v|--help|-h)\b""")
 private val NodeBuild = Regex("""^\s*(?:run\s+)?(build|typecheck|tsc)\b""")
-private val Diagnostic = Regex(
-    """(?i)^(?:e:\s+.+?\.kts?(?::\d+|:\s*\(\d+)|.+?\.(?:java|kts?):\d+(?::\d+)?:\s*(?:error|ошибка):""" +
-        """|.+?\.[jt]sx?(?:\(\d+,\d+\)|:\d+:\d+):?\s*(?:error\s+)?TS\d+:)""",
-)
 private val Successful = Regex("""(?m)^\s*BUILD SUCCESSFUL\b""")
 private val Failed = Regex("""(?m)^\s*BUILD FAILED\b""")
 
@@ -52,10 +47,10 @@ internal class CompilationEvidence {
         val key = "${tool.id}:${tool.status}:$target:${tool.output.hashCode()}"
         if (key !in seen) {
             val output = tool.transcript()
-            val error = output.lineSequence().map { it.trim() }.firstOrNull { Diagnostic.containsMatchIn(it) }
+            val error = output.compilerDiagnostic()
             when {
                 error != null && !tool.succeeded(output) -> {
-                    failures[target] = error.redactSecrets().take(DiagnosticLimit)
+                    failures[target] = error
                 }
                 tool.succeeded(output) -> {
                     failures.remove(target)

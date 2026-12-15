@@ -54,6 +54,11 @@ public data class Experiment(
     val criteriaDetails: Details = Details(),
     val promptDetails: Details = Details(attachments, deferred),
     val expectedDetails: Details = Details(),
+    val verificationPlan: VerificationPlan = VerificationPlan(),
+    val examples: String = "",
+    val taskChecks: List<TaskCheck> = listOf(),
+    val transferId: String? = null,
+    val transferRevision: Long? = null,
 ) {
 
     @Serializable
@@ -137,7 +142,9 @@ public data class Experiment(
     }
 
     public fun forStage(stage: PromptStage): Experiment {
-        val transport = stageAttachments(stage).transport()
+        val transport = if (stage == PromptStage.Execution) {
+            mapOf(PromptAttachments.Prompt to promptDetails).transport()
+        } else stageAttachments(stage).transport()
         return copy(
             attachments = transport.attachments,
             deferred = transport.deferred,
@@ -151,6 +158,8 @@ public data class Experiment(
     }
 
     val selected: List<Hypothesis> get() = hypotheses.filter { it.selected }
+
+    val hasThroughHypotheses: Boolean get() = selected.any { it.throughRepeatLimit != null }
 
     val remainingGeneration: Int get() = (limit - hypotheses.count { it.generatedByAgent }).coerceAtLeast(0)
 
@@ -166,10 +175,13 @@ public data class Experiment(
         stage: PromptStage,
         context: PromptContext = PromptContext(),
         preview: Boolean = false,
-    ): PromptMessage = renderPrompt(stage, context, preview)
+    ): PromptMessage = if (stage == PromptStage.Execution) {
+        originalTask(preview)
+    } else renderPrompt(stage, context, preview)
 
-    // A missing value denotes a legacy experiment. An explicitly cleared field stays empty.
-    public val prompts: PromptTemplates get() = templates ?: PromptTemplates.defaults(this)
+    // Resolve the editable source without rewriting stored templates or frozen snapshots.
+    public val prompts: PromptTemplates
+        get() = templates?.withCurrentHypothesesDefault() ?: PromptTemplates.defaults(this)
 
     internal companion object {
 
@@ -179,3 +191,13 @@ public data class Experiment(
         }
     }
 }
+
+/** Drop retired per-run settings before starting a new series, preserving historic frozen snapshots. */
+internal fun Experiment.forOriginalTask(): Experiment = copy(
+    hypotheses = hypotheses.map { it.copy(prompt = prompt) },
+    drafts = drafts.mapValues { it.value.copy(prompt = prompt) },
+    executorRules = "",
+    executorDetails = Experiment.Details(),
+    templates = templates?.copy(execution = ""),
+    verificationPlan = VerificationPlan(),
+)

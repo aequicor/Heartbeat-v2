@@ -46,6 +46,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesi
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillAction
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState.Step
+import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.canResumeRun
 import io.github.aequicor.heartbeat.features.skillbuilder.ui.skill.SkillUi.line
 import io.github.aequicor.heartbeat.features.skillbuilder.ui.skill.SkillUi.shape
 import io.github.aequicor.heartbeat.features.skillbuilder.ui.skill.SkillUi.surface
@@ -62,10 +63,8 @@ internal fun ExecutionQueue(
     onRequests: () -> Unit,
 ) {
     val running = state.busy != null
-    val path = state.projects.firstOrNull { it.id == input.project }?.path.orEmpty()
-    val reason = startBlockReason(state, input, path)
-    val ready = reason == null
-    var confirm by remember(input.id) { mutableStateOf(false) }
+    val reason = startBlockReason(state, input)
+    var confirm by remember(input.id, state.run?.id) { mutableStateOf(false) }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(
             Modifier.widthIn(max = SkillTokens.PageMaxWidth + SkillTokens.PageInset * 2).fillMaxSize()
@@ -75,6 +74,10 @@ internal fun ExecutionQueue(
                 ),
             verticalArrangement = Arrangement.spacedBy(Layout.PaneGap),
         ) {
+            RunMetrics(state)
+            if (state.canResumeRun) {
+                SkillButton("Продолжить серию", { onAction(SkillAction.ResumeRun) }, primary = true)
+            }
             for (variant in input.executionVariants) QueueVariant(state, input, variant, onRequests)
             if (input.project != ":unbound:") {
                 val policyNote = when (input.conflictPolicy) {
@@ -92,35 +95,11 @@ internal fun ExecutionQueue(
                 )
             }
         }
-        QueueFooter(running, ready, reason, onAction, {
+        QueueFooter(running, reason == null, reason, onAction, {
             if (state.run != null) confirm = true else onAction(SkillAction.Start)
         }, Modifier.align(Alignment.BottomCenter))
     }
-    if (confirm) {
-        SkillDialog("Новый запуск заменит результаты предыдущего.", { confirm = false }) {
-            SkillText(
-                "Текущая серия и её результаты будут заменены.",
-                size = QueueLabelSize,
-                color = SkillTokens.FieldMuted,
-            )
-            SkillButton("Запустить", {
-                confirm = false
-                onAction(SkillAction.Start)
-            }, primary = true)
-            SkillButton("Отмена", { confirm = false })
-        }
-    }
-}
-
-private fun startBlockReason(state: SkillState, input: Experiment, path: String): String? = when {
-    path.isBlank() -> "Откройте папку проекта."
-    state.blocked -> "Проверьте состояние рабочей папки."
-    input.prompt.isBlank() -> "Заполните задачу во входных параметрах."
-    input.rubric.criteria.isEmpty() -> "Составьте критерии перед запуском."
-    input.executionVariants.isEmpty() -> "Выберите гипотезу или включите прогон исходного окружения."
-    input.engine !in state.engines -> "Выберите доступный движок исполнения."
-    input.assessmentProfile.engine !in state.engines -> "Выберите доступный движок оценки."
-    else -> null
+    if (confirm) ConfirmNewRun({ confirm = false }, onAction)
 }
 
 @Composable
@@ -168,6 +147,7 @@ private fun QueueVariant(state: SkillState, input: Experiment, variant: Hypothes
     val snapshot = state.run?.takeIf { it.inputs == input }
     val results = snapshot?.results.orEmpty().filter { it.environment == id }
     val failures = results.count { it.displayFailure != null }
+    val planned = snapshot?.plannedRepeats(id) ?: input.repeats
     Column {
         Row(
             Modifier.fillMaxWidth().heightIn(min = SkillTokens.QueueTitleHeight)
@@ -178,14 +158,39 @@ private fun QueueVariant(state: SkillState, input: Experiment, variant: Hypothes
             if (snapshot != null) {
                 val completed = results.count { it.restored }
                 val suffix = if (failures > 0) " · ошибок $failures" else ""
-                SkillText("$completed/${input.repeats}$suffix", size = QueueLabelSize)
+                SkillText("$completed/$planned$suffix", size = QueueLabelSize)
             }
         }
-        repeat(input.repeats) { index ->
+        variant?.throughRepeatLimit?.let { limit ->
+            val note = state.throughProgress(id, input, results, limit)
+            SkillText(note, Modifier.padding(horizontal = Layout.ContentInset),
+                size = QueueLabelSize, color = SkillTokens.QueueStatusInk)
+        }
+        repeat(planned) { index ->
             val number = index + 1
             val result = results.firstOrNull { it.number == number }
-            QueueRepeat(state, id, name, number, result, onRequests)
+            val version = result?.variant ?: state.activeVariant?.takeIf {
+                state.activeEnvironment == id && state.activeRepeat == number
+            }
+            QueueRepeat(state, id, version?.name ?: name, number, result, onRequests)
         }
+    }
+}
+
+private fun SkillState.throughProgress(
+    id: String,
+    input: Experiment,
+    results: List<ExecutionResult>,
+    limit: Int,
+): String {
+    val completed = results.count { it.restored } / input.repeats
+    val active = if (activeEnvironment == id) (activeRepeat - 1) / input.repeats else 0
+    return when {
+        run?.takeIf { it.inputs == input }?.isStable(id) == true -> "Стабильный результат без регрессий"
+        completed > limit -> "Достигнут лимит сквозных повторов"
+        active > 0 -> "Сквозной повтор $active из $limit"
+        completed > 1 -> "Завершено сквозных повторов · ${completed - 1} из $limit"
+        else -> "Лимит сквозных повторов · $limit"
     }
 }
 
@@ -215,7 +220,7 @@ private fun QueueRepeat(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             RepeatDisclosure(
-                number, completed, interrupted, failure, expanded, status,
+                state.repeatLabel(environment, number), completed, interrupted, failure, expanded, status,
                 { expanded = !expanded }, Modifier.weight(1f),
             )
             Box(Modifier.width(SkillTokens.QueueLogSlot), contentAlignment = Alignment.CenterEnd) {
@@ -226,7 +231,7 @@ private fun QueueRepeat(
         }
         if (active && state.requests.isNotEmpty()) SkillButton("Открыть запрос", onRequests)
         if (showLog) {
-            QueueLog("$name · Повтор $number", environment, number, state, {
+            QueueLog("$name · ${state.repeatLabel(environment, number)}", environment, number, state, {
                 showLog = false
                 onRequests()
             }, { showLog = false })
@@ -238,7 +243,7 @@ private fun QueueRepeat(
 
 @Composable
 private fun RepeatDisclosure(
-    number: Int,
+    label: String,
     completed: Boolean,
     interrupted: Boolean,
     failure: ExecutionResult.Failure?,
@@ -274,7 +279,7 @@ private fun RepeatDisclosure(
             interrupted -> HbIcon(HbIconGlyph.Stop, tint = Colors.Warning, size = Layout.DesktopWorkIconColumn)
             else -> SkillText("▷", size = PlaySize, color = SkillTokens.MatrixMarker)
         }
-        SkillText("Повтор $number", Modifier.weight(1f), size = QueueLabelSize)
+        SkillText(label, Modifier.weight(1f), size = QueueLabelSize)
         if (status != null) SkillText(status, size = QueueLabelSize, color = SkillTokens.QueueStatusInk)
         HbIcon(
             HbIconGlyph.ChevronDown,
@@ -297,11 +302,17 @@ private fun queueStatus(state: SkillState, result: ExecutionResult?, active: Boo
                 ExecutionResult.Failure.Kind.Error -> "Ошибка · ${failure.stage.label}"
             }
         }
-        result?.restored == true -> "Завершено"
+        result?.restored == true -> result.completedLabel()
         result != null -> "Прервано"
         state.busy != null -> "В очереди"
         else -> null
     }
+}
+
+private fun ExecutionResult.completedLabel(): String {
+    if (variant == null) return "Завершено"
+    val score = quality?.let { "${it.skillPoints()}%" } ?: "Нет оценки"
+    return if (regressions.isEmpty()) score else "$score · регрессий ${regressions.size}"
 }
 
 @Composable

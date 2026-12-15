@@ -43,6 +43,7 @@ import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as SkillTo
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionSnapshot
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionVersion
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesis
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillAction
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState
@@ -54,43 +55,52 @@ internal fun SkillComparison(
     onAction: (SkillAction) -> Unit,
 ) {
     val snapshot = state.run
-    var environment by remember(snapshot?.id) {
-        mutableStateOf(
-            snapshot?.inputs?.selected?.firstOrNull()?.id
-                ?: if (snapshot?.inputs?.skipBaseline == false) "baseline" else "",
-        )
+    val focused = snapshot?.results?.firstOrNull { it.id == state.comparedResult }
+    val finished = state.busy == null && !state.blocked
+    val summary = remember(snapshot, finished) { state.recommendation }
+    // Track the user's choice separately. Automatic focus may change when the final result arrives.
+    var selected by remember(snapshot?.id) { mutableStateOf<Pair<String, Int?>?>(null) }
+    val column = remember(snapshot, selected, focused, summary) {
+        snapshot?.initialColumn(selected, summary?.leader, focused)
     }
-    var repeat by remember(snapshot?.id, environment) { mutableIntStateOf(1) }
-    var preview by remember(snapshot?.id, environment, repeat) { mutableStateOf(false) }
-    val result = snapshot?.results?.firstOrNull { it.environment == environment && it.number == repeat }
-    val hypothesis = snapshot?.inputs?.hypotheses?.firstOrNull { it.id == environment }
+    var pickedRepeat by remember(snapshot?.id, column?.key) { mutableIntStateOf(0) }
+    val repeat = pickedRepeat.takeIf { it > 0 } ?: column.initialRepeat(focused)
+    var preview by remember(snapshot?.id, column?.key, repeat) { mutableStateOf(false) }
+    val result = column?.results?.getOrNull(repeat - 1)
+    val hypothesis = result?.variant ?: column?.hypothesis
     val current = snapshot != null && snapshot.inputs == state.current
     val eligible = canApplySkillResult(state, snapshot, result, hypothesis)
     Box(Modifier.fillMaxSize()) {
         val scroll = key(snapshot?.id) { rememberLazyListState() }
         val changes = key(result?.id) { rememberImplementationDiff(result?.artifacts) }
         DiffList(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().padding(bottom = SkillTokens.FooterHeight),
             state = scroll,
             contentPadding = PaddingValues(
                 start = Layout.DesktopWorkContentInset, end = Layout.DesktopWorkContentInset,
-                top = SkillTokens.PageInset, bottom = SkillTokens.ComparisonBottomInset,
+                top = SkillTokens.PageInset, bottom = SkillTokens.PageInset,
             ),
         ) {
             item {
+                ComparisonSummary(state, summary, column, current, { selected = it.key }, onAction)
                 ComparisonContent(
-                    snapshot, current, environment, repeat, result,
-                    { environment = it }, { repeat = it }, onAction,
+                    snapshot, current, column, repeat, result,
+                    { selected = it.key },
+                    {
+                        selected = column?.key
+                        pickedRepeat = it
+                    },
+                    onAction,
                 )
             }
             if (result != null) implementationDiff(result, changes)
         }
-        SkillFloatingButton("←  Назад", {
+        if (state.busy == null) SkillFloatingButton("←  Назад", {
             onAction(SkillAction.Navigate(SkillState.Step.Queue))
         }, Modifier.align(Alignment.BottomStart)
             .padding(start = Layout.DesktopWorkContentInset, bottom = Layout.ContentInset)
             .width(SkillTokens.QueueBackWidth), primary = false)
-        ComparisonFooter(snapshot, hypothesis, eligible, onAction, { preview = true },
+        if (state.busy == null) ComparisonFooter(snapshot, column, eligible, onAction, { preview = true },
             Modifier.align(Alignment.BottomEnd).padding(
                 end = Layout.DesktopWorkContentInset, bottom = Layout.ContentInset,
             ))
@@ -102,13 +112,32 @@ internal fun SkillComparison(
     }
 }
 
+private fun ExecutionSnapshot.initialColumn(
+    choice: Pair<String, Int?>?,
+    leader: ExecutionVersion?,
+    focused: ExecutionResult?,
+): ExecutionVersion? {
+    val first = inputs.selected.firstOrNull()?.id ?: "baseline"
+    return versions.firstOrNull { it.key == choice }
+        ?: leader
+        ?: focused?.let(::versionOf)
+        ?: versions.lastOrNull { it.environment == first }
+        ?: versions.firstOrNull()
+}
+
+private fun ExecutionVersion?.initialRepeat(focused: ExecutionResult?): Int {
+    val selected = this?.results?.indexOfFirst { it.id == focused?.id } ?: -1
+    val last = this?.takeIf { it.number != null }?.results?.size ?: 1
+    return if (selected >= 0) selected + 1 else last.coerceAtLeast(1)
+}
+
 private fun canApplySkillResult(
     state: SkillState,
     snapshot: ExecutionSnapshot?,
     result: ExecutionResult?,
     hypothesis: Hypothesis?,
 ): Boolean {
-    if (snapshot == null || result == null || hypothesis == null) return false
+    if (snapshot == null || result == null || hypothesis?.files.isNullOrEmpty()) return false
     val current = state.run == snapshot && snapshot.inputs == state.current
     val verification = when (result.verification) {
         ExecutionResult.Verification.CompileFailed, ExecutionResult.Verification.Unavailable -> false
@@ -122,14 +151,14 @@ private fun canApplySkillResult(
 private fun ComparisonContent(
     snapshot: ExecutionSnapshot?,
     current: Boolean,
-    environment: String,
+    column: ExecutionVersion?,
     repeat: Int,
     result: ExecutionResult?,
-    onEnvironmentChange: (String) -> Unit,
+    onVersionChange: (ExecutionVersion) -> Unit,
     onRepeatChange: (Int) -> Unit,
     onAction: (SkillAction) -> Unit,
 ) {
-    if (snapshot == null) {
+    if (snapshot == null || column == null) {
         Column(verticalArrangement = Arrangement.spacedBy(Layout.PaneGap)) {
             SkillText("Сравнение пока недоступно", bold = true, size = 16)
             SkillText("Запустите проверку, чтобы сравнить результаты задачи.")
@@ -141,16 +170,18 @@ private fun ComparisonContent(
     }
     Column(verticalArrangement = Arrangement.spacedBy(Layout.DesktopWorkContentInset)) {
         if (!current) ChangedInputsNotice()
-        if (snapshot.completed < snapshot.inputs.total) {
-            SkillText("Предварительные данные · завершено ${snapshot.completed} из ${snapshot.inputs.total}")
+        if (snapshot.completed < snapshot.planned) {
+            SkillText("Предварительные данные · завершено ${snapshot.completed} из ${snapshot.planned}")
         }
         Column(verticalArrangement = Arrangement.spacedBy(Layout.Space)) {
-            SkillMatrix(snapshot, environment, onEnvironmentChange)
-            AssessmentLegend()
+            SkillMatrix(snapshot, column, onVersionChange)
+            var scaleOpen by remember(snapshot.id) { mutableStateOf(false) }
+            RuleDisclosure("Как рассчитана оценка", scaleOpen) { scaleOpen = !scaleOpen }
+            if (scaleOpen) AssessmentLegend()
         }
-        val hypothesis = snapshot.inputs.hypotheses.firstOrNull { it.id == environment }
-        DisableSelection { ComparisonOverview(hypothesis, snapshot.inputs.repeats, repeat, onRepeatChange) }
-        if (environment == "baseline" && snapshot.inputs.skipBaseline.not()) {
+        DisableSelection { ComparisonOverview(column, repeat, onRepeatChange) }
+        if (result?.variant != null) ThroughComparison(snapshot, result)
+        if (column.hypothesis == null) {
             val message = if (snapshot.inputs.selected.isEmpty()) {
                 "Проверено исходное окружение. Выберите гипотезы для сравнения."
             } else {
@@ -176,27 +207,26 @@ private fun ChangedInputsNotice() {
 
 @Composable
 private fun ComparisonOverview(
-    hypothesis: Hypothesis?,
-    repeats: Int,
+    column: ExecutionVersion,
     repeat: Int,
     onRepeatChange: (Int) -> Unit,
 ) {
-    val title = hypothesis?.name ?: "Исходное окружение"
     Row(
         Modifier.fillMaxWidth().heightIn(min = SkillTokens.QueueRowHeight),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Layout.ControlGap),
     ) {
-        SkillText("Обзор · $title", Modifier.weight(1f, fill = false), bold = true, size = 13)
-        SkillChoice("Повтор $repeat", (1..repeats).map { it.toString() to "Повтор $it" }, repeat.toString()) {
-            onRepeatChange(it.toInt())
+        SkillText("Обзор · ${column.title}", Modifier.weight(1f, fill = false), bold = true, size = 13)
+        if (column.number == null || column.planned > 1) {
+            val options = (1..column.planned).map { it.toString() to "Повтор $it" }
+            SkillChoice("Повтор $repeat", options, repeat.toString()) { onRepeatChange(it.toInt()) }
         }
     }
 }
 
 @Composable
 private fun ComparisonFooter(
-    snapshot: ExecutionSnapshot?, hypothesis: Hypothesis?, eligible: Boolean,
+    snapshot: ExecutionSnapshot?, column: ExecutionVersion?, eligible: Boolean,
     onAction: (SkillAction) -> Unit, onPreview: () -> Unit, modifier: Modifier = Modifier,
 ) {
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(Layout.Space)) {
@@ -204,8 +234,8 @@ private fun ComparisonFooter(
             SkillFloatingButton("Выбрать гипотезы", {
                 onAction(SkillAction.Navigate(SkillState.Step.Hypotheses))
             }, primary = true)
-        } else if (hypothesis != null) {
-            val applied = snapshot?.applied?.contains(hypothesis.id) == true
+        } else if (column?.hypothesis != null && snapshot != null) {
+            val applied = column.results.any { it.id in snapshot.appliedResults }
             SkillFloatingButton(
                 if (applied) "Применено" else "Применить",
                 onPreview,
@@ -223,13 +253,18 @@ private fun ComparisonPreview(
 ) {
     if (!visible) return
     if (snapshot == null || hypothesis == null || result == null) return
-    SkillApplyPreview(snapshot, hypothesis, result, enabled, onDismiss) {
+    SkillApplyPreview(hypothesis, result, enabled, onDismiss) {
         onConfirm(snapshot.id to result.id)
     }
 }
 
 @Composable
-private fun SkillChoice(label: String, options: List<Pair<String, String>>, value: String, onSelect: (String) -> Unit) {
+internal fun SkillChoice(
+    label: String,
+    options: List<Pair<String, String>>,
+    value: String,
+    onSelect: (String) -> Unit,
+) {
     var expanded by remember { mutableStateOf(false) }
     HbMenu(
         expanded = expanded,

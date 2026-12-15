@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
@@ -38,9 +37,10 @@ import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
 import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as SkillTokens
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesis
+import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState.AutomaticEdit
 
 private const val DescriptionFieldHeight = 70
-private const val PromptFieldHeight = 90
+private const val FileFieldHeight = 90
 private const val RefinementFieldHeight = 60
 
 @Composable
@@ -52,12 +52,28 @@ internal fun HypothesisEditor(
     error: String?,
     onClose: () -> Unit,
     onDraftChange: (Hypothesis) -> Unit,
+    automatic: AutomaticEdit? = null,
     onDone: (Hypothesis, Boolean) -> Unit,
 ) {
+    if (automatic != null) {
+        val current = automatic.proposal ?: automatic.parent
+        val paths = automatic.parent.files.keys + current.files.keys
+        val previous = paths.associateWith { path -> automatic.parent.files.getOrElse(path) { before[path] } }
+        val files = paths.associateWith { path -> current.files.getOrElse(path) { before[path] } }
+        Column(
+            Modifier.fillMaxSize().padding(Layout.ContentInset),
+            verticalArrangement = Arrangement.spacedBy(Layout.Space),
+        ) {
+            EditorTitle("${current.name} · Версия ${current.version}")
+            EditorChat(HypothesisChanges(current.copy(files = files), previous), previous, Modifier.weight(1f)) {
+                item { AutomaticExchange(automatic, files == previous) }
+            }
+        }
+        return
+    }
     val existing = input.hypotheses.any { it.id == original.id }
-    var draft by remember(original.id) {
-        val initial = if (!existing && original.prompt.isEmpty()) original.copy(prompt = input.prompt) else original
-        mutableStateOf(initial)
+    var draft by remember(original.id, input.prompt) {
+        mutableStateOf(original.copy(prompt = input.prompt))
     }
     fun change(next: Hypothesis) {
         draft = next
@@ -66,110 +82,132 @@ internal fun HypothesisEditor(
     val attachments = rememberAttachmentEditor(dispatchers, draft.id, draft.attachments) { name, text, _ ->
         change(draft.copy(attachments = draft.attachments + (name to text)))
     }
+    var preview by remember(original.id) { mutableStateOf<String?>(null) }
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(
             Modifier.fillMaxSize(EditorFraction).background(SkillTokens.Canvas, RoundedCornerShape(Layout.Space))
                 .padding(Layout.ContentInset),
             verticalArrangement = Arrangement.spacedBy(Layout.Space),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                val title = if (existing) draft.name.ifBlank { "Редактирование гипотезы" } else "Новая гипотеза"
-                SkillText(title, Modifier.weight(1f), bold = true)
-                SkillIcon(HbIconGlyph.Close, "Закрыть", onClose)
-            }
+            val title = if (existing) draft.name.ifBlank { "Редактирование гипотезы" } else "Новая гипотеза"
+            EditorTitle(title) { SkillIcon(HbIconGlyph.Close, "Закрыть", onClose) }
             if (error != null) SkillText(error)
-            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-                if (maxWidth < SkillTokens.ApplyMaxWidth) {
-                    EditorChat(draft, attachments, ::change, Modifier.fillMaxSize(), input.prompt, before)
-                } else {
-                    Row(horizontalArrangement = Arrangement.spacedBy(Layout.ContentInset)) {
-                        EditorChat(draft, attachments, ::change, Modifier.weight(1f))
-                        val changes = HypothesisChanges(draft, input.prompt, before)
-                        if (changes.count > 0) {
-                            DiffList(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Layout.Space)) {
-                                draftDiff(changes, input.prompt, draft, before)
-                            }
-                        }
-                    }
-                }
+            EditorChat(
+                HypothesisChanges(draft, before), before, Modifier.weight(1f),
+                transferModifier = rememberAttachmentTransfer(attachments),
+            ) {
+                editableFields(draft, attachments, ::change) { preview = it }
             }
             EditorActions(draft, existing, attachments, ::change, { onDone(draft, it) })
         }
         AttachmentDialog(attachments)
+        preview?.let { MarkdownPreview(it) { preview = null } }
     }
 }
 
 @Composable
+private fun EditorTitle(title: String, trailing: @Composable () -> Unit = {}) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        SkillText(title, Modifier.weight(1f), bold = true)
+        trailing()
+    }
+}
+
+/** Both modes use the same responsive conversation and file preview. Only manual editing installs input handlers. */
+@Composable
 private fun EditorChat(
-    draft: Hypothesis,
-    attachments: AttachmentInput.Editor,
-    onChange: (Hypothesis) -> Unit,
+    changes: HypothesisChanges,
+    before: Map<String, String?>,
     modifier: Modifier = Modifier,
-    baseline: String? = null,
-    before: Map<String, String?> = mapOf(),
+    transferModifier: Modifier = Modifier,
+    content: LazyListScope.() -> Unit,
 ) {
-    var preview by remember { mutableStateOf<String?>(null) }
-    LazyColumn(
-        modifier.then(rememberAttachmentTransfer(attachments)),
-        verticalArrangement = Arrangement.spacedBy(Layout.MessageGap),
-    ) {
-        item {
-            SkillField(draft.name, "Название", { onChange(draft.copy(name = it)) })
-            SkillField(draft.description, "Что изменится и зачем?", { onChange(draft.copy(description = it)) },
-                height = DescriptionFieldHeight)
-            SkillText("Промпт", bold = true)
-            SkillField(draft.prompt, "Новый промпт", { onChange(draft.copy(prompt = it)) }, height = PromptFieldHeight)
-        }
-        items(draft.files.keys.toList(), key = { it }) { path ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                SkillText(path, Modifier.weight(1f), true)
-                SkillIcon(HbIconGlyph.Close, "Убрать из гипотезы") { onChange(draft.copy(files = draft.files - path)) }
-            }
-            val content = draft.files.getValue(path)
-            if (content == null) SkillText("На время проверки мастер удалит файл и восстановит его после оценки.")
-            else SkillField(content, "Полный текст файла", {
-                onChange(draft.copy(files = draft.files + (path to it)))
-            }, height = PromptFieldHeight)
-        }
-        item { AddConfiguration(draft, onChange) }
-        items(draft.conversation) { exchange ->
-            SelectionContainer {
-                Column {
-                    SkillText("Вы", bold = true)
-                    SkillMarkdown(exchange.instruction)
-                    SkillText("Агент", bold = true)
-                    SkillMarkdown(exchange.response)
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val sideBySide = maxWidth >= SkillTokens.ApplyMaxWidth && changes.count > 0
+        Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(Layout.ContentInset)) {
+            LazyColumn(
+                Modifier.weight(1f).then(transferModifier),
+                verticalArrangement = Arrangement.spacedBy(Layout.MessageGap),
+            ) {
+                content()
+                if (!sideBySide && changes.count > 0) item {
+                    DiffPreview(Arrangement.spacedBy(Layout.MessageGap)) {
+                        changes.files.forEach { (path, value) ->
+                            key(path) { PromptChanges(before[path], value, path, path in before) }
+                        }
+                    }
                 }
             }
-        }
-        item {
-            AttachmentList(draft.attachments, attachments, { preview = it }) { name ->
-                onChange(draft.copy(attachments = draft.attachments - name))
-            }
-        }
-        if (baseline != null) {
-            val changes = HypothesisChanges(draft, baseline, before)
-            if (changes.count > 0) item {
-                DiffPreview(Arrangement.spacedBy(Layout.MessageGap)) {
-                    if (changes.prompt) PromptChanges(baseline, draft.prompt)
-                    changes.files.forEach { (path, value) ->
-                        key(path) { PromptChanges(before[path], value, path, path in before) }
-                    }
+            if (sideBySide) {
+                DiffList(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Layout.Space)) {
+                    draftDiff(changes, before)
                 }
             }
         }
     }
-    val source = preview
-    if (source != null) MarkdownPreview(source) { preview = null }
+}
+
+@Composable
+private fun AutomaticExchange(edit: AutomaticEdit, unchanged: Boolean) {
+    Column(verticalArrangement = Arrangement.spacedBy(Layout.MessageGap)) {
+        if (edit.proposal == null && edit.parent.description.isNotBlank()) SkillMarkdown(edit.parent.description)
+        EditorExchange("Замечания к версии ${edit.parent.version}", edit.feedback, edit.proposal?.description)
+        if (edit.proposal != null && unchanged) SkillText("В файлах нет изменений", size = 13, color = Colors.Muted)
+    }
+}
+
+@Composable
+private fun EditorExchange(author: String, instruction: String, response: String?) {
+    SelectionContainer {
+        Column(verticalArrangement = Arrangement.spacedBy(Layout.SmallGap)) {
+            SkillText(author, bold = true)
+            SkillMarkdown(instruction)
+            if (!response.isNullOrBlank()) {
+                SkillText("Агент", bold = true)
+                SkillMarkdown(response)
+            }
+        }
+    }
+}
+
+private fun LazyListScope.editableFields(
+    draft: Hypothesis,
+    attachments: AttachmentInput.Editor,
+    onChange: (Hypothesis) -> Unit,
+    onPreview: (String) -> Unit,
+) {
+    item {
+        SkillField(draft.name, "Название", { onChange(draft.copy(name = it)) })
+        SkillField(draft.description, "Что изменится и зачем?", { onChange(draft.copy(description = it)) },
+            height = DescriptionFieldHeight)
+    }
+    item { ThroughHypothesisSetting(draft, onChange) }
+    items(draft.files.keys.toList(), key = { it }) { path ->
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            SkillText(path, Modifier.weight(1f), true)
+            SkillIcon(HbIconGlyph.Close, "Убрать из гипотезы") { onChange(draft.copy(files = draft.files - path)) }
+        }
+        val content = draft.files.getValue(path)
+        if (content == null) SkillText("На время проверки мастер удалит файл и восстановит его после оценки.")
+        else SkillField(content, "Полный текст файла", {
+            onChange(draft.copy(files = draft.files + (path to it)))
+        }, height = FileFieldHeight)
+    }
+    item { AddConfiguration(draft, onChange) }
+    items(draft.conversation) { exchange ->
+        EditorExchange("Вы", exchange.instruction, exchange.response)
+    }
+    item {
+        AttachmentList(draft.attachments, attachments, onPreview) { name ->
+            onChange(draft.copy(attachments = draft.attachments - name))
+        }
+    }
 }
 
 private fun LazyListScope.draftDiff(
     changes: HypothesisChanges,
-    baseline: String,
-    draft: Hypothesis,
     before: Map<String, String?>,
 ) {
-    if (changes.prompt) item { PromptChanges(baseline, draft.prompt) }
     items(changes.files.keys.toList(), key = { "preview:$it" }) { path ->
         PromptChanges(before[path], changes.files.getValue(path), path, path in before)
     }

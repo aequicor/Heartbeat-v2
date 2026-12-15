@@ -1,6 +1,7 @@
 package io.github.aequicor.heartbeat.features.skillbuilder.data.datasource
 
 import io.github.aequicor.heartbeat.features.skillbuilder.data.entity.WorkspaceJournalEntity
+import io.github.aequicor.heartbeat.features.skillbuilder.data.mapper.toCompactPatch
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.ProjectSettingsDataSource
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.WorkspaceDataSource
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
@@ -27,6 +28,9 @@ import java.security.MessageDigest
 import java.util.Base64
 import java.util.HexFormat
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.currentCoroutineContext
@@ -44,8 +48,28 @@ internal class WorkspaceDataSourceImpl(
 
     private companion object {
         const val UnconfirmedFileLimit = 10
+        const val RepairSourceLimit = 32
+        const val RepairFileLimit = 3
     }
 
+    // The transfer judge must never be able to request an arbitrary directory by path.
+    private class CopyLease(val source: Path, val key: Any?, val omitted: Set<String>, val excluded: Set<String>) {
+
+        val repair = AtomicReference<RepairReceipt?>()
+    }
+
+    private class RepairReceipt(
+        val trial: ProjectTrial,
+        val sources: Map<String, String>,
+        val journal: WorkspaceJournalEntity,
+        val manifest: Map<String, String>,
+        val original: ExecutionResult.Artifacts,
+    ) {
+
+        val consumed = AtomicBoolean()
+    }
+
+    private val copies = ConcurrentHashMap<Path, CopyLease>()
     private val io = FileIo()
     private val paths = WorkspacePaths()
     private val snapshots = WorkspaceSnapshots()
@@ -81,6 +105,27 @@ internal class WorkspaceDataSourceImpl(
         io.protect(folder, true)
         paths.writeJournal(folder, WorkspaceJournalEntity(UUID.randomUUID().toString()))
         folder.toString()
+    }
+
+    override suspend fun <T> isolated(
+        root: String,
+        copyProject: Boolean,
+        action: suspend (directory: String) -> T,
+    ): T = withContext(ioDispatcher) {
+        val source = Path.of(root)
+        val scratch = Files.createTempDirectory(paths.temporaryBase(root), "heartbeat-check-")
+        try {
+            io.protect(scratch, true)
+            if (copyProject) {
+                val excluded = settingsSource.exclusions(root)
+                val key = Files.readAttributes(scratch, BasicFileAttributes::class.java, NOFOLLOW_LINKS).fileKey()
+                copies[scratch] = CopyLease(source, key, snapshots.backup(source, scratch, excluded), excluded)
+            }
+            action(scratch.toString())
+        } finally {
+            copies.remove(scratch)
+            io.removeTree(scratch)
+        }
     }
 
     override suspend fun exclusive(
@@ -215,8 +260,13 @@ internal class WorkspaceDataSourceImpl(
         }
 
     /** Keep committed reviewed files; roll back interrupted writes only when no third-party file has changed. */
-    override suspend fun recover(folder: String, root: String, fingerprint: String, applied: Boolean): Unit =
-        withContext(ioDispatcher) { recovery.recover(folder, root, fingerprint, applied) }
+    override suspend fun recover(
+        folder: String,
+        root: String,
+        fingerprint: String,
+        applied: Boolean,
+        intermediate: Boolean,
+    ): Unit = withContext(ioDispatcher) { recovery.recover(folder, root, fingerprint, applied, intermediate) }
 
     override suspend fun forceRecover(folder: String, root: String, fingerprint: String): Unit =
         withContext(ioDispatcher) { recovery.forceRecover(folder, root, fingerprint) }
@@ -539,7 +589,7 @@ internal class WorkspaceDataSourceImpl(
             }
         }
 
-        suspend fun tree(root: Path, excluded: Set<String> = setOf()): List<Path> {
+        suspend fun tree(root: Path, excluded: Set<String> = setOf(), strict: Boolean = false): List<Path> {
             val context = currentCoroutineContext()
             val result = mutableListOf<Path>()
             Files.walkFileTree(root, object : SimpleFileVisitor<Path>() {
@@ -547,6 +597,7 @@ internal class WorkspaceDataSourceImpl(
                     context.ensureActive()
                     val relative = root.relativize(directory)
                     if (directory != root && paths.isExcluded(relative, excluded)) {
+                        check(!strict) { "В копии появилась посторонняя папка." }
                         return FileVisitResult.SKIP_SUBTREE
                     }
                     result.add(directory)
@@ -557,11 +608,49 @@ internal class WorkspaceDataSourceImpl(
                 override fun visitFile(file: Path, attributes: BasicFileAttributes): FileVisitResult {
                     context.ensureActive()
                     if (!paths.isExcluded(root.relativize(file), excluded)) result.add(file)
+                    else check(!strict) { "В копии появился посторонний файл." }
                     check(result.size <= SnapshotEntryLimit) { "Слишком много файлов для журнала восстановления" }
                     return FileVisitResult.CONTINUE
                 }
             })
             return result.sorted()
+        }
+
+        /** Match the backup projection, including empty folders and file modes. Never skip extra copy entries. */
+        suspend fun repairManifest(directory: Path, lease: CopyLease): Map<String, String> {
+            val copy = directory != lease.source
+            val posix = Files.getFileStore(directory).supportsFileAttributeView("posix")
+            val unix = "unix" in directory.fileSystem.supportedFileAttributeViews()
+            val hash = MessageDigest.getInstance("SHA-256")
+            val buffer = ByteArray(HashBufferSize)
+            var total = 0L
+            return buildMap {
+                for (file in tree(directory, lease.excluded, strict = copy)) {
+                    currentCoroutineContext().ensureActive()
+                    val relative = directory.relativize(file)
+                    val name = io.portable(relative)
+                    check(!Files.isSymbolicLink(file))
+                    if (name in lease.omitted || relative.any { paths.sensitiveName(it.toString()) }) {
+                        check(!copy)
+                        continue
+                    }
+                    val mode = if (posix) {
+                        PosixFilePermissions.toString(Files.getPosixFilePermissions(file, NOFOLLOW_LINKS))
+                    } else ""
+                    if (Files.isDirectory(file, NOFOLLOW_LINKS)) {
+                        if (copy && posix) check(mode == "rwx------")
+                        put(name, "directory")
+                    } else {
+                        check(Files.isRegularFile(file, NOFOLLOW_LINKS))
+                        if (copy && unix) check(Files.getAttribute(file, "unix:nlink", NOFOLLOW_LINKS) == 1)
+                        val size = Files.size(file)
+                        total += size
+                        check(size <= SnapshotFileLimit && total <= SnapshotTotalLimit)
+                        hashContents(file, null, hash, buffer)
+                        put(name, mode + ":" + HexFormat.of().formatHex(hash.digest()))
+                    }
+                }
+            }
         }
 
         /** All files that differ from the baseline, including files the agent did not report. */
@@ -631,6 +720,134 @@ internal class WorkspaceDataSourceImpl(
 
         override suspend fun edited(paths: Set<String>): Unit = withContext(ioDispatcher) {
             edits.record(paths)
+        }
+
+        override suspend fun originalTest(path: String): String? = withContext(ioDispatcher) {
+            val value = paths.journal(owner)
+            check(value.operation == "trial" && value.root == directory)
+            val baseline = owner.resolve("baseline")
+            if (path in value.omitted || !isTestPath(path)) null else baseline.checkText(path)
+        }
+
+        override suspend fun compareCopy(directory: String): ExecutionResult.Artifacts = withContext(ioDispatcher) {
+            val copy = Path.of(directory)
+            val lease = checkNotNull(copies[copy]) { "Проверочная копия больше недоступна." }
+            val value = paths.journal(owner)
+            check(lease.source == root && value.root == this@ProjectTrial.directory && value.operation == "trial")
+            val attributes = Files.readAttributes(copy, BasicFileAttributes::class.java, NOFOLLOW_LINKS)
+            check(attributes.isDirectory && attributes.fileKey() == lease.key && copy.toRealPath() == copy)
+            check(snapshots.tree(copy, lease.excluded).all {
+                Files.isRegularFile(it, NOFOLLOW_LINKS) || Files.isDirectory(it, NOFOLLOW_LINKS)
+            }) { "В проверочной копии обнаружены недопустимые файлы." }
+            snapshots.verifyTrialBaseline(root, owner.resolve("baseline"), value)
+            check(artifacts.settings(root, files.keys) == files) { "Изменены условия проверки." }
+            val names = snapshots.changedPaths(copy, root, lease.excluded, lease.omitted)
+            check(names.none { it.substringAfterLast('/') in setOf("AGENTS.md", "SKILL.md") }) {
+                "В проверочной копии изменены инструкции агента."
+            }
+            artifacts.capture(copy, root, mapOf(), names)
+        }
+
+        override suspend fun repairSources(
+            directory: String,
+            paths: Set<String>,
+        ): Map<String, String>? = withContext(ioDispatcher) {
+            runCatching {
+                val selected = paths.toSet()
+                require(selected.size in 1..RepairSourceLimit && selected.all(::repairable))
+                val copy = Path.of(directory)
+                val lease = checkedLease(copy)
+                val journal = this@WorkspaceDataSourceImpl.paths.journal(owner)
+                check(journal.root == this@ProjectTrial.directory && journal.operation == "trial")
+                check(journal.excluded.toSet() == lease.excluded && journal.omitted == lease.omitted)
+                check(lease.repair.get() == null)
+                val manifest = snapshots.repairManifest(root, lease)
+                check(manifest == snapshots.repairManifest(copy, lease))
+                val original = readArtifacts(verifyTree = true)
+                check(original.changedFiles.containsAll(selected) && !original.omittedFiles && !original.compactOmitted)
+                val sources = selected.associateWith { path ->
+                    checkNotNull(copy.checkText(path)).also { check(it == root.checkText(path)) }
+                }
+                val receipt = RepairReceipt(this@ProjectTrial, sources, journal, manifest, original)
+                check(lease.repair.compareAndSet(null, receipt))
+                sources.toMap()
+            }.rethrowCancellation().getOrNull()
+        }
+
+        override suspend fun repairCopy(
+            directory: String,
+            expected: Map<String, String>,
+            replacements: Map<String, String>,
+        ): ExecutionResult.Artifacts? = withContext(ioDispatcher) {
+            runCatching {
+                val copy = Path.of(directory)
+                val lease = checkedLease(copy)
+                val receipt = checkNotNull(lease.repair.get())
+                check(receipt.trial === this@ProjectTrial && receipt.consumed.compareAndSet(false, true))
+                val changes = checkedReplacements(receipt, expected.toMap(), replacements.toMap())
+                check(receipt.manifest == snapshots.repairManifest(copy, lease))
+                verifyOriginal(receipt, lease)
+                val updated = installReplacements(copy, lease, receipt, changes)
+                check(snapshots.repairManifest(copy, lease) == updated)
+                if (!receipt.journal.transactional) check(compareCopy(directory).changedFiles.toSet() == changes.keys)
+                val result = artifacts.captureAll(copy, owner.resolve("baseline"), files, receipt.journal)
+                check(!result.omittedFiles && !result.compactOmitted)
+                check(result.configurationBefore == receipt.original.configurationBefore)
+                check(result.changedFiles.toSet() == receipt.original.changedFiles.toSet())
+                verifyOriginal(receipt, lease)
+                check(checkedLease(copy) === lease && snapshots.repairManifest(copy, lease) == updated)
+                result
+            }.rethrowCancellation().getOrNull()
+        }
+
+        /** Validate all replacement bytes and preimages before the first write. */
+        private fun checkedReplacements(
+            receipt: RepairReceipt,
+            expected: Map<String, String>,
+            replacements: Map<String, String>,
+        ): Map<String, ByteArray> {
+            check(expected.keys == replacements.keys && expected.size in 1..RepairFileLimit)
+            val baseline = owner.resolve("baseline")
+            return replacements.mapValues { (path, text) ->
+                val original = receipt.sources.getValue(path)
+                check(original == expected[path] && original != text)
+                check(text.length <= ArtifactFileLimit && text.isNotBlank() && '\u0000' !in text)
+                check(!containsSecrets(text) && baseline.checkText(path) != text)
+                text.encodeToByteArray(throwOnInvalidSequence = true).also { check(it.size <= ArtifactFileLimit) }
+            }
+        }
+
+        private suspend fun installReplacements(
+            copy: Path,
+            lease: CopyLease,
+            receipt: RepairReceipt,
+            changes: Map<String, ByteArray>,
+        ): Map<String, String> {
+            val expected = receipt.manifest.toMutableMap()
+            for ((path, bytes) in changes) {
+                currentCoroutineContext().ensureActive()
+                io.replace(copy.resolve(path), bytes) {
+                    check(checkedLease(copy) === lease && copy.checkText(path) == receipt.sources.getValue(path))
+                }
+                val mode = receipt.manifest.getValue(path).substringBefore(':')
+                val hash = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes))
+                expected[path] = "$mode:$hash"
+            }
+            return expected
+        }
+
+        private fun checkedLease(copy: Path): CopyLease {
+            val lease = checkNotNull(copies[copy])
+            check(lease.source == root && root.toRealPath() == root && copy.toRealPath() == copy)
+            val attributes = Files.readAttributes(copy, BasicFileAttributes::class.java, NOFOLLOW_LINKS)
+            check(attributes.isDirectory && lease.key != null && attributes.fileKey() == lease.key)
+            return lease
+        }
+
+        private suspend fun verifyOriginal(receipt: RepairReceipt, lease: CopyLease) {
+            check(receipt.journal == paths.journal(owner))
+            check(receipt.manifest == snapshots.repairManifest(root, lease))
+            check(receipt.original == readArtifacts(verifyTree = true))
         }
 
         override suspend fun preview(): ExecutionResult.Artifacts? = withContext(ioDispatcher) {
@@ -796,24 +1013,37 @@ internal class WorkspaceDataSourceImpl(
     private inner class WorkspaceRecovery {
 
         @Suppress("ReturnCount", "LongMethod", "CyclomaticComplexMethod") // Keep, transactional and apply outcomes.
-        suspend fun recover(folder: String, root: String, fingerprint: String, applied: Boolean) {
+        suspend fun recover(
+            folder: String,
+            root: String,
+            fingerprint: String,
+            applied: Boolean,
+            intermediate: Boolean,
+        ) {
             val owner = paths.owned(folder)
             val value = paths.journal(owner)
             check(value.root == root && value.fingerprint == fingerprint) { "Неизвестное состояние рабочей папки" }
             val directory = Path.of(root)
             check(directory.toRealPath() == directory) { "Рабочая папка была заменена." }
-            if (value.keep) {
-                // The user chose to keep the current tree as the next baseline.
+            if (value.keep && !intermediate) {
+                // Finalization can run twice (trial and guard). Keep the decision until the guard is released.
                 paths.writeJournal(
                     owner,
                     value.copy(
                         operation = "run",
-                        keep = false,
                         edits = mapOf(),
                         changes = mapOf(),
                         directories = listOf(),
                     ),
                 )
+                return
+            }
+            if (value.operation == "run") {
+                // No trial is installed while a saved assessment resumes or between repeats.
+                // Even a transactional retry must not discard edits made outside an active trial.
+                check(snapshots.digest(directory, excluded = value.excluded.toSet()) == fingerprint) {
+                    "Проект изменён вне прогона. Посторонние правки сохранены."
+                }
                 return
             }
             if (value.transactional) {
@@ -1017,7 +1247,7 @@ internal class WorkspaceDataSourceImpl(
             directory: Path,
             baseline: Path,
             reviewedFiles: Map<String, String?>,
-            names: Set<String>,
+            names: Collection<String>,
         ): ExecutionResult.Artifacts {
             check(Files.isDirectory(baseline, NOFOLLOW_LINKS))
             val capture = DiffCapture(baseline, directory)
@@ -1031,7 +1261,7 @@ internal class WorkspaceDataSourceImpl(
             return artifacts(capture, settings(baseline, reviewedFiles.keys))
         }
 
-        /** Transactional runs own the folder, so the diff must cover every changed file. */
+        /** Include unreported edits, keeping the verified configuration separate from the implementation. */
         suspend fun captureAll(
             directory: Path,
             baseline: Path,
@@ -1039,17 +1269,15 @@ internal class WorkspaceDataSourceImpl(
             value: WorkspaceJournalEntity,
         ): ExecutionResult.Artifacts {
             check(Files.isDirectory(baseline, NOFOLLOW_LINKS))
-            val capture = DiffCapture(baseline, directory)
-            snapshots.changedPaths(directory, baseline, value.excluded.toSet(), value.omitted)
-                .forEach(capture::append)
-            return artifacts(capture, settings(baseline, reviewedFiles.keys))
+            val names = snapshots.changedPaths(directory, baseline, value.excluded.toSet(), value.omitted)
+            return capture(directory, baseline, reviewedFiles, names)
         }
 
         private fun artifacts(
             capture: DiffCapture,
             before: Map<String, String?>,
         ): ExecutionResult.Artifacts {
-            val content = capture.diff.toString()
+            val content = capture.implementationDiff
             return ExecutionResult.Artifacts(
                 changedFiles = capture.changedFiles.toList(),
                 implementationDiff = content,
@@ -1059,6 +1287,8 @@ internal class WorkspaceDataSourceImpl(
                 },
                 missing = capture.missing(),
                 omittedFiles = capture.omittedFiles,
+                compactDiff = capture.compactDiff,
+                compactOmitted = capture.compactOmitted,
             )
         }
 
@@ -1097,16 +1327,24 @@ internal class WorkspaceDataSourceImpl(
 
         private inner class DiffCapture(val baseline: Path, val directory: Path) {
 
-            val diff = StringBuilder()
-            private var omitted = 0
-            val omittedFiles: Boolean get() = omitted > 0
-            val changedFiles = mutableListOf<String>()
+            // Both views use the same checked bytes. Drop the whole-file buffer as soon as it overflows.
+            private var full: StringBuilder? = StringBuilder()
+            private val compact = StringBuilder()
+            private val files = linkedSetOf<String>()
+            private val compactFiles = mutableListOf<String>()
+            private var excluded = false
+
+            val implementationDiff: String get() = (full ?: compact).toString()
+            val compactDiff: String? get() = if (full == null || files.isEmpty()) null else compact.toString()
+            val changedFiles: Collection<String> get() = if (full == null) compactFiles else files
+            val omittedFiles: Boolean get() = excluded || (full == null && compactFiles.size < files.size)
+            val compactOmitted: Boolean get() = full != null && compactFiles.size < files.size
 
             fun append(name: String) {
                 val relative = Path.of(name)
                 check(!relative.isAbsolute && relative.none { it.toString() == ".." })
                 if (unsafe(name, relative)) {
-                    omitted++
+                    excluded = true
                 } else {
                     appendFiles(name, baseline.resolve(relative), directory.resolve(relative))
                 }
@@ -1121,19 +1359,33 @@ internal class WorkspaceDataSourceImpl(
 
             private fun appendFiles(name: String, before: Path, after: Path) {
                 if (Files.isDirectory(before, NOFOLLOW_LINKS) || Files.isDirectory(after, NOFOLLOW_LINKS)) return
+                val existed = Files.exists(before, NOFOLLOW_LINKS)
+                val exists = Files.exists(after, NOFOLLOW_LINKS)
                 val old = text(before)
                 val new = text(after)
-                if (old == null || new == null) {
-                    omitted++
-                } else if (old != new || Files.exists(before, NOFOLLOW_LINKS) != Files.exists(after, NOFOLLOW_LINKS)) {
-                    val section = section(name, old, new)
-                    val exceeded = diff.length + section.length > ArtifactDiffLimit
-                    if (changedFiles.size >= ConfigurationFileLimit || exceeded) {
-                        omitted++
-                    } else {
-                        diff.append(section)
-                        changedFiles.add(name)
+                when {
+                    old == null || new == null -> excluded = true
+                    old == new && existed == exists -> Unit
+                    files.size >= ConfigurationFileLimit -> excluded = true
+                    files.add(name) -> {
+                        val executable = (!existed && Files.isExecutable(after)) ||
+                            (!exists && Files.isExecutable(before))
+                        appendChange(name, old.takeIf { existed }, new.takeIf { exists }, executable)
                     }
+                }
+            }
+
+            private fun appendChange(name: String, before: String?, after: String?, executable: Boolean) {
+                val content = full
+                if (content != null) {
+                    val pair = section(name, before.orEmpty(), after.orEmpty())
+                    if (content.length + pair.length <= ArtifactDiffLimit) content.append(pair) else full = null
+                }
+                // Never truncate a file midway. A smaller later change may still fit.
+                val patch = toCompactPatch(name, before, after, executable)
+                if (compact.length + patch.length <= ArtifactDiffLimit) {
+                    compact.append(patch)
+                    compactFiles.add(name)
                 }
             }
 
@@ -1145,8 +1397,8 @@ internal class WorkspaceDataSourceImpl(
             }
 
             fun missing(): List<String> = buildList {
-                if (changedFiles.isEmpty()) add("Агент не изменил текстовые файлы проекта.")
-                if (omitted > 0) add("Некоторые файлы исключены: приватные данные, двоичный формат или лимит размера.")
+                if (changedFiles.isEmpty() && !omittedFiles) add("Агент не изменил текстовые файлы проекта.")
+                if (omittedFiles) add("Некоторые файлы исключены: приватные данные, двоичный формат или лимит размера.")
             }
         }
     }
@@ -1162,3 +1414,14 @@ private const val SnapshotEntryLimit = 100_000
 private const val JournalContentLimit = 70_000_000
 private const val HashBufferSize = 65_536
 private const val JournalDirectory = ".heartbeat-skill-journal"
+
+private val RepairExtensions = setOf("kt", "java", "ts", "tsx", "js", "jsx")
+private val RepairExcluded = setOf("buildsrc", "build-logic", "gradle", "config", "scripts", "tools", "dist")
+
+private fun repairable(path: String): Boolean {
+    val name = path.substringAfterLast('/').lowercase()
+    val stem = name.substringBeforeLast('.')
+    return name.substringAfterLast('.') in RepairExtensions && !containsSecrets(path) &&
+        path.split('/').none { it.lowercase() in RepairExcluded } &&
+        stem !in setOf("config", "settings", "gulpfile", "gruntfile") && !stem.endsWith(".config")
+}

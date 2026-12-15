@@ -133,7 +133,9 @@ private fun VariableSearch(
     val focus = remember { FocusRequester() }
     val matches = remember(stage, query) {
         stage.variables.filter { (key, label) ->
-            "$label \${$key}".contains(query.trim(), ignoreCase = true)
+            val hidden = stage == PromptStage.Evaluation &&
+                key in setOf("run.prompt", "run.repeat", "execution.response", "diagnostic", "hypothesis")
+            !hidden && "$label \${$key}".contains(query.trim(), ignoreCase = true)
         }.toList()
     }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(Layout.SmallGap)) {

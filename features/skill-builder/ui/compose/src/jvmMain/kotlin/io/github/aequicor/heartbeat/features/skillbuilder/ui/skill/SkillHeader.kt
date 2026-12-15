@@ -95,7 +95,8 @@ internal fun SkillHeader(
 ) {
     val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
     BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.BottomStart) {
-        val stacked = maxWidth <= Tokens.HeaderWrapAt * scale
+        val profileVisible = state.step != Step.Inputs || state.busy != null
+        val stacked = profileVisible && maxWidth <= Tokens.HeaderWrapAt * scale
         val compact = maxWidth <= Tokens.HeaderNarrowAt * scale
         val inset = if (compact) Tokens.HeaderRowGap else Tokens.HeaderInset
         val profileLimit = minOf(maxWidth * ProfileFraction, Tokens.HeaderProfileMaxWidth * scale)
@@ -115,7 +116,7 @@ internal fun SkillHeader(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 HeaderIdentity(state, input, onAction, narrow, compact, onOpenFolder, onMenu, Modifier.weight(1f))
-                if (!stacked) {
+                if (profileVisible && !stacked) {
                     HeaderProfile(
                         state, input, { onAction(SkillAction.OpenSettings) }, Modifier.widthIn(max = profileLimit),
                     )

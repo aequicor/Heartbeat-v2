@@ -157,14 +157,18 @@ DELETE FROM skill_snapshot WHERE id = ?;
 releaseGuard:
 DELETE FROM skill_workspace_guard WHERE snapshot_id = ?;
 
+slots:
+SELECT execution_id, environment_key, repeat_number, restored
+FROM skill_result WHERE snapshot_id = ? ORDER BY rowid;
+
 startRepeat:
 INSERT INTO skill_result VALUES (?, ?, ?, ?, 'running', '', 0);
 
 saveEvidence:
-UPDATE skill_result SET phase = ?, evidence = ? WHERE execution_id = ?;
+UPDATE skill_result SET phase = ?, evidence = ? WHERE execution_id = ? AND restored = 0;
 
 verifyRepeat:
-UPDATE skill_result SET restored = 1 WHERE execution_id = ?;
+UPDATE skill_result SET restored = 1 WHERE execution_id = ? AND phase = 'saved' AND restored = 0;
 
 results:
 SELECT * FROM skill_result WHERE snapshot_id = ? ORDER BY rowid;
@@ -188,6 +192,9 @@ INSERT INTO skill_application VALUES (?, ?, ?, 'applied', ?);
 applied:
 SELECT environment_key FROM skill_application WHERE snapshot_id = ?;
 
+appliedResults:
+SELECT execution_id FROM skill_application WHERE snapshot_id = ?;
+
 sessionClosed:
 INSERT OR IGNORE INTO skill_event(session_key, event_id, sequence_number, kind, payload)
 SELECT session_key, 'session:closed', confirmed_position + 1, 'closed', ''
@@ -203,7 +210,7 @@ unconfirmedSessions:
 SELECT session_key FROM skill_session AS session
 WHERE snapshot_id = ? AND NOT EXISTS (
     SELECT 1 FROM skill_event AS event
-    WHERE event.session_key = session.session_key AND event.event_id = 'session:closed'
+    WHERE event.session_key = session.session_key AND event.event_id IN ('session:closed', 'session:detached')
 );
 
 -- Read-only support for images saved by older versions of the wizard.
@@ -221,7 +228,8 @@ JOIN skill_snapshot AS snapshot ON snapshot.id = result.snapshot_id
 JOIN skill_workspace_guard AS guard ON guard.snapshot_id = snapshot.id AND guard.operation = 'run'
 JOIN skill_session AS owner ON owner.execution_id = result.execution_id
     AND owner.snapshot_id = snapshot.id AND owner.experiment_id = snapshot.experiment_id
-WHERE result.execution_id = ? AND result.phase = 'running' AND owner.phase = 'Оценка';
+WHERE result.execution_id = ? AND result.phase = 'running' AND owner.phase = 'Оценка'
+ORDER BY owner.rowid DESC LIMIT 1;
 
 readReportImages:
 SELECT event.payload FROM skill_event AS event
@@ -229,12 +237,38 @@ JOIN skill_session AS owner ON event.session_key = owner.session_key
 JOIN skill_result AS result ON result.execution_id = owner.execution_id AND result.snapshot_id = owner.snapshot_id
 JOIN skill_snapshot AS snapshot ON snapshot.id = result.snapshot_id AND snapshot.experiment_id = owner.experiment_id
 WHERE owner.experiment_id = ? AND owner.execution_id = ? AND owner.phase = 'Оценка'
-    AND event.event_id = 'report:images' AND result.phase = 'saved';
+    AND event.event_id = 'report:images' AND result.phase = 'saved'
+ORDER BY owner.rowid DESC LIMIT 1;
+
+-- A resumed evaluation can have more than one session. Attach only to the final evaluator.
+reportIllustrationOwner:
+SELECT owner.session_key, result.evidence, input.project_id, input.revision AS current_revision,
+    snapshot.revision AS report_revision
+FROM skill_result AS result
+JOIN skill_snapshot AS snapshot ON snapshot.id = result.snapshot_id
+JOIN skill_experiment AS input ON input.id = snapshot.experiment_id
+JOIN skill_session AS owner ON owner.execution_id = result.execution_id
+    AND owner.experiment_id = input.id AND owner.snapshot_id = snapshot.id
+WHERE input.id = ? AND result.execution_id = ? AND result.phase = 'saved' AND result.restored = 1
+    AND owner.phase = 'Оценка'
+    AND snapshot.rowid = (SELECT MAX(rowid) FROM skill_snapshot WHERE experiment_id = input.id)
+ORDER BY owner.rowid DESC LIMIT 1;
+
+reportIllustrationsForSession:
+SELECT event_id, payload FROM skill_event
+WHERE session_key = ? AND kind = 'report_illustration' ORDER BY sequence_number;
+
+reportIllustrationSizes:
+SELECT event_id, length(payload) AS encoded_size FROM skill_event
+WHERE session_key = ? AND kind = 'report_illustration';
+
+removeReportIllustration:
+DELETE FROM skill_event WHERE session_key = ? AND kind = 'report_illustration' AND event_id = ?;
 
 unresolvedAnswer:
 SELECT EXISTS (
     SELECT 1 FROM skill_event AS closed
-    WHERE closed.session_key = session.session_key AND closed.event_id = 'session:closed'
+    WHERE closed.session_key = session.session_key AND closed.event_id IN ('session:closed', 'session:detached')
 ) AS closed
 FROM skill_session AS session
 JOIN skill_event AS attempt ON attempt.session_key = session.session_key

@@ -17,6 +17,7 @@ class FrozenInputsEntityTest {
 
         val decoded = FrozenInputsEntity.decode(legacy)
 
+        assertEquals(false, decoded.repairCompilation)
         assertEquals(2, decoded.rubric.criteria.size)
         assertEquals("Первое", decoded.rubric.criteria.first().title)
         assertEquals(3, decoded.rubric.criteria.first().levels.size)
@@ -29,6 +30,7 @@ class FrozenInputsEntityTest {
             Experiment("project"),
             "fingerprint",
             id = "snapshot",
+            repairCompilation = true,
             rubric = Rubric(
                 listOf(Criterion(title = "A", levels = listOf("a", "b", "c"), weight = 1.25, gate = 3)),
                 version = 3,
@@ -38,6 +40,7 @@ class FrozenInputsEntityTest {
         val encoded = Json.encodeToString(FrozenInputsEntity.from(snapshot))
         val decoded = FrozenInputsEntity.decode(encoded).toDomain("fingerprint", "snapshot")
 
+        assertEquals(true, decoded.repairCompilation)
         assertEquals(3, decoded.rubric.version)
         assertEquals("A", decoded.rubric.criteria.single().title)
         assertEquals(1.25, decoded.rubric.criteria.single().weight)

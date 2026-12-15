@@ -53,7 +53,7 @@ internal fun SkillExecutionReport(
                     color = SkillTokens.FieldMuted, size = ReportTextSize)
             }
             SkillAssessment(result, criteria, rubric)
-            EvaluatorReport(result.id, report)
+            EvaluatorReport(result, report)
             SkillReportSummary(result)
             // Earlier releases stored a standalone frame. New reports embed the evaluator's own choices.
             if (result.screenshotAvailable == true) {
@@ -66,11 +66,11 @@ internal fun SkillExecutionReport(
 }
 
 @Composable
-private fun EvaluatorReport(execution: String, report: List<MarkdownBlock>) {
+private fun EvaluatorReport(result: ExecutionResult, report: List<MarkdownBlock>) {
     Column(verticalArrangement = Arrangement.spacedBy(Layout.Space)) {
         SkillText("Отчёт оценщика", Modifier.semantics { heading() }, bold = true)
         if (report.isNotEmpty()) {
-            ReportMarkdown(execution, report)
+            ReportMarkdown(result, report)
         } else {
             SkillText("Отдельный отчёт для этого повтора не сохранён.",
                 color = SkillTokens.FieldMuted, size = ReportTextSize)
@@ -113,11 +113,7 @@ private fun SkillReportSummary(result: ExecutionResult) {
             if (result.verification == ExecutionResult.Verification.Verified) {
                 SkillText("Сборка и проверка интерфейса завершены", size = ReportTextSize)
             }
-            if (result.checks.isEmpty() && result.displayFailure == null) {
-                SkillText("Оценщик не указал отдельные проверки.",
-                    size = ReportTextSize, color = SkillTokens.FieldMuted)
-            }
-            result.checks.forEach { SkillText("• $it", size = ReportTextSize) }
+            OutcomeDetails(result)
             val restoration = if (result.restored) "Окружение восстановлено"
             else "Восстановление не подтверждено"
             SkillText(restoration, size = ReportTextSize, color = SkillTokens.QueueStatusInk)
@@ -219,4 +215,21 @@ internal fun LazyListScope.implementationDiff(result: ExecutionResult, changes: 
     if (hash != null) {
         diffMetadata { SkillText("SHA-256: $hash", Modifier.padding(top = Layout.ContentInset), size = 12) }
     }
+}
+
+@Composable
+private fun OutcomeDetails(result: ExecutionResult) {
+    result.outcomes.forEach { outcome ->
+        var expanded by remember(outcome) { mutableStateOf(false) }
+        val suffix = if (outcome.control) "" else " · попытка ${outcome.attempt}"
+        DisableSelection {
+            RuleDisclosure(outcome.summary + suffix, expanded) { expanded = !expanded }
+        }
+        if (expanded) SkillText(outcome.detail, size = ReportTextSize)
+    }
+    if (result.checks.isEmpty() && result.outcomes.isEmpty() && result.displayFailure == null) {
+        SkillText("Оценщик не указал отдельные проверки.",
+            size = ReportTextSize, color = SkillTokens.FieldMuted)
+    }
+    result.checks.forEach { SkillText("• $it", size = ReportTextSize) }
 }

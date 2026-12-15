@@ -61,11 +61,13 @@ public sealed interface SkillAction {
     }
 
     public data object Start : SkillAction
+    public data object RunExperiment : SkillAction
     public data object Stop : SkillAction
     public data object Check : SkillAction
     public data object RestoreProject : SkillAction
     public data object ReleaseProjectLock : SkillAction
     public data object ResumeEvaluation : SkillAction
+    public data object ResumeRun : SkillAction
     public data object CheckDelivery : SkillAction
     public data class ChangeConditions(
         val request: AgentRequest,
@@ -78,5 +80,10 @@ public sealed interface SkillAction {
     ) : SkillAction
     public data class ViewImage(val execution: String?) : SkillAction
     public data class LoadReportImages(val execution: String) : SkillAction
+    public data class SaveReportIllustration(
+        val execution: String,
+        val name: String,
+        val sourcePath: String?,
+    ) : SkillAction
     public data class Apply(val snapshot: String, val result: String) : SkillAction
 }

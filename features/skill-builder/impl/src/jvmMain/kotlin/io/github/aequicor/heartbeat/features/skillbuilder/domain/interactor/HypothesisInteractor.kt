@@ -2,8 +2,11 @@ package io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor
 
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.WorkspaceDataSource
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.CandidateArchive
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionSnapshot
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesis
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptMessage
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptStage
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.rethrowCancellation
 import kotlin.Throws as Throwable
@@ -12,7 +15,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 
 internal class HypothesisInteractor(
-    agent: AgentDataSource,
+    private val agent: AgentDataSource,
     private val workspace: WorkspaceDataSource,
     private val domain: ExperimentInteractor,
     journal: GenerationJournal,
@@ -26,6 +29,46 @@ internal class HypothesisInteractor(
         generate(context, draft.id, directory).getOrThrow().single()
     }.rethrowCancellation()
 
+    /** Reuse the active run's guard. A second generation journal would lock the same project. */
+    @Throwable(CancellationException::class)
+    suspend fun refineForRun(
+        snapshot: ExecutionSnapshot,
+        previous: Hypothesis,
+        folder: String,
+        onDraft: (Hypothesis, String) -> Unit,
+        onPrompt: (String) -> Unit,
+    ): Result<Hypothesis> = runCatching {
+        val archive = CandidateArchive(snapshot, previous.id)
+        val parent = archive.parent ?: previous
+        val feedback = snapshot.reviewRequest(previous, parent)
+        onDraft(parent, feedback)
+        val request = feedback + "\n\n" + snapshot.refinementFeedback(parent) + "\n" + archive.feedback()
+        val draft = parent.copy(draft = request)
+        val input = snapshot.inputs.withRefinementContext().copy(hypotheses = listOf(draft))
+        val trial = workspace.variant(folder, mapOf())
+        val next = author(input, draft.id, trial.directory) { prompt ->
+            onPrompt(prompt.text)
+            val response = agent.ask(
+                input.forGeneration().forStage(PromptStage.Hypotheses),
+                trial.directory,
+                "Доработка гипотезы",
+                prompt,
+                snapshot.id,
+                snapshot.results.last { it.environment == draft.id }.id,
+                trial::edited,
+            )
+            agent.verifyRelease(snapshot.id)
+            workspace.recover(folder, trial.directory, snapshot.fingerprint, applied = false, intermediate = true)
+            response.text
+        }.single()
+        // Keep a short exchange, never a recursive copy of the whole evaluation history.
+        next.copy(
+            conversation = parent.conversation + Hypothesis.Exchange(feedback, next.description),
+            version = previous.version + 1,
+            parentVersion = parent.version,
+        )
+    }.rethrowCancellation()
+
     @Throwable(CancellationException::class)
     suspend fun generate(
         input: Experiment,
@@ -37,30 +80,83 @@ internal class HypothesisInteractor(
         check(!generator.writeInProject || directory != null) { "Для записи выберите папку проекта." }
         val folder = directory ?: workspace.temporary()
         try {
-            val prompt = domain.generation(input, refine).getOrThrow()
-            val response = preparation.ask(
-                generator, folder, "Гипотезы", prompt, guardWrites = directory != null,
-            ).getOrThrow()
-            val proposals = domain.proposals(input, response, refine).getOrElse { cause ->
-                throw IllegalStateException("Не удалось распознать гипотезы. Повторите запрос.", cause)
+            author(input, refine, directory) { prompt ->
+                preparation.ask(
+                    generator, folder, "Гипотезы", prompt, guardWrites = directory != null,
+                ).getOrThrow()
             }
-            val prepared = if (directory == null) proposals else preserveInstructions(directory, proposals)
-            if (refine == null) input.hypotheses + prepared else prepared
         } finally {
             if (directory == null) withContext(NonCancellable) { workspace.clean(folder) }
         }
     }.rethrowCancellation()
 
-    private suspend fun preserveInstructions(directory: String, proposals: List<Hypothesis>): List<Hypothesis> {
-        val filename = "AGENTS.md"
-        if (proposals.none { filename in it.files }) return proposals
-        val before = workspace.project(directory, index = false, reviewed = setOf(filename)).before
-        check(filename in before) { "Не удалось безопасно прочитать AGENTS.md." }
-        val original = before[filename].orEmpty().trimEnd()
+    @Throwable(CancellationException::class)
+    suspend fun checkSaved(
+        input: Experiment,
+        variants: List<Hypothesis>,
+        directory: String,
+    ): Result<Unit> = runCatching {
+        val generated = variants.filter { it.generatedByAgent && it.files.isNotEmpty() }
+        if (generated.isEmpty()) return@runCatching
+        val project = checkedProject(directory, generated)
+        val available = project.files.toSet()
+        val harness = GeneratedHarness(input)
+        generated.forEach { harness.checkSaved(it, project.before, available) }
+    }.rethrowCancellation()
+
+    /** Both editor paths submit the same draft and validate the same response. Only journal ownership differs. */
+    private suspend fun author(
+        input: Experiment,
+        refine: String?,
+        directory: String?,
+        submit: suspend (PromptMessage) -> String,
+    ): List<Hypothesis> {
+        val prompt = authoringPrompt(input, refine, directory)
+        val prepared = prepareResponse(input, directory, submit(prompt), refine)
+        return if (refine == null) input.hypotheses + prepared else prepared
+    }
+
+    private suspend fun authoringPrompt(input: Experiment, refine: String?, directory: String?): PromptMessage {
+        val draft = input.hypotheses.firstOrNull { it.id == refine }
+        val context = if (directory != null && draft != null && "AGENTS.md" in draft.files) {
+            val original = workspace.project(directory, index = false, reviewed = setOf("AGENTS.md")).before
+            check("AGENTS.md" in original) { "Не удалось безопасно прочитать AGENTS.md." }
+            val changes = GeneratedHarness(input).forRefinement(draft, original["AGENTS.md"].orEmpty())
+            input.copy(hypotheses = listOf(changes))
+        } else input
+        return domain.generation(context, refine).getOrThrow()
+    }
+
+    private suspend fun checkedProject(
+        directory: String,
+        proposals: List<Hypothesis>,
+    ): WorkspaceDataSource.Project {
+        val paths = proposals.flatMap { it.files.keys }.toSet()
+        val project = workspace.project(directory, index = true, reviewed = paths)
+        check(project.before.keys.containsAll(paths)) { "Не удалось безопасно прочитать настройки проекта." }
+        return project
+    }
+
+    private suspend fun prepareResponse(
+        input: Experiment,
+        directory: String?,
+        response: String,
+        refine: String?,
+    ): List<Hypothesis> {
+        val proposals = domain.proposals(input, response, refine).getOrElse { cause ->
+            throw IllegalStateException("Не удалось распознать гипотезу. Повторите запрос.", cause)
+        }
+        val generated = proposals.filter { refine == null || it.id == refine }
+        generated.forEach { workspace.validate(it.files) }
+        val project = directory?.let { checkedProject(it, generated) }
+        val before = project?.before.orEmpty()
+        val available = project?.files.orEmpty().toSet()
+        val harness = GeneratedHarness(input)
         return proposals.map { proposal ->
-            val section = proposal.files[filename]
-            if (original.isBlank() || section == null || section.startsWith(original)) proposal
-            else proposal.copy(files = proposal.files + (filename to "$original\n\n$section"))
+            if (refine != null && proposal.id != refine) return@map proposal
+            val prepared = harness.prepare(proposal, before, available)
+            workspace.validate(prepared.files)
+            prepared
         }
     }
 }

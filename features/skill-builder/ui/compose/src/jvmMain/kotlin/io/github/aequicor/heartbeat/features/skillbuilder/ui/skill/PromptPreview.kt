@@ -50,8 +50,10 @@ internal fun PromptPreview(
                 ),
             )
         }
-        Spacer(Modifier.fillMaxWidth().height(Layout.Stroke).background(Tokens.InputsDivider))
-        ResponseExample(stage, message.contract)
+        if (stage != PromptStage.Execution) {
+            Spacer(Modifier.fillMaxWidth().height(Layout.Stroke).background(Tokens.InputsDivider))
+            ResponseExample(stage, message.contract)
+        }
     }
 }
 
@@ -72,12 +74,11 @@ private fun PromptMessage.highlightedBody(): AnnotatedString = buildAnnotatedStr
 @Composable
 private fun ResponseExample(stage: PromptStage, contract: String) {
     var expanded by remember(stage) { mutableStateOf(false) }
-    val label = if (stage == PromptStage.Execution) "Свободный ответ" else "Технический контракт ответа"
     Column(
         Modifier.fillMaxWidth().padding(horizontal = Tokens.PromptPreviewInset, vertical = Layout.Space),
         verticalArrangement = Arrangement.spacedBy(Layout.Space),
     ) {
-        RuleDisclosure("$label · пример", expanded) { expanded = !expanded }
+        RuleDisclosure("Формат ответа · пример", expanded) { expanded = !expanded }
         if (expanded) SelectionContainer {
             Column(verticalArrangement = Arrangement.spacedBy(Layout.Space)) {
                 SkillText(contract.ifEmpty { "Формат ответа не задан. Дополнительных инструкций нет." }, size = 13)
@@ -105,13 +106,12 @@ private fun PromptStage.example(): String = when (this) {
           "criteria": ["Обе роли доступны из шапки.", "Шапка помещается в узком окне."]
         }
     """.trimIndent()
-    PromptStage.Execution ->
-        "Добавил выбор проекта и редактирование названия. На ширине 760 px заголовок обрезается."
+    PromptStage.Execution -> ""
     PromptStage.Evaluation -> """
         {
           "rows": [
-            {"id": 1, "score": 1, "evidence": "Обе роли открываются по клику."},
-            {"id": 2, "score": 0.5, "evidence": "На ширине 760 px заголовок обрезан."}
+            {"id": 1, "level": 3, "evidence": "Обе роли открываются по клику."},
+            {"id": 2, "level": 2, "evidence": "На ширине 760 px заголовок обрезан."}
           ],
           "reportMarkdown": "Обе роли доступны. В узком окне теряется конец названия. Перенесите профиль ниже.",
           "checks": ["Проверка при ширине 760 px"],

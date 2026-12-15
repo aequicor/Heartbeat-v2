@@ -59,7 +59,7 @@ internal fun SkillState.status(): SkillStatus {
     val snapshot = run
     val interrupted = snapshot?.results.orEmpty().count { it.displayFailure != null }
     val explained = snapshot?.results.orEmpty().count { it.failure != null }
-    val total = snapshot?.inputs?.total ?: 0
+    val total = snapshot?.planned ?: 0
     val completed = snapshot?.completed ?: 0
     val problem = failure
     return when {
@@ -86,6 +86,10 @@ internal fun SkillState.status(): SkillStatus {
             "Завершено $completed из $total",
             details = explained > 0,
         )
+        snapshot?.inputs?.hasThroughHypotheses == true && completed < total -> SkillStatus(
+            SkillStatusTone.Warning,
+            "Серия остановлена · $completed из $total",
+        )
         snapshot != null && total > 0 -> SkillStatus(
             SkillStatusTone.Success,
             "Серия завершена · $completed из $total",
@@ -100,6 +104,12 @@ internal fun SkillState.failureLog(): List<String> {
     val saved = run?.results?.lastOrNull { it.displayFailure != null }
     val display = saved?.displayFailure
     return saved?.log.orEmpty().ifEmpty { display?.let { listOf(it.logLine) } ?: log }
+}
+
+private fun SkillState.stopInStatusBar(): Boolean = when (step) {
+    Step.Queue, Step.Inputs -> false
+    Step.Criteria -> runningStage != SkillState.Stage.Criteria
+    Step.Hypotheses, Step.Comparison -> true
 }
 
 internal fun SkillState.failureForDetails(): ExecutionResult.Failure? =
@@ -144,6 +154,7 @@ internal fun SkillStatusBar(
         }
         if (state.busy != null) {
             SkillButton("Журнал", onLog)
+            if (state.stopInStatusBar()) SkillButton("Остановить", { onAction(SkillAction.Stop) })
         } else if (state.blocked) {
             SkillButton("Разблокировать", onUnlock, primary = true)
         } else if (status.details && state.run != null) {
@@ -223,7 +234,8 @@ internal fun SkillUnlockDialog(
 ) {
     SkillDialog("Разблокировать папку", onClose) {
         SkillText(
-            "Старый запуск не завершил восстановление. Выберите, что делать с текущими файлами.",
+            "Перед разблокировкой убедитесь, что прежний агент больше не меняет файлы проекта. " +
+                "После восстановления можно продолжить с первого незавершённого повтора.",
             size = BodySize,
         )
         failure?.message?.let {

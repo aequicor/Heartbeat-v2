@@ -165,6 +165,12 @@ internal fun SkillCriteria(
         if (criteria.isEmpty() && editingId == null && !generatingCriteria) {
             EmptyCriteria(canEdit, ::generate, { startEdit(null) })
         }
+        if (input.taskChecks.isNotEmpty() && !generatingCriteria) {
+            Column(verticalArrangement = Arrangement.spacedBy(Layout.SmallGap)) {
+                SkillText("Что проверит мастер", bold = true, size = 14)
+                input.taskChecks.forEach { SkillText(it.label, size = 13) }
+            }
+        }
         criteria.forEach { criterion ->
             key(criterion.id) {
                 if (editingId == criterion.id) {

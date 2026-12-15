@@ -1,10 +1,13 @@
 package io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor
 
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.TaskCheckDataSource
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Criterion
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptContext
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptStage
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.TaskCheck
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.containsSecrets
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.rethrowCancellation
 import kotlin.Throws as Throwable
 import kotlin.coroutines.cancellation.CancellationException
@@ -14,6 +17,7 @@ import kotlinx.serialization.json.Json
 internal class CriteriaInteractor(
     agent: AgentDataSource,
     journal: GenerationJournal,
+    private val tasks: TaskCheckDataSource,
 ) {
 
     private val preparation = PreparationInteractor(agent, journal)
@@ -23,12 +27,20 @@ internal class CriteriaInteractor(
         input: Experiment,
         directory: String,
         append: Boolean = false,
-    ): Result<List<Criterion>> = runCatching {
+        checksOnly: Boolean = false,
+    ): Result<CriteriaResponse.Plan> = runCatching {
         check(input.prompt.isNotBlank()) { "Укажите задачу." }
         val context = PromptContext(
-            existingCriteria = if (append) input.rubric.criteria.map { it.title } else null,
+            existingCriteria = if (append || checksOnly) input.rubric.criteria.map { it.title } else null,
         )
-        val message = input.render(PromptStage.Criteria, context)
+        val rendered = input.render(PromptStage.Criteria, context)
+        val message = if (checksOnly) {
+            val titles = input.rubric.criteria.joinToString("\n") { it.title }
+            rendered.copy(
+                contract = rendered.contract + "\nКритерии утверждены. " +
+                    "Верни пустой массив criteria, составь только checks и uncovered.\n$titles",
+            )
+        } else rendered
         check(message.body.isNotBlank()) { "Заполните промпт формирования критериев." }
         val author = input.forCriteria().forStage(PromptStage.Criteria).copy(
             hypotheses = listOf(),
@@ -36,19 +48,32 @@ internal class CriteriaInteractor(
             generation = null,
             executorRules = "",
         )
-        val answer = preparation.ask(author, directory, "Критерии", message, guardWrites = true).getOrThrow()
-        CriteriaResponse.parse(answer)
+        val saved = if (checksOnly) input.taskChecks else emptyList()
+        val index = tasks.fixtures(directory)
+        val coverage = CheckCoverage(index.methods, saved, index.previews, input.prompt + "\n" + input.expected)
+        val request = message.copy(contract = message.contract + coverage.context())
+        val answer = preparation.ask(author, directory, "Критерии", request, guardWrites = true).getOrThrow()
+        val plan = CriteriaResponse.plan(answer)
+        coverage.review(plan, appendTo = if (append) input.taskChecks else emptyList()) { correction ->
+            val revision = message.copy(contract = message.contract + "\n\n" + correction)
+            preparation.ask(author, directory, "Критерии", revision, guardWrites = true).getOrThrow()
+        }
     }.rethrowCancellation()
 }
 
 internal object CriteriaResponse {
 
-    fun parse(text: String): List<Criterion> {
+    data class Plan(val criteria: List<Criterion>, val checks: List<TaskCheck>)
+
+    fun parse(text: String): List<Criterion> = plan(text).criteria
+
+    fun plan(text: String): Plan {
         val parsed = runCatching { Json.decodeFromString<Proposals>(text.jsonBody()) }
+            .rethrowCancellation()
             .getOrElse { cause ->
                 throw IllegalStateException("Не удалось прочитать критерии. Повторите запуск.", cause)
             }
-        return parsed.criteria.map { proposal ->
+        val criteria = parsed.criteria.map { proposal ->
             Criterion(
                 title = proposal.title,
                 description = proposal.description,
@@ -57,7 +82,49 @@ internal object CriteriaResponse {
                 gate = proposal.gate,
             )
         }
+        return Plan(criteria, independent(parsed.checks) + gaps(parsed.uncovered))
     }
+
+    /** A different label or assertion against the same rendered state is not a second scenario. */
+    private fun TaskCheck.state() = Triple(path, fixture, if (fixture.isBlank()) text else click)
+
+    fun needsPlanning(checks: List<TaskCheck>): Boolean =
+        checks.isEmpty() || independent(checks).size != checks.size
+
+    fun gaps(descriptions: List<String>): List<TaskCheck> = descriptions.map(String::trim)
+        .filter { it.isNotEmpty() && it.length <= MaxText && it.none(Char::isISOControl) && !containsSecrets(it) }
+        .distinctBy { it.lowercase() }.take(MaxGaps)
+        .map { TaskCheck(title = it, path = "", text = "", count = 0, uncovered = true) }
+
+    fun independent(checks: List<TaskCheck>): List<TaskCheck> {
+        val states = checks.filter(::validObservation).distinctBy { it.state() }.distinctBy { it.label.lowercase() }
+        if (states.size <= MaxChecks) return states
+        val first = states.take(MaxChecks)
+        if (first.any { it.counterexample } && first.any { !it.counterexample }) return first
+        val other = states.firstOrNull { it.counterexample != first.first().counterexample } ?: return first
+        return first.dropLast(1) + other
+    }
+
+    private fun validObservation(check: TaskCheck): Boolean {
+        val path = check.path
+        val validPath = path.length in 1..MaxPath && path.split('/').all {
+            it.isNotBlank() && !it.startsWith('.') && it.none { c -> c == '\\' || c == ':' || c.isISOControl() }
+        }
+        val fields = listOf(check.title, check.text, check.click, check.fixture)
+        val clean = (fields + path).none(::containsSecrets) && fields.all { field ->
+            field.length <= MaxText && field.none(Char::isISOControl)
+        }
+        val validText = check.title.isNotBlank() && check.text.isNotBlank() && check.count in 0..MaxCount
+        val selectable = if (check.fixture.isEmpty()) check.click.isEmpty()
+        else check.fixture.isNotBlank() && (check.click.isEmpty() || check.click.isNotBlank())
+        return !check.uncovered && validPath && clean && validText && selectable
+    }
+
+    private const val MaxChecks = 4
+    private const val MaxGaps = 2
+    private const val MaxCount = 100
+    private const val MaxPath = 512
+    private const val MaxText = 240
 }
 
 @Serializable
@@ -70,4 +137,8 @@ private data class Proposal(
 )
 
 @Serializable
-private data class Proposals(val criteria: List<Proposal>)
+private data class Proposals(
+    val criteria: List<Proposal> = listOf(),
+    val checks: List<TaskCheck> = listOf(),
+    val uncovered: List<String> = listOf(),
+)

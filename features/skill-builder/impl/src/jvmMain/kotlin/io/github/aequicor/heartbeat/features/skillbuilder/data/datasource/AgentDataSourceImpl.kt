@@ -44,9 +44,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -65,9 +66,9 @@ internal class AgentDataSourceImpl(
 ) : AgentDataSource {
 
     @Volatile
-    private var active: Session? = null
+    private var active: TurnResources? = null
     private val delivery = Mutex()
-    private val sent = java.util.concurrent.ConcurrentHashMap.newKeySet<Pair<String, String>>()
+    private val sent = MutableStateFlow<Set<Pair<String, String>>>(emptySet())
 
     private companion object {
         const val InactivityMillis = 5 * 60 * 1000L
@@ -127,32 +128,31 @@ internal class AgentDataSourceImpl(
 
     override suspend fun answer(request: Request, option: String, values: Map<String, List<String>>) {
         delivery.withLock {
-            val session = active ?: return
+            val turn = active ?: return
+            val session = turn.session
             val current = session.state.value
-            val valid = !request.sending && request.accepts(option) && request in pending(session, current)
+            val valid = !request.sending && request in turn.visible &&
+                request.accepts(option) && request in pending(session, current)
             val event = if (valid) current.responseEvent(request, option, values) else null
             if (event == null) return
-            val token = "${session.key.engine.id}:${session.key.id}"
-            // A write-ahead marker never stores the user's answer. A lost connection must not cause an automatic retry.
-            dao.access {
-                val inserted = addEvent("answer:${request.id}", "answer_attempt", request.id, "", token)
-                check(inserted.value == 1L) { "Ответ уже отправлялся. Повторная отправка заблокирована." }
-                acknowledge(token)
-            }
-            if (session === active && request in pending(session, session.state.value)) {
-                sent.add(request.session to request.id)
+            turn.markAttempt(request.id)
+            if (turn === active && request in pending(session, session.state.value)) {
+                sent.value += request.session to request.id
                 session.dispatch(event)
-                requests(pending(session, session.state.value))
             }
         }
     }
 
-    private fun pending(session: Session, state: SessionState): List<Request> {
+    private fun pending(
+        session: Session,
+        state: SessionState,
+        submitted: Set<Pair<String, String>> = sent.value,
+    ): List<Request> {
         val id = session.key.id
-        val permissions = (state.status as? SessionStatus.AwaitingPermission)?.requests.orEmpty().map {
+        val permissions = (state.status as? SessionStatus.AwaitingPermission)?.requests.orEmpty().distinct().map {
             it.toRequest(session)
         }
-        val questions = state.questionnaires.map { question ->
+        val questions = state.questionnaires.distinct().map { question ->
             val fields = question.fields.map { field ->
                 val choices = if (field.type == SessionQuestionnaire.Type.Boolean) {
                     mapOf("true" to "Да", "false" to "Нет")
@@ -168,7 +168,7 @@ internal class AgentDataSourceImpl(
                 fields = fields)
         }
         return (permissions + questions).map {
-            if (id to it.id in sent) it.copy(sending = true) else it
+            if (id to it.id in submitted) it.copy(sending = true) else it
         }
     }
 
@@ -194,14 +194,14 @@ internal class AgentDataSourceImpl(
         val session = engine.getOrCreateSession(SessionConfig(workingDirectory = directory))
         val token = "${key.id}:${session.key.id}"
         val activity = ExecutionActivityMapper(
-            execution ?: Uuid.random().toString(), phase, directory, { session.key.id to it in sent }, progress,
+            execution ?: Uuid.random().toString(), phase, directory, { session.key.id to it in sent.value }, progress,
         )
         val journal = SessionJournal(token, phase, activity)
         // Observe edits even when the run is expected to be read-only: an engine that ignores the
         // mode must still leave an ownership journal, otherwise capture cannot explain its writes.
         val edits = CompletedEdits(Path.of(directory), onEdited)
         val turn = TurnResources(session, token, Path.of(directory), edits, activity)
-        active = session
+        active = turn
         return coroutineScope {
             val source = session as? SessionSubagents
             val subagentJob = source?.let {
@@ -226,15 +226,21 @@ internal class AgentDataSourceImpl(
                     check(!containsSecrets(message)) { "В запросе обнаружены секретные данные" }
                     val id = Uuid.random().toString()
                     turn.staged.prepare(input, prompt.files)
-                    session.dispatch(SessionEvent.SendPrompt(message, turnId = id, validatedSettings = settings))
-                    val result = awaitTurn(session, id, settings, turn.edits, journal)
+                    val files = prompt.taskFiles(input, directory, session.supportsEmbeddedResources) +
+                        prompt.assessmentImages(session.supportsImagePrompts)
+                    session.dispatch(
+                        SessionEvent.SendPrompt(
+                            message, turnId = id, promptFiles = files, validatedSettings = settings,
+                        ),
+                    )
+                    val result = awaitTurn(turn, id, settings, journal)
                     result.contextWindowUsage?.also { log("$phase · Контекст: ${it.used} из ${it.size}") }
                     check(result.turn?.status == SessionTurn.Status.Completed) { "Агент не завершил задачу" }
                     dao.access {
                         addEvent("turn:complete", "turn_complete", null, "", token)
                         acknowledge(token)
                     }
-                    sent.forEach { (sessionId, requestId) ->
+                    sent.value.forEach { (sessionId, requestId) ->
                         requests(listOf(Request(sessionId, requestId, "", mapOf(), acknowledged = true)))
                     }
                     journal.reply(result)
@@ -246,38 +252,57 @@ internal class AgentDataSourceImpl(
         }
     }
 
-    override suspend fun verifyRelease(snapshot: String) {
+    override suspend fun verifyRelease(snapshot: String) = releaseSessions(snapshot, allowDetached = false)
+
+    override suspend fun verifyRecovery(snapshot: String) = releaseSessions(snapshot, allowDetached = true)
+
+    private suspend fun releaseSessions(snapshot: String, allowDetached: Boolean) {
         val unresolved = dao.access { unconfirmedSessions(snapshot).executeAsList() }
-        if (unresolved.isEmpty()) return
-        for ((engine, tokens) in unresolved.groupBy { it.substringBefore(':') }) {
-            val key = engines.keys.firstOrNull { it == engine } ?: error("Движок недоступен для проверки сессии")
-            val runtime = facade.getEngine(facade.availableEngines.value.first { it.id == key })
-            for (token in tokens) {
-                val session = runtime.sessions.value.keys.singleOrNull { "${key}:${it.id}" == token }
-                checkNotNull(session) { "Завершение сессии не подтверждено. Сохранены данные восстановления." }
+        for (token in unresolved) {
+            val key = facade.availableEngines.value.singleOrNull { token.startsWith("${it.id}:") }
+            val runtime = key?.let { facade.getEngine(it) }
+            val session = runtime?.sessions?.value?.keys?.singleOrNull { "${it.engine.id}:${it.id}" == token }
+            if (runtime != null && session != null) {
                 runtime.closeSession(session)
                 dao.access {
                     sessionClosed(token)
                     confirmClose(token)
+                }
+            } else {
+                check(allowDetached && active == null) {
+                    "Статус предыдущей сессии неизвестен. Завершите работу агента и разблокируйте папку."
+                }
+                // A process restart loses session handles. Record the operator's decision separately from ACP close.
+                dao.access {
+                    addEvent("session:detached", "detached", null, "", token)
+                    acknowledge(token)
                 }
             }
         }
     }
 
     private suspend fun awaitTurn(
-        session: Session,
+        resources: TurnResources,
         turn: String,
         settings: SessionSettings,
-        edits: CompletedEdits?,
         journal: SessionJournal,
     ): SessionState {
+        val session = resources.session
         var current = session.state.value
         while (true) {
-            edits?.observe(current)
+            resources.edits?.observe(current)
             verifyTurnSettings(current, settings)
-            val pending = pending(session, current)
+            val submitted = sent.value
+            val pending = pending(session, current, submitted)
             journal.observe(current, pending)
-            requests(pending)
+            delivery.withLock {
+                // A click can complete while the journal is being flushed. Never republish that stale snapshot.
+                if (session.state.value == current && sent.value == submitted) {
+                    // Advance to the next decision immediately. If all replies are in flight, keep the
+                    // disabled sending notice until the peer actually removes the last request.
+                    resources.show(pending.filterNot { it.sending }.ifEmpty { pending })
+                }
+            }
             when (current.status) {
                 SessionStatus.Closed, SessionStatus.Unavailable, is SessionStatus.Failed ->
                     error("Связь с агентом прервана. Проверьте состояние сессии.")
@@ -286,9 +311,15 @@ internal class AgentDataSourceImpl(
             val ended = current.turn?.let { it.id == turn && it.status != SessionTurn.Status.Running } == true
             check(!ended || pending.isEmpty()) { "Доставка ответа не подтверждена. Запуск остановлен." }
             if (ended) return current
-            current = withTimeoutOrNull(InactivityMillis) {
-                session.state.first { it != current }
-            } ?: error("Агент не отвечает: нет событий 5 минут. Проверьте сессию.")
+            current = if (pending.any { !it.sending }) {
+                // User think time is not engine inactivity. Resume the engine timeout even if dispatch
+                // returns before the ACP peer publishes a new state.
+                session.state.combine(sent) { state, answers -> state to answers }
+                    .first { (state, answers) -> state != current || answers != submitted }.first
+            } else {
+                withTimeoutOrNull(InactivityMillis) { session.state.first { it != current } }
+                    ?: error("Агент не отвечает: нет событий 5 минут. Проверьте сессию.")
+            }
         }
     }
 
@@ -301,6 +332,23 @@ internal class AgentDataSourceImpl(
     ) {
 
         val staged = DeferredAttachments(directory)
+        var visible = emptyList<Request>()
+            private set
+
+        fun show(entries: List<Request>) {
+            if (visible == entries) return
+            visible = entries
+            requests(entries)
+        }
+
+        // The write-ahead marker contains no answer. Never replay a lost delivery.
+        suspend fun markAttempt(id: String) {
+            dao.access {
+                val inserted = addEvent("answer:$id", "answer_attempt", id, "", token)
+                check(inserted.value == 1L) { "Ответ уже отправлялся. Повторная отправка заблокирована." }
+                acknowledge(token)
+            }
+        }
 
         suspend fun <T> use(engine: AiEngine, action: suspend () -> T): T {
             var cancellation: CancellationException? = null
@@ -326,8 +374,8 @@ internal class AgentDataSourceImpl(
         private suspend fun release(engine: AiEngine) {
             delivery.withLock {
                 active = null
-                sent.clear()
-                requests(listOf())
+                sent.value = emptySet()
+                show(emptyList())
             }
             try {
                 stopAndClose(engine)
@@ -379,11 +427,7 @@ internal class AgentDataSourceImpl(
             if (paths.isNotEmpty()) known[tool.id] = paths
             when (tool.status) {
                 ToolCallStatus.COMPLETED -> collect(tool.id, edited)
-                ToolCallStatus.FAILED -> {
-                    // A later failing command in a shell script does not undo an earlier write.
-                    if (tool.kind == ToolCallKind.EXECUTE) collect(tool.id, edited) else known.remove(tool.id)
-                }
-                ToolCallStatus.CANCELLED -> known.remove(tool.id)
+                ToolCallStatus.FAILED, ToolCallStatus.CANCELLED -> known.remove(tool.id)
                 ToolCallStatus.IN_PROGRESS, ToolCallStatus.PENDING -> Unit
             }
         }
@@ -410,11 +454,8 @@ internal class AgentDataSourceImpl(
         }
 
         private fun SessionTimelineItem.ToolCall.editPaths(): Set<String> = buildSet {
-            if (kind in EditingKinds) {
-                addAll(paths.filter(String::isNotBlank))
-                inputPath?.takeIf(String::isNotBlank)?.also { add(it) }
-            }
-            addAll(commandWrites(root))
+            // Never infer ownership of a file from a tool title, a shell command or arbitrary raw input.
+            if (kind in EditingKinds) addAll(paths.filter(String::isNotBlank))
             output.filterIsInstance<ToolOutput.Diff>().forEach { if (it.path.isNotBlank()) add(it.path) }
         }
     }
@@ -484,7 +525,9 @@ internal class AgentDataSourceImpl(
                 CompilationEvidence.Verdict.Failed -> false
                 CompilationEvidence.Verdict.Unknown -> null
             }
-            return AgentDataSource.Reply(text, compiled, compilation.diagnostic, result.toArtifactMap())
+            val usage = result.contextWindowUsage
+            val charge = ExecutionResult.Charge(usage?.cost, usage?.currency)
+            return AgentDataSource.Reply(text, compiled, compilation.diagnostic, result.toArtifactMap(), charge)
         }
 
         suspend fun observe(state: SessionState, pending: List<Request>) {
@@ -517,12 +560,15 @@ internal class AgentDataSourceImpl(
     }
 }
 
+private fun SessionState.permission(id: String) =
+    (status as? SessionStatus.AwaitingPermission)?.requests?.distinct()?.singleOrNull { it.requestId == id }
+
 private fun SessionState.responseEvent(
     request: Request,
     option: String,
     values: Map<String, List<String>>,
 ): SessionEvent? {
-    val permission = (status as? SessionStatus.AwaitingPermission)?.requests?.firstOrNull { it.requestId == request.id }
+    val permission = permission(request.id)
     return if (permission != null) {
         when {
             option == request.allowOnce && permission.options.any { it.id == option && it.kind == "allow_once" } ->

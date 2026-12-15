@@ -15,7 +15,21 @@ public data class Hypothesis(
     val conversation: List<Exchange> = listOf(),
     val attachments: Map<String, String> = mapOf(),
     val generatedByAgent: Boolean = false,
+    /** Extra rounds after the initial series. Null keeps the ordinary, fixed queue. */
+    val throughRepeatLimit: Int? = null,
+    /** A new through refinement advances the version. Repeated checks retain it. */
+    val version: Int = 1,
+    val parentVersion: Int? = null,
 ) {
+
+    public companion object {
+
+        public const val DefaultThroughRepeatLimit: Int = 2
+        public const val MaxThroughRepeatLimit: Int = 10
+
+        /** Same line matching for the on-screen comparison and the assessor's compact evidence. */
+        public fun diff(before: String, after: String): List<Pair<Char, String>> = hypothesisDiff(before, after)
+    }
 
     @Serializable
     public data class Exchange(val instruction: String, val response: String)

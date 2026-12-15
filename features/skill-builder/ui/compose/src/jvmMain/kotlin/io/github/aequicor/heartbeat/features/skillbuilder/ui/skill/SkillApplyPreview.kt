@@ -20,12 +20,10 @@ import androidx.compose.ui.window.DialogProperties
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
 import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as SkillTokens
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
-import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionSnapshot
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesis
 
 @Composable
 internal fun SkillApplyPreview(
-    snapshot: ExecutionSnapshot,
     hypothesis: Hypothesis,
     result: ExecutionResult,
     enabled: Boolean,
@@ -45,10 +43,9 @@ internal fun SkillApplyPreview(
                 Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(Layout.ContentInset),
             ) {
-                SkillApplyChanges(snapshot, hypothesis, result)
+                SkillApplyChanges(hypothesis, result)
                 SkillText(
-                    if (hypothesis.files.isEmpty()) "Мастер сохранит промпт в эксперименте." else
-                        "Мастер сохранит показанные настройки в проекте. Правки агента из прогона останутся в отчёте.",
+                    "Мастер сохранит показанные настройки в проекте. Правки агента из прогона останутся в отчёте.",
                     size = 13,
                 )
                 if (result.regressions.isNotEmpty()) {
@@ -76,15 +73,12 @@ internal fun SkillApplyPreview(
 }
 
 @Composable
-internal fun SkillApplyChanges(snapshot: ExecutionSnapshot, hypothesis: Hypothesis, result: ExecutionResult) {
+internal fun SkillApplyChanges(hypothesis: Hypothesis, result: ExecutionResult) {
     DiffPreview(Arrangement.spacedBy(Layout.ContentInset)) {
         val before = result.artifacts?.configurationBefore.orEmpty()
-        val changes = HypothesisChanges(hypothesis, snapshot.inputs.prompt, before)
+        val changes = HypothesisChanges(hypothesis, before)
         changes.files.forEach { (path, content) ->
             PromptChanges(before[path], content, path, path in before)
-        }
-        if (changes.prompt) {
-            PromptChanges(snapshot.inputs.prompt, hypothesis.prompt)
         }
     }
 }

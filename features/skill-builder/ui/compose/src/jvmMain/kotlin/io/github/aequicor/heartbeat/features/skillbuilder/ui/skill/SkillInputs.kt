@@ -17,21 +17,27 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.layout.Layout as ComposeLayout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -58,6 +64,9 @@ internal fun SkillInputs(
     dispatchers: SkillDispatchers,
     onAction: (SkillAction) -> Unit,
     promptLibrary: Map<PromptStage, Map<String, String>> = mapOf(),
+    hasRun: Boolean = false,
+    resumable: Boolean = false,
+    experiments: List<Experiment> = listOf(),
 ) {
     var editing by remember(input.id) { mutableStateOf(input) }
     var preview by remember(input.id) { mutableStateOf<String?>(null) }
@@ -79,13 +88,45 @@ internal fun SkillInputs(
     ) { name, content, deferred ->
         edit(editing.copy(expectedDetails = editing.expectedDetails.add(name, content, deferred)))
     }
-    InputPage(editing, prompt.reading || expected.reading, onAction, {
-        TaskInputs(editing, prompt, expected, { preview = it }, ::edit)
-    }) {
-        PromptEditors(editing, dispatchers, ::edit, promptLibrary) { stage, name, text ->
-            onAction(SkillAction.SavePromptTemplate(stage, name, text))
+    var advanced by rememberSaveable(input.id) { mutableStateOf(false) }
+    var confirm by remember(input.id) { mutableStateOf(false) }
+    val scroll = rememberScrollState()
+    var taskHeight by remember(input.id) { mutableIntStateOf(0) }
+    LaunchedEffect(advanced) {
+        if (advanced) scroll.animateScrollTo(taskHeight)
+    }
+    val ready = !prompt.reading && !expected.reading && editing.prompt.isNotBlank()
+    InputPage(
+        scroll = scroll,
+        onLaunch = {
+            if (hasRun) confirm = true else onAction(SkillAction.RunExperiment)
+        },
+        ready = ready,
+        onResume = if (resumable) ({ onAction(SkillAction.ResumeRun) }) else null,
+    ) { wide ->
+        Box(Modifier.onSizeChanged { taskHeight = it.height }) {
+            TaskInputs(editing, prompt, expected, { preview = it }, ::edit)
+        }
+        RuleDisclosure("Расширенные настройки", advanced) { advanced = !advanced }
+        if (advanced) {
+            InputColumns(wide, {
+                Column(verticalArrangement = Arrangement.spacedBy(Layout.PaneGap)) {
+                    RunSettings(editing, ::edit)
+                    TransferSetting(editing, experiments, ::edit)
+                    SkillButton("Параметры агентов", { onAction(SkillAction.OpenSettings) })
+                    val atLimit = editing.remainingGeneration == 0
+                    SkillButton(if (atLimit) "К гипотезам" else "Сформировать гипотезы", {
+                        onAction(if (atLimit) SkillAction.Navigate(Step.Hypotheses) else SkillAction.Generate())
+                    }, enabled = ready)
+                }
+            }) {
+                PromptEditors(editing, dispatchers, ::edit, promptLibrary) { stage, name, text ->
+                    onAction(SkillAction.SavePromptTemplate(stage, name, text))
+                }
+            }
         }
     }
+    if (confirm) ConfirmNewRun({ confirm = false }) { onAction(SkillAction.RunExperiment) }
     AttachmentDialog(prompt, "Исходный промпт")
     AttachmentDialog(expected, "Ожидаемый результат")
     val text = preview
@@ -94,31 +135,36 @@ internal fun SkillInputs(
 
 @Composable
 private fun InputPage(
-    input: Experiment,
-    reading: Boolean,
-    onAction: (SkillAction) -> Unit,
-    task: @Composable () -> Unit,
-    content: @Composable () -> Unit,
+    scroll: ScrollState,
+    onLaunch: () -> Unit,
+    ready: Boolean,
+    onResume: (() -> Unit)?,
+    content: @Composable (Boolean) -> Unit,
 ) {
-    val atLimit = input.remainingGeneration == 0
-    val label = if (atLimit) "К гипотезам" else "Сформировать гипотезы"
     val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth > Tokens.InputsSplit * scale
         val inset = if (maxWidth <= Tokens.InputsCompact) Layout.MessageGap else Tokens.HeaderInset
-        Column(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
             Column(
-                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(inset),
+                Modifier.weight(1f).widthIn(max = Tokens.PageMaxWidth).fillMaxWidth()
+                    .verticalScroll(scroll).padding(inset),
+                verticalArrangement = Arrangement.spacedBy(Layout.PaneGap),
             ) {
-                InputColumns(wide, task, content)
+                content(wide)
             }
             Spacer(Modifier.fillMaxWidth().height(Layout.Stroke).background(Tokens.InputsDivider))
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = inset, vertical = Tokens.InputsTextInset),
-                horizontalArrangement = Arrangement.End,
+            Column(
+                Modifier.widthIn(max = Tokens.PageMaxWidth).fillMaxWidth()
+                    .padding(horizontal = inset, vertical = Tokens.InputsTextInset),
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(Layout.SmallGap),
             ) {
-                GenerateButton(label, enabled = !reading && input.prompt.isNotBlank()) {
-                    onAction(if (atLimit) SkillAction.Navigate(Step.Hypotheses) else SkillAction.Generate())
+                if (onResume == null) {
+                    GenerateButton("Запустить эксперимент", ready, onLaunch)
+                } else {
+                    SkillButton("Запустить заново", onLaunch, enabled = ready)
+                    GenerateButton("Продолжить серию", true, onResume)
                 }
             }
         }
@@ -182,7 +228,17 @@ private fun TaskInputs(
                 { name -> onEdit(input.copy(expectedDetails = input.expectedDetails.remove(name))) },
                 { onEdit(input.copy(expected = it)) },
             )
-            RunSettings(input, onEdit)
+            Column(verticalArrangement = Arrangement.spacedBy(Tokens.HeaderGap)) {
+                InputLabel("Примеры · необязательно")
+                SkillField(
+                    input.examples,
+                    "Что считать хорошим результатом? Какой ошибки нужно избежать?",
+                    { onEdit(input.copy(examples = it)) },
+                    height = 80,
+                )
+                SkillText("Исполнитель увидит только исходный промпт и его вложения.",
+                    size = 12, color = Tokens.FieldMuted)
+            }
         }
     }
 }

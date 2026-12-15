@@ -42,7 +42,11 @@ internal suspend fun Session.configureProfile(profile: EngineProfile, preview: B
     }
     settings = select(settings, settings.model, profile.model)
     settings = select(settings, settings.reasoning, profile.effort)
-    for ((id, value) in profile.options) {
+    // A profile can outlive an advertised option. Let the settings dialog load the current catalogue.
+    val requested = if (preview) {
+        profile.options.filterKeys { id -> settings.additionalOptions().any { it.id == id } }
+    } else profile.options
+    for ((id, value) in requested) {
         val option = checkNotNull(settings.additionalOptions().singleOrNull { it.id == id }) {
             "Список настроек агента изменился. Выберите параметры ещё раз."
         }
@@ -59,7 +63,7 @@ internal suspend fun Session.configureProfile(profile: EngineProfile, preview: B
     check(settings.model.confirmed(profile.model)) { "Движок не подтвердил выбранную модель" }
     check(settings.reasoning.confirmed(profile.effort)) { "Движок не подтвердил уровень рассуждения" }
     val options = settings.additionalOptions().associateBy { it.id }
-    check(profile.options.all { (id, value) -> options[id]?.confirmed(value) == true }) {
+    check(requested.all { (id, value) -> options[id]?.confirmed(value) == true }) {
         "Движок не подтвердил дополнительные настройки."
     }
     return settings

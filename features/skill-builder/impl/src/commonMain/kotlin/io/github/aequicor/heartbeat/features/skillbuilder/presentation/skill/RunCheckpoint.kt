@@ -1,0 +1,80 @@
+package io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill
+
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionSnapshot
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesis
+
+/** One cursor for the live queue and for a restored queue. Only a verified, contiguous prefix is reusable. */
+internal data class RunCheckpoint(
+    val variant: Hypothesis?,
+    val number: Int,
+    val refine: Boolean,
+)
+
+public val SkillState.canResumeRun: Boolean
+    get() {
+        val snapshot = run ?: return false
+        if (busy != null || blocked || snapshot.inputs != current) return false
+        if (!snapshot.usesOriginalPrompt || snapshot.applied.isNotEmpty()) return false
+        return snapshot.nextCheckpoint() != null
+    }
+
+internal fun ExecutionSnapshot.nextCheckpoint(): RunCheckpoint? {
+    val confirmed = results.takeWhile { it.restored }
+    if (results.size - confirmed.size > 1) return null
+    val verified = copy(results = confirmed)
+    val pending = results.getOrNull(confirmed.size)
+    val variants = inputs.executionVariants
+    val keys = variants.map { it?.id ?: "baseline" }
+    val groups = confirmed.groupBy { it.environment }
+    val index = keys.indexOfFirst { key -> groups[key].orEmpty().size != verified.plannedRepeats(key) }
+    return if (index >= 0 && verified.ordered(keys.take(index + 1), groups, pending)) {
+        nextInEnvironment(variants[index], groups[keys[index]].orEmpty(), pending)
+    } else null
+}
+
+private fun ExecutionSnapshot.ordered(
+    prefix: List<String>,
+    grouped: Map<String, List<ExecutionResult>>,
+    pending: ExecutionResult?,
+): Boolean {
+    val expected = prefix.flatMap { grouped[it].orEmpty() }
+    val key = prefix.last()
+    val done = grouped[key].orEmpty().size
+    val contiguous = grouped.values.all { rows -> rows.indices.all { index -> rows[index].number == index + 1 } }
+    val current = pending == null || pending.environment == key && pending.number == done + 1
+    val valid = expected == results && contiguous
+    return valid && current && done < plannedRepeats(key)
+}
+
+private fun ExecutionSnapshot.nextInEnvironment(
+    initial: Hypothesis?,
+    rows: List<ExecutionResult>,
+    pending: ExecutionResult?,
+): RunCheckpoint? {
+    val next = rows.size + 1
+    if (initial?.throughRepeatLimit == null) return RunCheckpoint(initial, next, refine = false)
+    val previous = rows.lastOrNull()?.let(::variantFor) ?: initial
+    val boundary = rows.isNotEmpty() && rows.size % inputs.repeats == 0
+    val needsRefinement = boundary && !rows.takeLast(inputs.repeats).all(::isCompleteMatch)
+    val exact = pending?.let(::variantFor)
+    return when {
+        rows.isNotEmpty() && variantFor(rows.last()) == null -> null
+        pending?.variant == null -> RunCheckpoint(previous, next, needsRefinement)
+        exact == null -> null
+        needsRefinement && exact.version != previous.version + 1 -> null
+        !needsRefinement && exact != previous -> null
+        else -> RunCheckpoint(exact, next, refine = false)
+    }
+}
+
+/** The assessor can be retried only after all scheduled checks have been recorded for this exact attempt. */
+internal fun ExecutionSnapshot.savedAssessment(variant: Hypothesis?, number: Int): ExecutionResult? {
+    val pending = results.singleOrNull { !it.restored } ?: return null
+    val sameSlot = pending.environment == (variant?.id ?: "baseline") && pending.number == number
+    val exact = variant == variantFor(pending)
+    val ready = pending.assessmentReady && pending.artifacts != null
+    val checked = pending.finalOutcomes.map { it.label }.containsAll(verificationLabels)
+    val reusable = sameSlot && exact && ready
+    return pending.takeIf { reusable && checked }
+}

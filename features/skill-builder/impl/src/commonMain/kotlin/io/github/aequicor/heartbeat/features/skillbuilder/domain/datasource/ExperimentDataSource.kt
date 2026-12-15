@@ -19,13 +19,15 @@ internal interface ExperimentDataSource {
 
     suspend fun begin(snapshot: ExecutionSnapshot, path: String, folder: String, generation: Boolean = false)
 
+    suspend fun reacquire(snapshot: ExecutionSnapshot, path: String, folder: String)
+
     suspend fun guardFor(path: String): Guard?
 
     suspend fun acquireApplication(path: String, snapshot: ExecutionSnapshot, variant: String, folder: String)
 
     suspend fun release(snapshot: String)
 
-    suspend fun start(id: String, snapshot: String, environment: String, number: Int)
+    suspend fun start(snapshot: String, initial: ExecutionResult)
 
     suspend fun record(
         result: ExecutionResult,
@@ -35,6 +37,12 @@ internal interface ExperimentDataSource {
 
     /** Null for legacy reports. A missing entry in a captured report must never resolve from a later run. */
     suspend fun reportImages(experiment: String, execution: String): Map<String, String>?
+
+    /** User-added illustrations remain separate from the evaluator's captured Markdown destinations. */
+    suspend fun reportIllustrations(experiment: String, execution: String): Map<String, String>
+
+    /** A null source removes an existing local illustration by its display name. */
+    suspend fun saveReportIllustration(experiment: String, execution: String, name: String, sourcePath: String?)
 
     suspend fun verified(id: String)
 }

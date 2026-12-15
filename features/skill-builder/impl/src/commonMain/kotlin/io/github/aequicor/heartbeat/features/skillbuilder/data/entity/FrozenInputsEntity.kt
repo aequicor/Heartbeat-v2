@@ -18,15 +18,27 @@ internal data class FrozenInputsEntity(
     // Legacy fields are read but never written by the new format.
     val criteria: List<String>? = null,
     val rubricVersion: Int? = null,
+    val availableChecks: List<String>? = null,
+    val usesOriginalPrompt: Boolean = false,
+    val independentTask: Experiment? = null,
+    val repairCompilation: Boolean = false,
 ) {
 
     fun toDomain(fingerprint: String, id: String): ExecutionSnapshot =
-        ExecutionSnapshot(experiment, fingerprint, id, rubric = rubric)
+        ExecutionSnapshot(
+            experiment, fingerprint, id, rubric = rubric, availableChecks = availableChecks,
+            usesOriginalPrompt = usesOriginalPrompt, independentTask = independentTask,
+            repairCompilation = repairCompilation,
+        )
 
     companion object {
 
         fun from(snapshot: ExecutionSnapshot): FrozenInputsEntity =
-            FrozenInputsEntity(snapshot.inputs, snapshot.rubric)
+            FrozenInputsEntity(
+                snapshot.inputs, snapshot.rubric, availableChecks = snapshot.availableChecks,
+                usesOriginalPrompt = snapshot.usesOriginalPrompt, independentTask = snapshot.independentTask,
+                repairCompilation = snapshot.repairCompilation,
+            )
 
         private const val LegacyRepeats = 2
 

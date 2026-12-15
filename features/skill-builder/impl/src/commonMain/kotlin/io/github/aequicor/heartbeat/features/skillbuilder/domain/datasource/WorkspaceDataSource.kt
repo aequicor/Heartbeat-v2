@@ -24,6 +24,13 @@ internal interface WorkspaceDataSource {
     suspend fun temporary(root: String? = null): String
 
     @Throwable(CancellationException::class)
+    suspend fun <T> isolated(
+        root: String,
+        copyProject: Boolean,
+        action: suspend (directory: String) -> T,
+    ): T
+
+    @Throwable(CancellationException::class)
     suspend fun exclusive(
         folder: String,
         root: String,
@@ -55,6 +62,26 @@ internal interface WorkspaceDataSource {
         @Throwable(CancellationException::class)
         suspend fun edited(paths: Set<String>)
 
+        /** Baseline fixture, never the executor's replacement. */
+        @Throwable(CancellationException::class)
+        suspend fun originalTest(path: String): String?
+
+        /** Compare an active private copy with this trial, including its installed configuration. */
+        @Throwable(CancellationException::class)
+        suspend fun compareCopy(directory: String): ExecutionResult.Artifacts
+
+        /** Host-only preimages of up to 32 changed source files in one leased, unmodified trial copy. */
+        @Throwable(CancellationException::class)
+        suspend fun repairSources(directory: String, paths: Set<String>): Map<String, String>? = null
+
+        /** One attempt for 1–3 of the reviewed files. A rejected disposable copy must be discarded. */
+        @Throwable(CancellationException::class)
+        suspend fun repairCopy(
+            directory: String,
+            expected: Map<String, String>,
+            replacements: Map<String, String>,
+        ): ExecutionResult.Artifacts? = null
+
         @Throwable(CancellationException::class)
         suspend fun capture(): ExecutionResult.Artifacts
 
@@ -82,8 +109,15 @@ internal interface WorkspaceDataSource {
         reviewedBefore: Map<String, String?>,
     )
 
+    /** Restore between independent trials even when the final tree is to be kept. */
     @Throwable(CancellationException::class)
-    suspend fun recover(folder: String, root: String, fingerprint: String, applied: Boolean)
+    suspend fun recover(
+        folder: String,
+        root: String,
+        fingerprint: String,
+        applied: Boolean,
+        intermediate: Boolean = false,
+    )
 
     /** Restores the baseline even when the journal cannot prove ownership anymore. */
     @Throwable(CancellationException::class)

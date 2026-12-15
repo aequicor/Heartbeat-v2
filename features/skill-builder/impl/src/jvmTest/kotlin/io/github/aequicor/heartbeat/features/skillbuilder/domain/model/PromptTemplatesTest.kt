@@ -1,6 +1,7 @@
 package io.github.aequicor.heartbeat.features.skillbuilder.domain.model
 
 import kotlin.test.Test
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class PromptTemplatesTest {
@@ -13,22 +14,24 @@ class PromptTemplatesTest {
         assertTrue("не вызывай инструменты" in prompt)
         assertTrue("# Задача" in prompt)
         assertTrue("# Ожидаемый результат" in prompt)
-        assertTrue("превращать выполнение Задачи в Ожидаемый результат" in prompt)
+        assertTrue("класс задач" in prompt)
         assertTrue("КРИТИЧЕСКИ ВАЖНО" in prompt)
         assertTrue("Первый символ ответа" in prompt)
     }
 
     @Test
-    fun hypothesesPromptCarriesTheExpectedResultIntoTheHarness() {
+    fun hypothesesUseTheExpectedResultAsEvidenceForAGeneralRule() {
         val prompt = Experiment(
             "project",
             prompt = "Build a sandbox",
             expected = "Match https://example.dev/menu",
         ).render(PromptStage.Hypotheses).body
 
-        assertTrue("Исполнитель получает только дословный текст Задачи" in prompt)
-        assertTrue("впиши конкретные требования Ожидаемого результата и ссылку на референс" in prompt)
-        assertTrue("не сработает ни разу" in prompt)
+        assertTrue("Исполнитель получает исходную задачу дословно" in prompt)
+        assertTrue("Match https://example.dev/menu" in prompt)
+        assertTrue("Не переноси в файлы решение примера" in prompt)
+        assertTrue("случай, когда правило применять нельзя" in prompt)
+        assertFalse("впиши конкретные требования" in prompt)
     }
 
     @Test

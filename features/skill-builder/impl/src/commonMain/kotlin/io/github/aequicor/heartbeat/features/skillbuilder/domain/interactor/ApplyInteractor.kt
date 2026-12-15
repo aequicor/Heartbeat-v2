@@ -36,6 +36,6 @@ internal class ApplyInteractor(private val workspace: WorkspaceDataSource) {
         workspace.apply(
             folder, directory, snapshot.fingerprint, variant.files, result.artifacts?.configurationBefore.orEmpty(),
         )
-        snapshot.inputs.copy(prompt = variant.prompt)
+        snapshot.inputs
     }.rethrowCancellation()
 }

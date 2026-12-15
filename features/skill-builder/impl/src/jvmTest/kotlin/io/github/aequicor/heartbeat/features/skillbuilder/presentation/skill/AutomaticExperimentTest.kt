@@ -1,0 +1,193 @@
+package io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill
+
+import io.github.aequicor.heartbeat.core.database.DatabaseConnection
+import io.github.aequicor.heartbeat.core.database.JvmSqlDriverFactory
+import io.github.aequicor.heartbeat.core.preferences.api.PreferencesStore
+import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionSettings
+import io.github.aequicor.heartbeat.features.skillbuilder.data.dao.ExperimentDao
+import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.ProjectCheckCatalogImpl
+import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.ProjectSettingsDataSourceImpl
+import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.SkillBuilderProjectCatalogImpl
+import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.TaskCheckDataSourceImpl
+import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.WorkspaceDataSourceImpl
+import io.github.aequicor.heartbeat.features.skillbuilder.data.mapper.ReportImageMapper
+import io.github.aequicor.heartbeat.features.skillbuilder.db.HeartbeatDatabase
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource.Reply
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.CheckDataSource
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.AgentRequest
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ConflictPolicy
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Gate
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptMessage
+import java.lang.reflect.Proxy
+import java.nio.file.Files
+import java.nio.file.Path
+import java.util.UUID
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.runBlocking
+
+class AutomaticExperimentTest {
+
+    private val original = "Убери повторы"
+    private val example = "Пример только для проверяющего"
+    private val io = Dispatchers.IO
+
+    @Test
+    fun oneStartCreatesIndependentChecksThenResumesOnlyTheMissingAssessment() = runBlocking {
+        val temp = Files.createTempDirectory("skill-chain-").toRealPath()
+        val connection = object : DatabaseConnection {
+            override val driver = JvmSqlDriverFactory(temp.toString()).create("auto.db", HeartbeatDatabase.Schema)
+        }
+        try {
+            val project = Files.createDirectory(temp.resolve("project"))
+            Files.writeString(project.resolve("package.json"), """{"scripts":{"test":"test"}}""")
+            Files.writeString(project.resolve("panel.kt"), "initial")
+            val catalog = SkillBuilderProjectCatalogImpl(connection, io)
+            catalog.open(project.toString()).getOrThrow()
+            val dao = ExperimentDao(connection, io, ReportImageMapper::capture, { it })
+            val agent = RecordedAgent(dao)
+            val store = store(connection, dao, agent)
+            store.dispatch(SkillAction.Load)
+            val input = checkNotNull(store.state.value.current)
+            store.dispatch(SkillAction.Edit(input.copy(
+                prompt = original, expected = "Сохрани действие", examples = example, limit = 1,
+                conflictPolicy = ConflictPolicy.ContinueAndRestore,
+            )))
+            store.dispatch(SkillAction.RunExperiment)
+            val stopped = store.state.value
+            assertTrue(stopped.canResumeRun, stopped.failure.toString())
+            val first = assertNotNull(stopped.run)
+            assertEquals(1, first.completed)
+            assertTrue(first.results.last().assessmentReady)
+            assertEquals(2, agent.workers)
+            assertEquals("initial", Files.readString(project.resolve("panel.kt")))
+
+            val resumed = store(connection, dao, agent)
+            resumed.dispatch(SkillAction.Load)
+            assertTrue(resumed.state.value.canResumeRun)
+            resumed.dispatch(SkillAction.ResumeRun)
+            val state = resumed.state.value
+            assertNull(state.failure)
+            val report = assertNotNull(state.run)
+            assertEquals(first.id, report.id)
+            assertEquals(3, report.completed)
+            assertEquals(3, agent.workers)
+            assertEquals(1, agent.plans)
+            assertEquals(4, agent.assessments)
+            assertEquals(2, report.inputs.taskChecks.size)
+            assertEquals(Gate.Failed, report.results.first().gate)
+            assertTrue(report.results.drop(1).all { it.gate == Gate.Passed })
+            assertTrue(report.results.all { it.elapsedMillis != null && it.charges.size == 2 })
+            assertTrue(report.results.all { !it.assessmentReady && it.pendingImages.isEmpty() })
+            assertEquals("initial", Files.readString(project.resolve("panel.kt")))
+            assertFalse(Files.exists(project.resolve("AGENTS.md")))
+            assertNull(dao.guardFor(project.toString()))
+            assertEquals(SkillState.Step.Comparison, state.step)
+        } finally {
+            connection.driver.close()
+            temp.toFile().deleteRecursively()
+        }
+    }
+
+    private fun CoroutineScope.store(
+        connection: DatabaseConnection,
+        dao: ExperimentDao,
+        agent: RecordedAgent,
+    ): SkillStore {
+        val prefs = Proxy.newProxyInstance(
+            PreferencesStore::class.java.classLoader, arrayOf(PreferencesStore::class.java),
+        ) { _, method, _ ->
+            check(method.name == "observeString")
+            flowOf("")
+        } as PreferencesStore
+        val settings = ProjectSettingsDataSourceImpl(io)
+        return SkillStoreImpl(
+            dao, { _, _, _, _ -> agent }, this, Dispatchers.Default,
+            WorkspaceDataSourceImpl(io, settings), settings, SkillBuilderProjectCatalogImpl(connection, io),
+            PromptLibrary(prefs, io), CheckDataSource { _, _ -> CheckDataSource.Outcome(0, "") },
+            ProjectCheckCatalogImpl(io), TaskCheckDataSourceImpl(io, WorkspaceDataSourceImpl(io, settings)),
+        )
+    }
+
+    private inner class RecordedAgent(private val dao: ExperimentDao) : AgentDataSource {
+
+        var workers = 0
+        var assessments = 0
+        var plans = 0
+
+        override val engines = mapOf("test" to "Local")
+
+        override suspend fun legacyImage(experiment: String, execution: String): String? = null
+
+        override suspend fun verifyRelease(snapshot: String) = Unit
+
+        override suspend fun discover(input: Experiment, folder: String) =
+            AgentDataSource.Settings(SessionSettings(), false)
+
+        override suspend fun checkDelivery(experiment: String) = AgentDataSource.Delivery.NoOutstandingAnswer
+
+        override suspend fun answer(request: AgentRequest, option: String, values: Map<String, List<String>>) =
+            error("Unexpected question")
+
+        override suspend fun ask(
+            input: Experiment,
+            directory: String,
+            phase: String,
+            prompt: PromptMessage,
+            snapshot: String?,
+            execution: String?,
+            onEdited: suspend (Set<String>) -> Unit,
+        ): Reply {
+            if (execution != null) {
+                val key = UUID.randomUUID().toString()
+                dao.access {
+                    bindSession(key, input.id, snapshot, execution, phase)
+                    sessionClosed(key)
+                    confirmClose(key)
+                }
+            }
+            return when (phase) {
+                "Гипотезы" -> Reply(
+                    """[{"name":"A","prompt":"other","files":{"AGENTS.md":"Keep useful actions."}}]""",
+                )
+                "Критерии" -> {
+                    assertTrue(example in prompt.text)
+                    plans++
+                    Reply("""{"criteria":[{"title":"one","levels":["bad","partial","good"],"gate":3}],
+                        "checks":[{"title":"one","path":"panel.kt","text":"message","count":1},
+                        {"title":"keep","path":"panel.kt","text":"action","count":1,"counterexample":true}]}""")
+                }
+                "Исполнение" -> {
+                    assertEquals(original, prompt.text)
+                    workers++
+                    val path = Path.of(directory)
+                    val value = if (Files.exists(path.resolve("AGENTS.md"))) "message action" else "message message"
+                    Files.writeString(path.resolve("panel.kt"), value)
+                    onEdited(setOf("panel.kt"))
+                    Reply("finished", charge = ExecutionResult.Charge(0.05, "USD"))
+                }
+                "Оценка" -> {
+                    assessments++
+                    check(assessments != 2) { "Disconnected" }
+                    assertTrue("Контрпример" in prompt.text)
+                    assertFalse("Keep useful actions" in prompt.text)
+                    Reply(
+                        """{"rows":[{"id":1,"level":3,"evidence":"checked"}],"regressions":[],"reportMarkdown":"OK"}""",
+                        charge = ExecutionResult.Charge(0.01, "USD"),
+                    )
+                }
+                else -> error("Unexpected phase $phase")
+            }
+        }
+    }
+}

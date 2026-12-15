@@ -35,14 +35,28 @@ import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.Ski
 private const val LogWidth = 0.60f
 private const val CaptionSize = 13
 
+internal fun SkillState.repeatLabel(environment: String, number: Int): String {
+    val snapshot = run ?: return "Повтор $number"
+    val column = snapshot.versions.firstOrNull { version ->
+        version.environment == environment && version.results.any { it.number == number }
+    }
+    val active = activeVariant?.takeIf {
+        activeEnvironment == environment && activeRepeat == number && it.throughRepeatLimit != null
+    }
+    val version = column?.number ?: active?.version
+    return if (version == null) "Повтор $number" else "Версия $version · Исполнение $number"
+}
+
 @Composable
 internal fun AgentWorkDialog(state: SkillState, onRequests: () -> Unit, onClose: () -> Unit) {
     val target = remember { state.activeEnvironment?.let { it to state.activeRepeat } }
     if (target != null && state.run != null) {
         val (environment, number) = target
-        val variant = state.run?.inputs?.hypotheses?.firstOrNull { it.id == environment }
+        val variant = state.run?.results?.firstOrNull { it.environment == environment && it.number == number }?.variant
+            ?: state.activeVariant?.takeIf { state.activeRepeat == number && it.id == environment }
+            ?: state.run?.inputs?.hypotheses?.firstOrNull { it.id == environment }
         val name = variant?.name ?: "Исходное окружение"
-        QueueLog("$name · Повтор $number", environment, number, state, onRequests, onClose)
+        QueueLog("$name · ${state.repeatLabel(environment, number)}", environment, number, state, onRequests, onClose)
     } else {
         ProgressDialog("Работа агента", onClose) {
             CurrentProgress(state, onRequests)

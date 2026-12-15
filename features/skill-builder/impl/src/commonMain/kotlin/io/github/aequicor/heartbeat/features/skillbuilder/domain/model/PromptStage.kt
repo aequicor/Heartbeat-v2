@@ -11,6 +11,7 @@ public enum class PromptStage(val label: String) {
         buildMap {
             put("params.prompt", "Исходный промпт")
             put("params.expected", "Ожидаемый результат")
+            if (this@PromptStage != Execution) put("params.examples", "Примеры пользователя")
             put(PromptAttachments.Prompt, "Вложения промпта")
             put(PromptAttachments.Expected, "Вложения ожидаемого результата")
             put("params.hypothesis_limit", "Лимит гипотез")

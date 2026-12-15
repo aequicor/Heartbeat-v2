@@ -70,6 +70,16 @@ class TurnSettingsTest {
     }
 
     @Test
+    fun previewShowsOnlyAdvertisedOptionsButExecutionRejectsUnknownValues() = runBlocking {
+        val profile = EngineProfile("acp", options = mapOf("removed-option" to "true"))
+        val session = FakeSession(settings())
+        val offered = session.configureProfile(profile, preview = true)
+        assertTrue(offered.options.isEmpty())
+        assertFailsWith<IllegalStateException> { session.configureProfile(profile, preview = false) }
+        Unit
+    }
+
+    @Test
     fun configuresExplicitModeAndKeepsItConfirmed() = runBlocking {
         val session = FakeSession(settings(mode = readOnly))
 
