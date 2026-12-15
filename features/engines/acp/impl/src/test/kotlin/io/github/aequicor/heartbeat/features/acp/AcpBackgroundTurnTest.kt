@@ -59,7 +59,7 @@ internal class AcpBackgroundTurnTest {
             }
             val session = AcpSession(
                 SessionKey(key, "session"), { key }, protocol, this,
-                replay = false, dshAgent = false, imagePrompts = false, embeddedContext = false, onStatus = {},
+                replay = false, imagePrompts = false, embeddedContext = false, onStatus = {},
             )
             try {
                 protocol.start()
@@ -69,19 +69,17 @@ internal class AcpBackgroundTurnTest {
                 input.send("""{"jsonrpc":"2.0","id":$promptId,"result":{"stopReason":"end_turn"}}""")
                 session.state.first { it.turn?.status == SessionTurn.Status.Completed }
 
-                val permissionOption = PermissionOption(PermissionOptionId("allow"), "Allow once", PermissionOptionKind.ALLOW_ONCE)
-                val tool = SessionUpdate.ToolCallUpdate(
-                    ToolCallId("background-bash"), title = "Bash", rawInput = buildJsonObject { put("command", "pwd") },
-                )
-                val permissionResponse = async {
-                    session.requestPermission(RequestPermissionRequest(SessionId("session"), tool, listOf(permissionOption)))
-                }
+                val permissionResponse = async { session.requestPermission(permissionWithQuestionMetadata()) }
                 val pending = session.state.first { it.status is SessionStatus.AwaitingPermission }
+                assertTrue(pending.questionnaires.isEmpty())
                 val permission = assertIs<SessionStatus.AwaitingPermission>(pending.status).requests.single()
+                session.dispatch(SessionEvent.AnswerQuestionnaire(permission.requestId, QuestionnaireAnswer.Decline))
+                assertTrue(permissionResponse.isActive)
                 assertEquals("pwd", permission.tool?.command)
                 assertEquals(SessionTurn.Status.Completed, pending.turn?.status)
                 session.dispatch(SessionEvent.AnswerPermission(permission.requestId, "allow"))
-                assertEquals(RequestPermissionOutcome.Selected(permissionOption.optionId), permissionResponse.await().outcome)
+                val selected = RequestPermissionOutcome.Selected(PermissionOptionId("allow"))
+                assertEquals(selected, permissionResponse.await().outcome)
 
                 val questionnaireResponse = async {
                     session.requestQuestionnaire(
@@ -105,5 +103,20 @@ internal class AcpBackgroundTurnTest {
             }
         }
         Unit
+    }
+
+    private fun permissionWithQuestionMetadata(): RequestPermissionRequest {
+        val tool = SessionUpdate.ToolCallUpdate(
+            ToolCallId("background-bash"), title = "Bash",
+            rawInput = buildJsonObject {
+                put("command", "pwd")
+                val questions = """[{"question":"Continue?","options":[{"label":"Yes"}]}]"""
+                put("questions", Json.parseToJsonElement(questions))
+            },
+            _meta = buildJsonObject { put("toolName", "ask_user_question") },
+        )
+        val allow = PermissionOption(PermissionOptionId("allow"), "Allow once", PermissionOptionKind.ALLOW_ONCE)
+        val reject = PermissionOption(PermissionOptionId("deny"), "Deny", PermissionOptionKind.REJECT_ONCE)
+        return RequestPermissionRequest(SessionId("session"), tool, listOf(allow, reject))
     }
 }

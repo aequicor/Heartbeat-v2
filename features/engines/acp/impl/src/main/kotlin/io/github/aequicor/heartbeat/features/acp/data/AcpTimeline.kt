@@ -7,6 +7,7 @@ import com.agentclientprotocol.model.SessionUpdate
 import com.agentclientprotocol.model.ToolCallContent
 import com.agentclientprotocol.model.ToolCallLocation
 import com.agentclientprotocol.model.ToolKind
+import com.agentclientprotocol.model.ToolCallStatus as AcpToolStatus
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionContent
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionTimelineItem
 import io.github.aequicor.heartbeat.features.aiengine.api.session.ToolCallKind
@@ -16,17 +17,16 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import java.nio.file.Path
 
 @OptIn(UnstableApi::class)
-internal class AcpTimeline(private val dshShellOutput: Boolean = false) {
+internal class AcpTimeline {
+
     var items: List<SessionTimelineItem> = listOf()
         private set
     private var messageNumber = 0L
     private var lastMessageId: String? = null
     private var lastRemoteId: String? = null
     private var turnStart = 0
-    private val fileChanges = mutableMapOf<String, FileChange>()
 
     fun userPrompt(text: String) {
         turnStart = items.size
@@ -90,20 +90,19 @@ internal class AcpTimeline(private val dshShellOutput: Boolean = false) {
 
     fun toolCall(update: SessionUpdate.ToolCall): SessionTimelineItem.ToolCall =
         updateTool(
-            update.toolCallId.value, update.title, update.status?.name, update.content, update.kind,
-            update.rawInput, update.locations.takeIf { it.isNotEmpty() }, update.rawOutput,
+            update.toolCallId.value, update.title, update.status, update.content, update.kind,
+            update.rawInput, update.locations.takeIf { it.isNotEmpty() },
         )
 
     fun toolCallUpdate(update: SessionUpdate.ToolCallUpdate): SessionTimelineItem.ToolCall =
         updateTool(
-            update.toolCallId.value, update.title, update.status?.name, update.content, update.kind,
-            update.rawInput, update.locations, update.rawOutput,
+            update.toolCallId.value, update.title, update.status, update.content, update.kind,
+            update.rawInput, update.locations,
         )
 
     fun cancelTools() {
         items = items.mapIndexed { index, item ->
             if (index >= turnStart && item is SessionTimelineItem.ToolCall && item.status in RunningToolStatuses) {
-                fileChanges.remove(item.id)
                 item.copy(status = ToolCallStatus.CANCELLED)
             } else {
                 item
@@ -116,78 +115,42 @@ internal class AcpTimeline(private val dshShellOutput: Boolean = false) {
         lastRemoteId = null
     }
 
-    fun turnReplyText(): String = buildString {
-        for (item in items.drop(turnStart)) {
-            if (item is SessionTimelineItem.AgentMessage && !item.reasoning) {
-                for (content in item.content) {
-                    if (content is SessionContent.Text) append(content.text)
-                }
-            }
-        }
-    }
-
-    @Suppress("LongMethod", "CyclomaticComplexMethod") // One coherent ACP tool-update mapping.
+    @Suppress("CyclomaticComplexMethod") // A partial update retains every omitted field of the same tool call.
     private fun updateTool(
         toolId: String,
         title: String?,
-        status: String?,
+        status: AcpToolStatus?,
         output: List<ToolCallContent>?,
         kind: ToolKind?,
         rawInput: JsonElement?,
         locations: List<ToolCallLocation>?,
-        rawOutput: JsonElement?,
     ): SessionTimelineItem.ToolCall {
         val id = "tool-$toolId"
         val index = items.indexOfFirst { it.id == id }
         val old = items.getOrNull(index) as? SessionTimelineItem.ToolCall
         val toolTitle = title ?: old?.title ?: toolId
-        val reportedKind = kind?.toEngineKind() ?: old?.kind
-        val toolKind = if (reportedKind == null || reportedKind == ToolCallKind.OTHER) {
-            toolTitle.knownToolKind() ?: old?.kind ?: reportedKind
-        } else reportedKind
+        val toolKind = kind?.toEngineKind() ?: old?.kind
         // A supplied rawInput replaces the previous value. Omission and null keep it.
         val hasInput = rawInput != null && rawInput != JsonNull
-        val toolStatus = status?.let(ToolCallStatus::valueOf) ?: old?.status ?: ToolCallStatus.PENDING
-        val reportedOutput = output?.map(ToolCallContent::toToolOutput) ?: old?.output.orEmpty()
-        val savedImage = if (toolTitle == "Image generation" && toolStatus == ToolCallStatus.COMPLETED &&
-            reportedOutput.none { it is ToolOutput.Content && it.value !is SessionContent.Text }
-        ) rawOutput.savedImage() else null
-        if (hasInput) {
-            rawInput.fileChange(toolTitle)?.let { fileChanges[id] = it }
-        }
-        val change = if (toolStatus in RunningToolStatuses) null else fileChanges.remove(id)
-        val receipt = if (toolStatus == ToolCallStatus.COMPLETED) reportedOutput.fileReceipt() else null
-        val confirmedDiff = receipt?.let { change?.confirmedDiff(it) }
-        val previousDiff = old?.output?.singleOrNull() as? ToolOutput.Diff
-        val commandOutput = if (dshShellOutput && toolTitle.lowercase() in DshShellTools &&
-            toolStatus == ToolCallStatus.COMPLETED
-        ) {
-            reportedOutput.toDshCommandOutput()
-        } else null
-        val completedOutput = when {
-            commandOutput != null -> listOf(commandOutput)
-            confirmedDiff != null -> listOf(confirmedDiff)
-            receipt != null && previousDiff != null && old?.status == ToolCallStatus.COMPLETED &&
-                receipt.path == previousDiff.path && receipt.scope == previousDiff.scope -> old.output
-            savedImage != null -> reportedOutput + ToolOutput.Content(savedImage)
-            else -> reportedOutput
-        }
+        val toolStatus = status?.toEngineStatus() ?: old?.status ?: ToolCallStatus.PENDING
+        // Only ACP content is presentation data. rawOutput has no protocol-defined schema or exit status.
+        val reported = output?.map(ToolCallContent::toToolOutput) ?: old?.output.orEmpty()
         val tool = SessionTimelineItem.ToolCall(
             id,
             toolTitle,
             toolStatus,
-            completedOutput,
+            reported,
             toolKind,
             command = if (hasInput) rawInput.stringField("command") else old?.command,
-            paths = (locations?.map { it.path }.orEmpty() + rawInput.patchPaths())
-                .distinct().ifEmpty { old?.paths.orEmpty() },
-            inputPath = if (hasInput) {
-                rawInput.stringField("file_path") ?: rawInput.stringField("path")
-            } else old?.inputPath,
+            paths = locations?.map { it.path }?.distinct() ?: old?.paths.orEmpty(),
+            inputPath = when {
+                toolKind != ToolCallKind.READ -> null
+                hasInput -> rawInput.stringField("path") ?: rawInput.stringField("file_path")
+                else -> old?.inputPath
+            },
             workingDirectory = if (hasInput) {
                 rawInput.stringField("workdir") ?: rawInput.stringField("cwd")
             } else old?.workingDirectory,
-            requestedAccess = if (hasInput) rawInput.stringField("sandbox_permissions") else old?.requestedAccess,
             searchPattern = if (hasInput) rawInput.stringField("pattern") else old?.searchPattern,
         )
         if (old == null) {
@@ -226,89 +189,6 @@ private fun JsonElement?.stringField(name: String): String? =
 private fun JsonElement?.textField(name: String): String? =
     ((this as? JsonObject)?.get(name) as? JsonPrimitive)?.takeIf { it.isString }?.content
 
-// Codex ACP v1 can report a saved image only in rawOutput when inline bytes are unavailable.
-private fun JsonElement?.savedImage(): SessionContent.Resource? {
-    val path = stringField("savedPath") ?: return null
-    val absolute = runCatching { Path.of(path).isAbsolute }
-        .onFailure { failure ->
-            System.err.println("heartbeat.acp: некорректный путь сохранённого изображения «$path»: ${failure.message}")
-        }
-        .getOrDefault(false)
-    if (!absolute) return null
-    return SessionContent.Resource(path, "image/png", null)
-}
-
-private fun JsonElement?.fileChange(title: String): FileChange? {
-    if (stringField("file_path") == null) return null
-    return when (title.lowercase()) {
-        "edit" -> {
-            val before = textField("old_string")?.takeIf { it.isNotEmpty() } ?: return null
-            val after = textField("new_string")?.takeUnless { it == before } ?: return null
-            FileChange(before, after)
-        }
-        "write" -> textField("content")?.let { FileChange(null, it) }
-        else -> null
-    }
-}
-
-/** DSH ACP forwards the model-facing receipt, without the tool's presentation metadata. */
-private class FileChange(private val before: String?, private val after: String) {
-    fun confirmedDiff(receipt: FileReceipt): ToolOutput.Diff? {
-        if ((before == null) != (receipt.scope == ToolOutput.DiffScope.File)) return null
-        return ToolOutput.Diff(receipt.path, before, after, receipt.scope)
-    }
-}
-
-private class FileReceipt(val path: String, val scope: ToolOutput.DiffScope)
-
-private fun List<ToolOutput>.fileReceipt(): FileReceipt? {
-    val text = ((singleOrNull() as? ToolOutput.Content)?.value as? SessionContent.Text)?.text ?: return null
-    DshCreatedFile.matchEntire(text)?.let { return FileReceipt(it.groupValues[1], ToolOutput.DiffScope.File) }
-    val updated = DshUpdatedFile.matchEntire(text) ?: return null
-    val scope = if (text.endsWith("All occurrences were successfully replaced.")) {
-        ToolOutput.DiffScope.AllOccurrences
-    } else ToolOutput.DiffScope.Replacement
-    return FileReceipt(updated.groupValues[1], scope)
-}
-
-private val DshCreatedFile = Regex(
-    """<(?:path|p a t h)>([^\r\n]+)</(?:path|p a t h)>\r?\n""" +
-        """(?:<type>file</type>|<t y p e>f i l e</t y p e>)\r?\n""" +
-        """<(?:content|c o n t e n t)>\r?\nCreated file\r?\n</(?:content|c o n t e n t)>""",
-)
-
-private val DshUpdatedFile =
-    Regex("""The file ([^\r\n]+) has been updated(?: successfully|\. All occurrences were successfully replaced)\.""")
-
-private val DshShellTools = setOf("bash", "pwsh", "powershell")
-
-private fun List<ToolOutput>.toDshCommandOutput(): ToolOutput.Command? {
-    val result = ((singleOrNull() as? ToolOutput.Content)?.value as? SessionContent.Text)?.text ?: return null
-    // Job acknowledgements have their own lifecycle and do not contain a finished shell transcript.
-    if (result.startsWith("started background job ") ||
-        result.lineSequence().last().startsWith("[still running after ")
-    ) return null
-    val exitMarker = DshExitMarker.find(result)
-    val exitCode = exitMarker?.groupValues?.get(1)?.toIntOrNull()
-    val body = exitMarker?.takeIf { exitCode != null }?.let { result.substring(0, it.range.first) } ?: result
-    val delimiter = DshStderrMarker.find(body)
-    val stdout = if (delimiter == null) body else body.substring(0, delimiter.range.first)
-    val stderr = delimiter?.let { body.substring(it.range.last + 1) }.orEmpty()
-    return ToolOutput.Command(stdout, stderr, exitCode)
-}
-
-private val DshExitMarker = Regex("""(?:^|\r?\n)\[exit code: (-?\d+)](?:\r?\n)?\z""")
-private val DshStderrMarker = Regex("""(?:^|\r?\n)\[stderr]\r?\n""")
-
-// DSH reports these tools by name with kind "other".
-private fun String.knownToolKind(): ToolCallKind? = when (lowercase()) {
-    "bash", "powershell", "pwsh" -> ToolCallKind.EXECUTE
-    "read", "read_image" -> ToolCallKind.READ
-    "write", "edit", "apply_patch" -> ToolCallKind.EDIT
-    "glob", "grep" -> ToolCallKind.SEARCH
-    else -> null
-}
-
 private fun List<SessionContent>.append(content: SessionContent): List<SessionContent> {
     val last = lastOrNull()
     return if (last is SessionContent.Text && content is SessionContent.Text) {
@@ -335,6 +215,13 @@ private fun ToolCallContent.toToolOutput(): ToolOutput = when (this) {
     is ToolCallContent.Content -> ToolOutput.Content(content.toSessionContent())
     is ToolCallContent.Diff -> ToolOutput.Diff(path, oldText, newText)
     is ToolCallContent.Terminal -> ToolOutput.Terminal(terminalId)
+}
+
+private fun AcpToolStatus.toEngineStatus(): ToolCallStatus = when (this) {
+    AcpToolStatus.PENDING -> ToolCallStatus.PENDING
+    AcpToolStatus.IN_PROGRESS -> ToolCallStatus.IN_PROGRESS
+    AcpToolStatus.COMPLETED -> ToolCallStatus.COMPLETED
+    AcpToolStatus.FAILED -> ToolCallStatus.FAILED
 }
 
 private fun ToolKind.toEngineKind(): ToolCallKind = when (this) {

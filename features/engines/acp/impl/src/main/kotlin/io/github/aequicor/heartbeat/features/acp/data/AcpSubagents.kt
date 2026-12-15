@@ -15,7 +15,7 @@ import kotlinx.serialization.json.contentOrNull
 
 /** Owned by the root session and accessed under its lock. */
 @OptIn(UnstableApi::class)
-internal class AcpSubagents(private val dshAgent: Boolean) {
+internal class AcpSubagents {
 
     private class Child(val parentId: String, val timeline: AcpTimeline) {
 
@@ -29,7 +29,7 @@ internal class AcpSubagents(private val dshAgent: Boolean) {
     val state = snapshots.asStateFlow()
 
     fun announce(parentId: String, id: String, update: JsonObject, replay: Boolean) {
-        val child = children.getOrPut(id) { Child(parentId, AcpTimeline(dshAgent)) }
+        val child = children.getOrPut(id) { Child(parentId, AcpTimeline()) }
         if (child.parentId != parentId) return
         if ("title" in update) child.title = update.string("title")
         if ("description" in update) child.description = update.string("description")

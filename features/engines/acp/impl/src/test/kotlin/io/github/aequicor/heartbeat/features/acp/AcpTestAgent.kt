@@ -55,15 +55,7 @@ internal object AcpTestAgent {
                     check(params?.get("sessionId") == JsonPrimitive(Session))
                     if (params.toString().contains("exit")) return
                     if (profile == "images") {
-                        check(params.toString().contains("\"image\""))
-                        promptId = id
-                        val answer = if (params.toString().contains("marker")) {
-                            "Unsupported image file: image/png. This model does not support image input."
-                        } else {
-                            "The stripe is green"
-                        }
-                        chunk("agent_message_chunk", answer)
-                        reply(id, """{"stopReason":"end_turn"}""")
+                        respondToImagePrompt(id, checkNotNull(params))
                     } else {
                         check(params.toString().contains("hello"))
                         promptId = id
@@ -88,6 +80,7 @@ internal object AcpTestAgent {
                 "session/cancel" -> cancelled = true
                 null -> {
                     check(id == JsonPrimitive(PermissionId))
+                    check("answers" !in message.getValue("result").jsonObject)
                     val outcome = message.getValue("result").jsonObject.getValue("outcome").jsonObject
                     val reason = if (cancelled) {
                         check(outcome["outcome"] == JsonPrimitive("cancelled"))
@@ -108,6 +101,31 @@ internal object AcpTestAgent {
                 "$/cancel_request" -> Unit
                 else -> error("Unexpected ACP message: $message")
             }
+        }
+    }
+
+    private fun respondToImagePrompt(id: JsonElement?, params: JsonObject) {
+        val blocks = params.getValue("prompt") as JsonArray
+        check(blocks.any { it.jsonObject["type"] == JsonPrimitive("image") })
+        val text = blocks.first().jsonObject.getValue("text").jsonPrimitive.content
+        val code = when (text) {
+            "invalid" -> -32602
+            "cancelled" -> -32800
+            "admitted", "unknown" -> -32603
+            else -> null
+        }
+        if (code != null) {
+            if (text == "admitted") chunk("agent_message_chunk", "Initial response")
+            val error = """{"code":$code,"message":"turn failed: 429: test"}"""
+            emit("""{"jsonrpc":"2.0","id":$id,"error":$error}""")
+        } else {
+            val answer = if (text == "marker") {
+                "Unsupported image file: image/png. This model does not support image input."
+            } else {
+                "The stripe is green"
+            }
+            chunk("agent_message_chunk", answer)
+            reply(id, """{"stopReason":"end_turn"}""")
         }
     }
 

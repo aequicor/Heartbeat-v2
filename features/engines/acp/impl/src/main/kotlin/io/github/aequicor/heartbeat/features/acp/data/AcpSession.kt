@@ -8,13 +8,15 @@ import com.agentclientprotocol.model.CreateElicitationResponse
 import com.agentclientprotocol.model.ElicitationAction
 import com.agentclientprotocol.model.ElicitationSchema
 import com.agentclientprotocol.model.PermissionOptionId
-import com.agentclientprotocol.model.PermissionOptionKind
 import com.agentclientprotocol.model.PromptRequest
 import com.agentclientprotocol.model.RequestPermissionOutcome
 import com.agentclientprotocol.model.RequestPermissionRequest
+import com.agentclientprotocol.model.RequestPermissionResponse
 import com.agentclientprotocol.model.SessionId
 import com.agentclientprotocol.model.SessionUpdate
 import com.agentclientprotocol.model.StopReason
+import com.agentclientprotocol.protocol.AcpExpectedError
+import com.agentclientprotocol.protocol.AcpRequestCancelledException
 import com.agentclientprotocol.protocol.JsonRpcException
 import com.agentclientprotocol.protocol.Protocol
 import com.agentclientprotocol.protocol.invoke
@@ -58,7 +60,6 @@ internal class AcpSession(
     private val protocol: Protocol,
     private val scope: CoroutineScope,
     private val replay: Boolean,
-    private val dshAgent: Boolean,
     private val imagePrompts: Boolean,
     private val embeddedContext: Boolean,
     val projectId: String? = null,
@@ -74,7 +75,7 @@ internal class AcpSession(
     private data class Permission(
         val request: PendingPermission,
         val childId: SessionId?,
-        val answer: CompletableDeferred<PermissionReply> = CompletableDeferred(),
+        val answer: CompletableDeferred<RequestPermissionOutcome> = CompletableDeferred(),
     )
 
     private data class Questionnaire(
@@ -85,8 +86,8 @@ internal class AcpSession(
 
     private val lock = Any()
     private val id = SessionId(initialKey.id)
-    private val timeline = AcpTimeline(dshAgent)
-    private val children = AcpSubagents(dshAgent)
+    private val timeline = AcpTimeline()
+    private val children = AcpSubagents()
     override val subagents = children.state
 
     private val permissions = linkedMapOf<String, Permission>()
@@ -168,7 +169,14 @@ internal class AcpSession(
                 promptAccepted = true
             }
             when (update) {
-                is SessionUpdate.UsageUpdate -> contextWindowUsage = ContextWindowUsage(update.used, update.size)
+                is SessionUpdate.UsageUpdate -> {
+                    val cost = update.cost
+                    contextWindowUsage = ContextWindowUsage(
+                        update.used, update.size,
+                        cost?.amount ?: contextWindowUsage?.cost,
+                        cost?.currency ?: contextWindowUsage?.currency,
+                    )
+                }
                 is SessionUpdate.UserMessageChunk -> {
                     // Live user prompts are recorded when sent. User chunks supply replay history.
                     if (status != SessionStatus.Running) timeline.userChunk(update)
@@ -199,44 +207,13 @@ internal class AcpSession(
         }
     }
 
-    suspend fun requestPermission(request: RequestPermissionRequest, childId: SessionId? = null): PermissionReply {
-        val fields = request.toolCall.questionFields()
-        val submit = request.options.firstOrNull { it.kind == PermissionOptionKind.ALLOW_ONCE }
-        val reject = request.options.firstOrNull { it.kind == PermissionOptionKind.REJECT_ONCE }
-        if (fields.isEmpty() || submit == null || reject == null) return requestToolPermission(request, childId)
-        val questionnaire = synchronized(lock) {
-            if (!acceptsRequests) return PermissionReply(RequestPermissionOutcome.Cancelled)
-            if (childId == null) {
-                if (status == SessionStatus.Running) promptAccepted = true else backgroundTurn()
-            }
-            // Тултитл ask_user_question («Ask user 2 questions») — служебная строка движка; вопросы говорят сами за себя.
-            val title = childId?.let { children.title(it.value) }.orEmpty()
-            val requestId = UUID.randomUUID().toString()
-            Questionnaire(SessionQuestionnaire(requestId, title, fields), childId).also {
-                questionnaires[requestId] = it
-                publish()
-            }
-        }
-        return try {
-            when (val action = questionnaire.answer.await()) {
-                is ElicitationAction.Accept -> PermissionReply(
-                    RequestPermissionOutcome.Selected(submit.optionId),
-                    action.answerStrings(),
-                )
-                ElicitationAction.Decline -> PermissionReply(RequestPermissionOutcome.Selected(reject.optionId))
-                ElicitationAction.Cancel -> PermissionReply(RequestPermissionOutcome.Cancelled)
-            }
-        } finally {
-            synchronized(lock) {
-                if (questionnaires.remove(questionnaire.request.id) != null) publish()
-            }
-        }
-    }
-
-    private suspend fun requestToolPermission(request: RequestPermissionRequest, childId: SessionId?): PermissionReply {
+    suspend fun requestPermission(
+        request: RequestPermissionRequest,
+        childId: SessionId? = null,
+    ): RequestPermissionResponse {
         val permission = synchronized(lock) {
             if (!acceptsRequests || request.options.isEmpty()) {
-                return PermissionReply(RequestPermissionOutcome.Cancelled)
+                return RequestPermissionResponse(RequestPermissionOutcome.Cancelled)
             }
             val tool = if (childId == null) {
                 if (status == SessionStatus.Running) promptAccepted = true
@@ -269,7 +246,7 @@ internal class AcpSession(
             }
         }
         return try {
-            permission.answer.await()
+            RequestPermissionResponse(permission.answer.await())
         } finally {
             synchronized(lock) {
                 permissions.remove(permission.request.requestId)
@@ -377,23 +354,19 @@ internal class AcpSession(
             } catch (error: CancellationException) {
                 finalStatus = SessionStatus.Unavailable
                 throw error
+            } catch (_: AcpRequestCancelledException) {
+                stopReason = StopReason.CANCELLED
             } catch (error: Exception) {
                 finalStatus = SessionStatus.Failed(error.failureReason())
                 failure = error
             } finally {
                 synchronized(lock) {
                     if (generation == promptGeneration && status == SessionStatus.Running) {
-                        val imagesDropped = stopReason == StopReason.END_TURN && hasImageBlocks &&
-                            timeline.turnReplyText().reportsImageDrop()
                         val outcome = when (stopReason) {
-                            StopReason.END_TURN -> if (imagesDropped) {
-                                SessionTurn.Status.Rejected
-                            } else {
-                                SessionTurn.Status.Completed
-                            }
+                            StopReason.END_TURN -> SessionTurn.Status.Completed
                             StopReason.MAX_TOKENS, StopReason.MAX_TURN_REQUESTS, StopReason.REFUSAL,
                             StopReason.CANCELLED -> SessionTurn.Status.Stopped
-                            null -> promptFailureStatus(failure, hasImages = hasImageBlocks)
+                            null -> promptFailureStatus(failure)
                         }
                         if (outcome == SessionTurn.Status.Stopped) timeline.cancelTools()
                         timeline.breakMessage()
@@ -402,11 +375,7 @@ internal class AcpSession(
                         if (acknowledged || outcome == SessionTurn.Status.Failed) {
                             promptAccepted = true
                         }
-                        turn = turn?.copy(
-                            status = outcome,
-                            failure = reportedFailure(failure, outcome)
-                                ?: SessionTurn.Failure.ImageDroppedInSession.takeIf { imagesDropped },
-                        )
+                        turn = turn?.copy(status = outcome)
                         clearRequests()
                         publish()
                     }
@@ -495,13 +464,13 @@ internal class AcpSession(
         permissions.remove(event.requestId)
         publish()
         val outcome = RequestPermissionOutcome.Selected(PermissionOptionId(event.optionId))
-        permission.answer.complete(PermissionReply(outcome))
+        permission.answer.complete(outcome)
     }
 
     private fun cancelPermission(event: SessionEvent.CancelPermission) {
         val permission = permissions.remove(event.requestId) ?: return
         publish()
-        permission.answer.complete(PermissionReply(RequestPermissionOutcome.Cancelled))
+        permission.answer.complete(RequestPermissionOutcome.Cancelled)
     }
 
     private fun answerQuestionnaire(event: SessionEvent.AnswerQuestionnaire) {
@@ -510,32 +479,17 @@ internal class AcpSession(
         questionnaire.answer.complete(event.answer.toElicitationAction())
     }
 
-    private fun promptFailureStatus(failure: Exception? = null, hasImages: Boolean = false): SessionTurn.Status = when {
-        promptAccepted || failure?.reportsExecutionFailure() == true -> SessionTurn.Status.Failed
-        failure?.reportsRejectedPrompt() == true -> SessionTurn.Status.Rejected
-        dshAgent && hasImages && failure?.reportsRejectedImage() == true -> SessionTurn.Status.Rejected
+    private fun promptFailureStatus(failure: Exception? = null): SessionTurn.Status = when {
+        promptAccepted -> SessionTurn.Status.Failed
+        failure is AcpExpectedError -> SessionTurn.Status.Rejected
+        failure is JsonRpcException && failure.code in RejectionCodes -> SessionTurn.Status.Rejected
         else -> SessionTurn.Status.SendFailed
-    }
-
-    private fun reportedFailure(failure: Exception?, status: SessionTurn.Status): SessionTurn.Failure? {
-        if (!dshAgent || failure !is JsonRpcException) return null
-        return when {
-            status == SessionTurn.Status.Rejected &&
-                failure.code == JsonRpcErrorCode.INVALID_PARAMS.code &&
-                failure.message.endsWith("does not declare image input") -> SessionTurn.Failure.ImageUnsupported
-            // DSH's Pi-AI adapter can include HTTP status after its turn failure prefix.
-            status == SessionTurn.Status.Failed &&
-                failure.code == JsonRpcErrorCode.INTERNAL_ERROR.code &&
-                failure.message.removePrefix("Internal error: ").startsWith("turn failed: 429: ") ->
-                SessionTurn.Failure.RateLimited
-            else -> null
-        }
     }
 
     private fun clearRequests(includeChildren: Boolean = false) {
         permissions.values.filter { includeChildren || it.childId == null }.forEach {
             permissions.remove(it.request.requestId)
-            it.answer.complete(PermissionReply(RequestPermissionOutcome.Cancelled))
+            it.answer.complete(RequestPermissionOutcome.Cancelled)
         }
         questionnaires.values.filter { includeChildren || it.childId == null }.forEach {
             questionnaires.remove(it.request.id)
@@ -566,28 +520,11 @@ internal class AcpSession(
     }
 }
 
-private val ImageDropMarkers = listOf(
-    "unsupported image file",
-    "does not support image input",
-    "doesn't support image input",
-    "не поддерживает изображения",
+// An internal or unknown error alone cannot confirm whether a turn was admitted.
+private val RejectionCodes = setOf(
+    JsonRpcErrorCode.INVALID_REQUEST.code,
+    JsonRpcErrorCode.METHOD_NOT_FOUND.code,
+    JsonRpcErrorCode.INVALID_PARAMS.code,
+    JsonRpcErrorCode.AUTH_REQUIRED.code,
+    JsonRpcErrorCode.RESOURCE_NOT_FOUND.code,
 )
-
-private fun String.reportsImageDrop(): Boolean {
-    val text = lowercase()
-    return ImageDropMarkers.any(text::contains)
-}
-
-private fun Exception.reportsExecutionFailure(): Boolean {
-    if (this !is JsonRpcException || code != JsonRpcErrorCode.INTERNAL_ERROR.code) return false
-    // DSH reports failures after admission through these JSON-RPC error details, even without chunks.
-    val detail = message.removePrefix("Internal error: ")
-    return detail.startsWith("turn failed: ") || detail.startsWith("assistant output delivery failed: ")
-}
-
-private fun Exception.reportsRejectedPrompt(): Boolean =
-    this is JsonRpcException && code == JsonRpcErrorCode.INTERNAL_ERROR.code &&
-    message.removePrefix("Internal error: ").startsWith("prompt was not queued: ")
-
-private fun Exception.reportsRejectedImage(): Boolean =
-    this is JsonRpcException && code == JsonRpcErrorCode.INVALID_PARAMS.code

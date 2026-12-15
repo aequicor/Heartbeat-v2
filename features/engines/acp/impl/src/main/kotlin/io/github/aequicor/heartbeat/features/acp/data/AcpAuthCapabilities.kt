@@ -4,7 +4,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
-// SDK 0.34 expects a boolean for auth.status. Codex ACP 2.12 advertises support with an object.
+// SDK 0.34 expects a boolean for auth.status. A capability object also indicates support.
 internal fun withSdkAuthCapabilities(line: String): String {
     if ("\"agentCapabilities\"" !in line) return line
     val message = Json.parseToJsonElement(line) as? JsonObject ?: return line

@@ -10,6 +10,8 @@ import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionConfig
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionEvent
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionEvent.PromptFile
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionTurn
+import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionContent
+import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionTimelineItem
 import io.github.aequicor.heartbeat.features.acp.data.datasource.AcpAgentDataSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.first
@@ -22,6 +24,7 @@ import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 
 internal class AcpImageDropTest {
+
     private object Key : AiEngineKey {
         override val id = "test-acp-images"
         override val name = "Test ACP images agent"
@@ -32,7 +35,7 @@ internal class AcpImageDropTest {
     private val directory = Path.of("").toAbsolutePath()
 
     @Test
-    fun replyWithPlaceholderMarkerRejectsCompletedTurn() = withImagesAgent { engine ->
+    fun ordinaryTextCannotOverrideCompletedStopReason() = withImagesAgent { engine ->
         val session = engine.getOrCreateSession(SessionConfig(directory.toString()))
         session.dispatch(
             SessionEvent.SendPrompt(
@@ -40,8 +43,11 @@ internal class AcpImageDropTest {
                 promptFiles = listOf(PromptFile.Image("image/png", "aGVsbG8=")),
             ),
         )
-        val rejected = session.state.first { it.turn?.status == SessionTurn.Status.Rejected }
-        assertEquals(SessionTurn.Failure.ImageDroppedInSession, rejected.turn?.failure)
+        val state = session.state.first { it.turn?.status == SessionTurn.Status.Completed }
+        assertEquals(null, state.turn?.failure)
+        val message = state.messages.items.filterIsInstance<SessionTimelineItem.AgentMessage>().single()
+        val text = message.content.single() as SessionContent.Text
+        assertEquals("Unsupported image file: image/png. This model does not support image input.", text.text)
     }
 
     @Test
@@ -55,6 +61,28 @@ internal class AcpImageDropTest {
         )
         val completed = session.state.first { it.turn?.status == SessionTurn.Status.Completed }
         assertEquals(null, completed.turn?.failure)
+    }
+
+    @Test
+    fun structuredErrorsUseAdmissionAndCodeInsteadOfTheirMessage() = withImagesAgent { engine ->
+        val session = engine.getOrCreateSession(SessionConfig(directory.toString()))
+        val outcomes = mapOf(
+            "invalid" to SessionTurn.Status.Rejected,
+            "unknown" to SessionTurn.Status.SendFailed,
+            "admitted" to SessionTurn.Status.Failed,
+            "cancelled" to SessionTurn.Status.Stopped,
+        )
+        for ((id, expected) in outcomes) {
+            session.dispatch(
+                SessionEvent.SendPrompt(
+                    id, turnId = id, promptFiles = listOf(PromptFile.Image("image/png", "aGVsbG8=")),
+                ),
+            )
+            val state = session.state.first { it.turn?.id == id && it.turn?.status != SessionTurn.Status.Running }
+            assertEquals(expected, state.turn?.status, id)
+            assertEquals(null, state.turn?.failure, id)
+            assertEquals(id == "admitted", state.turn?.accepted, id)
+        }
     }
 
     private fun withImagesAgent(
