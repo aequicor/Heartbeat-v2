@@ -11,6 +11,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.Appl
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.CriteriaInteractor
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.ExecutionInteractor
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.ExperimentInteractor
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.GenerationJournal
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.HypothesisInteractor
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.RubricInteractor
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.AgentRequest
@@ -96,9 +97,10 @@ internal class SkillStoreImpl(
             else state.copy(requests = list)
         }
     }, ::log, ::publish, { list -> mutable.update { it.copy(subagents = list) } })
-    private val criteria = CriteriaInteractor(agent)
+    private val generationJournal = GenerationJournal(dao, workspace)
+    private val criteria = CriteriaInteractor(agent, generationJournal)
     private val rubric = RubricInteractor()
-    private val hypotheses = HypothesisInteractor(agent, workspace, domain)
+    private val hypotheses = HypothesisInteractor(agent, workspace, domain, generationJournal)
     private val runner = ExecutionInteractor(
         dao, agent, { state.value.log }, { state.value.activity },
         { artifacts -> mutable.update { it.copy(liveArtifacts = artifacts) } },

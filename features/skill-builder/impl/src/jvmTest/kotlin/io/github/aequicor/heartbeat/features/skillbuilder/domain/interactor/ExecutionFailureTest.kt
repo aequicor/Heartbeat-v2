@@ -37,6 +37,26 @@ class ExecutionFailureTest {
     }
 
     @Test
+    fun explainsHowToSelectAProjectForFileChanges() {
+        val failure = failureOf(
+            ExecutionResult.Failure.Stage.Generation,
+            IllegalStateException("Для изменения файлов нужен выбранный проект."),
+        )
+
+        assertTrue(assertNotNull(failure.hint).contains("папку проекта"))
+    }
+
+    @Test
+    fun explainsHowToRecoverFromAMissingWriteJournal() {
+        val failure = failureOf(
+            ExecutionResult.Failure.Stage.Generation,
+            IllegalStateException("Для изменения файлов нужен журнал восстановления."),
+        )
+
+        assertTrue(assertNotNull(failure.hint).contains("снимите блокировку"))
+    }
+
+    @Test
     fun redactsSecretsFromStoredDetails() {
         val failure = failureOf(
             ExecutionResult.Failure.Stage.Evaluate,

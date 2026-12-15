@@ -10,6 +10,7 @@ import kotlin.coroutines.cancellation.CancellationException
 /** Authoring runs in the project; stage payloads travel through the experiment database, not files. */
 internal class PreparationInteractor(
     private val agent: AgentDataSource,
+    private val journal: GenerationJournal,
 ) {
 
     @Throwable(CancellationException::class)
@@ -30,7 +31,13 @@ internal class PreparationInteractor(
                         "и не читай JSON-файлы прошлых запусков.",
                 ).filter(String::isNotBlank).joinToString("\n\n"),
             )
-            agent.ask(input, path, phase, request).text
+            if (input.writeInProject) {
+                var answer = ""
+                journal(input, path) { snapshot -> answer = agent.ask(input, path, phase, request, snapshot).text }
+                answer
+            } else {
+                agent.ask(input, path, phase, request).text
+            }
         }
     }.rethrowCancellation()
 }

@@ -13,9 +13,10 @@ import kotlinx.serialization.json.Json
 
 internal class CriteriaInteractor(
     agent: AgentDataSource,
+    journal: GenerationJournal,
 ) {
 
-    private val preparation = PreparationInteractor(agent)
+    private val preparation = PreparationInteractor(agent, journal)
 
     @Throwable(CancellationException::class)
     suspend fun generate(

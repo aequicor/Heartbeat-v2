@@ -15,9 +15,10 @@ internal class HypothesisInteractor(
     agent: AgentDataSource,
     private val workspace: WorkspaceDataSource,
     private val domain: ExperimentInteractor,
+    journal: GenerationJournal,
 ) {
 
-    private val preparation = PreparationInteractor(agent)
+    private val preparation = PreparationInteractor(agent, journal)
 
     @Throwable(CancellationException::class)
     suspend fun refine(input: Experiment, draft: Hypothesis, directory: String?): Result<Hypothesis> = runCatching {

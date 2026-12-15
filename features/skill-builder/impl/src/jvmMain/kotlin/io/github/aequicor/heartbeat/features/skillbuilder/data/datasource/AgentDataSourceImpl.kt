@@ -186,8 +186,9 @@ internal class AgentDataSourceImpl(
         val key = facade.availableEngines.value.firstOrNull { it.id == input.engine }
             ?: error("Выберите доступный движок")
         val write = input.writeInProject
-        check(!write || snapshot != null && input.project != ":unbound:") {
-            "Для изменения файлов нужен выбранный проект и журнал восстановления."
+        if (write) {
+            check(input.project != ":unbound:") { "Для изменения файлов нужен выбранный проект." }
+            check(snapshot != null) { "Для изменения файлов нужен журнал восстановления." }
         }
         val engine = connect(key)
         val session = engine.getOrCreateSession(SessionConfig(workingDirectory = directory))
@@ -213,7 +214,7 @@ internal class AgentDataSourceImpl(
             publishSubagents(listOf())
             try {
                 turn.use(engine) {
-                    dao.access { bindSession(token, input.id, snapshot, execution, phase) }
+                    dao.access { bindSession(token, input.id, snapshot.takeIf { execution != null }, execution, phase) }
                     if (execution != null) checkNotNull(snapshot)
                     if (input.project != ":unbound:" || write) {
                         withContext(ioDispatcher) { verifyProjectDirectory(session.key.workingDirectory, directory) }
