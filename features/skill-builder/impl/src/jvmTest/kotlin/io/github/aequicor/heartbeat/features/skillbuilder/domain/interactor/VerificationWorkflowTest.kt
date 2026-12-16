@@ -43,6 +43,7 @@ class VerificationWorkflowTest {
     private val workspace = WorkspaceDataSourceImpl(Dispatchers.IO, ProjectSettingsDataSourceImpl(Dispatchers.IO))
     private var proposal: String? = null
     private var includeSecondSource = false
+    private var noFinalText = false
     private var kotlinRepair = false
     private val trigger = "shared/src/commonMain/kotlin/ru/aequicor/uikit/components/dropdown/AuroraDropdownTrigger.kt"
     private val badLine = "                StateDescription = value"
@@ -53,6 +54,19 @@ class VerificationWorkflowTest {
     private val frames = mutableListOf<List<String>>()
     private val storedImages = mutableListOf<Map<String, String>>()
     private var evaluation = """{"rows":[{"id":1,"level":3,"evidence":"done"}],"regressions":[]}"""
+
+    @Test
+    fun completedFileEditsReachAssessmentWithoutAFinalWorkerMessage() = runBlocking {
+        noFinalText = true
+        val result = execute(CheckDataSource { _, _ -> CheckDataSource.Outcome(0, "ok") })
+        assertEquals(listOf("Исполнение", "Оценка"), promptLog.map { it.first })
+        assertTrue("task.txt" in promptLog.last().second)
+        assertEquals("", result.response)
+        assertEquals(100.0, result.quality)
+        assertTrue(records.first().assessmentReady)
+        assertEquals(records.first().artifacts, result.artifacts)
+        assertNull(result.failure)
+    }
 
     @Test
     fun oneOrdinaryTurnForAStaleExperimentEvenWhenTheIndependentCheckFails() = runBlocking {
@@ -612,6 +626,7 @@ class VerificationWorkflowTest {
             execution: String?,
             onEdited: suspend (Set<String>) -> Unit,
             isolatedReview: Boolean,
+            hasExecutionChanges: (suspend () -> Boolean)?,
         ): Reply {
             val path = Path.of(directory)
             if (path != project) temporary.add(path)
@@ -673,7 +688,10 @@ class VerificationWorkflowTest {
                         Files.writeString(path.resolve("Price.ts"), "price")
                     }
                     onEdited(edits)
-                    Reply("private-worker")
+                    if (noFinalText) {
+                        assertTrue(checkNotNull(hasExecutionChanges).invoke())
+                        Reply("")
+                    } else Reply("private-worker")
                 }
                 else -> error(phase)
             }

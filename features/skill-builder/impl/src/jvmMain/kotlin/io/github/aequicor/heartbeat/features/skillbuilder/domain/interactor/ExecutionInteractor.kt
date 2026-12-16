@@ -67,7 +67,10 @@ internal class ExecutionInteractor(
             stage = ExecutionResult.Failure.Stage.Execute
             val independent = transfer.check(snapshot, trial, id).getOrThrow()
             independent?.let { outcomes.add(it.outcome) }
-            val worker = agent.ask(executor, trial.directory, "Исполнение", prompt, snapshot.id, id, edited)
+            val worker = agent.ask(
+                executor, trial.directory, "Исполнение", prompt, snapshot.id, id, edited,
+                hasExecutionChanges = { trial.capture().reviewDiff.isNotBlank() },
+            )
             response = worker.text
             stage = ExecutionResult.Failure.Stage.Capture
             artifacts = trial.capture()

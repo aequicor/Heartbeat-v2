@@ -96,7 +96,12 @@ internal fun SecurityQuestion(request: AgentRequest, state: SkillState, onAction
                     color = Tokens.RequestProject)
             }
         }
-        RequestText("Только для этого запроса в текущей сессии.", color = Tokens.RequestHint)
+        val hint = when {
+            request.allowOnce != null -> "Только для этого запроса в текущей сессии."
+            request.approvalOffered -> "Не удалось определить разовое разрешение без смены режима."
+            else -> "Движок не предложил разовое разрешение."
+        }
+        RequestText(hint, color = Tokens.RequestHint)
         PermissionButtons(request, onAction)
         RequestText("Закрытие панели не возобновит работу", size = Tokens.RequestCaption, color = Tokens.RequestMuted)
     }
@@ -108,11 +113,9 @@ private fun PermissionButtons(request: AgentRequest, onAction: (SkillAction) -> 
         request.options.forEach { (id, label) ->
             RequestButton(label, { onAction(SkillAction.Answer(request, id)) }, Modifier.weight(1f))
         }
-        if (request.approvalOffered) {
-            val grant = request.allowOnce
-            RequestButton("Разрешить один раз", {
-                if (grant != null) onAction(SkillAction.Answer(request, grant))
-            }, Modifier.weight(1f), primary = true, enabled = grant != null)
-        }
+        val grant = request.allowOnce
+        RequestButton("Разрешить один раз", {
+            if (grant != null) onAction(SkillAction.Answer(request, grant))
+        }, Modifier.weight(1f), primary = true, enabled = grant != null)
     }
 }

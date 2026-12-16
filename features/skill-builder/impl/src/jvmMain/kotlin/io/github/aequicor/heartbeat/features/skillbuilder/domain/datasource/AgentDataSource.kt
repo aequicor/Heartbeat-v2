@@ -66,6 +66,8 @@ internal interface AgentDataSource {
         execution: String? = null,
         onEdited: suspend (Set<String>) -> Unit = {},
         isolatedReview: Boolean = false,
+        // Execution can produce a verified patch without a final chat message.
+        hasExecutionChanges: (suspend () -> Boolean)? = null,
     ): Reply
 }
 

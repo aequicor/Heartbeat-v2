@@ -45,6 +45,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
@@ -74,6 +76,9 @@ internal class AgentDataSourceImpl(
 
     private companion object {
         const val InactivityMillis = 5 * 60 * 1000L
+        const val SummaryOnly = "Верни только краткий текстовый итог уже завершённого задания. " +
+            "Не выполняй задание заново, не вызывай инструменты и не изменяй файлы. " +
+            "Если результата нет, объясни причину."
     }
 
     override val engines get() = facade.availableEngines.value.associate { it.id to it.name }
@@ -185,6 +190,7 @@ internal class AgentDataSourceImpl(
         execution: String?,
         onEdited: suspend (Set<String>) -> Unit,
         isolatedReview: Boolean,
+        hasExecutionChanges: (suspend () -> Boolean)?,
     ): AgentDataSource.Reply {
         check(prompt.body.isNotBlank()) { "Заполните шаблон этапа «$phase» во входных параметрах." }
         val key = facade.availableEngines.value.firstOrNull { it.id == input.engine }
@@ -239,9 +245,8 @@ internal class AgentDataSourceImpl(
                         message, turnId = id, promptFiles = files, validatedSettings = settings,
                     )
                     session.dispatch(request)
-                    val result = awaitTurn(turn, request, journal)
-                    result.contextWindowUsage?.also { log("$phase · Контекст: ${it.used} из ${it.size}") }
-                    check(result.turn?.status == SessionTurn.Status.Completed) { "Агент не завершил задачу" }
+                    val completed = awaitTurn(turn, request, journal)
+                    val reply = journal.reply(completed)
                     dao.access {
                         addEvent("turn:complete", "turn_complete", null, "", token)
                         acknowledge(token)
@@ -249,7 +254,10 @@ internal class AgentDataSourceImpl(
                     sent.value.forEach { (sessionId, requestId) ->
                         requests(listOf(Request(sessionId, requestId, "", mapOf(), acknowledged = true)))
                     }
-                    journal.reply(result)
+                    if (reply.text.isNotBlank()) reply else {
+                        checkNotNull(hasExecutionChanges) { "Нет ответа агента" }
+                        journal.finishWithoutText(turn, completed, reply, settings, hasExecutionChanges)
+                    }
                 }
             } finally {
                 subagentJob.cancel()
@@ -291,6 +299,7 @@ internal class AgentDataSourceImpl(
         resources: TurnResources,
         request: SessionEvent.SendPrompt,
         journal: SessionJournal,
+        summaryOnly: Boolean = false,
     ): SessionState {
         val settings = checkNotNull(request.validatedSettings)
         val recovery = AgentTurnRecovery(request) { resources.connection(it) }
@@ -301,6 +310,7 @@ internal class AgentDataSourceImpl(
             resources.edits?.observe(current)
             if (recovery.needed(current)) {
                 recovering = true
+                check(!summaryOnly) { "Связь с агентом прервана при получении итога." }
                 resources.recover(recovery, current)
                 continue
             }
@@ -311,6 +321,9 @@ internal class AgentDataSourceImpl(
             }
             val submitted = sent.value
             val pending = pending(session, current, submitted)
+            check(!summaryOnly || pending.isEmpty()) {
+                "При запросе итога агент запросил новое действие. Исполнение остановлено."
+            }
             journal.observe(current, pending)
             delivery.withLock {
                 // A click can complete while the journal is being flushed. Never republish that stale snapshot.
@@ -320,7 +333,7 @@ internal class AgentDataSourceImpl(
                     resources.show(pending.filterNot { it.sending }.ifEmpty { pending })
                 }
             }
-            val ended = current.turn?.let { it.id == recovery.id && it.status != SessionTurn.Status.Running } == true
+            val ended = recovery.ended(current)
             check(!ended || pending.isEmpty()) { "Доставка ответа не подтверждена. Запуск остановлен." }
             if (ended) return current
             if (pending.any { !it.sending }) {
@@ -552,14 +565,58 @@ internal class AgentDataSourceImpl(
         private var open = setOf<String>()
         private val compilation = CompilationEvidence()
 
+        suspend fun finishWithoutText(
+            turn: TurnResources,
+            completed: SessionState,
+            first: AgentDataSource.Reply,
+            settings: SessionSettings,
+            hasExecutionChanges: suspend () -> Boolean,
+        ): AgentDataSource.Reply {
+            // Staged input files must never count as work produced by the executor.
+            turn.staged.remove()
+            val changed = hasExecutionChanges()
+            val latest = turn.session.state.value
+            val lateAnswer = latest.turn == completed.turn && latest.visibleAnswer().isNotBlank()
+            if (lateAnswer) {
+                verifyTurnSettings(latest, settings)
+                return reply(latest)
+            }
+            return if (changed) {
+                log("$phase · Агент завершил работу без текста. Изменения переданы на проверку.")
+                first
+            } else {
+                val answer = requestSummary(turn, completed, settings)
+                answer.copy(
+                    artifacts = first.artifacts + answer.artifacts,
+                    charge = answer.charge.takeIf { it.amount != null } ?: first.charge,
+                )
+            }
+        }
+
+        private suspend fun requestSummary(
+            turn: TurnResources,
+            completed: SessionState,
+            settings: SessionSettings,
+        ): AgentDataSource.Reply {
+            val session = turn.session
+            verifyTurnSettings(session.state.value, settings)
+            check(completed.status == SessionStatus.Idle && completed.safeToContinue() &&
+                session.state.value == completed) { "Нет ответа агента. Сессия недоступна для уточнения итога." }
+            log("$phase · Нет текста и изменений. Запрашиваю только итог в текущей сессии.")
+            val summary = SessionEvent.SendPrompt(
+                SummaryOnly, turnId = Uuid.random().toString(), validatedSettings = settings,
+            )
+            currentCoroutineContext().ensureActive()
+            session.dispatch(summary)
+            val answer = reply(awaitTurn(turn, summary, this, summaryOnly = true))
+            check(answer.text.isNotBlank()) { "Нет ответа агента после запроса итога. Изменений в файлах нет." }
+            return answer
+        }
+
         fun reply(result: SessionState): AgentDataSource.Reply {
-            // Intermediate messages belong in the progress feed. Evaluate only the final visible answer.
-            val answer = result.messages.items.takeLastWhile { it !is SessionTimelineItem.UserMessage }
-                .filterIsInstance<SessionTimelineItem.AgentMessage>()
-                .lastOrNull { message -> !message.reasoning && message.content.any { it is SessionContent.Text } }
-            val text = answer?.content.orEmpty().filterIsInstance<SessionContent.Text>()
-                .joinToString("") { it.text }.redactSecrets()
-            check(text.isNotBlank()) { "Нет ответа агента" }
+            result.contextWindowUsage?.also { log("$phase · Контекст: ${it.used} из ${it.size}") }
+            check(result.turn?.status == SessionTurn.Status.Completed) { "Агент не завершил задачу" }
+            val text = result.visibleAnswer()
             val compiled = when (compilation.verdict) {
                 CompilationEvidence.Verdict.Passed -> true
                 CompilationEvidence.Verdict.Failed -> false
@@ -599,6 +656,15 @@ internal class AgentDataSourceImpl(
         }
     }
 }
+
+/** Ignore empty trailing chunks, reasoning and replies belonging to a previous prompt. */
+private fun SessionState.visibleAnswer(): String =
+    messages.items.asReversed().asSequence()
+        .takeWhile { it !is SessionTimelineItem.UserMessage }
+        .filterIsInstance<SessionTimelineItem.AgentMessage>()
+        .filterNot { it.reasoning }
+        .map { message -> message.content.filterIsInstance<SessionContent.Text>().joinToString("") { it.text } }
+        .firstOrNull { it.isNotBlank() }.orEmpty().redactSecrets()
 
 private fun SessionState.permission(id: String) =
     (status as? SessionStatus.AwaitingPermission)?.requests?.distinct()?.singleOrNull { it.requestId == id }

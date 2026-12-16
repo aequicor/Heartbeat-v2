@@ -176,6 +176,7 @@ class TransferInteractorTest {
             execution: String?,
             onEdited: suspend (Set<String>) -> Unit,
             isolatedReview: Boolean,
+            hasExecutionChanges: (suspend () -> Boolean)?,
         ): Reply {
             calls.add(phase)
             val path = Path.of(directory)

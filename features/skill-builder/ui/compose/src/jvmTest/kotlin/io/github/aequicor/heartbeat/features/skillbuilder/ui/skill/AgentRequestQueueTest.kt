@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -49,6 +50,27 @@ class AgentRequestQueueTest {
         assertTrue(actions.isEmpty())
         onNodeWithText("Ответить").performClick()
         assertEquals(SkillAction.Answer(request, "submit", mapOf("0" to listOf("Desktop"))), actions.single())
+    }
+
+    @Test
+    fun commandApprovalShowsTheOneTimeChoiceAndExplainsWhenUnavailable() = runDesktopComposeUiTest(900, 720) {
+        val actions = mutableListOf<SkillAction>()
+        val command = AgentRequest(
+            "s", "command", "Run check", mapOf("cancel" to "Отклонить"), permission = true,
+            command = "git status --porcelain", approvalOffered = true, allowOnce = "proceed_once",
+        )
+        var live by mutableStateOf(SkillState(requests = listOf(command)))
+        setContent { HbTheme { Box { SkillRequests(live, true, { actions += it }, {}) } } }
+        onNodeWithText("Отклонить").assertIsEnabled()
+        onNodeWithText("Разрешить один раз").assertIsEnabled().performClick()
+        assertEquals(SkillAction.Answer(command, "proceed_once"), actions.single())
+        runOnIdle {
+            live = live.copy(requests = listOf(command.copy(id = "next", approvalOffered = false, allowOnce = null)))
+        }
+        onNodeWithText("Разрешить один раз").assertIsNotEnabled()
+        onNodeWithText("Движок не предложил разовое разрешение.").assertExists()
+        onNodeWithText("Отклонить").assertIsEnabled()
+        assertEquals(1, actions.size)
     }
 
     @Test

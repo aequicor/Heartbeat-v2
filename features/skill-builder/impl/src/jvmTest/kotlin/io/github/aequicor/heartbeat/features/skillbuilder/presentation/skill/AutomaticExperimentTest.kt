@@ -74,6 +74,7 @@ class AutomaticExperimentTest {
             val first = assertNotNull(stopped.run)
             assertEquals(1, first.completed)
             assertTrue(first.results.last().assessmentReady)
+            if (rewrite) assertTrue(first.results.last().response.isEmpty())
             assertEquals(2, agent.workers)
             assertEquals("initial", Files.readString(project.resolve("panel.kt")))
 
@@ -160,6 +161,7 @@ class AutomaticExperimentTest {
             execution: String?,
             onEdited: suspend (Set<String>) -> Unit,
             isolatedReview: Boolean,
+            hasExecutionChanges: (suspend () -> Boolean)?,
         ): Reply {
             if (execution != null) {
                 val key = UUID.randomUUID().toString()
@@ -195,7 +197,11 @@ class AutomaticExperimentTest {
                     val value = if (configured) "message action" else "message message"
                     Files.writeString(path.resolve("panel.kt"), value)
                     onEdited(setOf("panel.kt"))
-                    Reply("finished", charge = ExecutionResult.Charge(0.05, "USD"))
+                    val answer = if (rewrite && workers == 2) {
+                        assertTrue(checkNotNull(hasExecutionChanges).invoke())
+                        ""
+                    } else "finished"
+                    Reply(answer, charge = ExecutionResult.Charge(0.05, "USD"))
                 }
                 "Оценка" -> {
                     assessments++

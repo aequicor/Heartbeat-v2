@@ -40,6 +40,7 @@ internal class TransferInteractor(
             val reply = agent.ask(
                 worker.forRole(evaluating = false), directory, "Перенос",
                 worker.render(PromptStage.Execution), snapshot.id, execution,
+                hasExecutionChanges = { trial.compareCopy(directory).reviewDiff.isNotBlank() },
             )
             agent.verifyRelease(snapshot.id)
             trial.compareCopy(directory) to reply.charge

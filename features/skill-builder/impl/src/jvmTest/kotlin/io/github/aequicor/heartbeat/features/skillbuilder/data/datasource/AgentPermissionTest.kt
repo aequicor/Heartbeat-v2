@@ -77,7 +77,12 @@ class AgentPermissionTest {
                 agent.answer(first[0], "no", mapOf())
                 assertEquals(listOf(first[1]), requests.receive())
                 assertEquals(1, engine.answers.size)
-                agent.answer(first[1], "yes", mapOf())
+                val command = first[1]
+                assertEquals("proceed_once", command.allowOnce)
+                agent.answer(command, "proceed_once_and_switch_to_default", mapOf())
+                agent.answer(command, "proceed_always_project", mapOf())
+                assertEquals(1, engine.answers.size)
+                agent.answer(command, "proceed_once", mapOf())
                 val question = requests.receive().single()
                 assertFalse(question.permission)
                 assertEquals("question", question.id)
@@ -86,7 +91,7 @@ class AgentPermissionTest {
                 assertEquals("done", run.await().text)
                 assertEquals(3, engine.answers.size)
                 assertEquals(SessionEvent.AnswerPermission("one", "no"), engine.answers[0])
-                assertEquals(SessionEvent.AnswerPermission("two", "yes"), engine.answers[1])
+                assertEquals(SessionEvent.AnswerPermission("two", "proceed_once"), engine.answers[1])
                 assertTrue(engine.answers[2] is SessionEvent.AnswerQuestionnaire)
                 assertEquals(AgentDataSource.Delivery.NoOutstandingAnswer, agent.checkDelivery(input.id))
 
@@ -104,6 +109,94 @@ class AgentPermissionTest {
             connection.driver.close()
             folder.toFile().deleteRecursively()
         }
+    }
+
+    @Test
+    fun oneTimeApprovalMustBeUnambiguousAndPreserveTheMode() = runBlocking {
+        val session = TestEngine().getOrCreateSession(SessionConfig())
+        val plain = PermissionOption("proceed_once", "Allow", "allow_once")
+        val switch = PermissionOption("proceed_once_and_switch_to_default", "Switch", "allow_once")
+        val always = PermissionOption("always", "Always", "allow_always")
+        fun mapped(vararg options: PermissionOption) =
+            PendingPermission("one", "tool", "Run check", options.toList()).toRequest(session)
+
+        assertEquals(plain.id, mapped(plain, switch).allowOnce)
+        assertEquals(plain.id, mapped(switch, plain, plain).allowOnce)
+        assertEquals(null, mapped(switch).allowOnce)
+        assertEquals(null, mapped(always).allowOnce)
+        assertEquals(null, mapped(plain, always.copy(id = plain.id)).allowOnce)
+        val collision = mapped(plain, plain.copy(kind = "reject_once"))
+        assertEquals(null, collision.allowOnce)
+        assertEquals(setOf("cancel"), collision.options.keys)
+        assertEquals(null, mapped(plain.copy(id = "a"), plain.copy(id = "b")).allowOnce)
+        assertFalse(mapped(always).approvalOffered)
+    }
+
+    @Test
+    fun completedExecutionWithChangesNeedsNoChatMessage() = withAgent(hasChanges = { true }) { engine, ask ->
+        val run = async { ask() }
+        val turn = engine.sent.receive()
+        engine.completeWith(turn, listOf(
+            SessionTimelineItem.AgentMessage("reason", listOf(SessionContent.Text("private")), reasoning = true),
+            SessionTimelineItem.AgentMessage("empty", listOf(SessionContent.Text("   "))),
+        ))
+        assertEquals("", run.await().text)
+        assertEquals(listOf("task"), engine.prompts)
+        assertEquals(1, engine.closed)
+    }
+
+    @Test
+    fun emptyExecutionAsksOnlyForTheSummaryInTheSameSession() = withAgent(hasChanges = { false }) { engine, ask ->
+        val run = async { ask() }
+        val task = engine.sent.receive()
+        engine.completeWith(task, listOf())
+        val summary = engine.sent.receive()
+        assertTrue(summary.turnId != task.turnId)
+        assertFalse(task.text in summary.text)
+        assertTrue("только краткий текстовый итог" in summary.text)
+        assertTrue(summary.promptFiles.isEmpty())
+        assertEquals(task.validatedSettings, summary.validatedSettings)
+        assertEquals(0, engine.closed)
+        engine.complete(summary)
+        assertEquals("done", run.await().text)
+        assertEquals(2, engine.prompts.size)
+        assertEquals(1, engine.closed)
+    }
+
+    @Test
+    fun stoppedWorkerCannotTriggerAnotherPromptOrSkipFailure() = withAgent(hasChanges = { true }) { engine, ask ->
+        val run = async { assertFailsWith<IllegalStateException> { ask() } }
+        engine.sent.receive()
+        engine.interrupt(SessionStatus.Idle, SessionTurn.Status.Stopped)
+        assertEquals("Агент не завершил задачу", run.await().message)
+        assertEquals(1, engine.prompts.size)
+    }
+
+    @Test
+    fun secondEmptyReplyCannotTriggerAnotherRequest() = withAgent(hasChanges = { false }) { engine, ask ->
+        val result = async { assertFailsWith<IllegalStateException> { ask() } }
+        engine.completeWith(engine.sent.receive(), listOf())
+        engine.completeWith(engine.sent.receive(), listOf())
+        assertTrue("после запроса итога" in result.await().message.orEmpty())
+        assertEquals(2, engine.prompts.size)
+    }
+
+    @Test
+    fun emptyChunkDoesNotEraseTheLastVisibleReply() = withAgent { engine, ask ->
+        val run = async { ask() }
+        engine.completeWith(engine.sent.receive(), listOf(
+            SessionTimelineItem.AgentMessage("message", listOf(SessionContent.Text("result"))),
+            SessionTimelineItem.AgentMessage("blank", listOf(SessionContent.Text("\n"))),
+        ))
+        assertEquals("result", run.await().text)
+    }
+
+    @Test
+    fun emptyStructuredReplyRemainsAnError() = withAgent { engine, ask ->
+        val run = async { assertFailsWith<IllegalStateException> { ask() } }
+        engine.completeWith(engine.sent.receive(), listOf())
+        assertEquals("Нет ответа агента", run.await().message)
+        assertEquals(1, engine.prompts.size)
     }
 
     @Test
@@ -200,28 +293,33 @@ class AgentPermissionTest {
         assertEquals(1, engine.closed)
     }
 
-    private fun withAgent(block: suspend CoroutineScope.(TestEngine, suspend () -> AgentDataSource.Reply) -> Unit) =
-        runBlocking {
-            val folder = Files.createTempDirectory("agent-reconnect").toRealPath()
-            val connection = object : DatabaseConnection {
-                override val driver = JvmSqlDriverFactory(folder.toString()).create("test.db", HeartbeatDatabase.Schema)
-            }
-            try {
-                val dao = ExperimentDao(connection, Dispatchers.IO, { _, _, _ -> mapOf() }, { it })
-                val engine = TestEngine(scripted = true)
-                val agent = AgentDataSourceImpl(engine, dao, {}, { line ->
-                    if (line.startsWith("Восстановление связи")) engine.recovering.trySend(line)
-                }, {}, {}, Dispatchers.IO)
-                val input = Experiment("project", engine = engine.key.id)
-                dao.save(input)
-                withTimeout(10_000) {
-                    block(engine) { agent.ask(input, folder.toString(), "Исполнение", PromptMessage("task", "")) }
-                }
-            } finally {
-                connection.driver.close()
-                folder.toFile().deleteRecursively()
-            }
+    private fun withAgent(
+        hasChanges: (suspend () -> Boolean)? = null,
+        block: suspend CoroutineScope.(TestEngine, suspend () -> AgentDataSource.Reply) -> Unit,
+    ) = runBlocking {
+        val folder = Files.createTempDirectory("agent-reconnect").toRealPath()
+        val connection = object : DatabaseConnection {
+            override val driver = JvmSqlDriverFactory(folder.toString()).create("test.db", HeartbeatDatabase.Schema)
         }
+        try {
+            val dao = ExperimentDao(connection, Dispatchers.IO, { _, _, _ -> mapOf() }, { it })
+            val engine = TestEngine(scripted = true)
+            val agent = AgentDataSourceImpl(engine, dao, {}, { line ->
+                if (line.startsWith("Восстановление связи")) engine.recovering.trySend(line)
+            }, {}, {}, Dispatchers.IO)
+            val input = Experiment("project", engine = engine.key.id)
+            dao.save(input)
+            withTimeout(10_000) {
+                block(engine) {
+                    agent.ask(input, folder.toString(), "Исполнение", PromptMessage("task", ""),
+                        hasExecutionChanges = hasChanges)
+                }
+            }
+        } finally {
+            connection.driver.close()
+            folder.toFile().deleteRecursively()
+        }
+    }
 
     private object TestKey : AiEngineKey {
 
@@ -267,12 +365,15 @@ class AgentPermissionTest {
         }
 
         fun complete(event: SessionEvent.SendPrompt) {
+            completeWith(event, listOf(SessionTimelineItem.AgentMessage("reply", listOf(SessionContent.Text("done")))))
+        }
+
+        fun completeWith(event: SessionEvent.SendPrompt, messages: List<SessionTimelineItem>) {
             val current = active.state.value
-            val reply = SessionTimelineItem.AgentMessage("reply", listOf(SessionContent.Text("done")))
             active.state.value = current.copy(
                 status = SessionStatus.Idle,
                 turn = SessionTurn(checkNotNull(event.turnId), SessionTurn.Status.Completed, accepted = true),
-                messages = current.messages.copy(items = current.messages.items + reply),
+                messages = current.messages.copy(items = current.messages.items + messages),
             )
         }
 
@@ -318,6 +419,14 @@ class AgentPermissionTest {
             private val reject = PermissionOption("no", "Reject", "reject_once")
             private val persist = PermissionOption("never", "Never", "reject_always")
             private val choice = PendingPermission("one", "tool", "Question", listOf(grant, persist, reject))
+            private val command = PendingPermission(
+                "two", "command", "Run check", listOf(
+                    PermissionOption("proceed_once_and_switch_to_default", "Switch and allow", "allow_once"),
+                    PermissionOption("proceed_always_project", "Always", "allow_always"),
+                    PermissionOption("proceed_once", "Allow", "allow_once"),
+                    reject,
+                ),
+            )
 
             override suspend fun selectSetting(id: String, value: String): SessionSettings {
                 restoredSettings += "$id:$value"
@@ -347,7 +456,7 @@ class AgentPermissionTest {
                             return
                         }
                         val permissions = if (prompts.size == 1) {
-                            listOf(choice, choice, choice.copy(requestId = "two"))
+                            listOf(choice, choice, command)
                         } else listOf(choice)
                         state.value = state.value.copy(
                             status = SessionStatus.AwaitingPermission(permissions), turn = turn,

@@ -45,7 +45,10 @@ internal class AgentTurnRecovery(
     private var attempts = 0
     private var uncertainDelivery = false
 
-    val id: String get() = checkNotNull(request.turnId)
+    private val id: String get() = checkNotNull(request.turnId)
+
+    fun ended(state: SessionState): Boolean =
+        state.turn?.let { it.id == id && it.status != SessionTurn.Status.Running } == true
 
     fun needed(state: SessionState): Boolean {
         val turn = state.turn
@@ -169,7 +172,7 @@ private fun SessionState.replayed(text: String): Boolean {
     return last?.content?.filterIsInstance<SessionContent.Text>()?.joinToString("") { it.text } == text
 }
 
-private fun SessionState.safeToContinue(): Boolean =
+internal fun SessionState.safeToContinue(): Boolean =
     questionnaires.isEmpty() && messages.items.filterIsInstance<SessionTimelineItem.ToolCall>().none {
         it.status == ToolCallStatus.IN_PROGRESS || it.status == ToolCallStatus.PENDING
     }
