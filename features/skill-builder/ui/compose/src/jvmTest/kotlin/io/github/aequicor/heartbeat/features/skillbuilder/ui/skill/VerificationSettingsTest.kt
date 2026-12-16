@@ -1,5 +1,6 @@
 package io.github.aequicor.heartbeat.features.skillbuilder.ui.skill
 
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasClickAction
@@ -83,6 +84,25 @@ class VerificationSettingsTest {
         onNodeWithText("Повторов").assertExists()
         onNodeWithText("Расширенные настройки").performScrollTo().performClick()
         onNodeWithText("Повторов").assertDoesNotExist()
+    }
+
+    @Test
+    fun reopenedExperimentOffersTheAssessmentActionFromInputsAndQueue() = runDesktopComposeUiTest(900, 700) {
+        val failure = ExecutionResult.Failure(ExecutionResult.Failure.Stage.Execute, message = "Нет ответа агента")
+        val row = ExecutionResult(
+            "interrupted", "baseline", 1, failure = failure,
+            artifacts = ExecutionResult.Artifacts(listOf("source.kt"), "+edit", sha256 = "hash"),
+        )
+        val run = ExecutionSnapshot(
+            input, "base", results = listOf(row), rubric = input.rubric, usesOriginalPrompt = true,
+        )
+        val current = mutableStateOf(state.copy(run = run))
+        val actions = mutableListOf<SkillAction>()
+        setContent { HbTheme { SkillScreen(current.value, dispatchers) { actions += it } } }
+        onNodeWithText("Продолжить оценку").performClick()
+        runOnIdle { current.value = current.value.copy(step = SkillState.Step.Queue) }
+        onNodeWithText("Продолжить оценку").performClick()
+        assertEquals(listOf<SkillAction>(SkillAction.ResumeEvaluation, SkillAction.ResumeEvaluation), actions)
     }
 
     @Test

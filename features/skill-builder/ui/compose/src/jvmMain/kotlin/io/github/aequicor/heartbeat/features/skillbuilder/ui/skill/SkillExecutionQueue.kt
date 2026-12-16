@@ -46,7 +46,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesi
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillAction
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState.Step
-import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.canResumeRun
+import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.continuation
 import io.github.aequicor.heartbeat.features.skillbuilder.ui.skill.SkillUi.line
 import io.github.aequicor.heartbeat.features.skillbuilder.ui.skill.SkillUi.shape
 import io.github.aequicor.heartbeat.features.skillbuilder.ui.skill.SkillUi.surface
@@ -75,8 +75,9 @@ internal fun ExecutionQueue(
             verticalArrangement = Arrangement.spacedBy(Layout.PaneGap),
         ) {
             RunMetrics(state)
-            if (state.canResumeRun) {
-                SkillButton("Продолжить серию", { onAction(SkillAction.ResumeRun) }, primary = true)
+            val next = state.continuation
+            if (next != null) {
+                SkillButton(next.label, { onAction(next.action) }, primary = true)
             }
             for (variant in input.executionVariants) QueueVariant(state, input, variant, onRequests)
             if (input.project != ":unbound:") {

@@ -176,7 +176,11 @@ internal class SkillStoreImpl(
             SkillAction.Stop -> work?.cancel()
             SkillAction.RestoreProject -> execution.restoreProject()
             SkillAction.ReleaseProjectLock -> execution.releaseProjectLock()
-            SkillAction.ResumeEvaluation -> execution.resumeEvaluation()
+            SkillAction.ResumeEvaluation -> if (state.value.blocked) {
+                execution.resumeEvaluation()
+            } else {
+                runWork("Продолжение оценки", action) { execution.resumeSavedEvaluation() }
+            }
             is SkillAction.ChangeConditions -> execution.changeConditions(action)
             is SkillAction.Answer -> agent.answer(action.request, action.option, action.values)
             else -> return false
@@ -391,7 +395,7 @@ internal class SkillStoreImpl(
             mutable.update {
                 it.copy(current = input, image = null, imageExecution = null, reportImages = null,
                     run = latest, step = Step.Inputs,
-                    log = listOf(), failure = null, retry = null, blocked = true,
+                    log = listOf(), failure = null, retry = null, blocked = true, retainedPatchHash = null,
                     choices = mapOf(), profileErrors = mapOf(), projectFiles = null,
                     subagents = listOf(),
                     before = mapOf(), writeEngine = null, deliveryUnknown = unknown, deliveryMessage = null,
@@ -409,9 +413,13 @@ internal class SkillStoreImpl(
                 null
             }
             val recoveryFailure = recovery?.exceptionOrNull()
+            val guard = dao.guardFor(directory)
+            val retained = if (guard != null && latest != null && guard.snapshot == latest.id) {
+                execution.retainedPatch(guard, latest, directory)
+            } else null
             mutable.update {
                 it.copy(
-                    blocked = dao.guardFor(directory) != null,
+                    blocked = guard != null, retainedPatchHash = retained,
                     failure = recoveryFailure?.let { cause ->
                         failureOf(ExecutionResult.Failure.Stage.Restore, cause)
                     },
@@ -446,6 +454,7 @@ internal class SkillStoreImpl(
                 val stage = when (retry) {
                     is SkillAction.Generate -> Stage.Generation
                     is SkillAction.GenerateCriteria -> Stage.Criteria
+                    SkillAction.ResumeEvaluation -> Stage.Assessment
                     else -> Stage.Execution
                 }
                 it.copy(busy = label, runningStage = stage, log = listOf(label), failure = null, retry = null,
@@ -828,6 +837,36 @@ internal class SkillStoreImpl(
             runQueue(snapshot, path, resume = true)
         }
 
+        suspend fun resumeSavedEvaluation() {
+            val requested = state.value
+            check(requested.copy(busy = null).canResumeRun) { "Нет прерванной серии для оценки." }
+            val snapshot = checkNotNull(requested.run)
+            val pending = checkNotNull(snapshot.pendingEvaluation()) { "Нет сохранённого результата для оценки." }
+            val path = drafts.project(current).path
+            check(dao.currentRun(current.id) == snapshot) { "Серия изменилась. Откройте эксперимент заново." }
+            // Only the frozen diff, checks and frames go to the evaluator. No trial is installed.
+            guarded(snapshot, path, null, resume = true, assessmentOnly = true) {
+                evaluateSaved(snapshot, pending, path)
+            }
+        }
+
+        private suspend fun evaluateSaved(
+            snapshot: ExecutionSnapshot,
+            saved: ExecutionResult,
+            path: String,
+        ): ExecutionResult {
+            mutable.update {
+                it.copy(
+                    step = Step.Queue, blocked = true, runningStage = Stage.Assessment, phase = Phase.Evaluate,
+                    activeEnvironment = saved.environment, activeRepeat = saved.number,
+                    activeVariant = snapshot.variantFor(saved), comparedResult = saved.id,
+                    liveArtifacts = saved.artifacts, activity = saved.activity, reportImages = null,
+                    log = saved.log + "Продолжение оценки по сохранённым данным без запуска исполнителя.",
+                )
+            }
+            return withContext(defaultDispatcher) { runner.resumeAssessment(snapshot, saved, path).getOrThrow() }
+        }
+
         private suspend fun runQueue(snapshot: ExecutionSnapshot, path: String, resume: Boolean) {
             currentCoroutineContext().ensureActive()
             guarded(snapshot, path, null, resume) { folder ->
@@ -933,8 +972,7 @@ internal class SkillStoreImpl(
             val result = withContext(defaultDispatcher) {
                 if (saved != null) {
                     check(workspace.fingerprint(path) == snapshot.fingerprint) { "Папка изменилась перед оценкой." }
-                    mutable.update { it.copy(liveArtifacts = saved.artifacts, activity = saved.activity) }
-                    runner.resumeAssessment(snapshot, saved, path).getOrThrow()
+                    evaluateSaved(snapshot, saved, path)
                 } else {
                     val trial = workspace.variant(folder, variant?.files.orEmpty())
                     mutable.update { it.copy(phase = Phase.Execute) }
@@ -981,35 +1019,57 @@ internal class SkillStoreImpl(
             workspace.clean(guard.journal)
         }
 
+        /** A crash can leave the last edit receipts on disk before the execution row received a diff. */
+        suspend fun retainedPatch(
+            guard: ExperimentDataSource.Guard,
+            snapshot: ExecutionSnapshot,
+            path: String,
+        ): String? {
+            val pending = snapshot.results.singleOrNull { !it.restored } ?: return null
+            val started = pending.failure == null || pending.failure.stage == ExecutionResult.Failure.Stage.Execute
+            val inspect = guard.operation == "run" && started && !pending.assessmentReady
+            return if (!inspect || pending.hasSavedChanges) null else runCatching {
+                val files = snapshot.variantFor(pending)?.files.orEmpty()
+                var hash: String? = null
+                workspace.exclusive(guard.journal, path, "", null) {
+                    check(dao.guardFor(path) == guard)
+                    hash = workspace.resume(guard.journal, path, files).captureRecorded().sha256
+                }
+                hash
+            }.rethrowCancellation().getOrNull()
+        }
+
         suspend fun resumeEvaluation() = projectLock("Продолжение оценки", SkillAction.ResumeEvaluation) {
             val path = drafts.project(current).path
             val guard = checkNotNull(dao.guardFor(path)) { "Блокировка уже снята." }
             val snapshot = checkNotNull(dao.snapshot(guard.snapshot)) {
                 "Снимок прерванного запуска недоступен."
             }
-            val pending = checkNotNull(
-                state.value.run?.results?.lastOrNull {
-                    it.failure?.stage == ExecutionResult.Failure.Stage.Capture ||
-                        it.failure?.stage == ExecutionResult.Failure.Stage.Evaluate
-                },
-            ) { "Нет остановленного исполнения для оценки." }
-            check(pending.response.isNotBlank() || pending.artifacts?.sha256 != null) {
-                "Нет сохранённого ответа или подтверждённых изменений."
+            check(guard.operation == "run" && state.value.run == snapshot && state.value.canResumeGuardedEvaluation) {
+                "Нет остановленного исполнения для оценки."
             }
+            val pending = snapshot.results.single { !it.restored }
             val files = snapshot.variantFor(pending)?.files.orEmpty()
             workspace.exclusive(guard.journal, path, "", null) {
                 check(dao.guardFor(path) == guard) { "Состояние папки изменилось. Повторите проверку." }
                 agent.verifyRecovery(snapshot.id)
                 val trial = workspace.resume(guard.journal, path, files)
-                val result = runner.resume(snapshot, trial, pending, pending.number).getOrThrow()
-                trial.markRestore()
+                val result = withContext(defaultDispatcher) {
+                    runner.resume(snapshot, trial, pending, pending.number, state.value.retainedPatchHash).getOrThrow()
+                }
+                val fromExecution = pending.failure?.stage == ExecutionResult.Failure.Stage.Execute
+                if (state.value.retainedPatchHash == null && !fromExecution) {
+                    trial.markRestore()
+                }
                 agent.verifyRelease(snapshot.id)
                 workspace.recover(guard.journal, path, snapshot.fingerprint, applied = false)
                 dao.verified(result.id)
                 dao.release(snapshot.id)
                 refresh()
             }
-            mutable.update { it.copy(blocked = false) }
+            mutable.update {
+                it.copy(blocked = false, retainedPatchHash = null, step = Step.Comparison, comparedResult = pending.id)
+            }
             workspace.clean(guard.journal)
         }
 
@@ -1056,6 +1116,7 @@ internal class SkillStoreImpl(
             path: String,
             variant: String?,
             resume: Boolean = false,
+            assessmentOnly: Boolean = false,
             operation: suspend (String) -> Unit,
         ) {
             val folder = workspace.temporary(path)
@@ -1080,7 +1141,11 @@ internal class SkillStoreImpl(
                                 check(latest.id == snapshot.id)
                                 val applied = variant != null && variant in latest.applied
                                 val refining = variant == null && state.value.runningStage == Stage.Generation
-                                workspace.recover(folder, path, snapshot.fingerprint, applied, intermediate = refining)
+                                if (!assessmentOnly) {
+                                    workspace.recover(
+                                        folder, path, snapshot.fingerprint, applied, intermediate = refining,
+                                    )
+                                }
                                 if (variant == null) confirmSavedResult(latest)
                                 dao.release(snapshot.id)
                                 retained = false

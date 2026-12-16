@@ -73,6 +73,21 @@ class SkillComparisonSummaryTest {
     }
 
     @Test
+    fun interruptedWorkerWithSavedDiffOffersOnlyTheEvaluator() = runDesktopComposeUiTest(760, 760) {
+        val pending = ExecutionResult(
+            "pending", initial.id, 1, variant = initial,
+            artifacts = ExecutionResult.Artifacts(listOf("panel.kt"), "+edit", sha256 = "digest"),
+            failure = ExecutionResult.Failure(ExecutionResult.Failure.Stage.Execute, message = "Нет ответа агента"),
+        )
+        val stopped = state.copy(run = run.copy(results = listOf(pending)))
+        val actions = mutableListOf<SkillAction>()
+        setContent { HbTheme { SkillComparison(stopped, dispatchers) { actions += it } } }
+        onNodeWithText("Продолжить серию").assertDoesNotExist()
+        onNodeWithText("Продолжить оценку").performScrollTo().performClick()
+        assertEquals(listOf<SkillAction>(SkillAction.ResumeEvaluation), actions)
+    }
+
+    @Test
     fun unfinishedSeriesOffersContinuationInsteadOfAWinner() = runDesktopComposeUiTest(730, 720) {
         val stopped = state.copy(run = run.copy(results = listOf(first)))
         val actions = mutableListOf<SkillAction>()

@@ -53,6 +53,7 @@ import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptStage
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillAction
+import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState.Continuation
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState.Step
 import kotlin.math.roundToInt
 
@@ -65,7 +66,7 @@ internal fun SkillInputs(
     onAction: (SkillAction) -> Unit,
     promptLibrary: Map<PromptStage, Map<String, String>> = mapOf(),
     hasRun: Boolean = false,
-    resumable: Boolean = false,
+    continuation: Continuation? = null,
     experiments: List<Experiment> = listOf(),
 ) {
     var editing by remember(input.id) { mutableStateOf(input) }
@@ -102,7 +103,7 @@ internal fun SkillInputs(
             if (hasRun) confirm = true else onAction(SkillAction.RunExperiment)
         },
         ready = ready,
-        onResume = if (resumable) ({ onAction(SkillAction.ResumeRun) }) else null,
+        continuation = continuation, onResume = onAction,
     ) { wide ->
         Box(Modifier.onSizeChanged { taskHeight = it.height }) {
             TaskInputs(editing, prompt, expected, { preview = it }, ::edit)
@@ -138,7 +139,8 @@ private fun InputPage(
     scroll: ScrollState,
     onLaunch: () -> Unit,
     ready: Boolean,
-    onResume: (() -> Unit)?,
+    continuation: Continuation?,
+    onResume: (SkillAction) -> Unit,
     content: @Composable (Boolean) -> Unit,
 ) {
     val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
@@ -160,11 +162,11 @@ private fun InputPage(
                 horizontalAlignment = Alignment.End,
                 verticalArrangement = Arrangement.spacedBy(Layout.SmallGap),
             ) {
-                if (onResume == null) {
+                if (continuation == null) {
                     GenerateButton("Запустить эксперимент", ready, onLaunch)
                 } else {
                     SkillButton("Запустить заново", onLaunch, enabled = ready)
-                    GenerateButton("Продолжить серию", true, onResume)
+                    GenerateButton(continuation.label, true) { onResume(continuation.action) }
                 }
             }
         }

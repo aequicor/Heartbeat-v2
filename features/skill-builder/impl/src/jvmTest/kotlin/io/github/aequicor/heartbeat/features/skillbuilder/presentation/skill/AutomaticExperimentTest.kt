@@ -17,7 +17,11 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.Agen
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.CheckDataSource
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.AgentRequest
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ConflictPolicy
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Criterion
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionSnapshot
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesis
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Rubric
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Gate
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptMessage
@@ -111,6 +115,104 @@ class AutomaticExperimentTest {
         }
     }
 
+    @Test
+    fun assessmentOnlyRecoversAPreviousEmptyReplyAfterRestart() = recoverEmptyReply(keepJournal = false)
+
+    @Test
+    fun assessmentOnlyAlsoWorksWithTheInterruptedTrialStillInstalled() = recoverEmptyReply(keepJournal = true)
+
+    @Test
+    fun editReceiptsSurviveACrashBeforeThePatchWasRecorded() =
+        recoverEmptyReply(keepJournal = true, crashBeforeRecord = true)
+
+    private fun recoverEmptyReply(keepJournal: Boolean, crashBeforeRecord: Boolean = false) = runBlocking {
+        val temp = Files.createTempDirectory("skill-saved-").toRealPath()
+        val connection = object : DatabaseConnection {
+            override val driver = JvmSqlDriverFactory(temp.toString()).create("saved.db", HeartbeatDatabase.Schema)
+        }
+        try {
+            val root = Files.createDirectory(temp.resolve("project"))
+            val path = root.toString()
+            val source = root.resolve("panel.kt")
+            Files.writeString(source, "original")
+            Files.writeString(root.resolve("package.json"), """{"scripts":{"test":"test"}}""")
+            val workspace = WorkspaceDataSourceImpl(io, ProjectSettingsDataSourceImpl(io))
+            val catalog = SkillBuilderProjectCatalogImpl(connection, io)
+            catalog.open(path).getOrThrow()
+            val dao = ExperimentDao(connection, io, ReportImageMapper::capture, { it })
+            val variant = Hypothesis("Saved", "worker-task", throughRepeatLimit = 2)
+            val rubric = Rubric(listOf(Criterion(title = "Контрпример")))
+            val input = Experiment(
+                catalog.list().getOrThrow().single().id, prompt = original, engine = "test",
+                skipBaseline = true, hypotheses = listOf(variant), rubric = rubric,
+            )
+            dao.save(input)
+            val snapshot = ExecutionSnapshot(
+                input, workspace.fingerprint(path), rubric = rubric,
+                usesOriginalPrompt = true, availableChecks = listOf("npm:test"),
+            )
+            val folder = workspace.temporary(path)
+            val row = ExecutionResult("old-run", variant.id, 1, variant = variant)
+            workspace.exclusive(folder, path, snapshot.fingerprint, "run") {
+                dao.begin(snapshot, path, folder)
+                workspace.prepare(folder, path, snapshot.fingerprint)
+                val trial = workspace.variant(folder, variant.files)
+                dao.start(snapshot.id, row)
+                Files.writeString(source, "saved implementation")
+                trial.edited(setOf("panel.kt"))
+                val failed = ExecutionResult.Failure(
+                    ExecutionResult.Failure.Stage.Execute, message = "Нет ответа агента",
+                )
+                if (!crashBeforeRecord) {
+                    dao.record(row.copy(artifacts = trial.capture(), failure = failed, log = listOf("old log")))
+                }
+                if (!keepJournal) {
+                    workspace.recover(folder, path, snapshot.fingerprint, applied = false)
+                    dao.release(snapshot.id)
+                }
+            }
+            if (!keepJournal) {
+                workspace.clean(folder)
+                Files.writeString(source, "later user edit")
+            }
+            val agent = RecordedAgent(dao, rewrite = false)
+            val reopened = store(connection, dao, agent)
+            reopened.dispatch(SkillAction.Load)
+            val loaded = reopened.state.value
+            if (keepJournal) assertTrue(loaded.canResumeGuardedEvaluation, loaded.failure.toString())
+            else assertEquals(SkillAction.ResumeEvaluation, loaded.continuation?.action)
+            reopened.dispatch(SkillAction.ResumeEvaluation)
+            val state = reopened.state.value
+            assertNull(state.failure)
+            assertFalse(state.blocked)
+            assertEquals(SkillState.Step.Comparison, state.step)
+            assertEquals(row.id, state.comparedResult)
+            val saved = assertNotNull(dao.currentRun(input.id))
+            val assessed = saved.results.single()
+            assertEquals(snapshot.id, saved.id)
+            assertEquals(row.id, assessed.id)
+            assertEquals(variant, assessed.variant)
+            assertTrue(assessed.restored)
+            assertEquals(100.0, assessed.quality)
+            assertTrue("saved implementation" in agent.lastAssessment)
+            assertFalse("later user edit" in agent.lastAssessment)
+            assertEquals(0, agent.workers)
+            assertEquals(1, agent.assessments)
+            assertEquals(0, agent.plans)
+            assertNull(dao.guardFor(path))
+            assertEquals(if (keepJournal) "original" else "later user edit", Files.readString(source))
+            if (!keepJournal) {
+                assertEquals(Gate.Undetermined, assessed.gate)
+                assertTrue("old log" in assessed.log)
+                assertNull(assessed.finalOutcomes.single().passed)
+            }
+            assertEquals(SkillAction.ResumeRun, state.continuation?.action)
+        } finally {
+            connection.driver.close()
+            temp.toFile().deleteRecursively()
+        }
+    }
+
     private fun CoroutineScope.store(
         connection: DatabaseConnection,
         dao: ExperimentDao,
@@ -136,6 +238,7 @@ class AutomaticExperimentTest {
         var workers = 0
         val prompts = mutableListOf<String>()
         var assessments = 0
+        var lastAssessment = ""
         var plans = 0
 
         override val engines = mapOf("test" to "Local")
@@ -205,6 +308,7 @@ class AutomaticExperimentTest {
                 }
                 "Оценка" -> {
                     assessments++
+                    lastAssessment = prompt.text
                     check(assessments != 2) { "Disconnected" }
                     assertTrue("Контрпример" in prompt.text)
                     assertFalse("Keep useful actions" in prompt.text)

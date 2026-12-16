@@ -14,6 +14,8 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Verificat
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.taskMessage
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.compilerDiagnostic
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.rethrowCancellation
+import java.security.MessageDigest
+import java.util.HexFormat
 import kotlin.Throws as Throwable
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.TimeSource
@@ -160,6 +162,7 @@ internal class ExecutionInteractor(
         trial: WorkspaceDataSource.Trial,
         pending: ExecutionResult,
         number: Int,
+        retainedPatchHash: String? = null,
     ): Result<ExecutionResult> = runCatching {
         val variant = snapshot.variantFor(pending)
         check(variant != null || pending.environment == "baseline") {
@@ -167,8 +170,8 @@ internal class ExecutionInteractor(
         }
         val context = PromptContext(variant = variant, criteria = snapshot.criteria, repeatNumber = number)
         evaluating(number)
-        val before = trial.captureAll()
         check(pending in snapshot.results && !pending.restored) { "Прерванный повтор изменился." }
+        val before = trial.interruptedChanges(pending, retainedPatchHash)
         val captured = pending.buildRepair?.original ?: pending.artifacts
         val reuse = captured == before && pending.assessmentReady
         val evidence = if (reuse) {
@@ -186,7 +189,7 @@ internal class ExecutionInteractor(
             pendingImages = evidence.images, pendingCaptions = evidence.captions, assessmentReady = true,
         )
         finishAssessment(snapshot, updated, trial.directory, context) {
-            verifyEvidence(before, trial.captureAll())
+            verifyEvidence(before, trial.interruptedChanges(pending, retainedPatchHash))
         }
     }.rethrowCancellation()
 
@@ -197,9 +200,9 @@ internal class ExecutionInteractor(
         directory: String,
     ): Result<ExecutionResult> = runCatching {
         check(pending in snapshot.results && !pending.restored)
-        check(pending.assessmentReady && pending.artifacts != null)
-        evaluating(pending.number)
-        finishAssessment(snapshot, pending, directory, PromptContext()) {}
+        val saved = snapshot.forAssessment(pending)
+        evaluating(saved.number)
+        finishAssessment(snapshot, saved, directory, PromptContext()) {}
     }.rethrowCancellation()
 
     private suspend fun finishAssessment(
@@ -355,6 +358,41 @@ internal class ExecutionInteractor(
             else -> null
         }
     }
+}
+
+private suspend fun WorkspaceDataSource.Trial.interruptedChanges(
+    pending: ExecutionResult,
+    retainedPatchHash: String?,
+): ExecutionResult.Artifacts {
+    val current = when {
+        retainedPatchHash != null -> captureRecorded()
+        pending.failure?.stage == ExecutionResult.Failure.Stage.Execute -> capture()
+        else -> return captureAll()
+    }
+    val matches = if (retainedPatchHash != null) current.sha256 == retainedPatchHash
+    else pending.hasSavedChanges && current == pending.artifacts
+    check(matches) {
+        "Текущие изменения не совпадают с сохранённым результатом исполнителя."
+    }
+    return current
+}
+
+/** A restored checkout is not the executor's tree. Never run missing checks against that checkout. */
+private fun ExecutionSnapshot.forAssessment(pending: ExecutionResult): ExecutionResult {
+    val artifacts = checkNotNull(pending.artifacts) { "Нет сохранённых изменений для оценки." }
+    if (artifacts.sha256 != null) {
+        val digest = MessageDigest.getInstance("SHA-256").digest(artifacts.implementationDiff.encodeToByteArray())
+        check(HexFormat.of().formatHex(digest) == artifacts.sha256) { "Сохранённые изменения повреждены." }
+    }
+    val recorded = pending.finalOutcomes.map { it.label }.toSet()
+    val missing = verificationLabels.filterNot { it in recorded }
+    if (pending.assessmentReady && missing.isEmpty()) return pending
+    check(pending.interrupted && pending.hasSavedChanges) { "Нет сохранённых изменений для оценки." }
+    val unknown = missing.map { label ->
+        VerificationOutcome(label, null, "Проверка не завершилась до прерывания. Результат не подтверждён.",
+            control = label != VerificationOutcome.Automatic)
+    }
+    return pending.copy(assessmentReady = true, outcomes = pending.outcomes + unknown, gate = null)
 }
 
 private fun ExecutionResult.buildReport(failure: String?, report: String): String {

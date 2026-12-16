@@ -105,6 +105,30 @@ class RunCheckpointTest {
         assertNull(complete.copy(results = baseline + ready.copy(artifacts = null)).savedAssessment(first, 1))
     }
 
+    @Test
+    fun savedImplementationCanBeEvaluatedOnlyInTheOriginalSlot() {
+        val patch = ExecutionResult.Artifacts(
+            changedFiles = listOf("File.kt"), implementationDiff = "saved patch", sha256 = "digest",
+        )
+        val error = ExecutionResult.Failure(ExecutionResult.Failure.Stage.Execute, message = "Нет ответа агента")
+        val pending = ExecutionResult("run", first.id, 1, artifacts = patch, failure = error, variant = first)
+        val old = run.copy(results = baseline + pending, availableChecks = listOf("gradle:test"))
+        val state = SkillState(current = input, run = old)
+        assertEquals(pending, old.pendingEvaluation())
+        assertEquals(SkillAction.ResumeEvaluation, state.continuation?.action)
+        assertNull(state.copy(current = input.copy(revision = 4)).continuation)
+        assertNull(state.copy(busy = "Оценка").continuation)
+        assertNull(state.copy(run = old.copy(applied = listOf(first.id))).continuation)
+        assertNull(old.savedAssessment(second, 1))
+        assertNull(old.savedAssessment(first, 2))
+        assertNull(old.copy(results = baseline + pending.copy(variant = second)).pendingEvaluation())
+        val missing = old.copy(results = baseline + pending.copy(artifacts = null))
+        assertNull(missing.pendingEvaluation())
+        assertEquals(SkillAction.ResumeRun, state.copy(run = missing).continuation?.action)
+        assertFalse(state.copy(run = missing, blocked = true).canResumeGuardedEvaluation)
+        assertTrue(state.copy(blocked = true).canResumeGuardedEvaluation)
+    }
+
     private fun row(variant: Hypothesis?, number: Int): ExecutionResult {
         val key = variant?.id ?: "baseline"
         return ExecutionResult(

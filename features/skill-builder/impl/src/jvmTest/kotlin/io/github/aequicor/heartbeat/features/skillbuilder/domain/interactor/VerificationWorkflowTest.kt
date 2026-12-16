@@ -289,6 +289,21 @@ class VerificationWorkflowTest {
     }
 
     @Test
+    fun invalidStoredImplementationNeverReachesAnAgent() = runBlocking {
+        val altered = ExecutionResult.Artifacts(
+            listOf("panel.kt"), implementationDiff = "different content", sha256 = "0".repeat(64),
+        )
+        val pending = checkpoint().copy(
+            artifacts = altered, assessmentReady = false, failure = ExecutionResult.Failure(
+                ExecutionResult.Failure.Stage.Execute, message = "Нет ответа агента",
+            ),
+        )
+        assertFailsWith<IllegalStateException> { resume(pending) }
+        assertTrue(promptLog.isEmpty())
+        assertTrue(records.isEmpty())
+    }
+
+    @Test
     fun aPassingCheckDoesNotHideAnUnverifiedSecondModuleOrItsCompilerError() = runBlocking {
         val successful = VerificationOutcome(VerificationOutcome.Automatic, true, "BUILD SUCCESSFUL",
             target = "gradle:shop:jvmTest")

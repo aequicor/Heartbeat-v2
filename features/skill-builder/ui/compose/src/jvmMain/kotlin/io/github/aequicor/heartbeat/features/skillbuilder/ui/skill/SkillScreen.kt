@@ -21,11 +21,11 @@ import androidx.compose.ui.draw.blur
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
 import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as SkillTokens
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
-import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillAction
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState.Step
-import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.canResumeRun
+import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.canResumeGuardedEvaluation
+import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.continuation
 
 @Composable
 internal fun SkillScreen(
@@ -103,11 +103,7 @@ private fun SkillWorkspace(
             SkillUnlockDialog(
                 failure = state.failure,
                 busy = state.busy != null,
-                canResume = state.run?.results?.any {
-                    (it.failure?.stage == ExecutionResult.Failure.Stage.Capture ||
-                        it.failure?.stage == ExecutionResult.Failure.Stage.Evaluate) &&
-                        (it.response.isNotBlank() || it.artifacts?.sha256 != null)
-                } == true,
+                canResume = state.canResumeGuardedEvaluation,
                 onResume = {
                     unlockDialog = false
                     onAction(SkillAction.ResumeEvaluation)
@@ -173,7 +169,7 @@ private fun ScreenStep(
     when (state.step) {
         Step.Inputs -> if (state.busy == null) {
             SkillInputs(input, dispatchers, onAction, state.promptLibrary,
-                hasRun = state.run != null, resumable = state.canResumeRun, experiments = state.experiments)
+                hasRun = state.run != null, continuation = state.continuation, experiments = state.experiments)
         } else CurrentProgress(state, onRequests, onStop = { onAction(SkillAction.Stop) })
         Step.Hypotheses -> Hypotheses(state, input, dispatchers, onAction)
         Step.Criteria -> SkillCriteria(state, input, onAction, onRequests)

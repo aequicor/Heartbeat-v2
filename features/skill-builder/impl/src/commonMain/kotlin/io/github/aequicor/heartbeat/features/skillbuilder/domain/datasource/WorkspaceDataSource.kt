@@ -85,6 +85,10 @@ internal interface WorkspaceDataSource {
         @Throwable(CancellationException::class)
         suspend fun capture(): ExecutionResult.Artifacts
 
+        /** On restart only changes with intact edit receipts may stand in for a missing database patch. */
+        @Throwable(CancellationException::class)
+        suspend fun captureRecorded(): ExecutionResult.Artifacts
+
         /** Captures the whole tree, including changes the journal cannot attribute. */
         @Throwable(CancellationException::class)
         suspend fun captureAll(): ExecutionResult.Artifacts

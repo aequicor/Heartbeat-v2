@@ -16,7 +16,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.Ski
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState.SeriesRecommendation
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState.SeriesRecommendation.Verdict
-import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.canResumeRun
+import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.continuation
 
 @Composable
 internal fun ComparisonSummary(
@@ -29,9 +29,10 @@ internal fun ComparisonSummary(
 ) {
     if (summary != null) SeriesSummary(summary, column, current, onSelect)
     RunMetrics(state)
-    if (state.canResumeRun) {
+    val next = state.continuation
+    if (next != null) {
         SkillButton(
-            "Продолжить серию", { onAction(SkillAction.ResumeRun) },
+            next.label, { onAction(next.action) },
             Modifier.padding(bottom = Layout.Space), primary = true,
         )
     }

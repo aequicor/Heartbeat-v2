@@ -860,6 +860,10 @@ internal class WorkspaceDataSourceImpl(
             readArtifacts(verifyTree = true)
         }
 
+        override suspend fun captureRecorded(): ExecutionResult.Artifacts = withContext(ioDispatcher) {
+            readArtifacts(verifyTree = true, requireReceipts = true)
+        }
+
         override suspend fun captureAll(): ExecutionResult.Artifacts = withContext(ioDispatcher) {
             val value = paths.journal(owner)
             check(value.operation == "trial" && value.root == directory) {
@@ -873,11 +877,14 @@ internal class WorkspaceDataSourceImpl(
             paths.writeJournal(owner, value.copy(transactional = true))
         }
 
-        private suspend fun readArtifacts(verifyTree: Boolean): ExecutionResult.Artifacts {
+        private suspend fun readArtifacts(
+            verifyTree: Boolean,
+            requireReceipts: Boolean = false,
+        ): ExecutionResult.Artifacts {
             val value = paths.journal(owner)
             check(value.operation == "trial" && value.root == directory)
             val backup = owner.resolve("baseline")
-            if (value.transactional) return artifacts.captureAll(root, backup, files, value)
+            if (value.transactional && !requireReceipts) return artifacts.captureAll(root, backup, files, value)
             edits.verify(value)
             if (verifyTree) snapshots.verifyTrialBaseline(root, backup, value)
             val result = artifacts.capture(root, backup, files, value.edits.keys)

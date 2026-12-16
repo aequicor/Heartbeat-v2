@@ -68,13 +68,47 @@ private fun ExecutionSnapshot.nextInEnvironment(
     }
 }
 
-/** The assessor can be retried only after all scheduled checks have been recorded for this exact attempt. */
+/** Keep the recovery choice bound to the same slot and exact version as normal queue resumption. */
+internal fun ExecutionSnapshot.pendingEvaluation(): ExecutionResult? {
+    val cursor = nextCheckpoint()?.takeUnless { it.refine } ?: return null
+    return savedAssessment(cursor.variant, cursor.number)
+}
+
+public val SkillState.continuation: SkillState.Continuation?
+    get() = when {
+        !canResumeRun -> null
+        run?.pendingEvaluation() != null -> SkillState.Continuation("Продолжить оценку", SkillAction.ResumeEvaluation)
+        else -> SkillState.Continuation("Продолжить серию", SkillAction.ResumeRun)
+    }
+
+public val SkillState.canResumeGuardedEvaluation: Boolean
+    get() {
+        val snapshot = run ?: return false
+        val pending = snapshot.results.singleOrNull { !it.restored }
+        val currentRun = blocked && snapshot.inputs == current && snapshot.applied.isEmpty()
+        return currentRun && pending != null && snapshot.canEvaluateTrial(pending, retainedPatchHash)
+    }
+
+private fun ExecutionSnapshot.canEvaluateTrial(pending: ExecutionResult, retainedPatchHash: String?): Boolean {
+    val cursor = nextCheckpoint() ?: return false
+    val exact = pending.number == cursor.number && pending.environment == (cursor.variant?.id ?: "baseline") &&
+        variantFor(pending) == cursor.variant
+    val resumable = when (pending.failure?.stage) {
+        ExecutionResult.Failure.Stage.Capture, ExecutionResult.Failure.Stage.Evaluate ->
+            pending.response.isNotBlank() || pending.hasSavedChanges
+        ExecutionResult.Failure.Stage.Execute -> pending.hasSavedChanges || retainedPatchHash != null
+        else -> retainedPatchHash != null || pending.assessmentReady && pending.artifacts != null
+    }
+    return !cursor.refine && exact && resumable
+}
+
+/** A saved patch can be evaluated even when the executor stopped before running the checks. */
 internal fun ExecutionSnapshot.savedAssessment(variant: Hypothesis?, number: Int): ExecutionResult? {
     val pending = results.singleOrNull { !it.restored } ?: return null
     val sameSlot = pending.environment == (variant?.id ?: "baseline") && pending.number == number
     val exact = variant == variantFor(pending)
     val ready = pending.assessmentReady && pending.artifacts != null
     val checked = pending.finalOutcomes.map { it.label }.containsAll(verificationLabels)
-    val reusable = sameSlot && exact && ready
-    return pending.takeIf { reusable && checked }
+    val reusable = ready && checked || pending.hasSavedChanges && pending.interrupted
+    return pending.takeIf { sameSlot && exact && reusable }
 }

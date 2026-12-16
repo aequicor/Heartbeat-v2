@@ -52,6 +52,7 @@ public data class SkillState(
     val imageExecution: String? = null,
     val reportImages: ReportImages? = null,
     val blocked: Boolean = false,
+    val retainedPatchHash: String? = null,
     val promptLibrary: Map<PromptStage, Map<String, String>> = mapOf(),
     val projectSettings: ProjectSettings = ProjectSettings(),
     val projectSettingsOpen: Boolean = false,
@@ -94,6 +95,8 @@ public data class SkillState(
             Repeat, CheckTransfer, Review,
         }
     }
+
+    public data class Continuation(val label: String, val action: SkillAction)
 
     public data class FolderName(val directory: String, val suggested: String, val error: String)
 

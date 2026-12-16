@@ -115,6 +115,11 @@ public data class ExecutionResult(
     val quality: Double?
         get() = weightedScore ?: legacyQuality
 
+    /** Older executors saved the patch on failure before setting assessmentReady. */
+    internal val hasSavedChanges: Boolean
+        get() = artifacts != null && !artifacts.sha256.isNullOrBlank() &&
+            artifacts.changedFiles.isNotEmpty() && artifacts.implementationDiff.isNotBlank()
+
     val interrupted: Boolean
         get() = failure != null || legacyInterrupted
 
