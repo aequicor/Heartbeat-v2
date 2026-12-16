@@ -851,9 +851,9 @@ internal class WorkspaceDataSourceImpl(
         }
 
         override suspend fun preview(): ExecutionResult.Artifacts? = withContext(ioDispatcher) {
-            if (paths.journal(owner).transactional) return@withContext null
-            // A concurrent edit may temporarily invalidate the preview. The final capture always verifies the tree.
-            runCatching { readArtifacts(verifyTree = false) }.rethrowCancellation().getOrNull()
+            // Preview only confirmed edits in every mode. Leave the full tree scan to final capture.
+            runCatching { readArtifacts(verifyTree = false, requireReceipts = true) }
+                .rethrowCancellation().getOrNull()
         }
 
         override suspend fun capture(): ExecutionResult.Artifacts = withContext(ioDispatcher) {
