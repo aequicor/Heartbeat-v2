@@ -156,6 +156,13 @@ internal class HypothesisInteractor(
             if (refine != null && proposal.id != refine) return@map proposal
             val prepared = harness.prepare(proposal, before, available)
             workspace.validate(prepared.files)
+            val added = prepared.files.keys - proposal.files.keys
+            if (directory != null && added.isNotEmpty()) {
+                val checked = workspace.project(directory, index = false, reviewed = added).before
+                check(added.all { it in checked && checked[it] == null }) {
+                    "Не удалось безопасно добавить навык. Повторите генерацию."
+                }
+            }
             prepared
         }
     }

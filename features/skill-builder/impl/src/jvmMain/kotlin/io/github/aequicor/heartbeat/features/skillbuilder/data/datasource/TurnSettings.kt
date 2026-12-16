@@ -24,6 +24,7 @@ private fun SessionSettings.Selector.targetMode(requested: String, preview: Bool
     }
     val target = choices.firstOrNull { it.id.isReadMode() }?.id
         ?: current.takeIf { choices.isEmpty() && it.isReadMode() }
+        ?: choices.firstOrNull { preview && it.id == "default" }?.id
     check(target != null || preview && choices.isNotEmpty()) { "Выберите режим доступа в параметрах агента." }
     return target.orEmpty()
 }

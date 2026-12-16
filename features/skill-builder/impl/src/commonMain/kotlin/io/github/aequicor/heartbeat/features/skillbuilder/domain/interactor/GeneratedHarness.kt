@@ -51,7 +51,8 @@ internal class GeneratedHarness(input: Experiment) {
 
     fun prepare(variant: Hypothesis, before: Map<String, String?>, available: Set<String>): Hypothesis {
         require(variant.files.isNotEmpty()) { "Агент не предложил изменений в инструкциях. Повторите генерацию." }
-        val files = variant.files.mapValues { (path, proposed) ->
+        val proposedFiles = splitLongRule(variant.files, before, available)
+        val files = proposedFiles.mapValues { (path, proposed) ->
             require(!proposed.isNullOrBlank()) { "Агент предложил удалить или очистить $path. Доработайте гипотезу." }
             val original = before[path].orEmpty()
             val delta = proposed.afterOriginal(original)
@@ -64,7 +65,7 @@ internal class GeneratedHarness(input: Experiment) {
                     "Агент предложил перезаписать $path. Сохраните прежние инструкции или выберите новое имя навыка."
                 }
             }
-            checkMaterials(path, addition, available, variant.files.keys)
+            checkMaterials(path, addition, available, proposedFiles.keys)
             if (path == ProjectRules || original.isNotBlank()) appendRules(original, addition) else proposed
         }
         return variant.copy(files = files)
@@ -81,9 +82,35 @@ internal class GeneratedHarness(input: Experiment) {
         }
     }
 
+    /** Keep the complete generated procedure in the proposal. Never split saved or user-authored files. */
+    private fun splitLongRule(
+        files: Map<String, String?>,
+        before: Map<String, String?>,
+        available: Set<String>,
+    ): Map<String, String?> {
+        val rules = files[ProjectRules].orEmpty()
+        val addition = (rules.afterOriginal(before[ProjectRules].orEmpty()) ?: rules).trim()
+        if (fits(addition)) return files
+        checkMaterials(ProjectRules, addition, available, files.keys)
+        val occupied = (available.asSequence() + files.keys + before.keys)
+            .filter { it.startsWith("skills/", ignoreCase = true) }
+            .mapTo(mutableSetOf()) { it.substringAfter('/').substringBefore('/').lowercase() }
+        val name = generateSequence(1) { it + 1 }.map { if (it == 1) "agent-guidance" else "agent-guidance-$it" }
+            .first { it !in occupied }
+        val path = "skills/$name/SKILL.md"
+        val skill = "---\nname: $name\ndescription: Правила проекта для выполнения задач агента\n---\n\n$addition"
+        return files + mapOf(
+            ProjectRules to "Перед работой прочитай [правила проекта]($path). Пути в них указаны от корня проекта.",
+            path to skill,
+        )
+    }
+
+    private fun fits(addition: String): Boolean =
+        addition.length <= PromptTemplates.MaxAgentCharacters &&
+            addition.lineSequence().count(String::isNotBlank) <= PromptTemplates.MaxAgentLines
+
     private fun checkSize(addition: String) {
-        val lines = addition.lineSequence().count(String::isNotBlank)
-        require(lines <= PromptTemplates.MaxAgentLines && addition.length <= PromptTemplates.MaxAgentCharacters) {
+        require(fits(addition)) {
             "Сократите добавку в AGENTS.md до ${PromptTemplates.MaxAgentLines} непустых строк " +
                 "и ${PromptTemplates.MaxAgentCharacters} символов. Подробную процедуру вынесите в SKILL.md."
         }

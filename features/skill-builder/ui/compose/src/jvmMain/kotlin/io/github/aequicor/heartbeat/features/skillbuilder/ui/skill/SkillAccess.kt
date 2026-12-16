@@ -99,19 +99,17 @@ private fun AgentSeparator() {
 
 @Composable
 private fun SettingsActions(state: SkillState, inset: Dp, onCancel: () -> Unit, onSave: () -> Unit) {
-    val ready = !state.savingProfiles && state.loadingProfiles.isEmpty() && state.profileErrors.isEmpty() &&
-        Stage.entries.all { state.choices[it]?.isReady == true }
     Column(
         Modifier.fillMaxWidth().padding(horizontal = inset, vertical = Layout.MenuGlyph),
         verticalArrangement = Arrangement.spacedBy(Layout.Space),
     ) {
-        state.failure?.message?.let { AgentError(it) }
+        state.profileSaveError?.let { AgentError(it) }
         Row(
             Modifier.align(Alignment.End),
             horizontalArrangement = Arrangement.spacedBy(Layout.ChromeInset),
         ) {
             DialogAction("Отмена", !state.savingProfiles, false, onCancel)
-            DialogAction(if (state.savingProfiles) "Сохранение…" else "Сохранить", ready, true, onSave)
+            DialogAction(if (state.savingProfiles) "Сохранение…" else "Сохранить", state.canSaveProfiles, true, onSave)
         }
     }
 }

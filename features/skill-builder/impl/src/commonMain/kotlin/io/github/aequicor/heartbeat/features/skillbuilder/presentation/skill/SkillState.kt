@@ -26,6 +26,7 @@ public data class SkillState(
     val loadingProfiles: Set<Stage> = setOf(),
     val profileErrors: Map<Stage, String> = mapOf(),
     val savingProfiles: Boolean = false,
+    val profileSaveError: String? = null,
     val runningStage: Stage? = null,
     val run: ExecutionSnapshot? = null,
     val step: Step = Step.Inputs,
@@ -59,6 +60,10 @@ public data class SkillState(
 ) {
 
     val configuring: Stage? get() = loadingProfiles.firstOrNull()
+
+    val canSaveProfiles: Boolean
+        get() = settingsOpen && !savingProfiles && loadingProfiles.isEmpty() && profileErrors.isEmpty() &&
+            Stage.entries.all { choices[it]?.isReady == true }
 
     /** A run-scoped view of the same draft and response used by the hypothesis editor. */
     public data class AutomaticEdit(

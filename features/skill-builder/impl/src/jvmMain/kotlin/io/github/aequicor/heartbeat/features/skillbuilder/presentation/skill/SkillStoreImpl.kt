@@ -351,7 +351,13 @@ internal class SkillStoreImpl(
             if (project != ":unbound:") {
                 withContext(defaultDispatcher) { catalog.directoryFor(project).getOrThrow() }
             }
-            val input = Experiment.fresh(project, engine = agent.engines.keys.firstOrNull().orEmpty())
+            val fresh = Experiment.fresh(project, engine = agent.engines.keys.firstOrNull().orEmpty())
+            // Experiments are newest first. Skip untouched drafts created before profiles were inherited.
+            val previous = state.value.experiments.firstOrNull { it.project == project && it.hasAgentSettings() }
+            val input = if (previous == null) fresh else fresh.withExecution(previous.executionProfile)
+                .withAssessment(previous.assessmentProfile)
+                .withCriteriaProfile(previous.criteriaProfile)
+                .copy(generation = previous.generationProfile)
             dao.save(input)
             mutable.update { it.copy(experiments = listOf(input) + it.experiments) }
             select(input)
@@ -445,7 +451,7 @@ internal class SkillStoreImpl(
             }
             launch(defaultDispatcher, start = CoroutineStart.LAZY) {
                 observeFailure(stageFor(retry), operation)
-                mutable.update { if (it.failure != null) it.copy(retry = retry) else it }
+                if (retry != null) mutable.update { if (it.failure != null) it.copy(retry = retry) else it }
             }.also { work = it }
         }
         val lifetime = scope.coroutineContext.job.invokeOnCompletion { task.cancel() }
@@ -562,7 +568,7 @@ internal class SkillStoreImpl(
                 if (!state.value.idle) return@coroutineScope
                 saved = state.value.choices
                 mutable.update {
-                    it.copy(settingsOpen = true, choices = mapOf(), profileErrors = mapOf())
+                    it.copy(settingsOpen = true, choices = mapOf(), profileErrors = mapOf(), profileSaveError = null)
                 }
                 Stage.entries.forEach { stage -> launch { preview(SkillAction.Configure(stage), opening = true) } }
             }
@@ -573,7 +579,8 @@ internal class SkillStoreImpl(
             pending.values.forEach { it.cancel() }
             pending.clear()
             mutable.update {
-                it.copy(settingsOpen = false, choices = saved, profileErrors = mapOf(), loadingProfiles = setOf())
+                it.copy(settingsOpen = false, choices = saved, profileErrors = mapOf(), loadingProfiles = setOf(),
+                    profileSaveError = null)
             }
         }
 
@@ -586,7 +593,8 @@ internal class SkillStoreImpl(
                 if (!state.settingsOpen && (opening || action.selection != null)) return@coroutineScope
                 pending[stage] = job
                 mutable.update {
-                    it.copy(loadingProfiles = it.loadingProfiles + stage, profileErrors = it.profileErrors - stage)
+                    it.copy(loadingProfiles = it.loadingProfiles + stage, profileErrors = it.profileErrors - stage,
+                        profileSaveError = null)
                 }
                 action.selection ?: state.choices[stage]?.profile ?: stage.profile(current)
             }
@@ -617,23 +625,23 @@ internal class SkillStoreImpl(
 
         suspend fun save() = lock.withLock {
             val before = state.value
-            if (!before.settingsOpen || before.loadingProfiles.isNotEmpty() || before.profileErrors.isNotEmpty()) {
-                return@withLock
-            }
-            val generation = before.choices[Stage.Generation] ?: return@withLock
-            val criteria = before.choices[Stage.Criteria] ?: return@withLock
-            val execution = before.choices[Stage.Execution] ?: return@withLock
-            val assessment = before.choices[Stage.Assessment] ?: return@withLock
-            check(generation.isReady && criteria.isReady && execution.isReady && assessment.isReady) {
-                "Выберите режим безопасности для каждого агента."
-            }
-            val next = current.withExecution(execution.profile).withAssessment(assessment.profile)
-                .withCriteriaProfile(criteria.profile)
-                .copy(generation = generation.profile)
-            mutable.update { it.copy(savingProfiles = true) }
+            if (!before.canSaveProfiles) return@withLock
+            val choices = before.choices
+            val execution = choices.getValue(Stage.Execution)
+            val next = current.withExecution(execution.profile)
+                .withAssessment(choices.getValue(Stage.Assessment).profile)
+                .withCriteriaProfile(choices.getValue(Stage.Criteria).profile)
+                .copy(generation = choices.getValue(Stage.Generation).profile)
+            mutable.update { it.copy(savingProfiles = true, profileSaveError = null) }
             try {
-                if (next != current) drafts.save(next)
-                mutable.update { it.copy(settingsOpen = false).loaded(Stage.Execution, execution) }
+                runCatching { if (next != current) drafts.save(next) }.rethrowCancellation()
+                    .onSuccess {
+                        mutable.update { it.copy(settingsOpen = false).loaded(Stage.Execution, execution) }
+                    }.onFailure { cause ->
+                        if (cause !is Exception) throw cause
+                        val message = failureOf(ExecutionResult.Failure.Stage.Settings, cause).message
+                        mutable.update { it.copy(profileSaveError = message) }
+                    }
             } finally {
                 mutable.update { it.copy(savingProfiles = false) }
             }
@@ -647,7 +655,7 @@ internal class SkillStoreImpl(
             check(profile.options.keys.containsAll(requested.options.keys)) {
                 "Агент больше не предлагает сохранённую настройку. Проверьте и сохраните параметры агентов."
             }
-            check(result.isReady) { "Выберите режим доступа в параметрах агента." }
+            check(result.isReady) { "${stage.label} · ${result.warning ?: "Укажите доступ в параметрах агентов."}" }
             check(current == input) { "Эксперимент изменён. Выберите настройки ещё раз." }
             val next = when (stage) {
                 Stage.Generation -> input.copy(generation = profile)
@@ -753,7 +761,8 @@ internal class SkillStoreImpl(
                 mutable.update {
                     it.copy(step = Step.Hypotheses, busy = "Составление гипотез", runningStage = Stage.Generation)
                 }
-                generate(null, automatic = true)
+                val ready = prepareStage(ExecutionResult.Failure.Stage.Generation) { generate(null, automatic = true) }
+                if (!ready) return
             }
             check(current.executionVariants.isNotEmpty()) { "Выберите гипотезу или включите исходное окружение." }
             if (current.rubric.criteria.isEmpty() || CriteriaResponse.needsPlanning(current.taskChecks)) {
@@ -762,10 +771,21 @@ internal class SkillStoreImpl(
                         step = Step.Criteria, busy = "Подготовка независимых проверок", runningStage = Stage.Criteria,
                     )
                 }
-                generateCriteria(SkillAction.GenerateCriteria(), checksOnly = current.rubric.criteria.isNotEmpty())
+                val ready = prepareStage(ExecutionResult.Failure.Stage.Criteria) {
+                    generateCriteria(SkillAction.GenerateCriteria(), checksOnly = current.rubric.criteria.isNotEmpty())
+                }
+                if (!ready) return
             }
             mutable.update { it.copy(runningStage = Stage.Execution, busy = "Проверка окружения") }
             execute()
+        }
+
+        // Only preparation is safe to repeat automatically from the error panel, before a run starts.
+        private suspend fun prepareStage(stage: ExecutionResult.Failure.Stage, block: suspend () -> Unit): Boolean {
+            observeFailure(stage, block)
+            if (state.value.failure == null) return true
+            mutable.update { if (it.blocked) it else it.copy(retry = SkillAction.RunExperiment) }
+            return false
         }
 
         suspend fun execute() {
@@ -1242,6 +1262,9 @@ internal class SkillStoreImpl(
     }
 }
 
+private fun Experiment.hasAgentSettings(): Boolean =
+    generation != null || criteriaAgent != null || assessment != null || executionProfile != EngineProfile(engine)
+
 private val SkillState.idle: Boolean
     get() = busy == null && !settingsOpen && !projectSettingsOpen && loadingProfiles.isEmpty()
 
@@ -1315,17 +1338,14 @@ private fun SkillAction.clearsFailure(): Boolean = when (this) {
 }
 
 private fun AgentDataSource.Settings.choices(requested: EngineProfile, bound: Boolean): SkillState.Choices {
-    val profile = resolved(requested)
-    val supportsMode = selectors.securityMode != null
-    val modes = selectors.securityMode?.choices.orEmpty().filter { bound || it.id.isReadMode() }
-    val warning = when {
-        !supportsMode -> null
-        profile.mode.isBlank() && modes.isEmpty() -> "Для настройки доступа выберите папку проекта."
-        profile.mode.isBlank() -> "Выберите режим безопасности."
-        profile.mode == "danger-full-access" -> "Полный доступ разрешает изменения за пределами папки проекта."
-        profile.requiresGuard && profile.mode != "workspace-write" -> "Проверьте права выбранного режима."
-        else -> null
-    }
+    val selector = selectors.securityMode
+    val supportsMode = selector != null
+    val modes = selector?.choices.orEmpty().filter { bound || it.id.isReadMode() }
+    // ACP can expose only its standard mode. Keep the project guard and never infer elevated access.
+    val standard = bound && requested.mode.isBlank() && selector?.current == "default" &&
+        selector.currentConfirmed && modes.any { it.id == "default" }
+    val profile = resolved(if (standard) requested.copy(mode = "default") else requested)
+    val warning = if (supportsMode) profile.accessWarning(modes.isEmpty()) else null
     return SkillState.Choices(
         profile,
         selectors.model?.choices.orEmpty().associate { it.id to it.name },
@@ -1339,4 +1359,12 @@ private fun AgentDataSource.Settings.choices(requested: EngineProfile, bound: Bo
         },
         warning, supportsMode, bound && supportsProjectWrite,
     )
+}
+
+private fun EngineProfile.accessWarning(noModes: Boolean): String? = when {
+    mode.isBlank() && noModes -> "Для настройки доступа выберите папку проекта."
+    mode.isBlank() -> "Для этого агента нужно выбрать доступ вручную. Мастер запомнит выбор."
+    mode == "danger-full-access" -> "Полный доступ разрешает изменения за пределами папки проекта."
+    mode == "yolo" -> "Агент может выполнять действия без подтверждения."
+    else -> null
 }
