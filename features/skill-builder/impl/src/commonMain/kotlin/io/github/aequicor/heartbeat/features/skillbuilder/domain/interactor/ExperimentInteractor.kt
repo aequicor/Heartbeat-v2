@@ -36,8 +36,7 @@ internal class ExperimentInteractor {
         require(criteria.all { it.gate == null || it.gate in 2..it.levels.size })
         require(criteria.filter { it.generatedByAgent }.all { it.levels.none(String::isBlank) })
         input.copy(
-            hypotheses = input.hypotheses.map { it.copy(prompt = input.prompt) },
-            drafts = input.drafts.mapValues { it.value.copy(prompt = input.prompt) },
+            hypotheses = input.hypotheses.map { if (it.prompt.isBlank()) it.copy(prompt = input.prompt) else it },
         )
     }.rethrowCancellation()
 
@@ -47,22 +46,21 @@ internal class ExperimentInteractor {
         require(variants.all { it.name.isNotBlank() && it.prompt.isNotBlank() && it.files.keys.all(::allowedFile) })
         if (refine == null) {
             variants.map {
-                it.copy(id = Uuid.random().toString(), prompt = input.prompt, selected = true, draft = null,
+                it.copy(id = Uuid.random().toString(), selected = true, draft = null,
                     conversation = listOf(), attachments = mapOf(), generatedByAgent = true,
                     throughRepeatLimit = null, version = 1, parentVersion = null)
             }
         } else {
             input.hypotheses.map {
-                if (it.id == refine) refined(it, variants.single(), input.prompt) else it
+                if (it.id == refine) refined(it, variants.single()) else it
             }
         }
     }.rethrowCancellation()
 
-    private fun refined(previous: Hypothesis, proposal: Hypothesis, task: String): Hypothesis {
+    private fun refined(previous: Hypothesis, proposal: Hypothesis): Hypothesis {
         val exchange = Hypothesis.Exchange(previous.draft.orEmpty(), proposal.description)
         return proposal.copy(
             id = previous.id,
-            prompt = task,
             generatedByAgent = previous.generatedByAgent,
             throughRepeatLimit = previous.throughRepeatLimit,
             version = previous.version,

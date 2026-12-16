@@ -68,7 +68,7 @@ internal fun ExecutionSnapshot.refinementFeedback(variant: Hypothesis): String =
     appendLine("Доработай эту гипотезу по результатам проверки. Сохрани удачные решения, устрани недочёты")
     appendLine("и регрессии. Объясни в description, что изменено и какого улучшения ждёшь.")
     appendLine("Не меняй критерии. Верни один вариант для запуска с исходного состояния проекта.")
-    appendLine("Замени правило для всего класса задач. Не добавляй исключения под отдельный пример.")
+    appendLine("Уточни промпт исполнителя, общие правила или оба. Не добавляй исключения под отдельный пример.")
     appendLine("Имена файлов примера, ссылки, оценки и цитаты из истории не должны попасть в инструкции.")
     rubric.criteria.forEachIndexed { index, criterion ->
         appendLine("${index + 1}. ${criterion.title.brief(CriterionLimit)}, цель — уровень ${criterion.levels.size}")

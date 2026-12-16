@@ -27,7 +27,8 @@ class PromptTemplatesTest {
             expected = "Match https://example.dev/menu",
         ).render(PromptStage.Hypotheses).body
 
-        assertTrue("Исполнитель получает исходную задачу дословно" in prompt)
+        assertTrue("Можно уточнить исходный промпт" in prompt)
+        assertTrue("Если меняешь только файлы, оставь промпт без изменений" in prompt)
         assertTrue("Match https://example.dev/menu" in prompt)
         assertTrue("Не переноси в файлы решение примера" in prompt)
         assertTrue("случай, когда правило применять нельзя" in prompt)

@@ -25,6 +25,7 @@ private const val MaxSkillName = 64
 /** Applies only to machine-authored changes. The original project text is never part of the budget. */
 internal class GeneratedHarness(input: Experiment) {
 
+    private val originalPrompt = input.prompt
     private val attachments = buildSet {
         // An example copied into a trial directory is still not a durable dependency.
         addAll(ExampleMedia.findAll(input.prompt).map { it.value })
@@ -50,7 +51,9 @@ internal class GeneratedHarness(input: Experiment) {
     }
 
     fun prepare(variant: Hypothesis, before: Map<String, String?>, available: Set<String>): Hypothesis {
-        require(variant.files.isNotEmpty()) { "Агент не предложил изменений в инструкциях. Повторите генерацию." }
+        require(variant.files.isNotEmpty() || variant.prompt.isNotBlank() && variant.prompt != originalPrompt) {
+            "Агент не изменил ни промпт, ни инструкции. Повторите генерацию."
+        }
         val proposedFiles = splitLongRule(variant.files, before, available)
         val files = proposedFiles.mapValues { (path, proposed) ->
             require(!proposed.isNullOrBlank()) { "Агент предложил удалить или очистить $path. Доработайте гипотезу." }

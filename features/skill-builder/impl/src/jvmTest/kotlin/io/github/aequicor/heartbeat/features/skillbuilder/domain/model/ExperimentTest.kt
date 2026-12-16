@@ -10,6 +10,20 @@ import kotlinx.serialization.json.Json
 class ExperimentTest {
 
     @Test
+    fun editingTheSourceKeepsRewritesAndUpdatesFileOnlyVariants() {
+        val files = Hypothesis("Rule", "before", files = mapOf("AGENTS.md" to "Rule"))
+        val rewritten = Hypothesis("Prompt", "rewrite")
+        val edited = Experiment(
+            "project", prompt = "after", hypotheses = listOf(files, rewritten),
+            drafts = listOf(files, rewritten).associateBy { it.id },
+        ).followSourcePrompt("before").forOriginalTask()
+
+        assertEquals(listOf("after", "rewrite"), edited.hypotheses.map { it.prompt })
+        assertEquals("after", edited.drafts.getValue(files.id).prompt)
+        assertEquals(rewritten, edited.drafts.getValue(rewritten.id))
+    }
+
+    @Test
     fun legacyAssessmentUsesExecutionProfile() {
         val input = experiment(write = true)
 

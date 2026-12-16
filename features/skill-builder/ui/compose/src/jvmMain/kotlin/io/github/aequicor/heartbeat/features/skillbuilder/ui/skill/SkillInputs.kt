@@ -236,7 +236,7 @@ private fun TaskInputs(
                     { onEdit(input.copy(examples = it)) },
                     height = 80,
                 )
-                SkillText("Исполнитель увидит только исходный промпт и его вложения.",
+                SkillText("Исполнитель получит промпт своей версии задачи и исходные вложения.",
                     size = 12, color = Tokens.FieldMuted)
             }
         }

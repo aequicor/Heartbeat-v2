@@ -98,6 +98,16 @@ class AutomaticEditTest {
     }
 
     @Test
+    fun promptOnlyRefinementShowsTheNewTextAgainstItsParent() = runDesktopComposeUiTest(1100, 720) {
+        val revised = proposal.copy(prompt = "Уточни действия карточки", files = parent.files)
+        val next = state.copy(automaticEdit = AutomaticEdit(parent, feedback, revised))
+        setContent { HbTheme { Hypotheses(next, input, dispatchers) {} } }
+        onNodeWithText(revised.prompt).assertExists()
+        onNodeWithText("В файлах нет изменений").assertDoesNotExist()
+        onNode(hasSetTextAction()).assertDoesNotExist()
+    }
+
+    @Test
     fun compactEditorShowsRestoredFileWhenProposalDropsAnOverride() = runDesktopComposeUiTest(420, 720) {
         val original = ExecutionResult.Artifacts(configurationBefore = mapOf("AGENTS.md" to "Сохранённый исходник"))
         val row = ExecutionResult("result", parent.id, 1, variant = parent, restored = true, artifacts = original)

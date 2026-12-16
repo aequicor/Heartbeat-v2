@@ -65,15 +65,16 @@ internal fun HypothesisEditor(
             verticalArrangement = Arrangement.spacedBy(Layout.Space),
         ) {
             EditorTitle("${current.name} · Версия ${current.version}")
-            EditorChat(HypothesisChanges(current.copy(files = files), previous), previous, Modifier.weight(1f)) {
-                item { AutomaticExchange(automatic, files == previous) }
+            val changes = HypothesisChanges(current.copy(files = files), previous, automatic.parent.prompt)
+            EditorChat(changes, previous, Modifier.weight(1f)) {
+                item { AutomaticExchange(automatic, changes.count == 0) }
             }
         }
         return
     }
     val existing = input.hypotheses.any { it.id == original.id }
     var draft by remember(original.id, input.prompt) {
-        mutableStateOf(original.copy(prompt = input.prompt))
+        mutableStateOf(if (original.prompt.isBlank()) original.copy(prompt = input.prompt) else original)
     }
     fun change(next: Hypothesis) {
         draft = next
@@ -93,7 +94,7 @@ internal fun HypothesisEditor(
             EditorTitle(title) { SkillIcon(HbIconGlyph.Close, "Закрыть", onClose) }
             if (error != null) SkillText(error)
             EditorChat(
-                HypothesisChanges(draft, before), before, Modifier.weight(1f),
+                HypothesisChanges(draft, before, input.prompt), before, Modifier.weight(1f),
                 transferModifier = rememberAttachmentTransfer(attachments),
             ) {
                 editableFields(draft, attachments, ::change) { preview = it }
@@ -132,6 +133,7 @@ private fun EditorChat(
                 content()
                 if (!sideBySide && changes.count > 0) item {
                     DiffPreview(Arrangement.spacedBy(Layout.MessageGap)) {
+                        changes.prompt?.let { PromptChanges(changes.originalPrompt, it) }
                         changes.files.forEach { (path, value) ->
                             key(path) { PromptChanges(before[path], value, path, path in before) }
                         }
@@ -181,6 +183,10 @@ private fun LazyListScope.editableFields(
         SkillField(draft.description, "Что изменится и зачем?", { onChange(draft.copy(description = it)) },
             height = DescriptionFieldHeight)
     }
+    item {
+        SkillText("Промпт исполнителя", bold = true)
+        SkillField(draft.prompt, "Новый промпт", { onChange(draft.copy(prompt = it)) }, height = FileFieldHeight)
+    }
     item { ThroughHypothesisSetting(draft, onChange) }
     items(draft.files.keys.toList(), key = { it }) { path ->
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -208,6 +214,7 @@ private fun LazyListScope.draftDiff(
     changes: HypothesisChanges,
     before: Map<String, String?>,
 ) {
+    if (changes.prompt != null) item { PromptChanges(changes.originalPrompt, changes.prompt) }
     items(changes.files.keys.toList(), key = { "preview:$it" }) { path ->
         PromptChanges(before[path], changes.files.getValue(path), path, path in before)
     }

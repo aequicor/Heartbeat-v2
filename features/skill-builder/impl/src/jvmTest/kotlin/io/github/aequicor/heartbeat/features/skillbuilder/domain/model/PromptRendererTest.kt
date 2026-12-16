@@ -71,24 +71,26 @@ class PromptRendererTest {
         val rendered = legacy.render(PromptStage.Hypotheses)
 
         assertTrue("Старый шаблон гипотез" in rendered.body)
-        assertTrue("Исполнитель получает исходную задачу дословно" in rendered.contract)
+        assertTrue("Исполнитель получит prompt дословно" in rendered.contract)
+        assertTrue("пустой объект files" in rendered.contract)
         assertTrue("только переносимые инструкции" in rendered.contract)
         assertTrue("Не ссылайся на них" in rendered.contract)
         assertTrue("AGENTS.md верни только добавку" in rendered.contract)
     }
 
     @Test
-    fun executionUsesOnlyOriginalPromptForLegacyAndNewInputs() {
+    fun executionSendsSelectedTextWithoutExpandingTemplatesOrAddingInstructions() {
         val text = "  Исходная задача \${hypothesis}\nвторая строка  "
         val old = experiment().copy(
             prompt = text, rules = "hidden", executorRules = "override", expected = "evaluation only",
             templates = experiment().prompts.copy(execution = "custom \${run.prompt} \${params.expected}"),
             executorDetails = Experiment.Details(mapOf("secrets.txt" to "private")),
         )
-        val alternative = Hypothesis("name", "changed")
+        val alternative = Hypothesis("name", "  changed \n\${params.expected}  ")
         listOf(old, old.copy(templates = null), old.copy(templates = old.prompts.copy(execution = ""))).forEach {
             val rendered = it.render(PromptStage.Execution, PromptContext(variant = alternative))
-            assertEquals(PromptMessage(text, ""), rendered)
+            assertEquals(PromptMessage(alternative.prompt, ""), rendered)
+            assertEquals(PromptMessage(text, ""), it.render(PromptStage.Execution))
             assertEquals(text, it.render(PromptStage.Execution, preview = true).text)
             assertTrue(it.forRole(false).attachments.isEmpty())
         }
@@ -109,6 +111,10 @@ class PromptRendererTest {
         assertEquals(setOf("params.prompt_attachments/b"), rendered.files.keys)
         assertEquals(task.forRole(false).deferred, rendered.files.keys)
         assertTrue(rendered.contract.isBlank())
+        val updated = task.render(PromptStage.Execution, PromptContext(variant = Hypothesis("H", "rewritten")))
+        assertEquals("rewritten", updated.text)
+        assertEquals(rendered.taskAttachments, updated.taskAttachments)
+        assertEquals(rendered.files.keys, updated.files.keys)
     }
 
     @Test
@@ -121,6 +127,7 @@ class PromptRendererTest {
         val previous = ExecutionSnapshot(saved, "hash", results = listOf(row))
         assertEquals("custom old task", previous.executionPrompt(row).text)
         assertEquals(saved.prompt, previous.copy(usesOriginalPrompt = true).executionPrompt(row).text)
+        assertEquals(variant.prompt, previous.copy(usesVariantPrompt = true).executionPrompt(row).text)
     }
 
     private fun experiment(): Experiment = Experiment("project", prompt = "Задача", expected = "Ожидание")

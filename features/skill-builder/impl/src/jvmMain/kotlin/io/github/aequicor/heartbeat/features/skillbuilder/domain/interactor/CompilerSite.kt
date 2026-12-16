@@ -24,7 +24,7 @@ internal data class CompilerSite(val path: String, val line: Int, val diagnostic
             artifacts: Artifacts,
             checks: List<VerificationOutcome>,
         ): List<CompilerSite> {
-            if (!snapshot.repairCompilation || !snapshot.usesOriginalPrompt || artifacts.incomplete) return emptyList()
+            if (!snapshot.repairCompilation || !snapshot.usesDirectPrompt || artifacts.incomplete) return emptyList()
             val failed = checks.singleOrNull { it.label == VerificationOutcome.Automatic && !it.control }
                 ?.takeIf { it.passed == false && it.attempt == 1 } ?: return emptyList()
             val target = failed.target?.takeIf { it in snapshot.availableChecks.orEmpty() } ?: return emptyList()

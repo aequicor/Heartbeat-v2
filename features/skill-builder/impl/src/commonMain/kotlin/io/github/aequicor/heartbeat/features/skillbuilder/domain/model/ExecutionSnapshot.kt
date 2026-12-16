@@ -18,7 +18,11 @@ public data class ExecutionSnapshot(
     val independentTask: Experiment? = null,
     /** Frozen at launch. Historical runs never gain an extra model call on resume. */
     val repairCompilation: Boolean = false,
+    /** Older snapshots either used the source verbatim or a legacy execution template. */
+    val usesVariantPrompt: Boolean = false,
 ) {
+
+    internal val usesDirectPrompt: Boolean get() = usesOriginalPrompt || usesVariantPrompt
 
     /** Совместимый вид для отчётов, которые ещё показывают только названия критериев. */
     val criteria: List<String> get() = rubric.criteria.map { it.title }
@@ -65,7 +69,7 @@ public data class ExecutionSnapshot(
             verifiedChecks(result) && result.regressions.isEmpty() && result.quality == FullQuality
 
     public fun executionPrompt(result: ExecutionResult): PromptMessage {
-        if (usesOriginalPrompt) return inputs.originalTask(preview = true)
+        if (usesDirectPrompt) return taskMessage(variantFor(result), preview = true)
         val context = PromptContext(variant = variantFor(result), criteria = criteria, repeatNumber = result.number)
         val source = inputs.templates?.execution ?: "\${run.prompt}"
         val legacy = inputs.copy(templates = inputs.prompts.with(PromptStage.Execution, source))
@@ -77,7 +81,7 @@ public data class ExecutionSnapshot(
             if (availableChecks != null) add(VerificationOutcome.Automatic)
             addAll(inputs.taskChecks.map { it.label })
             if (independentTask != null) add(VerificationOutcome.Transfer)
-            if (!usesOriginalPrompt) addAll(inputs.verificationPlan.labels)
+            if (!usesDirectPrompt) addAll(inputs.verificationPlan.labels)
         }
 
     public val versions: List<ExecutionVersion> by lazy { comparisonVersions() }
@@ -120,6 +124,9 @@ public data class ExecutionSnapshot(
         }
     }
 }
+
+internal fun ExecutionSnapshot.taskMessage(variant: Hypothesis?, preview: Boolean): PromptMessage =
+    inputs.taskMessage(variant.takeIf { usesVariantPrompt }, preview)
 
 private fun ExecutionSnapshot.verifiedChecks(result: ExecutionResult): Boolean {
     if (result.artifacts?.omittedFiles == true || result.artifacts?.compactOmitted == true) return false

@@ -15,7 +15,7 @@ public val SkillState.canResumeRun: Boolean
     get() {
         val snapshot = run ?: return false
         if (busy != null || blocked || snapshot.inputs != current) return false
-        if (!snapshot.usesOriginalPrompt || snapshot.applied.isNotEmpty()) return false
+        if (!snapshot.usesDirectPrompt || snapshot.applied.isNotEmpty()) return false
         return snapshot.nextCheckpoint() != null
     }
 

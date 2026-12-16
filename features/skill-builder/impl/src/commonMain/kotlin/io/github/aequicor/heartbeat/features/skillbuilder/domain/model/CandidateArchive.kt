@@ -70,7 +70,7 @@ internal class CandidateArchive(snapshot: ExecutionSnapshot, environment: String
     private fun ExecutionSnapshot.candidate(column: ExecutionVersion): Candidate? {
         val hypothesis = column.hypothesis
         val rows = column.results
-        val cases = if (usesOriginalPrompt) verificationLabels.filterNot { it == VerificationOutcome.Automatic }
+        val cases = if (usesDirectPrompt) verificationLabels.filterNot { it == VerificationOutcome.Automatic }
             else inputs.verificationPlan.cases.map { it.first }
         val full = rows.isNotEmpty() && rows.size == column.planned && rows.all { comparable(it) }
         if (!full || column.number == null || hypothesis == null) return null

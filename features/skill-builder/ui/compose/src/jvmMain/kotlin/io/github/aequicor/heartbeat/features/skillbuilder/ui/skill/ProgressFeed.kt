@@ -22,19 +22,24 @@ internal data class ProgressFeed(
     val subagents: List<Subagent> = listOf(),
 )
 
+private val SkillState.executingPrompt: String?
+    get() = activeVariant?.prompt?.takeIf {
+        run?.usesVariantPrompt == true && runningStage == SkillState.Stage.Execution
+    }
+
 internal fun SkillState.currentFeed(): ProgressFeed {
     val stage = when (runningStage) {
         SkillState.Stage.Generation -> PromptStage.Hypotheses
         SkillState.Stage.Criteria -> PromptStage.Criteria
         else -> null
     }
-    val prompt = refinementPrompt ?: stage?.let { current?.render(it)?.text }
+    val prompt = refinementPrompt ?: stage?.let { current?.render(it)?.text } ?: executingPrompt
     return ProgressFeed(
         task = prompt ?: current?.prompt.orEmpty(),
         taskLabel = when (stage) {
             PromptStage.Hypotheses -> "Промпт · Гипотезы"
             PromptStage.Criteria -> "Промпт · Критерии"
-            else -> "Исходная задача"
+            else -> if (executingPrompt == null) "Исходная задача" else "Промпт · Исполнение"
         },
         events = activity.ifEmpty { legacyActivity(log.filterNot { it == busy }) },
         status = busy ?: if (failure == null) "Работа завершена" else "Работа прервана",
@@ -51,8 +56,10 @@ internal fun SkillState.repeatFeed(environment: String, number: Int): ProgressFe
     val input = snapshot.inputs
     val matching = activeEnvironment == environment && activeRepeat == number
     val saved = snapshot.results.firstOrNull { it.environment == environment && it.number == number }
+    val variant = if (matching) activeVariant else input.selected.firstOrNull { it.id == environment }
     val prompt = saved?.let { snapshot.executionPrompt(it).text }
-        ?: input.render(PromptStage.Execution, preview = true).text
+        ?: variant?.prompt?.takeIf { snapshot.usesVariantPrompt }
+        ?: input.prompt
     val taskLabel = if (snapshot.usesOriginalPrompt) "Исходный промпт" else "Промпт · Исполнение"
     val live = matching && busy != null && saved?.restored != true
     if (live) {

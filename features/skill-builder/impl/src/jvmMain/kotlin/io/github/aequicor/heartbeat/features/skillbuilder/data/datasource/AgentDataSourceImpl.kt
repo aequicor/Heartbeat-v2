@@ -45,6 +45,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -68,7 +69,7 @@ internal class AgentDataSourceImpl(
     @Volatile
     private var active: TurnResources? = null
     private val delivery = Mutex()
-    private val sent = MutableStateFlow<Set<Pair<String, String>>>(emptySet())
+    private val sent = MutableStateFlow<Set<Pair<String, String>>>(setOf())
 
     private companion object {
         const val InactivityMillis = 5 * 60 * 1000L
@@ -131,12 +132,13 @@ internal class AgentDataSourceImpl(
             val turn = active ?: return
             val session = turn.session
             val current = session.state.value
-            val valid = !request.sending && request in turn.visible &&
+            val valid = !current.interrupted() && !request.sending && request in turn.visible &&
                 request.accepts(option) && request in pending(session, current)
             val event = if (valid) current.responseEvent(request, option, values) else null
             if (event == null) return
             turn.markAttempt(request.id)
-            if (turn === active && request in pending(session, session.state.value)) {
+            val latest = session.state.value
+            if (turn === active && !latest.interrupted() && request in pending(session, latest)) {
                 sent.value += request.session to request.id
                 session.dispatch(event)
             }
@@ -203,15 +205,14 @@ internal class AgentDataSourceImpl(
         val turn = TurnResources(session, token, Path.of(directory), edits, activity)
         active = turn
         return coroutineScope {
-            val source = session as? SessionSubagents
-            val subagentJob = source?.let {
-                launch {
-                    it.subagents.collect { list ->
+            val subagentJob = launch {
+                turn.sessions.collectLatest { connected ->
+                    publishSubagents(listOf())
+                    (connected as? SessionSubagents)?.subagents?.collect { list ->
                         publishSubagents(list.map { child -> child.toSubagent(directory) })
                     }
                 }
             }
-            publishSubagents(listOf())
             try {
                 turn.use(engine) {
                     dao.access { bindSession(token, input.id, snapshot.takeIf { execution != null }, execution, phase) }
@@ -228,12 +229,11 @@ internal class AgentDataSourceImpl(
                     turn.staged.prepare(input, prompt.files)
                     val files = prompt.taskFiles(input, directory, session.supportsEmbeddedResources) +
                         prompt.assessmentImages(session.supportsImagePrompts)
-                    session.dispatch(
-                        SessionEvent.SendPrompt(
-                            message, turnId = id, promptFiles = files, validatedSettings = settings,
-                        ),
+                    val request = SessionEvent.SendPrompt(
+                        message, turnId = id, promptFiles = files, validatedSettings = settings,
                     )
-                    val result = awaitTurn(turn, id, settings, journal)
+                    session.dispatch(request)
+                    val result = awaitTurn(turn, request, journal)
                     result.contextWindowUsage?.also { log("$phase · Контекст: ${it.used} из ${it.size}") }
                     check(result.turn?.status == SessionTurn.Status.Completed) { "Агент не завершил задачу" }
                     dao.access {
@@ -246,7 +246,7 @@ internal class AgentDataSourceImpl(
                     journal.reply(result)
                 }
             } finally {
-                subagentJob?.cancel()
+                subagentJob.cancel()
                 publishSubagents(listOf())
             }
         }
@@ -283,15 +283,26 @@ internal class AgentDataSourceImpl(
 
     private suspend fun awaitTurn(
         resources: TurnResources,
-        turn: String,
-        settings: SessionSettings,
+        request: SessionEvent.SendPrompt,
         journal: SessionJournal,
     ): SessionState {
-        val session = resources.session
-        var current = session.state.value
+        val settings = checkNotNull(request.validatedSettings)
+        val recovery = AgentTurnRecovery(request) { resources.connection(it) }
+        var recovering = false
         while (true) {
+            val session = resources.session
+            val current = session.state.value
             resources.edits?.observe(current)
+            if (recovery.needed(current)) {
+                recovering = true
+                resources.recover(recovery, current)
+                continue
+            }
             verifyTurnSettings(current, settings)
+            if (recovering) {
+                resources.connection("Связь с агентом восстановлена", restored = true)
+                recovering = false
+            }
             val submitted = sent.value
             val pending = pending(session, current, submitted)
             journal.observe(current, pending)
@@ -303,19 +314,14 @@ internal class AgentDataSourceImpl(
                     resources.show(pending.filterNot { it.sending }.ifEmpty { pending })
                 }
             }
-            when (current.status) {
-                SessionStatus.Closed, SessionStatus.Unavailable, is SessionStatus.Failed ->
-                    error("Связь с агентом прервана. Проверьте состояние сессии.")
-                else -> Unit
-            }
-            val ended = current.turn?.let { it.id == turn && it.status != SessionTurn.Status.Running } == true
+            val ended = current.turn?.let { it.id == recovery.id && it.status != SessionTurn.Status.Running } == true
             check(!ended || pending.isEmpty()) { "Доставка ответа не подтверждена. Запуск остановлен." }
             if (ended) return current
-            current = if (pending.any { !it.sending }) {
+            if (pending.any { !it.sending }) {
                 // User think time is not engine inactivity. Resume the engine timeout even if dispatch
                 // returns before the ACP peer publishes a new state.
                 session.state.combine(sent) { state, answers -> state to answers }
-                    .first { (state, answers) -> state != current || answers != submitted }.first
+                    .first { (state, answers) -> state != current || answers != submitted }
             } else {
                 withTimeoutOrNull(InactivityMillis) { session.state.first { it != current } }
                     ?: error("Агент не отвечает: нет событий 5 минут. Проверьте сессию.")
@@ -324,16 +330,43 @@ internal class AgentDataSourceImpl(
     }
 
     private inner class TurnResources(
-        val session: Session,
+        initial: Session,
         val token: String,
-        directory: Path,
+        private val directory: Path,
         val edits: CompletedEdits?,
         private val activity: ExecutionActivityMapper,
     ) {
 
+        val sessions = MutableStateFlow(initial)
+        val session: Session get() = sessions.value
         val staged = DeferredAttachments(directory)
-        var visible = emptyList<Request>()
+        var visible = listOf<Request>()
             private set
+
+        fun connection(message: String, restored: Boolean = false) {
+            log(message)
+            activity.connection(message, restored)
+        }
+
+        suspend fun recover(recovery: AgentTurnRecovery, interrupted: SessionState) {
+            val previous = session
+            val canContinue = delivery.withLock {
+                val safe = visible.isEmpty()
+                show(listOf())
+                safe
+            }
+            val restored = recovery.recover(previous, interrupted, canContinue) reopen@{
+                val engine = connect(previous.key.engine)
+                if (previous.state.value != interrupted) return@reopen previous
+                val config = SessionConfig(workingDirectory = directory.toString())
+                val reopened = engine.getOrCreateSession(config, existing = previous.key)
+                withContext(ioDispatcher) {
+                    verifyProjectDirectory(reopened.key.workingDirectory, directory.toString())
+                }
+                reopened
+            }
+            sessions.value = restored
+        }
 
         fun show(entries: List<Request>) {
             if (visible == entries) return
@@ -374,8 +407,8 @@ internal class AgentDataSourceImpl(
         private suspend fun release(engine: AiEngine) {
             delivery.withLock {
                 active = null
-                sent.value = emptySet()
-                show(emptyList())
+                sent.value = setOf()
+                show(listOf())
             }
             try {
                 stopAndClose(engine)
@@ -515,7 +548,8 @@ internal class AgentDataSourceImpl(
 
         fun reply(result: SessionState): AgentDataSource.Reply {
             // Intermediate messages belong in the progress feed. Evaluate only the final visible answer.
-            val answer = result.messages.items.filterIsInstance<SessionTimelineItem.AgentMessage>()
+            val answer = result.messages.items.takeLastWhile { it !is SessionTimelineItem.UserMessage }
+                .filterIsInstance<SessionTimelineItem.AgentMessage>()
                 .lastOrNull { message -> !message.reasoning && message.content.any { it is SessionContent.Text } }
             val text = answer?.content.orEmpty().filterIsInstance<SessionContent.Text>()
                 .joinToString("") { it.text }.redactSecrets()

@@ -3,12 +3,14 @@ package io.github.aequicor.heartbeat.features.skillbuilder.ui.skill
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Criterion
@@ -112,22 +114,26 @@ class VerificationSettingsTest {
     }
 
     @Test
-    fun editingLegacyHypothesisShowsOnlyConfigurationChanges() = runDesktopComposeUiTest(940, 760) {
+    fun editorKeepsAndChangesTheHypothesisPrompt() = runDesktopComposeUiTest(940, 760) {
+        val actions = mutableListOf<SkillAction>()
         setContent {
-            HbTheme { Hypotheses(state, input, dispatchers) {} }
+            HbTheme { Hypotheses(state, input, dispatchers) { actions += it } }
         }
-        onNodeWithText("Промпт").assertDoesNotExist()
-        onNodeWithText("Исходный промпт").assertDoesNotExist()
+        onNodeWithText("Промпт").assertExists()
+        onNodeWithText("Исходный промпт").assertExists()
         onNodeWithContentDescription("Доработать гипотезу").performClick()
         onNodeWithContentDescription("Название").assertExists()
-        onNodeWithContentDescription("Новый промпт").assertDoesNotExist()
-        onNodeWithText(variant.prompt).assertDoesNotExist()
-        // The editor and its underlying card both retain the through setting.
         onAllNodesWithText("Сквозная гипотеза").assertCountEquals(2)
+        onNode(hasText(variant.prompt) and hasSetTextAction())
+            .performTextReplacement("Уточнение задачи")
+        onNodeWithText("Сохранить").performClick()
+        waitForIdle()
+        assertEquals("Уточнение задачи", actions.filterIsInstance<SkillAction.Commit>().single().value.prompt)
+        assertEquals("Исходное задание", input.prompt)
     }
 
     @Test
-    fun oldRunsKeepTheActualRequestWhileNewRunsShowTheOriginalTask() {
+    fun savedAndLiveFeedsFollowThePromptModeFrozenAtLaunch() {
         val legacy = input.copy(templates = input.prompts.with(PromptStage.Execution, "Старый шаблон · \${run.prompt}"))
         val row = ExecutionResult("execution", variant.id, number = 1, restored = true)
         val snapshot = ExecutionSnapshot(legacy, "snapshot", results = listOf(row))
@@ -135,5 +141,13 @@ class VerificationSettingsTest {
         val current = state.copy(run = snapshot.copy(usesOriginalPrompt = true)).repeatFeed(variant.id, row.number)
         assertEquals("Старый шаблон · Устаревший текст", old.task)
         assertEquals(input.prompt, current.task)
+        val updated = snapshot.copy(usesVariantPrompt = true)
+        val live = state.copy(
+            run = updated.copy(results = listOf()), runningStage = SkillState.Stage.Execution,
+            activeVariant = variant, activeEnvironment = variant.id, activeRepeat = 1, busy = "Запуск",
+        )
+        assertEquals(variant.prompt, live.currentFeed().task)
+        assertEquals(variant.prompt, live.repeatFeed(variant.id, 1).task)
+        assertEquals(variant.prompt, state.copy(run = updated).repeatFeed(variant.id, 1).task)
     }
 }

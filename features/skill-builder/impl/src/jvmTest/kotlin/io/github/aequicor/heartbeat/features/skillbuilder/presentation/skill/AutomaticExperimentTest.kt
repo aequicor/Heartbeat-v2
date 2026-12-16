@@ -43,7 +43,12 @@ class AutomaticExperimentTest {
     private val io = Dispatchers.IO
 
     @Test
-    fun oneStartCreatesIndependentChecksThenResumesOnlyTheMissingAssessment() = runBlocking {
+    fun oneStartCreatesIndependentChecksThenResumesOnlyTheMissingAssessment() = runSeries(rewrite = false)
+
+    @Test
+    fun resumedSeriesSendsAndReportsEachRefinedPromptWithoutChangingTheSource() = runSeries(rewrite = true)
+
+    private fun runSeries(rewrite: Boolean) = runBlocking {
         val temp = Files.createTempDirectory("skill-chain-").toRealPath()
         val connection = object : DatabaseConnection {
             override val driver = JvmSqlDriverFactory(temp.toString()).create("auto.db", HeartbeatDatabase.Schema)
@@ -55,7 +60,7 @@ class AutomaticExperimentTest {
             val catalog = SkillBuilderProjectCatalogImpl(connection, io)
             catalog.open(project.toString()).getOrThrow()
             val dao = ExperimentDao(connection, io, ReportImageMapper::capture, { it })
-            val agent = RecordedAgent(dao)
+            val agent = RecordedAgent(dao, rewrite)
             val store = store(connection, dao, agent)
             store.dispatch(SkillAction.Load)
             val input = checkNotNull(store.state.value.current)
@@ -80,13 +85,19 @@ class AutomaticExperimentTest {
             assertNull(state.failure)
             val report = assertNotNull(state.run)
             assertEquals(first.id, report.id)
-            assertEquals(3, report.completed)
-            assertEquals(3, agent.workers)
+            val expected = if (rewrite) listOf(original, "Версия 1", "Версия 2", "Версия 2")
+            else List(3) { original }
+            assertEquals(expected.size, report.completed)
+            assertEquals(expected.size, agent.workers)
+            assertEquals(expected, agent.prompts)
+            assertEquals(original, report.inputs.prompt)
+            assertEquals(agent.prompts, report.results.map { report.executionPrompt(it).text })
             assertEquals(1, agent.plans)
-            assertEquals(4, agent.assessments)
+            assertEquals(expected.size + 1, agent.assessments)
             assertEquals(2, report.inputs.taskChecks.size)
-            assertEquals(Gate.Failed, report.results.first().gate)
-            assertTrue(report.results.drop(1).all { it.gate == Gate.Passed })
+            val failed = if (rewrite) 2 else 1
+            assertTrue(report.results.take(failed).all { it.gate == Gate.Failed })
+            assertTrue(report.results.drop(failed).all { it.gate == Gate.Passed })
             assertTrue(report.results.all { it.elapsedMillis != null && it.charges.size == 2 })
             assertTrue(report.results.all { !it.assessmentReady && it.pendingImages.isEmpty() })
             assertEquals("initial", Files.readString(project.resolve("panel.kt")))
@@ -119,9 +130,10 @@ class AutomaticExperimentTest {
         )
     }
 
-    private inner class RecordedAgent(private val dao: ExperimentDao) : AgentDataSource {
+    private inner class RecordedAgent(private val dao: ExperimentDao, private val rewrite: Boolean) : AgentDataSource {
 
         var workers = 0
+        val prompts = mutableListOf<String>()
         var assessments = 0
         var plans = 0
 
@@ -157,9 +169,15 @@ class AutomaticExperimentTest {
                 }
             }
             return when (phase) {
-                "Гипотезы" -> Reply(
-                    """[{"name":"A","prompt":"other","files":{"AGENTS.md":"Keep useful actions."}}]""",
-                )
+                "Гипотезы" -> if (rewrite) {
+                    Reply("""[{"name":"A","prompt":"Версия 1","files":{}}]""")
+                } else {
+                    Reply("""[{"name":"A","prompt":"$original","files":{"AGENTS.md":"Keep useful actions."}}]""")
+                }
+                "Доработка гипотезы" -> {
+                    assertTrue("Версия 1" in prompt.text)
+                    Reply("""[{"name":"A","prompt":"Версия 2","files":{"AGENTS.md":"Keep useful actions."}}]""")
+                }
                 "Критерии" -> {
                     assertTrue(example in prompt.text)
                     plans++
@@ -168,10 +186,12 @@ class AutomaticExperimentTest {
                         {"title":"keep","path":"panel.kt","text":"action","count":1,"counterexample":true}]}""")
                 }
                 "Исполнение" -> {
-                    assertEquals(original, prompt.text)
+                    prompts += prompt.text
                     workers++
                     val path = Path.of(directory)
-                    val value = if (Files.exists(path.resolve("AGENTS.md"))) "message action" else "message message"
+                    val configured = Files.exists(path.resolve("AGENTS.md"))
+                    assertEquals(workers > (if (rewrite) 2 else 1), configured)
+                    val value = if (configured) "message action" else "message message"
                     Files.writeString(path.resolve("panel.kt"), value)
                     onEdited(setOf("panel.kt"))
                     Reply("finished", charge = ExecutionResult.Charge(0.05, "USD"))
@@ -181,6 +201,8 @@ class AutomaticExperimentTest {
                     check(assessments != 2) { "Disconnected" }
                     assertTrue("Контрпример" in prompt.text)
                     assertFalse("Keep useful actions" in prompt.text)
+                    assertFalse("Версия 1" in prompt.text)
+                    assertFalse("Версия 2" in prompt.text)
                     Reply(
                         """{"rows":[{"id":1,"level":3,"evidence":"checked"}],"regressions":[],"reportMarkdown":"OK"}""",
                         charge = ExecutionResult.Charge(0.01, "USD"),

@@ -176,7 +176,7 @@ public data class Experiment(
         context: PromptContext = PromptContext(),
         preview: Boolean = false,
     ): PromptMessage = if (stage == PromptStage.Execution) {
-        originalTask(preview)
+        taskMessage(context.variant, preview)
     } else renderPrompt(stage, context, preview)
 
     // Resolve the editable source without rewriting stored templates or frozen snapshots.
@@ -192,10 +192,16 @@ public data class Experiment(
     }
 }
 
+/** File-only hypotheses follow edits to the source task. An explicit rewrite belongs to its own variant. */
+internal fun Experiment.followSourcePrompt(previous: String): Experiment {
+    if (previous == prompt) return this
+    val next = prompt
+    fun Hypothesis.follow(): Hypothesis = if (prompt == previous) copy(prompt = next) else this
+    return copy(hypotheses = hypotheses.map { it.follow() }, drafts = drafts.mapValues { it.value.follow() })
+}
+
 /** Drop retired per-run settings before starting a new series, preserving historic frozen snapshots. */
 internal fun Experiment.forOriginalTask(): Experiment = copy(
-    hypotheses = hypotheses.map { it.copy(prompt = prompt) },
-    drafts = drafts.mapValues { it.value.copy(prompt = prompt) },
     executorRules = "",
     executorDetails = Experiment.Details(),
     templates = templates?.copy(execution = ""),

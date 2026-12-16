@@ -10,8 +10,8 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Execution
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Gate
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesis
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptContext
-import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptStage
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.VerificationOutcome
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.taskMessage
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.compilerDiagnostic
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.rethrowCancellation
 import kotlin.Throws as Throwable
@@ -52,7 +52,7 @@ internal class ExecutionInteractor(
         val id = pendingId ?: Uuid.random().toString()
         val throughVariant = variant?.takeIf { it.throughRepeatLimit != null }
         val context = PromptContext(variant = variant, criteria = snapshot.criteria, repeatNumber = number)
-        val prompt = snapshot.inputs.render(PromptStage.Execution)
+        val prompt = snapshot.taskMessage(variant, preview = false)
         val outcomes = mutableListOf<VerificationOutcome>()
         var checkpoint: ExecutionResult? = null
         var finished = false

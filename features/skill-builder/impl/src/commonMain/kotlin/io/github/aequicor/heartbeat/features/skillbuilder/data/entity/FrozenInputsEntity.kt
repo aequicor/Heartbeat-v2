@@ -22,13 +22,14 @@ internal data class FrozenInputsEntity(
     val usesOriginalPrompt: Boolean = false,
     val independentTask: Experiment? = null,
     val repairCompilation: Boolean = false,
+    val usesVariantPrompt: Boolean = false,
 ) {
 
     fun toDomain(fingerprint: String, id: String): ExecutionSnapshot =
         ExecutionSnapshot(
             experiment, fingerprint, id, rubric = rubric, availableChecks = availableChecks,
             usesOriginalPrompt = usesOriginalPrompt, independentTask = independentTask,
-            repairCompilation = repairCompilation,
+            repairCompilation = repairCompilation, usesVariantPrompt = usesVariantPrompt,
         )
 
     companion object {
@@ -37,7 +38,7 @@ internal data class FrozenInputsEntity(
             FrozenInputsEntity(
                 snapshot.inputs, snapshot.rubric, availableChecks = snapshot.availableChecks,
                 usesOriginalPrompt = snapshot.usesOriginalPrompt, independentTask = snapshot.independentTask,
-                repairCompilation = snapshot.repairCompilation,
+                repairCompilation = snapshot.repairCompilation, usesVariantPrompt = snapshot.usesVariantPrompt,
             )
 
         private const val LegacyRepeats = 2

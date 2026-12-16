@@ -27,7 +27,7 @@ internal class PromptLibrary(
 
     suspend fun save(action: SkillAction.SavePromptTemplate): Map<PromptStage, Map<String, String>> =
         withContext(ioDispatcher) {
-            require(action.stage != PromptStage.Execution) { "Исполнитель получает исходную задачу." }
+            require(action.stage != PromptStage.Execution) { "Промпт исполнителя задаётся в гипотезе." }
             val name = action.name.trim()
             check(name.isNotEmpty()) { "Укажите название шаблона." }
             writes.withLock {

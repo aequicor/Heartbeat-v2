@@ -27,6 +27,11 @@ internal class ExecutionActivityMapper(
     private val observed = mutableMapOf<String, WeakReference<SessionTimelineItem>>()
     private var open = setOf<String>()
 
+    fun connection(message: String, restored: Boolean) {
+        val status = if (restored) "done" else "running"
+        update("transport", Activity("", phase, "connection", message, status = status))
+    }
+
     fun observe(state: SessionState, pending: List<AgentRequest>) {
         items(state)
         pending.forEach { request ->

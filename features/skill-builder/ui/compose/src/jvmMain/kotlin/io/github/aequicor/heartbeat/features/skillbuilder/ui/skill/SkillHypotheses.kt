@@ -155,7 +155,7 @@ private fun HypothesisList(
     }
     input.hypotheses.forEachIndexed { index, h ->
         key(h.id) {
-            HypothesisCard(h, before, index == 0,
+            HypothesisCard(h, input.prompt, before, index == 0,
                 { onAction(SkillAction.Edit(input.withCardEdit(h, it))) }, onEdit, { onDelete(h) })
         }
     }
@@ -188,13 +188,14 @@ private fun HypothesisDeleteDialog(value: Hypothesis, onClose: () -> Unit, onDel
 @Composable
 private fun HypothesisCard(
     h: Hypothesis,
+    prompt: String,
     before: Map<String, String?>,
     initiallyExpanded: Boolean,
     onSave: (Hypothesis) -> Unit,
     onEdit: (Hypothesis) -> Unit,
     onDelete: () -> Unit,
 ) {
-    val changes = remember(h.files, before) { HypothesisChanges(h, before) }
+    val changes = remember(h.prompt, h.files, before, prompt) { HypothesisChanges(h, before, prompt) }
     var expanded by remember { mutableStateOf(initiallyExpanded) }
     var menu by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().border(Layout.Stroke, line, shape).clip(shape)) {
@@ -213,6 +214,7 @@ private fun HypothesisCard(
         }
         if (expanded && changes.count > 0) {
             DiffPreview {
+                changes.prompt?.let { PromptChanges(prompt, it) }
                 changes.files.forEach { (file, text) -> PromptChanges(before[file], text, file, file in before) }
             }
         }
@@ -269,6 +271,7 @@ private fun HypothesisMenu(
 private fun HypothesisBadges(h: Hypothesis, changes: HypothesisChanges) {
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Layout.Space)) {
         HypothesisBadge(if (h.selected) "В очереди" else "Пропустить при запуске")
+        if (changes.prompt != null) HypothesisBadge("Промпт")
         if (changes.files.isNotEmpty()) HypothesisBadge("Настройки · ${changes.files.size}")
         if (!h.draft.isNullOrBlank()) HypothesisBadge("Есть черновик доработки")
     }

@@ -31,6 +31,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ProjectSe
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ProjectSettings.SnapshotExclusion
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptStage
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Subagent
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.followSourcePrompt
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.forOriginalTask
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.freezeTransfer
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.hasMoreAfter
@@ -297,7 +298,7 @@ internal class SkillStoreImpl(
 
         suspend fun edit(value: Experiment) {
             if (value.id != current.id) return
-            val proposed = mergeEdit(value)
+            val proposed = mergeEdit(value).followSourcePrompt(current.prompt)
             check(proposed.project == current.project && proposed.generation == current.generation &&
                 proposed.executionProfile == current.executionProfile &&
                 proposed.assessment == current.assessment &&
@@ -1029,7 +1030,7 @@ internal class SkillStoreImpl(
             val fingerprint = workspace.fingerprint(path)
             val targets = withContext(defaultDispatcher) { verification.availableChecks(path).getOrThrow() }
             return ExecutionSnapshot(
-                input, fingerprint, rubric = input.rubric, availableChecks = targets, usesOriginalPrompt = true,
+                input, fingerprint, rubric = input.rubric, availableChecks = targets, usesVariantPrompt = true,
                 repairCompilation = true,
                 independentTask = if (input.transferId == null) null else input.freezeTransfer(dao.list()),
             )
@@ -1149,7 +1150,7 @@ internal class SkillStoreImpl(
                 val variants = if (action.prompt == input.prompt) input.hypotheses else {
                     input.hypotheses.map { it.copy(selected = false) }
                 }
-                drafts.save(input.copy(prompt = action.prompt, hypotheses = variants))
+                drafts.save(input.copy(prompt = action.prompt, hypotheses = variants).followSourcePrompt(input.prompt))
                 mutable.update { it.copy(step = Step.Queue, failure = null, retry = null) }
             }
         }

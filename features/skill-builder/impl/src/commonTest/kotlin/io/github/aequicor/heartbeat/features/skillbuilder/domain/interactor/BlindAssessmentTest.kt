@@ -97,7 +97,7 @@ class BlindAssessmentTest {
         assertEquals(source, custom.prompts.evaluation)
         assertFalse("LEAK_answer" in custom.render(PromptStage.Evaluation, context, preview = true).text)
         val workerPrompt = custom.render(PromptStage.Execution, context).body
-        assertEquals("TASK", workerPrompt)
+        assertEquals(second.prompt, workerPrompt)
         assertTrue(custom.forRole(false).attachments.isEmpty())
     }
 

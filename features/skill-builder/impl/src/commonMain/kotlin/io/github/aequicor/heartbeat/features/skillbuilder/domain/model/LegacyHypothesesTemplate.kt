@@ -26,6 +26,28 @@ private const val ArchivedHypotheses =
         "# Ожидаемый результат\n\${params.expected}\n\n" +
         "Если передан вариант на доработку, уточни общее правило по замечаниям.\n\${refinement}"
 
+// Exact file-only default from 880417eb. Never rewrite a customized template.
+private const val FileOnlyHypotheses =
+    "Ты проектируешь переиспользуемые правила для агента. НЕ выполняй задачу, не создавай файлы, " +
+        "не запускай команды и не вызывай инструменты. Ответ — JSON по контракту в конце.\n\n" +
+        "Определи класс задач и причину повторяющейся ошибки. Предложи разные способы предупредить её. " +
+        "Вариантов в этом ответе — до \${params.remaining}, общий лимит — \${params.hypothesis_limit}.\n" +
+        "Каждая гипотеза проверяет одно изменение поведения. В description кратко опиши причину, " +
+        "ожидаемый эффект, другой пример для проверки и случай, когда правило применять нельзя.\n\n" +
+        "Исполнитель получает исходную задачу дословно. Сохрани её в prompt без изменений. " +
+        "Ожидаемый результат и вложения нужны для анализа. Выведи из них общий принцип выбора " +
+        "и способ проверки. Не переноси в файлы решение примера, названия экранов, цитаты, " +
+        "пути из задания, ссылки на референсы, детали прогона и оценки.\n" +
+        "В AGENTS.md оставь только короткое общее правило или условие подключения навыка. " +
+        "Повторяемую процедуру вынеси в SKILL.md, не дублируй её в AGENTS.md. " +
+        "Формулируй наблюдаемые условия и действия. Если данных мало, укажи, как это обнаружить " +
+        "и что проверить по доступным данным. Не утверждай, что видел файлы или выполнил проверки.\n\n" +
+        "# Задача\n\${params.prompt}\n\n" +
+        "# Ожидаемый результат\n\${params.expected}\n\n" +
+        "При доработке замени прежнее правило более точным. Не накапливай историю в инструкциях. " +
+        "Перед ответом проверь, сработает ли правило для другого проекта без материалов примера.\n" +
+        "\${refinement}"
+
 private const val RulesSuffix = "\n\n\${rules}"
 private const val AttachmentsSuffix = "\n\n\${attachments}"
 
@@ -35,8 +57,9 @@ private val defaultHypotheses by lazy {
 }
 
 internal fun PromptTemplates.withCurrentHypothesesDefault(): PromptTemplates {
-    if (!hypotheses.startsWith(ArchivedHypotheses)) return this
-    return when (val suffix = hypotheses.substring(ArchivedHypotheses.length)) {
+    val previous = listOf(ArchivedHypotheses, FileOnlyHypotheses).firstOrNull { hypotheses.startsWith(it) }
+        ?: return this
+    return when (val suffix = hypotheses.substring(previous.length)) {
         "", RulesSuffix, AttachmentsSuffix, RulesSuffix + AttachmentsSuffix ->
             copy(hypotheses = defaultHypotheses + suffix)
         else -> this

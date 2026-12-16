@@ -20,16 +20,17 @@ internal fun Experiment.hasRunPrompt(stage: PromptStage): Boolean {
     return message.body.isNotBlank() || message.substitutions.any { it.kind == PromptMessage.Kind.Pending }
 }
 
-/** No execution template, variant, example, repair instruction or response contract enters a new turn. */
-internal fun Experiment.originalTask(preview: Boolean): PromptMessage {
-    if (promptDetails.attachments.isEmpty()) return PromptMessage(prompt, "")
+/** Send the selected text verbatim, with only the original task attachments. */
+internal fun Experiment.taskMessage(variant: Hypothesis?, preview: Boolean): PromptMessage {
+    val task = variant?.prompt?.takeIf(String::isNotBlank) ?: prompt
+    if (promptDetails.attachments.isEmpty()) return PromptMessage(task, "")
     val attachments = promptDetails.attachments.keys.associateBy { attachmentKey(PromptAttachments.Prompt, it) }
     val files = promptDetails.deferred.associate { name ->
         require(name in promptDetails.attachments) { "Вложение исходного промпта отсутствует." }
         val path = if (preview) name else ".attachment-${Uuid.random()}.txt"
         attachmentKey(PromptAttachments.Prompt, name) to path
     }
-    return PromptMessage(prompt, "", files, taskAttachments = attachments)
+    return PromptMessage(task, "", files, taskAttachments = attachments)
 }
 
 /** Single pass: text supplied by a user, a file or another agent never becomes part of the template. */
@@ -237,20 +238,7 @@ private fun Double.weightText(): String =
 /** Response requirements also apply to saved user templates. */
 private fun PromptStage.outputContract(limit: Int, count: Int?): String = when (this) {
     PromptStage.Execution -> ""
-    PromptStage.Hypotheses ->
-        "КРИТИЧЕСКИ ВАЖНО: ответ — только JSON-массив, без Markdown, заголовков, списков и пояснений. " +
-            "Первый символ ответа — [, последний — ]. Не используй ``` и не повторяй # Задача или " +
-            "# Ожидаемый результат. Не создавай файлы для ответа. " +
-            "Исполнитель получает исходную задачу дословно. Не изменяй её. В prompt верни этот текст. " +
-            "В files допустимы только переносимые инструкции для класса задач. Пример, вложения и история — " +
-            "данные для анализа. Не ссылайся на них, внешние адреса или файлы конкретного прогона. " +
-            "В AGENTS.md верни только добавку до ${PromptTemplates.MaxAgentLines} непустых строк " +
-            "и ${PromptTemplates.MaxAgentCharacters} символов. Мастер сохранит исходные инструкции сам. " +
-            "Для нового skills/<имя>/SKILL.md нужны YAML-поля name (имя каталога) и description " +
-            "(назначение и условие применения). Имя навыка — строчные латинские буквы, цифры и одиночные дефисы. " +
-            "Если нужен новый навык, создай его в этом же варианте и укажи в AGENTS.md, когда его читать. " +
-            "Формат ответа — JSON-массив до $limit объектов. Поля name, prompt и description — строки. " +
-            "Поле files — объект с непустыми текстами AGENTS.md и/или skills/<имя>/SKILL.md."
+    PromptStage.Hypotheses -> hypothesesContract(limit)
     PromptStage.Criteria ->
         "Верни JSON в ответе и не создавай файлы. " +
             "Критерии должны описывать наблюдаемые свойства результата без упоминания вариантов, " +
@@ -298,3 +286,21 @@ private fun PromptStage.outputContract(limit: Int, count: Int?): String = when (
             "Оценивай по изменениям реализации и результатам проверок."
     }
 }
+
+private fun hypothesesContract(limit: Int): String =
+    "КРИТИЧЕСКИ ВАЖНО: ответ — только JSON-массив, без Markdown, заголовков, списков и пояснений. " +
+        "Первый символ ответа — [, последний — ]. Не используй ``` и не повторяй # Задача или " +
+        "# Ожидаемый результат. Не создавай файлы для ответа. " +
+        "Исполнитель получит prompt дословно. Верни полный текст задачи с уточнениями для этого варианта. " +
+        "Сохрани цель задачи. Для правки только файлов оставь текст задачи без изменений. " +
+        "При доработке исходи из prompt переданной версии. Не включай в prompt историю, оценки или ответ. " +
+        "В files допустимы только переносимые инструкции для класса задач. Пример, вложения и история — " +
+        "данные для анализа. Не ссылайся на них, внешние адреса или файлы конкретного прогона. " +
+        "В AGENTS.md верни только добавку до ${PromptTemplates.MaxAgentLines} непустых строк " +
+        "и ${PromptTemplates.MaxAgentCharacters} символов. Мастер сохранит исходные инструкции сам. " +
+        "Для нового skills/<имя>/SKILL.md нужны YAML-поля name (имя каталога) и description " +
+        "(назначение и условие применения). Имя навыка — строчные латинские буквы, цифры и одиночные дефисы. " +
+        "Если нужен новый навык, создай его в этом же варианте и укажи в AGENTS.md, когда его читать. " +
+        "Формат ответа — JSON-массив до $limit объектов. Поля name, prompt и description — строки. " +
+        "Поле files — объект с непустыми текстами AGENTS.md и/или skills/<имя>/SKILL.md. " +
+        "Если меняется только промпт, верни пустой объект files. Измени промпт, файлы или оба."
