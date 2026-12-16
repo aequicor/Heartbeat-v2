@@ -195,6 +195,9 @@ public data class Experiment(
                 limit = previous.limit,
                 repeats = previous.repeats,
                 skipBaseline = previous.skipBaseline,
+                conflictPolicy = previous.conflictPolicy,
+                // Only the three editable instructions carry over. Execution uses the new task or its variant.
+                templates = previous.prompts.copy(execution = ""),
                 throughHypothesesEnabled = previous.throughHypothesesEnabled,
                 throughRepeatLimit = previous.throughRepeatLimit,
             )
