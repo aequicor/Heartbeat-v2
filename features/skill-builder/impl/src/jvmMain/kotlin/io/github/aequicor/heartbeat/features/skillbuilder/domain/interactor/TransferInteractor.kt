@@ -52,17 +52,25 @@ internal class TransferInteractor(
             return@runCatching Check(outcome, listOf(charge))
         }
         val judge = task.withEvaluationMaterials()
-        val request = judge.render(
-            PromptStage.Evaluation, PromptContext(rubric = task.rubric, diff = artifacts.reviewDiff),
-        )
-        val review = workspace.isolated(trial.directory, copyProject = false) { empty ->
-            val reply = agent.ask(
-                judge.forRole(evaluating = true), empty, "Оценка переноса", request, snapshot.id, execution,
-            )
-            agent.verifyRelease(snapshot.id)
-            reply
+        val progress = AssessmentProgress(task.rubric)
+        val charges = mutableListOf(charge)
+        suspend fun review(ids: List<Int>?): AssessmentResponse {
+            val context = PromptContext(rubric = task.rubric, diff = artifacts.reviewDiff, assessmentIds = ids)
+            val request = judge.render(PromptStage.Evaluation, context)
+            val reply = workspace.isolated(trial.directory, copyProject = false) { empty ->
+                val review = agent.ask(
+                    judge.forRole(evaluating = true), empty, "Оценка переноса", request, snapshot.id, execution,
+                )
+                agent.verifyRelease(snapshot.id)
+                review
+            }
+            charges.add(reply.charge)
+            return progress.include(reply.text)
         }
-        Check(task.rubric.transferOutcome(review.text), listOf(charge, review.charge))
+        val initial = review(null)
+        val missing = progress.missing
+        val final = if (missing.isNotEmpty() && initial.compilerError == null) review(missing) else initial
+        Check(task.rubric.transferOutcome(progress, final.compilerError), charges.toList())
     }.rethrowCancellation()
 
     private fun Experiment.independentInput(selected: Experiment): Experiment {
@@ -88,17 +96,16 @@ internal class TransferInteractor(
     }
 }
 
-private fun Rubric.transferOutcome(response: String): VerificationOutcome {
-    val judgement = AssessmentResponse(response, criteria.map { it.levels.size }, through = true)
+private fun Rubric.transferOutcome(judgement: AssessmentProgress, compilerError: String?): VerificationOutcome {
     val score = RubricScoring.evaluate(this, judgement.levels)
     val passed = when {
         judgement.problem != null -> null
-        judgement.compilerError != null || judgement.regressions.isNotEmpty() || score.gate == Gate.Failed -> false
+        compilerError != null || judgement.regressions.isNotEmpty() || score.gate == Gate.Failed -> false
         score.weightedScore == null || score.gate == Gate.Undetermined -> null
         criteria.none { it.gate != null } -> score.scores.all { it == 1.0 }
         else -> true
     }
-    val reason = judgement.problem ?: judgement.compilerError ?: judgement.regressions.firstOrNull()
+    val reason = judgement.problem ?: compilerError ?: judgement.regressions.firstOrNull()
         ?: judgement.evidence.joinToString("\n")
     return VerificationOutcome(
         VerificationOutcome.Transfer, passed, reason.redactSecrets().take(MaxReason), control = true,

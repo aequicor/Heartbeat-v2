@@ -29,8 +29,9 @@ internal fun ExecutionSnapshot.evaluationPrompt(
     context: PromptContext,
     incomplete: Boolean = false,
     checks: List<String> = listOf(),
+    assessmentIds: List<Int>? = null,
 ): PromptMessage {
-    val evidence = PromptContext(rubric = rubric, diff = context.diff)
+    val evidence = PromptContext(rubric = rubric, diff = context.diff, assessmentIds = assessmentIds)
     val prompt = inputs.render(PromptStage.Evaluation, evidence)
     check(prompt.body.isNotBlank()) { "Заполните промпт оценки во входных параметрах." }
     val body = buildString {

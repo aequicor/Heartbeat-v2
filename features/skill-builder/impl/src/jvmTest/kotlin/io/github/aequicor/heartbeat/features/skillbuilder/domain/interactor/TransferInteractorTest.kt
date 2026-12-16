@@ -63,6 +63,21 @@ class TransferInteractorTest {
     }
 
     @Test
+    fun missingTransferLevelCallsOnlyTheJudgeAgain() = exercise { trial ->
+        val agent = ScriptedAgent(
+            """{"rows":[{"id":1,"level":null,"evidence":"missing"}],"regressions":[]}""",
+            """{"rows":[{"id":1,"level":3,"evidence":"found"}],"regressions":[]}""",
+        )
+        val checked = assertNotNull(TransferInteractor(workspace, agent).check(snapshot, trial, "run").getOrThrow())
+        assertEquals(listOf("Перенос", "Оценка переноса", "Оценка переноса"), calls)
+        assertEquals(true, checked.outcome.passed)
+        assertEquals(3, checked.charges.size)
+        assertEquals(3, releases)
+        assertEquals(3, copies.distinct().size)
+        assertTrue(copies.none { Files.exists(it) })
+    }
+
+    @Test
     fun missingSelectionMakesNoExtraRequest() = exercise { trial ->
         val verifier = TransferInteractor(workspace, ScriptedAgent(""))
         assertNull(verifier.check(snapshot.copy(independentTask = null), trial, "run").getOrThrow())
@@ -131,7 +146,10 @@ class TransferInteractorTest {
         }
     }
 
-    private inner class ScriptedAgent(private val response: String) : AgentDataSource {
+    private inner class ScriptedAgent(
+        private val response: String,
+        private val supplement: String? = null,
+    ) : AgentDataSource {
 
         override val engines = mapOf<String, String>()
 
@@ -183,7 +201,8 @@ class TransferInteractorTest {
             for (text in listOf("main-question", "main-expected", "private-worker-response", "private-candidate")) {
                 assertFalse(text in prompt.text, text)
             }
-            return Reply(response, charge = Charge(0.2, "USD"))
+            val extra = "Дооцени только пропущенные критерии" in prompt.text
+            return Reply(if (extra) supplement ?: response else response, charge = Charge(0.2, "USD"))
         }
     }
 }

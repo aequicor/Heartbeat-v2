@@ -120,6 +120,7 @@ internal class SkillStoreImpl(
     private val runner = ExecutionInteractor(
         dao, agent, workspace, verification, { state.value.log }, { state.value.activity },
         { artifacts -> mutable.update { it.copy(liveArtifacts = artifacts) } },
+        onMissing = { ids -> log("Дооценка · критерии № ${ids.joinToString()}") },
     ) { number ->
         mutable.update { it.copy(phase = Phase.Evaluate) }
         log("Оценка · Повтор $number")

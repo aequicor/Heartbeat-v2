@@ -11,4 +11,6 @@ public data class PromptContext(
     val diff: String? = null,
     val response: String? = null,
     val diagnostic: String? = null,
+    /** Original one-based numbers for a targeted follow-up on the frozen rubric. */
+    val assessmentIds: List<Int>? = null,
 )

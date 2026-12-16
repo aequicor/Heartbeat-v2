@@ -62,7 +62,9 @@ internal fun Experiment.renderPrompt(
         append(source, cursor, source.length)
     }
     val limit = if (stage == PromptStage.Criteria) values.capacity else values.remaining
-    val contract = stage.outputContract(limit, effective.rubric?.criteria?.size ?: effective.criteria?.size)
+    val ids = effective.assessmentIds.takeIf { stage == PromptStage.Evaluation }
+    val count = ids?.size ?: effective.rubric?.criteria?.size ?: effective.criteria?.size
+    val contract = stage.outputContract(limit, count, ids)
     return PromptMessage(body, contract, values.files.toMap(), substitutions)
 }
 
@@ -171,7 +173,9 @@ private class PromptValues(
         }
     }
 
-    private fun rubricText(): String? = context.rubric?.criteria?.mapIndexed { index, criterion ->
+    private fun rubricText(): String? = context.rubric?.criteria?.mapIndexedNotNull { index, criterion ->
+        val ids = context.assessmentIds
+        if (ids != null && index + 1 !in ids) return@mapIndexedNotNull null
         buildString {
             append("${index + 1}. ${criterion.title}")
             if (criterion.description.isNotBlank()) append(" — ${criterion.description}")
@@ -236,7 +240,7 @@ private fun Double.weightText(): String =
     if (this % 1.0 == 0.0) toInt().toString() else toString()
 
 /** Response requirements also apply to saved user templates. */
-private fun PromptStage.outputContract(limit: Int, count: Int?): String = when (this) {
+private fun PromptStage.outputContract(limit: Int, count: Int?, ids: List<Int>?): String = when (this) {
     PromptStage.Execution -> ""
     PromptStage.Hypotheses -> hypothesesContract(limit)
     PromptStage.Criteria ->
@@ -269,8 +273,11 @@ private fun PromptStage.outputContract(limit: Int, count: Int?): String = when (
             "состояние интерфейса. Верни uncovered = [] только когда нет существенных пробелов."
     PromptStage.Evaluation -> {
         val length = count?.let { "ровно $it" } ?: "по числу критериев"
-        "Формат ответа — JSON-объект. Поле rows — массив объектов ($length), по одному на каждый критерий. " +
-            "Поля строки — id (номер критерия с 1), level (целое от 1 до числа уровней этого критерия " +
+        val scope = if (ids == null) "Оцени каждый критерий." else
+            "Дооцени только пропущенные критерии с исходными id ${ids.joinToString()}. " +
+                "Сохрани эти номера. Не повторяй уже оценённые строки. Проверь все доступные доказательства."
+        "$scope Формат ответа — JSON-объект. Поле rows — массив объектов ($length), по одному на критерий. " +
+            "Поля строки — id (номер из списка), level (целое от 1 до числа уровней этого критерия " +
             "или null), evidence (непустая строка). " +
             "Поле reportMarkdown — строка в Markdown. Поля checks и regressions — массивы строк. " +
             "Оцени только результат текущего исполнения. Не ищи другие версии и не вызывай инструменты. " +

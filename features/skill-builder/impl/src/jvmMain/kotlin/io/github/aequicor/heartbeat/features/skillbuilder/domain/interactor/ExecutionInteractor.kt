@@ -29,6 +29,7 @@ internal class ExecutionInteractor(
     private val log: () -> List<String>,
     private val activity: () -> List<ExecutionResult.Activity>,
     private val preview: (ExecutionResult.Artifacts) -> Unit,
+    private val onMissing: (List<Int>) -> Unit = {},
     private val evaluating: (Int) -> Unit,
 ) {
 
@@ -95,15 +96,15 @@ internal class ExecutionInteractor(
             }
             stage = ExecutionResult.Failure.Stage.Evaluate
             evaluating(number)
-            val assessor = assess(snapshot, trial.directory, pending, context)
-            val result = snapshot.withComparison(evaluate(snapshot, pending, worker, assessor))
+            val review = assess(snapshot, trial.directory, pending, worker, context) { checkpoint = it }
+            val result = snapshot.withComparison(review.result)
                 .withEvidence(pending.pendingImages, pending.pendingCaptions, started.elapsedNow().inWholeMilliseconds)
             stage = ExecutionResult.Failure.Stage.Capture
             verifyEvidence(artifacts, trial.capture())
             // Persist the report and its referenced images atomically before the checkout is restored.
             stage = ExecutionResult.Failure.Stage.Save
             withContext(NonCancellable) {
-                dao.record(result, artifacts = worker.artifacts + assessor.artifacts + pending.pendingImages)
+                dao.record(result, artifacts = worker.artifacts + review.artifacts + pending.pendingImages)
                 finished = true
             }
             result
@@ -120,25 +121,28 @@ internal class ExecutionInteractor(
                     }
                 }
                 val count = snapshot.rubric.criteria.size
-                val interrupted = ExecutionResult(id, environment, number, response,
-                    variant = throughVariant, outcomes = checkpoint?.outcomes ?: outcomes.toList(),
-                    buildRepair = checkpoint?.buildRepair,
+                val captured = checkpoint ?: ExecutionResult(
+                    id, environment, number, response, variant = throughVariant,
+                    outcomes = outcomes.toList(), artifacts = artifacts,
+                )
+                val interrupted = captured.copy(
                     elapsedMillis = started.elapsedNow().inWholeMilliseconds,
-                    assessmentReady = checkpoint != null, charges = checkpoint?.charges.orEmpty(),
-                    pendingImages = checkpoint?.pendingImages.orEmpty(),
-                    pendingCaptions = checkpoint?.pendingCaptions.orEmpty(),
-                    scores = List(count) { null },
-                    levels = List(count) { null },
+                    scores = captured.scores.ifEmpty { List(count) { null } },
+                    levels = captured.levels.ifEmpty { List(count) { null } },
                     gate = Gate.Undetermined,
-                    evidence = List(count) { "Проверка прервана. Доказательства неполные" },
+                    evidence = captured.evidence.ifEmpty {
+                        List(count) { "Проверка прервана. Доказательства неполные" }
+                    },
                     log = log() + listOfNotNull(failure?.logLine, failure?.hint),
-                    artifacts = checkpoint?.artifacts ?: artifacts, activity = activity(), failure = failure)
+                    activity = activity(), failure = failure,
+                )
                 // Preserve the original failure even when the interrupted row cannot be written.
-                runCatching { dao.record(interrupted) }.rethrowCancellation().onFailure { cause ->
-                    System.err.println(
-                        "heartbeat.skill: не удалось сохранить прерванный повтор $id: ${cause.message}",
-                    )
-                }
+                runCatching { dao.record(interrupted, finished = captured.levels.isEmpty()) }
+                    .rethrowCancellation().onFailure { cause ->
+                        System.err.println(
+                            "heartbeat.skill: не удалось сохранить прерванный повтор $id: ${cause.message}",
+                        )
+                    }
             }
         }
     }.rethrowCancellation()
@@ -169,6 +173,9 @@ internal class ExecutionInteractor(
         val updated = pending.copy(
             artifacts = if (reuse) pending.artifacts else before,
             buildRepair = pending.buildRepair.takeIf { reuse },
+            levels = if (reuse) pending.levels else listOf(),
+            scores = if (reuse) pending.scores else listOf(),
+            evidence = if (reuse) pending.evidence else listOf(),
             outcomes = (independent + evidence.outcomes).distinctBy { it.label to it.attempt },
             pendingImages = evidence.images, pendingCaptions = evidence.captions, assessmentReady = true,
         )
@@ -204,22 +211,52 @@ internal class ExecutionInteractor(
             outcomes = evidence.outcomes, pendingImages = evidence.images, pendingCaptions = evidence.captions,
         )
         dao.record(pending, finished = false)
-        val assessor = assess(snapshot, directory, pending, context)
+        val review = assess(snapshot, directory, pending.copy(failure = null), Reply(pending.response), context) {}
         verify()
-        val assessed = evaluate(snapshot, pending.copy(failure = null), Reply(pending.response), assessor)
         val elapsed = (pending.elapsedMillis ?: 0L) + started.elapsedNow().inWholeMilliseconds
-        val result = snapshot.withComparison(assessed)
+        val result = snapshot.withComparison(review.result)
             .withEvidence(pending.pendingImages, pending.pendingCaptions, elapsed)
-        dao.record(result, artifacts = assessor.artifacts + pending.pendingImages)
+        dao.record(result, artifacts = review.artifacts + pending.pendingImages)
         return result
     }
+
+    private data class Review(val result: ExecutionResult, val artifacts: Map<String, String>)
 
     private suspend fun assess(
         snapshot: ExecutionSnapshot,
         directory: String,
         pending: ExecutionResult,
+        worker: Reply,
         context: PromptContext,
+        onPartial: (ExecutionResult) -> Unit,
+    ): Review {
+        val progress = AssessmentProgress(snapshot.rubric, pending)
+        val resumed = progress.remainingOnResume
+        val first = askEvaluator(snapshot, directory, pending, context, resumed)
+        val result = evaluate(snapshot, pending, worker, first, progress)
+        val missing = progress.missing
+        // One targeted follow-up per assessment. Missing evidence must never cause an unbounded agent loop.
+        if (resumed != null || missing.isEmpty() || result.verification == Verification.CompileFailed) {
+            return Review(result, first.artifacts)
+        }
+        val partial = result.copy(
+            gate = null, weightedScore = null, reportMarkdown = progress.report, assessmentReady = true,
+        )
+        onPartial(partial)
+        dao.record(partial, finished = false)
+        val next = askEvaluator(snapshot, directory, partial, context, missing)
+        val completed = evaluate(snapshot, partial, worker, next, progress)
+        return Review(completed, first.artifacts + next.artifacts)
+    }
+
+    private suspend fun askEvaluator(
+        snapshot: ExecutionSnapshot,
+        directory: String,
+        pending: ExecutionResult,
+        context: PromptContext,
+        ids: List<Int>?,
     ): Reply {
+        if (ids != null) onMissing(ids)
         val artifacts = checkNotNull(pending.artifacts)
         val observations = pending.finalOutcomes
         val checks = observations.filterNot { it.label == VerificationOutcome.Transfer }.map { outcome ->
@@ -233,7 +270,7 @@ internal class ExecutionInteractor(
         val request = snapshot.evaluationPrompt(
             context.copy(diff = artifacts.reviewDiff),
             incomplete = artifacts.incomplete,
-            checks = checks,
+            checks = checks, assessmentIds = ids,
         ).copy(frames = frames.values.toList())
         return workspace.isolated(directory, copyProject = false) { empty ->
             agent.ask(snapshot.inputs.forRole(evaluating = true), empty, "Оценка", request, snapshot.id, pending.id)
@@ -255,34 +292,34 @@ internal class ExecutionInteractor(
         pending: ExecutionResult,
         worker: Reply,
         assessor: Reply,
+        progress: AssessmentProgress,
     ): ExecutionResult {
-        val counts = snapshot.rubric.criteria.map { it.levels.size }
-        val count = counts.size
-        val assessment = AssessmentResponse(assessor.text, counts, through = true)
+        val count = snapshot.rubric.criteria.size
+        val assessment = progress.include(assessor.text)
         val failed = pending.compilationFailure(worker, assessor, assessment)
-        val levels = if (failed == null) assessment.levels else List(count) { null }
-        val scored = RubricScoring.evaluate(snapshot.rubric, levels)
+        val levels = if (failed == null) progress.levels else List(count) { null }
+        val usable = if (progress.problem == null) levels else List(count) { null }
+        val scored = RubricScoring.evaluate(snapshot.rubric, usable)
         val checks = buildList {
             if (failed != null) add(failed)
-            assessment.problem?.let { add(it) }
-            addAll(assessment.checks)
+            addAll(progress.checks)
         }.distinct()
         return pending.copy(
             scores = if (failed == null) scored.scores else List(count) { 0.0 },
             levels = levels,
             weightedScore = if (failed == null) scored.weightedScore else 0.0,
-            gate = pending.admission(scored.gate, failed, assessment.problem),
-            unmatchedScores = if (failed == null) assessment.unmatchedScores else listOf(),
-            evidence = if (failed == null) assessment.evidence else List(count) { failed },
-            reportMarkdown = pending.buildReport(failed, assessment.reportMarkdown),
+            gate = pending.admission(scored.gate, failed, progress.problem),
+            unmatchedScores = if (failed == null && progress.problem != null) assessment.unmatchedScores else listOf(),
+            evidence = if (failed == null) progress.evidence else List(count) { failed },
+            reportMarkdown = pending.buildReport(failed, progress.report),
             charges = pending.charges + assessor.charge,
-            regressions = assessment.regressions,
+            regressions = progress.regressions,
             activity = activity(),
             checks = checks,
             log = log(),
             verification = when {
                 failed != null -> Verification.CompileFailed
-                assessment.problem != null -> Verification.Unavailable
+                progress.problem != null -> Verification.Unavailable
                 else -> Verification.Assessed
             },
         )
@@ -301,14 +338,15 @@ internal class ExecutionInteractor(
         assessment: AssessmentResponse,
     ): String? {
         val checks = finalOutcomes
-        checks.firstNotNullOfOrNull { it.buildFailure() }?.let { return it }
-        // A successful host build of the final tree supersedes any intermediate failures during execution.
-        if (checks.any { it.passed == true && it.includesBuild() }) return null
-        if (assessment.compilerError != null) return assessment.compilerError
-        return when (assessor.compiled ?: worker.compiled) {
-            false -> assessor.diagnostic ?: worker.diagnostic ?: "Проект не компилируется"
-            true -> null
-            null -> assessment.compilerError
+        val failure = checks.firstNotNullOfOrNull { it.buildFailure() }
+        return when {
+            failure != null -> failure
+            // A successful host build supersedes any intermediate failures during execution.
+            checks.any { it.passed == true && it.includesBuild() } -> null
+            assessment.compilerError != null -> assessment.compilerError
+            (assessor.compiled ?: worker.compiled) == false ->
+                assessor.diagnostic ?: worker.diagnostic ?: "Проект не компилируется"
+            else -> null
         }
     }
 }

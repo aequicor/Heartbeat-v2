@@ -15,7 +15,7 @@ private val LegacyLevels = mapOf(0.0 to 1, 0.5 to 2, 1.0 to 3)
 private const val LegacyLevelsCount = 3
 
 /** Разбирает уровень каждого критерия по его собственной шкале; старый балл принимается для трёх уровней. */
-internal class AssessmentResponse(text: String, counts: List<Int>, through: Boolean = false) {
+internal class AssessmentResponse(text: String, private val counts: List<Int>, through: Boolean = false) {
 
     private val envelope = runCatching { Json.parseToJsonElement(text.jsonBody()) as? JsonObject }
         .rethrowCancellation().getOrNull()
@@ -61,6 +61,27 @@ internal class AssessmentResponse(text: String, counts: List<Int>, through: Bool
     val compilerError = if (envelope?.get("compilation").text == "failed") {
         envelope?.get("compilerError").text ?: if (through) "Оценщик сообщил об ошибке компиляции." else null
     } else null
+
+    val hasAssessmentFields: Boolean get() = entries != null && envelope?.get("regressions").isStringArray()
+
+    /** Only unique, justified levels are reusable. Never infer a criterion from the row position. */
+    fun fillMissing(accepted: MutableList<Int?>, reasons: MutableList<String>) {
+        if (entries == null) return
+        val grouped = rows.groupBy { it.id }
+        for (index in counts.indices) {
+            if (accepted[index] != null) continue
+            val matches = grouped[index + 1]
+            val row = matches?.singleOrNull()
+            val count = counts[index]
+            accepted[index] = row?.levelFor(count)?.takeIf { row.reason != null }
+            reasons[index] = when {
+                row != null -> row.evidence(count)
+                reasons[index].isNotBlank() -> reasons[index]
+                matches != null -> "Оценщик повторил номер критерия."
+                else -> "Оценщик пропустил критерий."
+            }
+        }
+    }
 
     private class Row(value: JsonObject?) {
 

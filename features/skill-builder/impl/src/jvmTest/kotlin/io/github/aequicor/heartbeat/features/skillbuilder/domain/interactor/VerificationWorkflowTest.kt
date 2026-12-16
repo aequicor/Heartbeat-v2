@@ -38,7 +38,8 @@ class VerificationWorkflowTest {
 
     private val candidate = Hypothesis("private-name", "main-task", throughRepeatLimit = 1,
         files = mapOf("AGENTS.md" to "private-rule"))
-    private val rubric = Rubric(listOf(Criterion(title = "correct", gate = 3)))
+    private var rubric = Rubric(listOf(Criterion(title = "correct", gate = 3)))
+    private var supplement: (() -> String)? = null
     private val workspace = WorkspaceDataSourceImpl(Dispatchers.IO, ProjectSettingsDataSourceImpl(Dispatchers.IO))
     private var proposal: String? = null
     private var includeSecondSource = false
@@ -67,6 +68,116 @@ class VerificationWorkflowTest {
         assertTrue(temporary.none { Files.exists(it) })
         assertEquals(2, records.size)
         assertEquals(result, Json.decodeFromString<ExecutionResult>(Json.encodeToString(result)))
+    }
+
+    @Test
+    fun fillsOnlyMissingCriteriaUsingTheSameExecutionAndOriginalNumbers() = runBlocking {
+        rubric = Rubric(listOf(
+            Criterion(title = "first criterion", gate = 3),
+            Criterion(title = "second criterion", levels = List(5) { "description" }, weight = 2.0),
+            Criterion(title = "third criterion"),
+        ))
+        evaluation = """{"rows":[{"id":2,"level":null,"evidence":"unknown"},
+            {"id":1,"level":3,"evidence":"original reason"}],"regressions":["first regression"],
+            "checks":["first check"],"reportMarkdown":"first report"}"""
+        supplement = {
+            """{"rows":[{"id":3,"level":1,"evidence":"third reason"},
+                {"id":1,"level":1,"evidence":"should not replace"},
+                {"id":2,"level":4,"evidence":"second reason"}],"regressions":["next regression"],
+                "checks":["second check"],"reportMarkdown":"second report"}"""
+        }
+        var checks = 0
+        val result = execute(CheckDataSource { _, _ ->
+            checks++
+            CheckDataSource.Outcome(0, "OK")
+        })
+
+        assertEquals(1, checks)
+        assertEquals(listOf("Исполнение", "Оценка", "Оценка"), promptLog.map { it.first })
+        val request = promptLog.last().second
+        assertTrue("исходными id 2, 3" in request)
+        assertTrue("ровно 2" in request)
+        assertTrue("2. second criterion" in request && "3. third criterion" in request)
+        assertFalse("first criterion" in request || "original reason" in request)
+        assertTrue("main-task" in request && "task.txt" in request)
+        assertEquals(listOf(3, 4, 1), result.levels)
+        assertEquals(listOf("original reason", "second reason", "third reason"), result.evidence)
+        assertEquals(62.5, result.quality)
+        assertEquals(Gate.Passed, result.gate)
+        assertEquals(3, result.charges.size)
+        assertEquals(listOf("first regression", "next regression"), result.regressions)
+        assertEquals(listOf("first check", "second check"), result.checks)
+        assertTrue("first report" in result.reportMarkdown && "second report" in result.reportMarkdown)
+        assertTrue(records.all { it.id == result.id && it.artifacts == result.artifacts })
+    }
+
+    @Test
+    fun duplicateInvalidAndUnjustifiedLevelsAreRequestedAgainButZeroIsFinal() = runBlocking {
+        rubric = Rubric(List(4) { Criterion(title = "item-${it + 1}") })
+        evaluation = """{"rows":[{"id":1,"level":1,"evidence":"confirmed zero"},
+            {"id":2,"level":3,"evidence":"one"},{"id":2,"level":1,"evidence":"two"},
+            {"id":3,"level":5,"evidence":"invalid"},{"id":4,"level":3}],"regressions":[]}"""
+        supplement = {
+            """{"rows":[{"id":4,"level":2,"evidence":"fourth"},{"id":2,"level":3,"evidence":"second"},
+                {"id":3,"level":3,"evidence":"third"}],"regressions":[]}"""
+        }
+        val result = resume(checkpoint())
+        assertEquals(listOf(1, 3, 3, 2), result.levels)
+        assertEquals(62.5, result.quality)
+        assertEquals(2, promptLog.size)
+        assertFalse("item-1" in promptLog.last().second)
+        assertTrue("исходными id 2, 3, 4" in promptLog.last().second)
+    }
+
+    @Test
+    fun confirmedBuildFailureDoesNotRequestMoreLevels() = runBlocking {
+        evaluation = """{"rows":[],"regressions":[]}"""
+        val result = resume(checkpoint(VerificationOutcome("Сборка", false, "compile failed")))
+        assertEquals(0.0, result.quality)
+        assertEquals(ExecutionResult.Verification.CompileFailed, result.verification)
+        assertEquals(1, promptLog.size)
+    }
+
+    @Test
+    fun repeatedUnknownDoesNotInventScoresOrLoopAndReusesFrames() = runBlocking {
+        evaluation = """{"rows":[{"id":1,"level":null,"evidence":"no image"}],"regressions":[]}"""
+        val row = checkpoint(VerificationOutcome("Cart", true, "details", control = true)).copy(
+            pendingImages = mapOf("a.png" to "frame"), pendingCaptions = mapOf("a.png" to "Cart"),
+        )
+        val result = resume(row)
+        assertEquals(listOf("Оценка", "Оценка"), promptLog.map { it.first })
+        assertEquals(listOf(listOf("frame"), listOf("frame")), frames)
+        assertTrue(promptLog.all { "details" in it.second })
+        assertEquals(row.pendingImages, storedImages.last())
+        assertNull(result.quality)
+        assertEquals(listOf<Int?>(null), result.levels)
+        assertEquals(Gate.Undetermined, result.gate)
+        assertEquals("no image", result.evidence.single())
+    }
+
+    @Test
+    fun cancellationDuringFollowUpResumesOnlyMissingLevelsFromStoredEvidence() = runBlocking {
+        rubric = Rubric(listOf(Criterion(title = "first criterion"), Criterion(title = "second criterion")))
+        evaluation = """{"rows":[{"id":1,"level":2,"evidence":"first"}],"regressions":[]}"""
+        val stop = CancellationException("stop follow-up")
+        supplement = { throw stop }
+        val failure = assertFailsWith<CancellationException> {
+            execute(CheckDataSource { _, _ -> CheckDataSource.Outcome(0, "ok") })
+        }
+        // Coroutine stack trace recovery may wrap cancellation across the IO dispatcher boundary.
+        assertTrue(generateSequence<Throwable>(failure) { it.cause }.any { it === stop })
+        val saved = Json.decodeFromString<ExecutionResult>(Json.encodeToString(records.last()))
+        assertTrue(saved.assessmentReady)
+        assertEquals(listOf(2, null), saved.levels)
+        assertEquals(ExecutionResult.Failure.Kind.Cancelled, saved.failure?.kind)
+        supplement = { """{"rows":[{"id":2,"level":3,"evidence":"second"}],"regressions":[]}""" }
+        val result = resume(saved)
+        assertEquals(listOf("Исполнение", "Оценка", "Оценка", "Оценка"), promptLog.map { it.first })
+        assertTrue(promptLog.takeLast(2).all { "first criterion" !in it.second && "2. second criterion" in it.second })
+        assertNull(result.failure)
+        assertEquals(listOf("first", "second"), result.evidence)
+        assertEquals(75.0, result.quality)
+        assertEquals(3, result.charges.size)
     }
 
     @Test
@@ -472,7 +583,8 @@ class VerificationWorkflowTest {
                         assertFalse(token in prompt.text, token)
                     }
                     frames.add(prompt.frames)
-                    Reply(evaluation)
+                    val text = if (frames.size == 1) evaluation else supplement?.invoke() ?: evaluation
+                    Reply(text, charge = ExecutionResult.Charge(0.1, "USD"))
                 }
                 "Исправление сборки" -> {
                     assertTrue(Files.list(path).use { it.findAny().isEmpty })

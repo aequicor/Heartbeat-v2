@@ -196,8 +196,10 @@ internal class AgentDataSourceImpl(
         val engine = connect(key)
         val session = engine.getOrCreateSession(SessionConfig(workingDirectory = directory))
         val token = "${key.id}:${session.key.id}"
+        // A follow-up evaluation shares the execution and phase, but owns separate activity rows.
+        val id = Uuid.random().toString()
         val activity = ExecutionActivityMapper(
-            execution ?: Uuid.random().toString(), phase, directory, { session.key.id to it in sent.value }, progress,
+            id, phase, directory, { session.key.id to it in sent.value }, progress,
         )
         val journal = SessionJournal(token, phase, activity)
         // Observe edits even when the run is expected to be read-only: an engine that ignores the
@@ -226,7 +228,6 @@ internal class AgentDataSourceImpl(
                     log("$phase · ${dao.recordProfile(token, key, settings)}")
                     val message = prompt.text
                     check(!containsSecrets(message)) { "В запросе обнаружены секретные данные" }
-                    val id = Uuid.random().toString()
                     turn.staged.prepare(input, prompt.files)
                     val files = prompt.taskFiles(input, directory, session.supportsEmbeddedResources) +
                         prompt.assessmentImages(session.supportsImagePrompts)
