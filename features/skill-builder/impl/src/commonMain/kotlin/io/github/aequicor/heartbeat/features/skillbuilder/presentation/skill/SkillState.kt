@@ -66,6 +66,9 @@ public data class SkillState(
 
     val configuring: Stage? get() = loadingProfiles.firstOrNull()
 
+    public val canDiscussRunHypotheses: Boolean
+        get() = seriesRunning && !current?.hypotheses.isNullOrEmpty()
+
     public val hasRunDrafts: Boolean
         get() = current?.let { input -> input.hypotheses.any { it.id in input.drafts } } == true
 

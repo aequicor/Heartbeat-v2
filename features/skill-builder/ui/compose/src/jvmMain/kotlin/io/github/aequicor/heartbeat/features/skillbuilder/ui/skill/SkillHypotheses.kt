@@ -121,25 +121,30 @@ private fun RunDrafts(
 ) {
     SkillPage(onBack = null, label = "К исполнению  →", enabled = true, onProceed = onReturn) {
         SkillText("Гипотезы для следующего запуска", bold = true, size = HypothesisTitleSize)
-        SkillText("Текущая серия продолжится с прежними версиями гипотез.")
+        SkillText("Можно обсудить изменения с агентом. Текущая серия продолжится с прежними версиями гипотез.")
         for (card in input.hypotheses) {
             val draft = input.drafts[card.id]
             val chat = state.chats[card.id]
             val previous = state.run?.inputs?.hypotheses?.firstOrNull { it.id == card.id }
-            if (draft == null && card == previous) continue
             Row(
                 Modifier.fillMaxWidth().border(Layout.Stroke, line, shape).padding(Layout.ContentInset),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Layout.Space),
             ) {
-                SkillText(card.name, Modifier.weight(1f), bold = true)
-                if (draft == null) {
-                    SkillText("Сохранено", size = 13, color = SkillTokens.HeaderExecution)
-                } else {
-                    if (chat?.running == true) WorkingRobot()
-                    val label = if (chat?.running == true) "Агент работает…" else "Открыть черновик"
-                    SkillButton(label, { onOpen(card) })
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Layout.SmallGap)) {
+                    SkillText(card.name, bold = true)
+                    if (card != previous) {
+                        SkillText("Сохранено для следующего запуска", size = 13, color = SkillTokens.HeaderExecution)
+                    }
                 }
+                if (chat?.running == true) WorkingRobot()
+                val label = when {
+                    !chat?.requests.isNullOrEmpty() -> "Ответить агенту"
+                    chat?.running == true -> "Агент работает…"
+                    draft != null -> "Открыть черновик"
+                    else -> "Доработать с агентом"
+                }
+                SkillButton(label, { onOpen(card) })
             }
         }
     }

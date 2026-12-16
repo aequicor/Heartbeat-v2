@@ -562,9 +562,11 @@ internal class SkillStoreImpl(
         suspend fun send(experiment: String, draft: Hypothesis, review: ExecutionResult? = null) = coroutineScope {
             val id = draft.id
             val task = lock.withLock {
-                if (current.id != experiment || !state.value.idle || state.value.blocked || turns.containsKey(id)) {
-                    return@coroutineScope
-                }
+                val stateAtSend = state.value
+                if (current.id != experiment || turns.containsKey(id)) return@coroutineScope
+                if (stateAtSend.seriesRunning) {
+                    if (review != null || current.hypotheses.none { it.id == id }) return@coroutineScope
+                } else if (!stateAtSend.idle || stateAtSend.blocked) return@coroutineScope
                 val input = current
                 val instruction = if (review == null) draft.draft.orEmpty().trim()
                 else "Доработай гипотезу по отчёту исполнения №${review.number}."
@@ -582,7 +584,7 @@ internal class SkillStoreImpl(
                 turns[id] = DraftTurn(experiment, client, job)
                 mutable.update { state ->
                     state.copy(
-                        step = Step.Hypotheses,
+                        step = if (state.seriesRunning) state.step else Step.Hypotheses,
                         reviewEditor = if (review != null) sent else state.reviewEditor,
                         chats = state.chats + (id to DraftChat(experiment, instruction)),
                     )
@@ -649,7 +651,7 @@ internal class SkillStoreImpl(
             }
             if (bound) {
                 val path = catalog.directoryFor(input.project).getOrThrow()
-                return workspace.isolated(path, copyProject = true) { ask(it) }
+                return workspace.isolated(path, copyProject = true, forDraft = true) { ask(it) }
             }
             val folder = workspace.temporary()
             return try {
@@ -1602,7 +1604,9 @@ private fun exclusionPath(root: String, raw: String): String {
 private fun SkillState.accepts(action: SkillAction): Boolean {
     if (seriesRunning) return when (action) {
         is SkillAction.Commit -> true
-        is SkillAction.Navigate -> action.step == Step.Queue || action.step == Step.Hypotheses && hasRunDrafts
+        is SkillAction.Draft -> current?.hypotheses?.any { it.id == action.value.id } == true
+        is SkillAction.Navigate ->
+            action.step == Step.Queue || action.step == Step.Hypotheses && canDiscussRunHypotheses
         else -> false
     }
     val edit = action is SkillAction.Edit || action is SkillAction.SavePromptTemplate

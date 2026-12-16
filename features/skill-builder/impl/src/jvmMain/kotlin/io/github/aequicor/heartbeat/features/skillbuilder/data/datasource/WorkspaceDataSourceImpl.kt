@@ -36,6 +36,8 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 
@@ -54,7 +56,13 @@ internal class WorkspaceDataSourceImpl(
     }
 
     // The transfer judge must never be able to request an arbitrary directory by path.
-    private class CopyLease(val source: Path, val key: Any?, val omitted: Set<String>, val excluded: Set<String>) {
+    private class CopyLease(
+        val source: Path,
+        val key: Any?,
+        val omitted: Set<String>,
+        val excluded: Set<String>,
+        val forDraft: Boolean = false,
+    ) {
 
         val repair = AtomicReference<RepairReceipt?>()
     }
@@ -73,6 +81,9 @@ internal class WorkspaceDataSourceImpl(
     }
 
     private val copies = ConcurrentHashMap<Path, CopyLease>()
+    // Coordinate the copy with installing the first variant and deleting the backup, never with the agent turn.
+    private val draftCopyLock = Mutex()
+    private val draftBaselines = mutableMapOf<Path, Path>()
     private val io = FileIo()
     private val paths = WorkspacePaths()
     private val snapshots = WorkspaceSnapshots()
@@ -82,7 +93,7 @@ internal class WorkspaceDataSourceImpl(
     /** A draft session may only write in a disposable project copy leased by this workspace. */
     internal suspend fun isDraftCopy(directory: String): Boolean = withContext(ioDispatcher) {
         val copy = Path.of(directory)
-        val lease = copies[copy] ?: return@withContext false
+        val lease = copies[copy]?.takeIf { it.forDraft } ?: return@withContext false
         val attributes = Files.readAttributes(copy, BasicFileAttributes::class.java, NOFOLLOW_LINKS)
         attributes.isDirectory && attributes.fileKey() == lease.key && copy.toRealPath() == copy
     }
@@ -121,13 +132,17 @@ internal class WorkspaceDataSourceImpl(
     override suspend fun <T> isolated(
         root: String,
         copyProject: Boolean,
+        forDraft: Boolean,
         action: suspend (directory: String) -> T,
     ): T = withContext(ioDispatcher) {
         val source = Path.of(root)
         val scratch = Files.createTempDirectory(paths.temporaryBase(root), "heartbeat-check-")
         try {
             io.protect(scratch, true)
-            if (copyProject) {
+            if (forDraft) {
+                require(copyProject)
+                copies[scratch] = draftCopyLock.withLock { draftCopy(source, scratch) }
+            } else if (copyProject) {
                 val excluded = settingsSource.exclusions(root)
                 val key = Files.readAttributes(scratch, BasicFileAttributes::class.java, NOFOLLOW_LINKS).fileKey()
                 copies[scratch] = CopyLease(source, key, snapshots.backup(source, scratch, excluded), excluded)
@@ -137,6 +152,20 @@ internal class WorkspaceDataSourceImpl(
             copies.remove(scratch)
             io.removeTree(scratch)
         }
+    }
+
+    private suspend fun draftCopy(root: Path, scratch: Path): CopyLease {
+        val owner = draftBaselines[root]
+        val baseline = owner?.resolve("baseline") ?: root
+        check(Files.isDirectory(baseline, NOFOLLOW_LINKS) && baseline.toRealPath() == baseline)
+        val excluded = if (owner == null) settingsSource.exclusions(root.toString()) else {
+            val journal = paths.journal(owner)
+            check(journal.root == root.toString() && journal.operation in setOf("trial", "run"))
+            journal.excluded.toSet()
+        }
+        val key = Files.readAttributes(scratch, BasicFileAttributes::class.java, NOFOLLOW_LINKS).fileKey()
+        val omitted = snapshots.backup(baseline, scratch, excluded)
+        return CopyLease(baseline, key, omitted, excluded, forDraft = true)
     }
 
     override suspend fun exclusive(
@@ -184,6 +213,7 @@ internal class WorkspaceDataSourceImpl(
         val journal = paths.journal(target)
         paths.writeJournal(target, journal.copy(root = root, fingerprint = fingerprint, operation = "run",
             transactional = transactional, keep = keep, omitted = omitted, excluded = configured.toList()))
+        draftCopyLock.withLock { draftBaselines[directory] = target }
     }
 
     override suspend fun variant(
@@ -282,7 +312,11 @@ internal class WorkspaceDataSourceImpl(
     override suspend fun forceRecover(folder: String, root: String, fingerprint: String): Unit =
         withContext(ioDispatcher) { recovery.forceRecover(folder, root, fingerprint) }
 
-    override suspend fun clean(folder: String): Unit = withContext(ioDispatcher) { io.removeTree(paths.owned(folder)) }
+    override suspend fun clean(folder: String): Unit = withContext(ioDispatcher) {
+        val owner = paths.owned(folder)
+        draftCopyLock.withLock { draftBaselines.values.remove(owner) }
+        io.removeTree(owner)
+    }
 
     private inner class FileIo {
 

@@ -23,10 +23,12 @@ internal interface WorkspaceDataSource {
     @Throwable(CancellationException::class)
     suspend fun temporary(root: String? = null): String
 
+    /** Drafts start from the saved baseline of an active run. Checks need the live implementation instead. */
     @Throwable(CancellationException::class)
     suspend fun <T> isolated(
         root: String,
         copyProject: Boolean,
+        forDraft: Boolean = false,
         action: suspend (directory: String) -> T,
     ): T
 

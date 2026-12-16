@@ -79,8 +79,8 @@ internal fun ExecutionQueue(
             if (next != null) {
                 SkillButton(next.label, { onAction(next.action) }, primary = true)
             }
-            if (state.seriesRunning && state.hasRunDrafts) {
-                SkillButton("Черновики гипотез", { onAction(SkillAction.Navigate(Step.Hypotheses)) })
+            if (state.canDiscussRunHypotheses) {
+                SkillButton("Доработать гипотезу", { onAction(SkillAction.Navigate(Step.Hypotheses)) })
             }
             if (state.savedForNextRun) {
                 SkillText("Новые версии сохранены для следующего запуска. Здесь показана исходная серия.", size = 13)

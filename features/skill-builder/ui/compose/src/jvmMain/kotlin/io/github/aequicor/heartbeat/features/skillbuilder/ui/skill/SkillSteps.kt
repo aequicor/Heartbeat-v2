@@ -66,7 +66,7 @@ internal fun HeaderSteps(
     val focus = remember { Step.entries.associateWith { FocusRequester() } }
     val available = Step.entries.filter {
         if (state.busy != null) {
-            state.seriesRunning && (it == Step.Queue || it == Step.Hypotheses && state.hasRunDrafts)
+            state.seriesRunning && it == Step.Queue || state.canDiscussRunHypotheses && it == Step.Hypotheses
         } else when (it) {
             Step.Inputs -> true
             Step.Comparison -> state.run != null

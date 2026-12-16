@@ -88,6 +88,9 @@ internal fun HypothesisEditor(
     var discard by remember(original.id) { mutableStateOf(false) }
     val changed = original.id in input.drafts || draft != original
     val ready = !working && draft.name.isNotBlank() && draft.prompt.isNotBlank()
+    val canConfirm = if (state.reviewingDrafts) {
+        input.drafts[draft.id] == draft && draft.draft.isNullOrBlank() && draft.copy(draft = null) != confirmed
+    } else confirmed == null || changed || confirmed != draft
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Box(Modifier.fillMaxSize(EditorFraction).background(SkillTokens.Canvas, SkillUi.shape)) {
             Column(Modifier.fillMaxSize()) {
@@ -99,7 +102,7 @@ internal fun HypothesisEditor(
                     val title = confirmed?.name ?: "Новая гипотеза"
                     SkillText(title, Modifier.weight(1f), bold = true)
                     if (working) WorkingRobot()
-                    if (changed && !state.reviewingDrafts) SkillButton("Удалить черновик", { discard = true })
+                    if (changed) SkillButton("Удалить черновик", { discard = true })
                     SkillIcon(HbIconGlyph.Close, "Закрыть", onClose)
                 }
                 SkillComparisonDivider()
@@ -118,7 +121,6 @@ internal fun HypothesisEditor(
                                 val width = if (split) Modifier.fillMaxWidth(ChatShare) else Modifier.fillMaxWidth()
                                 HypothesisChat(
                                     draft, chat, dispatchers, width.fillMaxHeight(), ::change,
-                                    readOnly = state.reviewingDrafts,
                                     onSend = { onDone(draft, true) },
                                     onStop = { onAction(SkillAction.StopDraft(input.id, original.id)) },
                                     onRequests = { requests = true },
@@ -129,7 +131,7 @@ internal fun HypothesisEditor(
                                 draft, input, before, working, ::change,
                                 nextRun = state.reviewingDrafts,
                                 onConfirm = { onDone(draft, false) },
-                                canConfirm = ready && (confirmed == null || changed || confirmed != draft),
+                                canConfirm = ready && canConfirm,
                             )
                         }
                     }
@@ -174,6 +176,7 @@ private fun ProposedChanges(
     val previous = before + reference?.files.orEmpty()
     val changes = HypothesisChanges(draft, previous, reference?.prompt ?: input.prompt)
     val removed = reference?.files.orEmpty().keys - draft.files.keys
+    val showCurrent = nextRun && changes.count == 0 && removed.isEmpty()
     Column(
         Modifier.fillMaxSize().padding(Layout.ContentInset),
         verticalArrangement = Arrangement.spacedBy(Layout.Space),
@@ -182,7 +185,8 @@ private fun ProposedChanges(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Layout.Space),
         ) {
-            SkillText("Изменения · ${changes.count + removed.size}", Modifier.weight(1f), bold = true)
+            val title = if (showCurrent) "Сохранённая гипотеза" else "Изменения · ${changes.count + removed.size}"
+            SkillText(title, Modifier.weight(1f), bold = true)
             if (!nextRun) {
                 SkillButton(if (editing) "Показать изменения" else "Редактировать", { editing = !editing },
                     enabled = !working)
@@ -196,7 +200,16 @@ private fun ProposedChanges(
             DiffList(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Layout.Space)) {
                 if (draft.name.isNotBlank()) item { SkillText(draft.name, bold = true) }
                 if (draft.description.isNotBlank()) item { SkillMarkdown(draft.description) }
-                if (changes.count == 0 && removed.isEmpty()) item {
+                if (showCurrent && reference != null) {
+                    item {
+                        SkillText("Промпт исполнителя", bold = true)
+                        SkillMarkdown(reference.prompt)
+                    }
+                    items(reference.files.keys.toList()) { path ->
+                        SkillText(path, bold = true)
+                        SkillCode(reference.files[path] ?: "Удаление файла")
+                    }
+                } else if (changes.count == 0 && removed.isEmpty()) item {
                     SkillText("Промпт и файлы не изменены.", color = Colors.Muted)
                 }
                 draftDiff(changes, previous)
@@ -205,6 +218,7 @@ private fun ProposedChanges(
         }
         SkillComparisonDivider()
         val note = when {
+            showCurrent && !canConfirm -> "Здесь появятся предложения агента."
             nextRun -> "Подтверждение не изменит текущую серию."
             !existing || draft.id in input.drafts -> "Черновик сохраняется автоматически"
             else -> "Сохранённая версия"
