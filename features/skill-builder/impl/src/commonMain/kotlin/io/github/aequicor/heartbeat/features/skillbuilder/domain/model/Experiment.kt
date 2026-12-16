@@ -187,12 +187,15 @@ public data class Experiment(
     public val prompts: PromptTemplates
         get() = templates?.withCurrentHypothesesDefault() ?: PromptTemplates.defaults(this)
 
-    internal companion object {
+    public companion object {
 
-        fun fresh(project: String, engine: String, previous: Experiment? = null): Experiment {
+        public const val MaxCriteria: Int = 50
+
+        internal fun fresh(project: String, engine: String, previous: Experiment? = null): Experiment {
             val defaults = Experiment(project, engine = engine)
             val input = if (previous == null || previous.project != project) defaults else defaults.copy(
                 limit = previous.limit,
+                criteriaLimit = previous.criteriaLimit,
                 repeats = previous.repeats,
                 skipBaseline = previous.skipBaseline,
                 conflictPolicy = previous.conflictPolicy,

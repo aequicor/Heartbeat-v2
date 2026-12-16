@@ -49,7 +49,7 @@ import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as Tokens
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 
 private const val MinCount = 1
-private const val MaxCount = 10
+private const val DefaultMaxCount = 10
 private const val UpAngle = 180f
 
 @Composable
@@ -58,11 +58,12 @@ internal fun SkillCount(
     value: Int,
     onValueChange: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    maxCount: Int = DefaultMaxCount,
 ) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(Layout.Space)) {
         InputLabel(label)
         val height = Tokens.InputsCountHeight * LocalDensity.current.fontScale.coerceAtLeast(1f)
-        SkillCountField(label, value, onValueChange, Modifier.fillMaxWidth().height(height))
+        SkillCountField(label, value, onValueChange, Modifier.fillMaxWidth().height(height), maxCount)
     }
 }
 
@@ -72,6 +73,7 @@ internal fun SkillCountField(
     value: Int,
     onValueChange: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    maxCount: Int = DefaultMaxCount,
 ) {
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
@@ -84,9 +86,9 @@ internal fun SkillCountField(
             .padding(start = Tokens.InputsTextInset, end = Layout.SmallGap),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        CountInput(label, value, source, onValueChange, Modifier.weight(1f))
+        CountInput(label, value, source, onValueChange, maxCount, Modifier.weight(1f))
         Column(Modifier.fillMaxHeight().padding(vertical = Layout.Stroke)) {
-            CountArrow("Увеличить: $label", true, value < MaxCount, focused || hovered,
+            CountArrow("Увеличить: $label", true, value < maxCount, focused || hovered,
                 { onValueChange(value + 1) }, Modifier.weight(1f))
             CountArrow("Уменьшить: $label", false, value > MinCount, focused || hovered,
                 { onValueChange(value - 1) }, Modifier.weight(1f))
@@ -100,6 +102,7 @@ private fun CountInput(
     value: Int,
     source: MutableInteractionSource,
     onValueChange: (Int) -> Unit,
+    maxCount: Int,
     modifier: Modifier = Modifier,
 ) {
     val focus = LocalFocusManager.current
@@ -108,12 +111,12 @@ private fun CountInput(
         value = if (cleared) "" else value.toString(),
         onValueChange = { candidate ->
             cleared = candidate.isBlank()
-            val next = candidate.trim().toIntOrNull()?.coerceIn(MinCount, MaxCount)
+            val next = candidate.trim().toIntOrNull()?.coerceIn(MinCount, maxCount)
             if (next != null && next != value) onValueChange(next)
         },
         modifier = modifier.skillFocus().semantics { contentDescription = label }
             .onFocusChanged { if (!it.isFocused) cleared = false }
-            .onPreviewKeyEvent { key -> countKey(key, value, onValueChange) { focus.clearFocus() } },
+            .onPreviewKeyEvent { key -> countKey(key, value, maxCount, onValueChange) { focus.clearFocus() } },
         textStyle = HbTypography.Body.copy(
             color = Tokens.InputsInk,
             fontSize = Tokens.BodySize,
@@ -127,7 +130,13 @@ private fun CountInput(
     )
 }
 
-private fun countKey(key: KeyEvent, value: Int, onValueChange: (Int) -> Unit, onDone: () -> Unit): Boolean {
+private fun countKey(
+    key: KeyEvent,
+    value: Int,
+    maxCount: Int,
+    onValueChange: (Int) -> Unit,
+    onDone: () -> Unit,
+): Boolean {
     if (key.type != KeyEventType.KeyDown) return false
     val next = when (key.key) {
         Key.DirectionUp -> value + 1
@@ -135,7 +144,7 @@ private fun countKey(key: KeyEvent, value: Int, onValueChange: (Int) -> Unit, on
         Key.Enter, Key.Escape -> { onDone(); value }
         else -> null
     }
-    if (next != null && next != value && next in MinCount..MaxCount) onValueChange(next)
+    if (next != null && next != value && next in MinCount..maxCount) onValueChange(next)
     return next != null
 }
 

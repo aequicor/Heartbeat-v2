@@ -19,7 +19,7 @@ import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesis
 
-private const val LimitLabel = "Лимит сквозных повторов"
+internal const val ThroughLimitLabel = "Лимит сквозных повторов"
 private const val ThroughHint = "Агент доработает гипотезу по результатам оценки и проверит её снова. " +
     "Первая серия в лимит не входит."
 
@@ -37,22 +37,22 @@ internal fun ThroughHypothesisSetting(hypothesis: Hypothesis, defaultLimit: Int,
             onChange(hypothesis.copy(throughRepeatLimit = next))
         }
         if (limit != null) {
-            ThroughRepeatCount(limit, { onChange(hypothesis.copy(throughRepeatLimit = it)) })
+            RepeatCount(ThroughLimitLabel, limit, { onChange(hypothesis.copy(throughRepeatLimit = it)) })
         }
     }
 }
 
 @Composable
-internal fun ThroughRepeatCount(limit: Int, onChange: (Int) -> Unit, modifier: Modifier = Modifier) {
+internal fun RepeatCount(label: String, limit: Int, onChange: (Int) -> Unit, modifier: Modifier = Modifier) {
     val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
     Row(
         modifier,
         horizontalArrangement = Arrangement.spacedBy(Layout.Space),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        SkillText(LimitLabel, Modifier.weight(1f, fill = false), size = 13)
+        SkillText(label, Modifier.weight(1f, fill = false), size = 13)
         SkillCountField(
-            LimitLabel, limit, onChange,
+            label, limit, onChange,
             Modifier.size(Tokens.CountWidth * scale, Tokens.CountHeight * scale),
         )
     }

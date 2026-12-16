@@ -13,7 +13,6 @@ import kotlinx.serialization.json.Json
 
 private const val MaxVariants = 10
 private const val MaxRepeats = 10
-private const val MaxCriteria = 50
 
 internal class ExperimentInteractor {
 
@@ -29,7 +28,7 @@ internal class ExperimentInteractor {
             "Проверьте лимит сквозных повторов."
         }
         val criteria = input.rubric.criteria
-        require(input.criteriaLimit in 1..MaxCriteria)
+        require(input.criteriaLimit in 1..Experiment.MaxCriteria)
         require(criteria.map { it.title.trim().lowercase() }.distinct().size == criteria.size)
         require(criteria.all { it.title.isNotBlank() })
         require(criteria.all { it.levels.size in Criterion.MinLevels..Criterion.MaxLevels })

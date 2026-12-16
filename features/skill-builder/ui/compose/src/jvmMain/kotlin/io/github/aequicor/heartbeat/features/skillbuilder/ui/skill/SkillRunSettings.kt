@@ -30,10 +30,18 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experimen
 @Composable
 internal fun RunSettings(input: Experiment, onEdit: (Experiment) -> Unit) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Layout.Space)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Layout.ContentInset)) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(Layout.ContentInset),
+            verticalAlignment = Alignment.Bottom,
+        ) {
             SkillCount("Лимит гипотез", input.limit, { onEdit(input.copy(limit = it)) }, Modifier.weight(1f))
-            SkillCount("Повторов", input.repeats, { onEdit(input.copy(repeats = it)) }, Modifier.weight(1f))
+            SkillCount(
+                "Лимит критериев", input.criteriaLimit, { onEdit(input.copy(criteriaLimit = it)) },
+                Modifier.weight(1f), maxCount = Experiment.MaxCriteria,
+            )
         }
+        RepeatCount("Повторов", input.repeats, { onEdit(input.copy(repeats = it)) })
         ThroughSettings(input, onEdit)
         BaselineSetting(input, onEdit)
         ConflictPolicySetting(input, onEdit)
@@ -50,7 +58,9 @@ private fun ThroughSettings(input: Experiment, onEdit: (Experiment) -> Unit) {
         ) { onEdit(input.copy(throughHypothesesEnabled = it)) }
         val inset = Modifier.padding(start = Tokens.SelectionTarget + Layout.Space)
         if (input.throughHypothesesEnabled) {
-            ThroughRepeatCount(input.throughRepeatLimit, { onEdit(input.copy(throughRepeatLimit = it)) }, inset)
+            RepeatCount(
+                ThroughLimitLabel, input.throughRepeatLimit, { onEdit(input.copy(throughRepeatLimit = it)) }, inset,
+            )
         }
         if (input.hypotheses.any { it.throughRepeatLimit != input.defaultThroughRepeatLimit }) {
             SkillText(
