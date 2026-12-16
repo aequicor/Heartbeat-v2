@@ -48,7 +48,7 @@ class AutomaticExperimentTest {
     private val io = Dispatchers.IO
 
     @Test
-    fun oneStartCreatesIndependentChecksThenResumesOnlyTheMissingAssessment() = runSeries(rewrite = false)
+    fun reviewedHypothesesStartIndependentChecksThenResumeOnlyTheMissingAssessment() = runSeries(rewrite = false)
 
     @Test
     fun resumedSeriesSendsAndReportsEachRefinedPromptWithoutChangingTheSource() = runSeries(rewrite = true)
@@ -77,7 +77,30 @@ class AutomaticExperimentTest {
                 throughHypothesesEnabled = through,
                 conflictPolicy = ConflictPolicy.ContinueAndRestore,
             )))
-            store.dispatch(SkillAction.RunExperiment)
+            store.dispatch(SkillAction.Generate())
+            val review = store.state.value
+            assertEquals(SkillState.Step.Hypotheses, review.step)
+            assertNull(review.failure)
+            assertNull(review.busy)
+            assertNull(review.run)
+            val proposed = assertNotNull(review.current)
+            assertEquals(1, proposed.hypotheses.size)
+            assertEquals(proposed, dao.list().first())
+            assertEquals(0, agent.plans)
+            assertEquals(0, agent.workers)
+            assertEquals(0, agent.assessments)
+            if (!through) {
+                store.dispatch(SkillAction.Navigate(SkillState.Step.Criteria))
+                assertEquals(0, agent.plans)
+                store.dispatch(SkillAction.GenerateCriteria())
+                assertEquals(SkillState.Step.Criteria, store.state.value.step)
+                assertEquals(1, agent.plans)
+                assertEquals(0, agent.workers)
+                store.dispatch(SkillAction.Navigate(SkillState.Step.Queue))
+                store.dispatch(SkillAction.Start)
+            } else {
+                store.dispatch(SkillAction.RunExperiment)
+            }
             val stopped = store.state.value
             assertTrue(stopped.canResumeRun, stopped.failure.toString())
             val first = assertNotNull(stopped.run)

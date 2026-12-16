@@ -13,6 +13,7 @@ import kotlin.uuid.Uuid
 internal class RubricInteractor {
 
     fun add(input: Experiment, draft: CriterionDraft): Result<Experiment> = runCatching {
+        check(input.remainingCriteria > 0) { "Достигнут лимит критериев. Увеличьте лимит или удалите критерий." }
         val normalized = draft.normalized()
         checkUnique(input.rubric.criteria, normalized.title)
         save(input, input.rubric.criteria + normalized.toCriterion())
@@ -54,7 +55,7 @@ internal class RubricInteractor {
             "Агент вернул повторяющиеся критерии."
         }
         val additions = if (append) {
-            val known = input.rubric.criteria.map { it.title.lowercase() }.toSet()
+            val known = input.rubric.criteria.map { it.title.trim().lowercase() }.toSet()
             normalized.filterNot { it.title.lowercase() in known }
         } else {
             normalized

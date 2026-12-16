@@ -66,7 +66,6 @@ internal fun SkillInputs(
     dispatchers: SkillDispatchers,
     onAction: (SkillAction) -> Unit,
     promptLibrary: Map<PromptStage, Map<String, String>> = mapOf(),
-    hasRun: Boolean = false,
     continuation: Continuation? = null,
     experiments: List<Experiment> = listOf(),
 ) {
@@ -91,17 +90,18 @@ internal fun SkillInputs(
         edit(editing.copy(expectedDetails = editing.expectedDetails.add(name, content, deferred)))
     }
     var advanced by rememberSaveable(input.id) { mutableStateOf(false) }
-    var confirm by remember(input.id) { mutableStateOf(false) }
     val scroll = rememberScrollState()
     var taskHeight by remember(input.id) { mutableIntStateOf(0) }
     LaunchedEffect(advanced) {
         if (advanced) scroll.animateScrollTo(taskHeight)
     }
     val ready = !prompt.reading && !expected.reading && editing.prompt.isNotBlank()
+    val hasHypotheses = editing.hypotheses.isNotEmpty()
     InputPage(
         scroll = scroll,
+        actionLabel = if (hasHypotheses) "К гипотезам" else "Сформировать гипотезы",
         onLaunch = {
-            if (hasRun) confirm = true else onAction(SkillAction.RunExperiment)
+            onAction(if (hasHypotheses) SkillAction.Navigate(Step.Hypotheses) else SkillAction.Generate())
         },
         ready = ready,
         continuation = continuation, onResume = onAction,
@@ -116,10 +116,9 @@ internal fun SkillInputs(
                     RunSettings(editing, ::edit)
                     TransferSetting(editing, experiments, ::edit)
                     SkillButton("Параметры агентов", { onAction(SkillAction.OpenSettings) })
-                    val atLimit = editing.remainingGeneration == 0
-                    SkillButton(if (atLimit) "К гипотезам" else "Сформировать гипотезы", {
-                        onAction(if (atLimit) SkillAction.Navigate(Step.Hypotheses) else SkillAction.Generate())
-                    }, enabled = ready)
+                    if (hasHypotheses && editing.remainingGeneration > 0) {
+                        SkillButton("Дополнить гипотезы", { onAction(SkillAction.Generate()) }, enabled = ready)
+                    }
                 }
             }) {
                 PromptEditors(editing, dispatchers, ::edit, promptLibrary) { stage, name, text ->
@@ -128,7 +127,6 @@ internal fun SkillInputs(
             }
         }
     }
-    if (confirm) ConfirmNewRun({ confirm = false }) { onAction(SkillAction.RunExperiment) }
     AttachmentDialog(prompt, "Исходный промпт")
     AttachmentDialog(expected, "Ожидаемый результат")
     val text = preview
@@ -138,6 +136,7 @@ internal fun SkillInputs(
 @Composable
 private fun InputPage(
     scroll: ScrollState,
+    actionLabel: String,
     onLaunch: () -> Unit,
     ready: Boolean,
     continuation: Continuation?,
@@ -164,9 +163,9 @@ private fun InputPage(
                 verticalArrangement = Arrangement.spacedBy(Layout.SmallGap),
             ) {
                 if (continuation == null) {
-                    GenerateButton("Запустить эксперимент", ready, onLaunch)
+                    GenerateButton(actionLabel, ready, onLaunch)
                 } else {
-                    SkillButton("Запустить заново", onLaunch, enabled = ready)
+                    SkillButton(actionLabel, onLaunch, enabled = ready)
                     GenerateButton(continuation.label, true) { onResume(continuation.action) }
                 }
             }

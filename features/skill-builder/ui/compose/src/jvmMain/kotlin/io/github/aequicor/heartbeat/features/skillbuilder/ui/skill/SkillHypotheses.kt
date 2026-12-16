@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -27,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.key.key
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -113,34 +115,49 @@ private fun HypothesesPage(
     onDelete: (Hypothesis) -> Unit,
 ) {
     var confirm by remember(input.id, state.run?.id) { mutableStateOf(false) }
-    val through = input.hasThroughHypotheses
-    val reason = if (through) startBlockReason(state, input) else null
+    val hasHypotheses = input.hypotheses.isNotEmpty()
+    val needsCriteria = input.rubric.criteria.isEmpty()
+    val reason = if (hasHypotheses) startBlockReason(state, input, prepareCriteria = true) else null
     val criteria = { onAction(SkillAction.Navigate(Step.Criteria)) }
     fun proceed() {
         when {
-            !through -> criteria()
+            !hasHypotheses -> criteria()
             state.run != null -> confirm = true
-            else -> onAction(SkillAction.Start)
+            else -> onAction(SkillAction.RunExperiment)
         }
     }
     SkillPage(
         onBack = { onAction(SkillAction.Navigate(Step.Inputs)) },
-        label = if (through) "Запустить цикл" else "К критериям  →",
+        label = when {
+            !hasHypotheses -> "К критериям  →"
+            input.hasThroughHypotheses -> "Запустить цикл"
+            else -> "Запустить эксперимент"
+        },
         enabled = reason == null,
         onProceed = ::proceed,
     ) {
-        HypothesisList(input, state.before, onAction, onEdit, onDelete)
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(Layout.Space),
             verticalArrangement = Arrangement.spacedBy(Layout.Space),
         ) {
             SkillButton("＋  Новая гипотеза", { onEdit(input.newHypothesis()) })
-            if (through) SkillButton("К критериям  →", criteria)
+            if (hasHypotheses && needsCriteria) {
+                SkillButton(
+                    "Составить критерии", { onAction(SkillAction.GenerateCriteria()) },
+                    enabled = !state.blocked && input.prompt.isNotBlank(),
+                )
+            } else if (hasHypotheses) {
+                SkillButton("К критериям  →", criteria)
+            }
+        }
+        if (hasHypotheses && needsCriteria && reason == null) {
+            SkillText("При запуске мастер составит критерии и сразу начнёт исполнение.", size = 13)
         }
         if (reason != null) SkillText(reason, size = 13, color = Colors.Warning)
         if (input.selected.isEmpty() && !input.skipBaseline) SkillText("Только исходное окружение")
+        HypothesisList(input, state.before, onAction, onEdit, onDelete)
     }
-    if (confirm) ConfirmNewRun({ confirm = false }, onAction)
+    if (confirm) ConfirmNewRun({ confirm = false }) { onAction(SkillAction.RunExperiment) }
 }
 
 @Composable
@@ -233,22 +250,36 @@ private fun HypothesisHeading(
     onExpand: () -> Unit,
     onMenu: () -> Unit,
 ) {
-    Row(verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Layout.ChromeInset)) {
-        Box(Modifier.size(SkillTokens.SelectionTarget)
+    val changes = if (expanded) "Скрыть изменения · $changeCount" else "Изменения · $changeCount"
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val compact = maxWidth < SkillTokens.CriterionCompactWidth * LocalDensity.current.fontScale
+        Column(verticalArrangement = Arrangement.spacedBy(Layout.Space)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Layout.ChromeInset),
+            ) {
+                HypothesisSelection(h, onSave)
+                SkillText(h.name, Modifier.weight(1f), true, HypothesisTitleSize)
+                SkillIcon(HbIconGlyph.Pencil, "Доработать гипотезу", onEdit)
+                if (!compact && changeCount > 0) SkillButton(changes, onExpand)
+                SkillIcon(HbIconGlyph.More, "Действия", onMenu)
+            }
+            if (compact && changeCount > 0) SkillButton(changes, onExpand)
+        }
+    }
+}
+
+@Composable
+private fun HypothesisSelection(h: Hypothesis, onSave: (Hypothesis) -> Unit) {
+    Box(
+        Modifier.size(SkillTokens.SelectionTarget)
             .clip(RoundedCornerShape(SkillTokens.ChoiceRadius)).border(Layout.Stroke, ink)
             .background(if (h.selected) ink else SkillTokens.Canvas)
             .semantics { contentDescription = "Включить в запуск: ${h.name}" }
             .toggleable(value = h.selected, role = Role.Checkbox) { onSave(h.copy(selected = it)) },
-            Alignment.Center) {
-            if (h.selected) HbIcon(HbIconGlyph.Check, tint = SkillTokens.OnAction, size = SkillTokens.HeaderIcon)
-        }
-        SkillText(h.name, Modifier.weight(1f), true, HypothesisTitleSize)
-        SkillIcon(HbIconGlyph.Pencil, "Доработать гипотезу", onEdit)
-        if (changeCount > 0) {
-            SkillButton(if (expanded) "Скрыть изменения · $changeCount" else "Изменения · $changeCount", onExpand)
-        }
-        SkillIcon(HbIconGlyph.More, "Действия", onMenu)
+        contentAlignment = Alignment.Center,
+    ) {
+        if (h.selected) HbIcon(HbIconGlyph.Check, tint = SkillTokens.OnAction, size = SkillTokens.HeaderIcon)
     }
 }
 

@@ -86,7 +86,7 @@ public data class Experiment(
     val criteriaProfile: EngineProfile get() = criteriaAgent ?: generationProfile
 
     val remainingCriteria: Int
-        get() = (criteriaLimit - rubric.criteria.count { it.generatedByAgent }).coerceAtLeast(0)
+        get() = (criteriaLimit - rubric.criteria.size).coerceAtLeast(0)
 
     /** The evaluator's write access. Legacy experiments follow the execution profile. */
     val assessmentWrites: Boolean get() = assessmentProfile.requiresGuard

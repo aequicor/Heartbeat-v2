@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -22,7 +23,6 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableDoubleStateOf
@@ -68,20 +68,6 @@ private const val WeightEpsilon = 1e-9
 private val WeightPresets = listOf(Criterion.DefaultWeight, WeightHigh, WeightVeryHigh)
 private val Muted = Tokens.FieldMuted
 
-private fun shouldStartCriteria(
-    autoStarted: Boolean,
-    criteria: List<Criterion>,
-    busy: Boolean,
-    blocked: Boolean,
-    prompt: String,
-): Boolean = when {
-    autoStarted -> false
-    criteria.isNotEmpty() -> false
-    busy -> false
-    blocked -> false
-    else -> prompt.isNotBlank()
-}
-
 @Suppress("CyclomaticComplexMethod", "LongMethod") // Screen orchestration: state, list, editor and dialogs.
 @Composable
 internal fun SkillCriteria(
@@ -98,19 +84,10 @@ internal fun SkillCriteria(
     var deleting by remember(input.id) { mutableStateOf<Criterion?>(null) }
     var weighting by remember(input.id) { mutableStateOf<String?>(null) }
     var weightDraft by remember(input.id) { mutableDoubleStateOf(Criterion.DefaultWeight) }
-    var autoStarted by remember(input.id) { mutableStateOf(false) }
     val criteria = input.rubric.criteria
     val canEdit = !busy && editingId == null
+    val canGenerate = canEdit && !state.blocked && input.prompt.isNotBlank()
     val generatingCriteria = state.busy != null && state.runningStage == SkillState.Stage.Criteria
-
-    // The criteria step starts the agent itself, like the hypotheses action, instead of waiting
-    // for another click. A failed or cancelled attempt stays retryable from the error banner.
-    SideEffect {
-        if (shouldStartCriteria(autoStarted, criteria, busy, state.blocked, input.prompt)) {
-            autoStarted = true
-            onAction(SkillAction.GenerateCriteria(append = false))
-        }
-    }
 
     fun startEdit(criterion: Criterion?) {
         editingId = criterion?.id ?: NewCriterion
@@ -143,11 +120,6 @@ internal fun SkillCriteria(
         }
     }
 
-    fun generate() {
-        if (criteria.isEmpty()) onAction(SkillAction.GenerateCriteria(append = false))
-        else generating = true
-    }
-
     SkillPage(
         onBack = { onAction(SkillAction.Navigate(Step.Hypotheses)) },
         label = "К исполнению  →",
@@ -158,12 +130,15 @@ internal fun SkillCriteria(
             CriteriaAgentLog(state, onRequests) { onAction(SkillAction.Stop) }
         }
         if (criteria.isNotEmpty()) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                SkillButton("Составить критерии", ::generate, primary = true, enabled = canEdit)
-            }
+            CriteriaActions(
+                remaining = input.remainingCriteria,
+                enabled = canGenerate,
+                onAppend = { onAction(SkillAction.GenerateCriteria(append = true)) },
+                onReplace = { generating = true },
+            )
         }
         if (criteria.isEmpty() && editingId == null && !generatingCriteria) {
-            EmptyCriteria(canEdit, ::generate, { startEdit(null) })
+            EmptyCriteria(canEdit, canGenerate, { onAction(SkillAction.GenerateCriteria()) }, { startEdit(null) })
         }
         if (input.taskChecks.isNotEmpty() && !generatingCriteria) {
             Column(verticalArrangement = Arrangement.spacedBy(Layout.SmallGap)) {
@@ -202,14 +177,14 @@ internal fun SkillCriteria(
             }
         }
         if (criteria.isNotEmpty() && editingId == null) {
-            SkillButton("＋  Добавить критерий", { startEdit(null) }, enabled = canEdit)
+            SkillButton("＋  Добавить критерий", { startEdit(null) }, enabled = canEdit && input.remainingCriteria > 0)
         }
     }
 
     if (generating) {
         SkillDialog("Составить критерии заново?", { generating = false }) {
-            SkillText("Текущая рубрика будет заменена.", size = BodySize, color = Muted)
-            SkillButton("Составить заново", {
+            SkillText("Агент заменит все критерии, включая добавленные вручную.", size = BodySize, color = Muted)
+            SkillButton("Заменить критерии", {
                 onAction(SkillAction.GenerateCriteria(append = false))
                 generating = false
             }, primary = true)
@@ -234,6 +209,33 @@ internal fun SkillCriteria(
 }
 
 @Composable
+private fun CriteriaActions(remaining: Int, enabled: Boolean, onAppend: () -> Unit, onReplace: () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.End,
+        verticalArrangement = Arrangement.spacedBy(Layout.Space),
+    ) {
+        FlowRow(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(Layout.Space, Alignment.End),
+            verticalArrangement = Arrangement.spacedBy(Layout.Space),
+        ) {
+            SkillButton("Составить заново", onReplace, enabled = enabled)
+            SkillButton(
+                "Дополнить критерии · осталось $remaining", onAppend,
+                primary = true, enabled = enabled && remaining > 0,
+            )
+        }
+        if (remaining == 0) {
+            SkillText(
+                "Лимит достигнут. Удалите критерии или увеличьте лимит в расширенных настройках.",
+                size = BodySize, color = Muted,
+            )
+        }
+    }
+}
+
+@Composable
 private fun CriteriaAgentLog(state: SkillState, onRequests: () -> Unit, onStop: () -> Unit) {
     Column(
         Modifier.fillMaxWidth()
@@ -246,7 +248,7 @@ private fun CriteriaAgentLog(state: SkillState, onRequests: () -> Unit, onStop: 
 }
 
 @Composable
-private fun EmptyCriteria(editable: Boolean, onGenerate: () -> Unit, onAdd: () -> Unit) {
+private fun EmptyCriteria(editable: Boolean, canGenerate: Boolean, onGenerate: () -> Unit, onAdd: () -> Unit) {
     Column(
         Modifier.fillMaxWidth().padding(vertical = Tokens.PageInset),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -254,8 +256,11 @@ private fun EmptyCriteria(editable: Boolean, onGenerate: () -> Unit, onAdd: () -
     ) {
         SkillText("Критериев пока нет", bold = true, size = TitleSize)
         SkillText("Составьте критерии агентом или добавьте вручную.", size = BodySize, color = Muted)
-        Row(horizontalArrangement = Arrangement.spacedBy(Layout.Space)) {
-            SkillButton("Составить критерии", onGenerate, primary = true, enabled = editable)
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(Layout.Space),
+            verticalArrangement = Arrangement.spacedBy(Layout.Space),
+        ) {
+            SkillButton("Составить критерии", onGenerate, primary = true, enabled = canGenerate)
             SkillButton("＋  Добавить критерий", onAdd, enabled = editable)
         }
     }

@@ -169,7 +169,7 @@ private fun ScreenStep(
     when (state.step) {
         Step.Inputs -> if (state.busy == null) {
             SkillInputs(input, dispatchers, onAction, state.promptLibrary,
-                hasRun = state.run != null, continuation = state.continuation, experiments = state.experiments)
+                continuation = state.continuation, experiments = state.experiments)
         } else CurrentProgress(state, onRequests, onStop = { onAction(SkillAction.Stop) })
         Step.Hypotheses -> Hypotheses(state, input, dispatchers, onAction)
         Step.Criteria -> SkillCriteria(state, input, onAction, onRequests)

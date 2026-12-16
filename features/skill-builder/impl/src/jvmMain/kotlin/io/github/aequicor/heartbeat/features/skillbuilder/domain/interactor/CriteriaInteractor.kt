@@ -30,17 +30,20 @@ internal class CriteriaInteractor(
         checksOnly: Boolean = false,
     ): Result<CriteriaResponse.Plan> = runCatching {
         check(input.prompt.isNotBlank()) { "Укажите задачу." }
+        check(!append || input.remainingCriteria > 0) { "Достигнут лимит критериев." }
         val context = PromptContext(
-            existingCriteria = if (append || checksOnly) input.rubric.criteria.map { it.title } else null,
+            existingCriteria = if (append || checksOnly) input.rubric.criteria.map {
+                if (it.description.isBlank()) it.title else "${it.title} — ${it.description}"
+            } else null,
         )
         val rendered = input.render(PromptStage.Criteria, context)
-        val message = if (checksOnly) {
-            val titles = input.rubric.criteria.joinToString("\n") { it.title }
-            rendered.copy(
-                contract = rendered.contract + "\nКритерии утверждены. " +
-                    "Верни пустой массив criteria, составь только checks и uncovered.\n$titles",
-            )
-        } else rendered
+        val instruction = when {
+            checksOnly -> "\nКритерии утверждены. Верни пустой массив criteria, составь только checks и uncovered."
+            append -> "\nВерни в criteria только новые критерии, не более ${input.remainingCriteria}. " +
+                "Не повторяй и не переформулируй уже имеющиеся критерии."
+            else -> ""
+        }
+        val message = rendered.copy(contract = rendered.contract + instruction)
         check(message.body.isNotBlank()) { "Заполните промпт формирования критериев." }
         val author = input.forCriteria().forStage(PromptStage.Criteria).copy(
             hypotheses = listOf(),

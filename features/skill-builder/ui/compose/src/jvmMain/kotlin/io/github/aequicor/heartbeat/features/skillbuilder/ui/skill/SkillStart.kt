@@ -16,11 +16,15 @@ internal fun ConfirmNewRun(onClose: () -> Unit, onAction: (SkillAction) -> Unit)
     }
 }
 
-internal fun startBlockReason(state: SkillState, input: Experiment): String? = when {
+internal fun startBlockReason(
+    state: SkillState,
+    input: Experiment,
+    prepareCriteria: Boolean = input.hasThroughHypotheses,
+): String? = when {
     state.projects.none { it.id == input.project && it.path.isNotBlank() } -> "Откройте папку проекта."
     state.blocked -> "Проверьте состояние рабочей папки."
     input.prompt.isBlank() -> "Заполните задачу во входных параметрах."
-    input.rubric.criteria.isEmpty() && !input.hasThroughHypotheses -> "Составьте критерии перед запуском."
+    input.rubric.criteria.isEmpty() && !prepareCriteria -> "Составьте критерии перед запуском."
     input.executionVariants.isEmpty() -> "Выберите гипотезу или включите прогон исходного окружения."
     else -> engineBlockReason(state, input)
 }

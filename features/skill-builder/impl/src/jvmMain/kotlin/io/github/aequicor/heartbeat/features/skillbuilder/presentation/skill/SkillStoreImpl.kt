@@ -152,6 +152,7 @@ internal class SkillStoreImpl(
             when (action) {
                 is SkillAction.Generate -> runWork("Создание гипотез", action) { generate(action.draft) }
                 is SkillAction.GenerateCriteria -> runWork("Составление критериев", action) {
+                    mutable.update { it.copy(step = Step.Criteria) }
                     generateCriteria(action)
                 }
                 SkillAction.Start -> runWork("Проверка окружения") { execution.execute() }
@@ -720,6 +721,7 @@ internal class SkillStoreImpl(
     }
 
     private suspend fun generateCriteria(action: SkillAction.GenerateCriteria, checksOnly: Boolean = false) {
+        if (action.append && current.remainingCriteria == 0) return
         check(!state.value.blocked) { "Сначала проверьте состояние рабочей папки." }
         profiles.prepare(Stage.Criteria)
         val input = current
@@ -760,20 +762,20 @@ internal class SkillStoreImpl(
 
         private val wizard = ThroughWizard(mutable)
 
-        /** One start reuses manual stages, without replacing the operator's selections or edited criteria. */
+        /** A new proposal must be reviewed before any criteria or execution requests. */
         suspend fun runExperiment() {
             check(!state.value.blocked) { "Сначала проверьте состояние рабочей папки." }
             check(current.prompt.isNotBlank()) { "Укажите задачу." }
-            if (current.transferId != null) current.freezeTransfer(dao.list())
-            check(current.project != ":unbound:") { "Откройте папку проекта для запуска эксперимента." }
-            drafts.project(current)
             if (current.hypotheses.isEmpty()) {
                 mutable.update {
                     it.copy(step = Step.Hypotheses, busy = "Составление гипотез", runningStage = Stage.Generation)
                 }
-                val ready = prepareStage(ExecutionResult.Failure.Stage.Generation) { generate(null) }
-                if (!ready) return
+                prepareStage(ExecutionResult.Failure.Stage.Generation) { generate(null) }
+                return
             }
+            if (current.transferId != null) current.freezeTransfer(dao.list())
+            check(current.project != ":unbound:") { "Откройте папку проекта для запуска эксперимента." }
+            drafts.project(current)
             check(current.executionVariants.isNotEmpty()) { "Выберите гипотезу или включите исходное окружение." }
             if (current.rubric.criteria.isEmpty() || CriteriaResponse.needsPlanning(current.taskChecks)) {
                 mutable.update {

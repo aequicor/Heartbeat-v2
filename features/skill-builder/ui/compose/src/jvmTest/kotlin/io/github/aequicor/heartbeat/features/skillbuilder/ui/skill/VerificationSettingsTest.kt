@@ -103,18 +103,47 @@ class VerificationSettingsTest {
     }
 
     @Test
-    fun automaticLaunchDoesNotRequireOpeningSettings() = runDesktopComposeUiTest(1000, 760) {
+    fun parametersGenerateOrReopenHypothesesWithoutStartingTheExperiment() = runDesktopComposeUiTest(1000, 760) {
         val actions = mutableListOf<SkillAction>()
-        setContent { HbTheme { SkillInputs(input, dispatchers, { actions += it }) } }
+        val current = mutableStateOf(input.copy(hypotheses = emptyList(), rubric = Rubric()))
+        setContent { HbTheme { SkillInputs(current.value, dispatchers, { actions += it }) } }
         onNodeWithText("Примеры · необязательно").assertExists()
         onNodeWithText("Повторов").assertDoesNotExist()
-        onNodeWithText("Запустить эксперимент").performClick()
+        onNodeWithText("Запустить эксперимент").assertDoesNotExist()
+        onNodeWithText("Сформировать гипотезы").performClick()
+        runOnIdle { current.value = input.copy(revision = 1) }
+        onNodeWithText("К гипотезам").performClick()
         waitForIdle()
-        assertEquals(listOf<SkillAction>(SkillAction.RunExperiment), actions)
+        assertEquals(listOf(SkillAction.Generate(), SkillAction.Navigate(SkillState.Step.Hypotheses)), actions)
         onNodeWithText("Расширенные настройки").performScrollTo().performClick()
         onNodeWithText("Повторов").assertExists()
         onNodeWithText("Расширенные настройки").performScrollTo().performClick()
         onNodeWithText("Повторов").assertDoesNotExist()
+    }
+
+    @Test
+    fun criteriaWaitForAnExplicitRequestAndStopBeforeExecution() = runDesktopComposeUiTest(900, 700) {
+        val actions = mutableListOf<SkillAction>()
+        val task = input.copy(rubric = Rubric())
+        val current = mutableStateOf(state.copy(current = task, step = SkillState.Step.Hypotheses))
+        setContent { HbTheme { SkillScreen(current.value, dispatchers) { actions += it } } }
+        onNodeWithText("Составить критерии").performClick()
+        runOnIdle { current.value = current.value.copy(step = SkillState.Step.Criteria) }
+        onNodeWithText("Критериев пока нет").assertExists()
+        waitForIdle()
+        assertEquals(listOf<SkillAction>(SkillAction.GenerateCriteria()), actions)
+        onNodeWithText("Составить критерии").performClick()
+        runOnIdle { current.value = current.value.copy(current = input) }
+        onNodeWithText("К исполнению  →").performClick()
+        waitForIdle()
+        assertEquals(
+            listOf(
+                SkillAction.GenerateCriteria(),
+                SkillAction.GenerateCriteria(),
+                SkillAction.Navigate(SkillState.Step.Queue),
+            ),
+            actions,
+        )
     }
 
     @Test

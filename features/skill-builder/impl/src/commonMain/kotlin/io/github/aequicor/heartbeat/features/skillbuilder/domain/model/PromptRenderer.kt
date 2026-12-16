@@ -43,7 +43,7 @@ internal fun Experiment.renderPrompt(
         context.copy(rubric = rubric)
     } else context
     val values = PromptValues(this, stage, effective, preview)
-    val source = promptSource(stage)
+    val source = promptSource(stage, effective)
     val substitutions = mutableListOf<PromptMessage.Substitution>()
     val body = buildString {
         var cursor = 0
@@ -69,7 +69,7 @@ internal fun Experiment.renderPrompt(
 }
 
 /** Keep saved text intact. Older templates may omit information needed for a fair comparison. */
-private fun Experiment.promptSource(stage: PromptStage): String {
+private fun Experiment.promptSource(stage: PromptStage, context: PromptContext): String {
     val source = prompts[stage]
     if (stage == PromptStage.Execution || source.isBlank()) return source
     return buildString {
@@ -82,6 +82,11 @@ private fun Experiment.promptSource(stage: PromptStage): String {
             append("\n\nЗадача\n\${params.prompt}")
         }
         if (!includes(stage, "params.expected")) append("\n\nОжидаемый результат\n\${params.expected}")
+        if (stage == PromptStage.Criteria && !context.existingCriteria.isNullOrEmpty() &&
+            !includes(stage, "criteria.existing")
+        ) {
+            append("\n\nТекущие критерии\n\${criteria.existing}")
+        }
         if (stage != PromptStage.Evaluation) return@buildString
         if (!includes(stage, "evaluation.criteria")) append("\n\nКритерии\n\${evaluation.criteria}")
         if (!includes(stage, "execution.diff")) append("\n\nИзменения реализации\n\${execution.diff}")
