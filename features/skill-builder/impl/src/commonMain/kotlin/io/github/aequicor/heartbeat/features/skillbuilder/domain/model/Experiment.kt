@@ -192,7 +192,9 @@ public data class Experiment(
         fun fresh(project: String, engine: String, previous: Experiment? = null): Experiment {
             val defaults = Experiment(project, engine = engine)
             val input = if (previous == null || previous.project != project) defaults else defaults.copy(
+                limit = previous.limit,
                 repeats = previous.repeats,
+                skipBaseline = previous.skipBaseline,
                 throughHypothesesEnabled = previous.throughHypothesesEnabled,
                 throughRepeatLimit = previous.throughRepeatLimit,
             )

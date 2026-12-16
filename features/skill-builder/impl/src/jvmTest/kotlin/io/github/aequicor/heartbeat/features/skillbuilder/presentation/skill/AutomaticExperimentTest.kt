@@ -165,7 +165,7 @@ class AutomaticExperimentTest {
     }
 
     @Test
-    fun newExperimentInheritsOnlyTheLatestProjectRepeatSettingsAcrossRestarts() = runBlocking {
+    fun newExperimentInheritsTheLatestProjectRunSettingsAcrossRestarts() = runBlocking {
         val temp = Files.createTempDirectory("repeat-settings-").toRealPath()
         val connection = object : DatabaseConnection {
             override val driver = JvmSqlDriverFactory(temp.toString()).create("settings.db", HeartbeatDatabase.Schema)
@@ -180,7 +180,8 @@ class AutomaticExperimentTest {
             val older = Experiment(project, repeats = 2, throughRepeatLimit = 3, generation = profile)
             dao.save(older)
             val latest = Experiment(
-                project, prompt = original, repeats = 4, throughHypothesesEnabled = false, throughRepeatLimit = 7,
+                project, prompt = original, limit = 6, skipBaseline = true, repeats = 4,
+                throughHypothesesEnabled = false, throughRepeatLimit = 7,
                 hypotheses = listOf(Hypothesis("Individual", original, throughRepeatLimit = 9)),
             )
             dao.save(latest)
@@ -188,6 +189,8 @@ class AutomaticExperimentTest {
             store.dispatch(SkillAction.Load)
             store.dispatch(SkillAction.Create(":unbound:"))
             val other = assertNotNull(store.state.value.current)
+            assertEquals(2, other.limit)
+            assertFalse(other.skipBaseline)
             assertEquals(1, other.repeats)
             assertEquals(Hypothesis.DefaultThroughRepeatLimit, other.defaultThroughRepeatLimit)
 
@@ -198,15 +201,21 @@ class AutomaticExperimentTest {
             val fresh = assertNotNull(reopened.state.value.current)
             assertNull(reopened.state.value.failure)
             assertEquals(project, fresh.project)
+            assertEquals(6, fresh.limit)
+            assertTrue(fresh.skipBaseline)
             assertEquals(4, fresh.repeats)
             assertFalse(fresh.throughHypothesesEnabled)
             assertEquals(7, fresh.throughRepeatLimit)
             assertNull(fresh.drafts.values.single().throughRepeatLimit)
             assertEquals(profile, fresh.generationProfile)
             assertTrue(fresh.prompt.isEmpty() && fresh.hypotheses.isEmpty())
-            reopened.dispatch(SkillAction.Edit(fresh.copy(throughHypothesesEnabled = true, throughRepeatLimit = 6)))
+            reopened.dispatch(SkillAction.Edit(fresh.copy(
+                limit = 3, skipBaseline = false, throughHypothesesEnabled = true, throughRepeatLimit = 6,
+            )))
             reopened.dispatch(SkillAction.Create(project))
             val enabled = assertNotNull(reopened.state.value.current)
+            assertEquals(3, enabled.limit)
+            assertFalse(enabled.skipBaseline)
             assertEquals(6, enabled.defaultThroughRepeatLimit)
             assertEquals(6, enabled.drafts.values.single().throughRepeatLimit)
             assertEquals(4, enabled.repeats)
