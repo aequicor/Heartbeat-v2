@@ -22,7 +22,9 @@ internal fun SessionSubagents.Subagent.toSubagent(directory: String): Subagent =
     },
     events = items.takeLast(EventLimit).mapNotNull { item ->
         when (item) {
-            is SessionTimelineItem.ToolCall -> item.activity(previous = null, directory, "Субагент")
+            is SessionTimelineItem.ToolCall -> if (item.isReasoningMarker()) null else {
+                item.activity(previous = null, directory, "Субагент")
+            }
             is SessionTimelineItem.AgentMessage -> message(
                 item, "Агент", running = activity == SessionSubagents.Activity.Running,
             )

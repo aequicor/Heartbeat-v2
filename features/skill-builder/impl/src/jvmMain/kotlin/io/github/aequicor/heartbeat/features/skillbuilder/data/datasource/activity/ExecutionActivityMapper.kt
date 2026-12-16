@@ -4,7 +4,6 @@ import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionContent
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionState
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionTimelineItem
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionTurn
-import io.github.aequicor.heartbeat.features.aiengine.api.session.ToolCallKind
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.AgentRequest
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult.Activity
 import java.lang.ref.WeakReference
@@ -66,7 +65,7 @@ internal class ExecutionActivityMapper(
                     if (!item.reasoning) message(item, streaming && item === items.lastOrNull())
                 }
                 is SessionTimelineItem.ToolCall -> {
-                    if (item.kind != ToolCallKind.THINK) tool(item)
+                    if (!item.isReasoningMarker()) tool(item)
                 }
                 else -> Unit
             }

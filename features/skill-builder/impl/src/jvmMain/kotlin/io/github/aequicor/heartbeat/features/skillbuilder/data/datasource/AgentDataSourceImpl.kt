@@ -22,8 +22,9 @@ import io.github.aequicor.heartbeat.features.aiengine.api.session.ToolOutput
 import io.github.aequicor.heartbeat.features.aienginefacade.api.AiEngineFacade
 import io.github.aequicor.heartbeat.features.skillbuilder.data.dao.ExperimentDao
 import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.activity.ExecutionActivityMapper
-import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.activity.toSubagent
 import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.activity.activityTitle
+import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.activity.isReasoningMarker
+import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.activity.toSubagent
 import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.evidence.CompilationEvidence
 import io.github.aequicor.heartbeat.features.skillbuilder.data.mapper.toArtifactMap
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource
@@ -568,7 +569,7 @@ internal class AgentDataSourceImpl(
             activity.observe(state, pending)
             compilation.observe(state)
             state.messages.items.filterIsInstance<SessionTimelineItem.ToolCall>().forEach { item ->
-                if (item.kind != ToolCallKind.THINK) {
+                if (!item.isReasoningMarker()) {
                     record("tool:${item.id}", "tool", null, item.kind?.name ?: "Инструмент")
                 }
             }

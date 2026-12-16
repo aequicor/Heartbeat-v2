@@ -236,7 +236,7 @@ private fun QueueRepeat(
                 onRequests()
             }, { showLog = false })
         }
-        if (expanded) QueuePhases(state.phase, completed, active, failure) { showLog = true }
+        if (expanded) QueuePhases(state.phase, result, active) { showLog = true }
         Spacer(Modifier.fillMaxWidth().height(Layout.Stroke).background(line))
     }
 }
@@ -295,13 +295,7 @@ private fun queueStatus(state: SkillState, result: ExecutionResult?, active: Boo
     return when {
         active && state.requests.isNotEmpty() -> "Ожидает ответа"
         active -> state.phase?.label.orEmpty()
-        failure != null -> {
-            when (failure.kind) {
-                ExecutionResult.Failure.Kind.Cancelled -> "Остановлено · ${failure.stage.label}"
-                ExecutionResult.Failure.Kind.Interrupted -> "Прервано"
-                ExecutionResult.Failure.Kind.Error -> "Ошибка · ${failure.stage.label}"
-            }
-        }
+        failure != null -> failure.queueLabel()
         result?.restored == true -> result.completedLabel()
         result != null -> "Прервано"
         state.busy != null -> "В очереди"
@@ -309,22 +303,34 @@ private fun queueStatus(state: SkillState, result: ExecutionResult?, active: Boo
     }
 }
 
+private fun ExecutionResult.Failure.queueLabel(): String = when (kind) {
+    ExecutionResult.Failure.Kind.Cancelled -> "Остановлено · ${stage.label}"
+    ExecutionResult.Failure.Kind.Interrupted -> "Прервано"
+    ExecutionResult.Failure.Kind.Error -> "Ошибка · ${stage.label}"
+}
+
 private fun ExecutionResult.completedLabel(): String {
-    if (variant == null) return "Завершено"
-    val score = quality?.let { "${it.skillPoints()}%" } ?: "Нет оценки"
+    if (variant == null) return assessmentGap() ?: "Завершено"
+    val score = quality?.let { "${it.skillPoints()}%" } ?: assessmentGap() ?: "Нет оценки"
     return if (regressions.isEmpty()) score else "$score · регрессий ${regressions.size}"
 }
 
 @Composable
 private fun QueuePhases(
     current: SkillState.Phase?,
-    completed: Boolean,
+    result: ExecutionResult?,
     active: Boolean,
-    failure: ExecutionResult.Failure?,
     onDetails: () -> Unit,
 ) {
+    val completed = result?.restored == true
+    val failure = result?.displayFailure
+    val gap = result?.takeIf { completed }?.assessmentGap()
     Column(Modifier.padding(start = SkillTokens.QueueStepInset, bottom = Layout.Space)) {
         SkillState.Phase.entries.forEach { phase ->
+            if (phase == SkillState.Phase.Evaluate && gap != null) {
+                SkillText("—   ${phase.label} · $gap", Modifier.padding(Layout.Space), size = QueueLabelSize)
+                return@forEach
+            }
             val prior = phase.ordinal < (current?.ordinal ?: -1)
             val mark = when {
                 completed || active && prior -> "✓"
@@ -335,13 +341,8 @@ private fun QueuePhases(
         }
         if (failure != null) {
             val ink = if (failure.kind == ExecutionResult.Failure.Kind.Error) Colors.Error else Colors.Warning
-            val label = when (failure.kind) {
-                ExecutionResult.Failure.Kind.Cancelled -> "Остановлено · ${failure.stage.label}"
-                ExecutionResult.Failure.Kind.Interrupted -> "Прервано"
-                ExecutionResult.Failure.Kind.Error -> "Ошибка · ${failure.stage.label}"
-            }
             SkillText(
-                label,
+                failure.queueLabel(),
                 Modifier.padding(Layout.Space),
                 bold = true,
                 size = QueueLabelSize,

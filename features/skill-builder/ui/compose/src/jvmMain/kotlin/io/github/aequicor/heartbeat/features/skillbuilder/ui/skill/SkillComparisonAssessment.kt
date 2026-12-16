@@ -185,6 +185,23 @@ private fun Criterion.meta(): String = buildString {
     gate?.let { append(" · допуск $it/${levels.size}") }
 }
 
+/** Completion of a repeat confirms restoration, even when the evaluator left some levels unknown. */
+internal fun ExecutionResult.assessmentGap(): String? = when {
+    quality != null || displayFailure != null -> null
+    verification == ExecutionResult.Verification.Unavailable || hasUnmatchedFeedback -> "Оценка недоступна"
+    scores.isEmpty() -> "Нет оценки"
+    scores.any { it == null } -> "Оценено ${scores.count { it != null }} из ${scores.size}"
+    else -> "Нет оценки"
+}
+
+private fun ExecutionResult.missingLevels(count: Int): String {
+    val missing = (0 until count).filter { scores.getOrNull(it) == null }
+    if (missing.isEmpty()) return "Недостаточно данных для расчёта."
+    val numbers = missing.joinToString(", ") { (it + 1).toString() }
+    val gap = if (missing.size == 1) "оценки по критерию" else "оценок по критериям"
+    return "Оценено ${count - missing.size} из $count. Для итогового балла не хватает $gap № $numbers."
+}
+
 @Composable
 private fun AssessmentTotal(result: ExecutionResult, count: Int, unmatched: Boolean) {
     val percentage = result.quality
@@ -192,7 +209,7 @@ private fun AssessmentTotal(result: ExecutionResult, count: Int, unmatched: Bool
         result.verification == ExecutionResult.Verification.CompileFailed -> "Ошибка сборки · 0%"
         unmatched -> "Ответ не совпал с набором критериев. Итог не рассчитан."
         result.verification == ExecutionResult.Verification.Unavailable -> "Оценка недоступна. См. проверки ниже."
-        percentage == null || count == 0 -> "Недостаточно данных для расчёта. Пропуски отмечены прочерком."
+        percentage == null || count == 0 -> result.missingLevels(count)
         result.gate == null -> "Взвешенная оценка · ${percentage.skillPoints()}%"
         else -> "Взвешенная оценка · ${percentage.skillPoints()}% · ${result.gate?.label()}"
     }

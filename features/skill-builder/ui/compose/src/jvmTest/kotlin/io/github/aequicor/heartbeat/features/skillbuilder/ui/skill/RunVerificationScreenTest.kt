@@ -3,6 +3,7 @@ package io.github.aequicor.heartbeat.features.skillbuilder.ui.skill
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -58,6 +59,35 @@ class RunVerificationScreenTest {
         setContent { HbTheme { SkillScreen(stopped, dispatchers) {} } }
         onNodeWithText("Разрешить один раз").assertDoesNotExist()
         onNodeWithText("Проверка не завершена · Исполнение").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun restoredRepeatDistinguishesMissingLevelsFromFailure() = runDesktopComposeUiTest(980, 840) {
+        val rubric = Rubric(listOf(
+            Criterion(title = "Компонент зарегистрирован", levels = List(5) { "" }),
+            Criterion(title = "Соответствие образцу"),
+        ))
+        val through = variant.copy(throughRepeatLimit = 2)
+        val task = input.copy(hypotheses = listOf(through), rubric = rubric)
+        val row = ExecutionResult(
+            "result", through.id, 1, restored = true, variant = through, scores = listOf(0.75, null),
+            levels = listOf(4, null), evidence = listOf("Запись найдена", "Нет снимка"),
+            verification = ExecutionResult.Verification.Assessed,
+            activity = listOf(ExecutionResult.Activity("1", "Оценка", "tool", "Ошибка · thinking", status = "failed")),
+        )
+        val series = ExecutionSnapshot(task, "hash", results = listOf(row), rubric = rubric, usesVariantPrompt = true)
+        val partial = SkillState(current = task, run = series, step = SkillState.Step.Queue)
+        setContent { HbTheme { ExecutionQueue(partial, task, {}, {}) } }
+        onNodeWithText("Оценено 1 из 2").assertIsDisplayed()
+        onNodeWithText("Версия 1 · Исполнение 1").performClick()
+        onNodeWithText("—   Оценка результатов · Оценено 1 из 2").assertIsDisplayed()
+        onNodeWithText("✓   Восстановление окружения").assertIsDisplayed()
+        onNodeWithContentDescription("Работа агента").performClick()
+        onNodeWithText("Ошибка · thinking").assertDoesNotExist()
+        onNodeWithText("Проверки и оценка").performClick()
+        onNodeWithText("не хватает оценки по критерию № 2", substring = true).performScrollTo().assertIsDisplayed()
+        onNodeWithText("0,75", substring = true).assertExists()
+        onNodeWithText("Нет снимка").assertExists()
     }
 
     @Test

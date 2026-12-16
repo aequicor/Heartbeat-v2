@@ -75,7 +75,8 @@ internal fun SkillState.repeatFeed(environment: String, number: Int): ProgressFe
             subagents = subagents,
         )
     }
-    val events = saved?.activity.orEmpty().ifEmpty { legacyActivity(saved?.log.orEmpty()) }
+    val events = saved?.activity.orEmpty().filterNot { it.isLegacyThinkingMarker() }
+        .ifEmpty { legacyActivity(saved?.log.orEmpty()) }
     return ProgressFeed(
         task = prompt,
         taskLabel = taskLabel,
@@ -91,11 +92,16 @@ internal fun SkillState.repeatFeed(environment: String, number: Int): ProgressFe
     )
 }
 
+/** Older reports persisted the formatted tool caption without the ACP kind. Keep all diagnostics. */
+private fun Activity.isLegacyThinkingMarker(): Boolean =
+    kind == "tool" && status == "failed" && files.isEmpty() && detail.isBlank() &&
+        title.trim().equals("Ошибка · thinking", ignoreCase = true)
+
 private fun ExecutionResult?.summary(): String = when {
     this == null -> "Повтор прерван"
     !restored -> "Восстановление не подтверждено"
     verification == ExecutionResult.Verification.CompileFailed -> "Ошибка сборки · 0%"
-    quality == null -> "Нет оценки"
+    quality == null -> assessmentGap() ?: "Нет оценки"
     else -> "Завершено · ${quality?.skillNumber()}%"
 }
 

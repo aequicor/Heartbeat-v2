@@ -51,7 +51,10 @@ internal class AssessmentResponse(text: String, counts: List<Int>, through: Bool
         List(counts.size) { null }
     }
     val unmatchedScores: List<Double?> = if (problem == null) listOf() else rows.map { it.reported }
-    val evidence: List<String> = ordered.mapIndexed { index, row -> row.evidence(counts[index]) }
+    val evidence: List<String> = ordered.map { row ->
+        val count = row.id?.let { counts.getOrNull(it - 1) }
+        if (count == null) row.reason.orEmpty() else row.evidence(count)
+    }
     val reportMarkdown = envelope?.get("reportMarkdown").text.orEmpty()
     val checks = envelope?.get("checks").strings()
     val regressions = envelope?.get("regressions").strings()

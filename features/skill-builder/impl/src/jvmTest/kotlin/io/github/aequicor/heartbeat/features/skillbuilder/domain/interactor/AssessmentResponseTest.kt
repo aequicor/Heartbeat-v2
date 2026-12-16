@@ -59,6 +59,18 @@ class AssessmentResponseTest {
     }
 
     @Test
+    fun extraRowsKeepTheirEvidenceWithoutAssigningAScore() {
+        val response = AssessmentResponse(
+            """{"rows":[{"id":1,"level":2,"evidence":"one"},{"id":2,"level":3,"evidence":"extra"}]}""",
+            listOf(3),
+        )
+
+        assertNotNull(response.problem)
+        assertNull(response.levels.single())
+        assertEquals(listOf("one", "extra"), response.evidence)
+    }
+
+    @Test
     fun missingRowsAreAProblem() {
         val response = AssessmentResponse(
             """{"rows":[{"id":1,"level":1,"evidence":"e"}]}""",

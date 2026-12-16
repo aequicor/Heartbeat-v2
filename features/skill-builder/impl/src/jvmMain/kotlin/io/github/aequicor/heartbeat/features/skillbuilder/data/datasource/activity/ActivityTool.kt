@@ -14,6 +14,14 @@ private val SearchCommand = Regex("""^(?:rg|grep|ag)\s+(?:-[a-zA-Z-]+\s+)*(['"]?
 private val Generic = setOf("bash", "shell", "powershell", "pwsh", "execute", "run command", "terminal")
 private val FileKinds = setOf(ToolCallKind.EDIT, ToolCallKind.MOVE, ToolCallKind.DELETE)
 
+/** Some ACP agents send a bare "thinking" placeholder without a THINK kind. */
+internal fun ToolCall.isReasoningMarker(): Boolean {
+    if (kind == ToolCallKind.THINK) return true
+    val generic = kind == null || kind == ToolCallKind.OTHER
+    val noAction = command.isNullOrBlank() && paths.isEmpty() && inputPath == null && searchPattern == null
+    return generic && noAction && output.isEmpty() && title.trim().equals("thinking", ignoreCase = true)
+}
+
 internal fun ToolCall.activity(previous: Activity?, directory: String, phase: String): Activity {
     val files = activityFiles(directory).ifEmpty { previous?.files.orEmpty() }
     val command = displayCommand(directory)
