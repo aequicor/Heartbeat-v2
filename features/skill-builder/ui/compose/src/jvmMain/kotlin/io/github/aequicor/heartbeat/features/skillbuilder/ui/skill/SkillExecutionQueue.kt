@@ -79,7 +79,14 @@ internal fun ExecutionQueue(
             if (next != null) {
                 SkillButton(next.label, { onAction(next.action) }, primary = true)
             }
-            for (variant in input.executionVariants) QueueVariant(state, input, variant, onRequests)
+            if (state.seriesRunning && state.hasRunDrafts) {
+                SkillButton("Черновики гипотез", { onAction(SkillAction.Navigate(Step.Hypotheses)) })
+            }
+            if (state.savedForNextRun) {
+                SkillText("Новые версии сохранены для следующего запуска. Здесь показана исходная серия.", size = 13)
+            }
+            val series = state.run?.inputs?.takeIf { state.seriesRunning || state.savedForNextRun } ?: input
+            for (variant in series.executionVariants) QueueVariant(state, series, variant, onRequests)
             if (input.project != ":unbound:") {
                 val policyNote = when (input.conflictPolicy) {
                     ConflictPolicy.Stop ->

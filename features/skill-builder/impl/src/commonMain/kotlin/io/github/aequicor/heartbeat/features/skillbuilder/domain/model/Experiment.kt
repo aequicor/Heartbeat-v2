@@ -61,6 +61,8 @@ public data class Experiment(
     val transferRevision: Long? = null,
     val throughHypothesesEnabled: Boolean = true,
     val throughRepeatLimit: Int = Hypothesis.DefaultThroughRepeatLimit,
+    // Only a confirmation during this specific run may advance the editable revision without invalidating resume.
+    internal val resumeSnapshotId: String? = null,
 ) {
 
     @Serializable
@@ -167,8 +169,9 @@ public data class Experiment(
     /** Legacy cards may also contain an unsent message outside the drafts map. */
     internal fun forSnapshot(): Experiment {
         val hasMessages = hypotheses.any { it.draft != null }
-        if (drafts.isEmpty() && !hasMessages) return this
+        if (drafts.isEmpty() && !hasMessages && resumeSnapshotId == null) return this
         return copy(
+            resumeSnapshotId = null,
             drafts = emptyMap(),
             hypotheses = if (hasMessages) hypotheses.map { it.copy(draft = null) } else hypotheses,
         )

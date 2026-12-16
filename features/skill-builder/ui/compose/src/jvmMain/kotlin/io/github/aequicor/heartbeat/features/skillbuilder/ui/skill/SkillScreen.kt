@@ -36,7 +36,9 @@ internal fun SkillScreen(
     val folder = state.projects.firstOrNull { it.id == state.current?.project }?.path
     val media = remember(folder, dispatchers) { MarkdownMedia(folder, dispatchers) }
     MarkdownScope(media, state, onAction) {
-        SkillWorkspace(state, dispatchers, onAction)
+        // Keep the editor open while the underlying wizard advances between automatic rounds.
+        val visible = if (state.reviewingDrafts) state.copy(step = Step.Hypotheses, automaticEdit = null) else state
+        SkillWorkspace(visible, dispatchers, onAction)
     }
 }
 

@@ -125,7 +125,11 @@ internal class ExperimentDao(
             "Папка занята или требуется восстановление."
         }
         val current = activeSnapshot(input.id).executeAsOneOrNull()
-        check(current?.id == snapshot.id && experiment(input.id).executeAsOne().revision == input.revision) {
+        val row = experiment(input.id).executeAsOne()
+        val editable = FrozenInputsEntity.decodeExperiment(row.inputs).copy(
+            hypotheses = variants(input.id).executeAsList().map { Json.decodeFromString<Hypothesis>(it) },
+        )
+        check(current?.id == snapshot.id && row.revision == editable.revision && snapshot.canResumeWith(editable)) {
             "Эксперимент изменился. Откройте его заново."
         }
         val saved = slots(snapshot.id).executeAsList()

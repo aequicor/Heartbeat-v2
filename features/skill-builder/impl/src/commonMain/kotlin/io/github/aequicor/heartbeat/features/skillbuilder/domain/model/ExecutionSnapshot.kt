@@ -24,6 +24,16 @@ public data class ExecutionSnapshot(
 
     internal val usesDirectPrompt: Boolean get() = usesOriginalPrompt || usesVariantPrompt
 
+    /** Only the editable cards may diverge. Queue order, selection and all other settings stay pinned. */
+    internal fun canResumeWith(current: Experiment?): Boolean {
+        if (current == null) return false
+        if (inputs.sameInputs(current)) return true
+        if (current.resumeSnapshotId != id || current.revision <= inputs.revision) return false
+        if (current.hypotheses.map { it.id } != inputs.hypotheses.map { it.id }) return false
+        if (current.selected.map { it.id } != inputs.selected.map { it.id }) return false
+        return inputs.sameInputs(current.copy(revision = inputs.revision, hypotheses = inputs.hypotheses))
+    }
+
     /** Совместимый вид для отчётов, которые ещё показывают только названия критериев. */
     val criteria: List<String> get() = rubric.criteria.map { it.title }
 

@@ -58,6 +58,7 @@ internal fun HypothesisChat(
     dispatchers: SkillDispatchers,
     modifier: Modifier,
     onChange: (Hypothesis) -> Unit,
+    readOnly: Boolean,
     onSend: () -> Unit,
     onStop: () -> Unit,
     onRequests: () -> Unit,
@@ -82,7 +83,9 @@ internal fun HypothesisChat(
             verticalArrangement = Arrangement.spacedBy(Layout.PaneGap),
         ) {
             if (conversation.isEmpty() && !active && status == null) item {
-                SkillText("Обсудите с агентом, что изменить в гипотезе.", size = 14, color = Tokens.FieldMuted)
+                val hint = if (readOnly) "В этом черновике нет сообщений."
+                else "Обсудите с агентом, что изменить в гипотезе."
+                SkillText(hint, size = 14, color = Tokens.FieldMuted)
             }
             items(conversation) { exchange ->
                 UserMessage(exchange.instruction)
@@ -106,7 +109,7 @@ internal fun HypothesisChat(
                 }
             }
         }
-        ChatComposer(draft, active, dispatchers, onChange, onSend, onStop)
+        if (!readOnly || active) ChatComposer(draft, active, dispatchers, onChange, onSend, onStop)
     }
 }
 

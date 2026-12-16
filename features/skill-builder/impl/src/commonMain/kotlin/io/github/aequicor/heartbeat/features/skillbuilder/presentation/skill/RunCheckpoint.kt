@@ -14,7 +14,7 @@ internal data class RunCheckpoint(
 public val SkillState.canResumeRun: Boolean
     get() {
         val snapshot = run ?: return false
-        if (busy != null || blocked || !snapshot.inputs.sameInputs(current)) return false
+        if (busy != null || blocked || !snapshot.canResumeWith(current)) return false
         if (!snapshot.usesDirectPrompt || snapshot.applied.isNotEmpty()) return false
         return snapshot.nextCheckpoint() != null
     }
@@ -85,7 +85,7 @@ public val SkillState.canResumeGuardedEvaluation: Boolean
     get() {
         val snapshot = run ?: return false
         val pending = snapshot.results.singleOrNull { !it.restored }
-        val currentRun = blocked && snapshot.inputs.sameInputs(current) && snapshot.applied.isEmpty()
+        val currentRun = blocked && snapshot.canResumeWith(current) && snapshot.applied.isEmpty()
         return currentRun && pending != null && snapshot.canEvaluateTrial(pending, retainedPatchHash)
     }
 

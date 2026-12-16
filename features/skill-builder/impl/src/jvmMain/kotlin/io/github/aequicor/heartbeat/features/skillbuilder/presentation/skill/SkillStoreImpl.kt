@@ -202,7 +202,9 @@ internal class SkillStoreImpl(
 
     private suspend fun editState(action: SkillAction) = lock.withLock {
         if (!state.value.accepts(action)) return@withLock
-        if (action.clearsFailure()) mutable.update { it.copy(failure = null, retry = null) }
+        if (!state.value.seriesRunning && action.clearsFailure()) {
+            mutable.update { it.copy(failure = null, retry = null) }
+        }
         applyEdit(action)
     }
 
@@ -225,7 +227,10 @@ internal class SkillStoreImpl(
             is SkillAction.Draft -> drafts.updateDraft(action)
             is SkillAction.Commit -> drafts.commit(action)
             is SkillAction.Rubric -> editRubric(action)
-            is SkillAction.Navigate -> mutable.update { it.copy(step = action.step, reviewEditor = null) }
+            is SkillAction.Navigate -> mutable.update {
+                if (it.seriesRunning) it.copy(reviewingDrafts = action.step == Step.Hypotheses, reviewEditor = null)
+                else it.copy(step = action.step, reviewEditor = null)
+            }
             SkillAction.Check -> execution.checkWorkspace()
             is SkillAction.ViewImage -> execution.image(action.execution)
             is SkillAction.Apply -> execution.applyResult(action)
@@ -369,10 +374,18 @@ internal class SkillStoreImpl(
             val value = action.value.copy(draft = null)
             if (state.value.chats[value.id]?.running == true) return
             val original = current.hypotheses.firstOrNull { it.id == value.id }
+            val active = state.value.run?.takeIf { state.value.seriesRunning }
+            if (active != null) {
+                if (original == null || current.drafts[value.id] != action.value) return
+                check(active.canResumeWith(current)) { "Настройки эксперимента изменились." }
+            }
             val variants = if (original == null) current.hypotheses + value else current.hypotheses.map {
                 if (it.id == value.id) value.copy(selected = original.selected) else it
             }
-            save(current.copy(hypotheses = variants, drafts = current.drafts - value.id), replaceDrafts = true)
+            save(
+                current.copy(hypotheses = variants, drafts = current.drafts - value.id),
+                replaceDrafts = true, resumeSnapshotId = active?.id,
+            )
             discussions.discard(action.experiment, value.id)
         }
 
@@ -474,10 +487,12 @@ internal class SkillStoreImpl(
             value: Experiment,
             receipt: Pair<ExecutionSnapshot, ExecutionResult>? = null,
             replaceDrafts: Boolean = false,
+            resumeSnapshotId: String? = null,
         ) = writes.withLock {
             check(current.id == value.id)
             val updated = value.copy(
                 revision = current.revision + 1,
+                resumeSnapshotId = resumeSnapshotId,
                 drafts = if (replaceDrafts) value.drafts else current.drafts,
             )
             val next = withContext(defaultDispatcher) { domain.validate(updated).getOrThrow() }
@@ -682,6 +697,8 @@ internal class SkillStoreImpl(
             work = null
             mutable.update {
                 it.copy(busy = null, requests = listOf(), runningStage = null, liveArtifacts = null,
+                    step = if (it.reviewingDrafts) Step.Hypotheses else it.step,
+                    seriesRunning = false, reviewingDrafts = false,
                     activeEnvironment = null, activeVariant = null, activeRepeat = 0, phase = null,
                     refinementPrompt = null, automaticEdit = null)
             }
@@ -1068,7 +1085,8 @@ internal class SkillStoreImpl(
         ): ExecutionResult {
             mutable.update {
                 it.copy(
-                    step = Step.Queue, blocked = true, runningStage = Stage.Assessment, phase = Phase.Evaluate,
+                    step = Step.Queue, blocked = true, seriesRunning = true,
+                    runningStage = Stage.Assessment, phase = Phase.Evaluate,
                     activeEnvironment = saved.environment, activeRepeat = saved.number,
                     activeVariant = snapshot.variantFor(saved), comparedResult = saved.id,
                     liveArtifacts = saved.artifacts, activity = saved.activity, reportImages = null,
@@ -1082,7 +1100,8 @@ internal class SkillStoreImpl(
             currentCoroutineContext().ensureActive()
             guarded(snapshot, path, null, resume) { folder ->
                 mutable.update {
-                    it.copy(blocked = true, run = snapshot, image = null, imageExecution = null, reportImages = null,
+                    it.copy(blocked = true, seriesRunning = true, run = snapshot, image = null,
+                        imageExecution = null, reportImages = null,
                         comparedResult = null, automaticEdit = null,
                         busy = Phase.Prepare.label, runningStage = Stage.Execution, step = Step.Queue)
                 }
@@ -1114,17 +1133,18 @@ internal class SkillStoreImpl(
         }
 
         private suspend fun executeSeries(folder: String, path: String) {
+            val frozen = checkNotNull(state.value.run).inputs
             var cursor = state.value.run?.nextCheckpoint()
             while (cursor != null) {
                 currentCoroutineContext().ensureActive()
                 val variant = if (cursor.refine) prepareRefinement(cursor, folder) else cursor.variant
                 if (variant != null) {
                     workspace.validate(variant.files)
-                    hypotheses.checkSaved(current, listOf(variant), path).getOrThrow()
+                    hypotheses.checkSaved(frozen, listOf(variant), path).getOrThrow()
                 }
                 executeRepeat(folder, path, variant, cursor.number)
                 val snapshot = checkNotNull(state.value.run)
-                val showComparison = variant?.throughRepeatLimit != null && cursor.number % current.repeats == 0
+                val showComparison = variant?.throughRepeatLimit != null && cursor.number % frozen.repeats == 0
                 cursor = snapshot.nextCheckpoint()
                 if (showComparison) {
                     wizard.compare(snapshot.results.last(), continuing = cursor != null)
@@ -1580,6 +1600,11 @@ private fun exclusionPath(root: String, raw: String): String {
 }
 
 private fun SkillState.accepts(action: SkillAction): Boolean {
+    if (seriesRunning) return when (action) {
+        is SkillAction.Commit -> true
+        is SkillAction.Navigate -> action.step == Step.Queue || action.step == Step.Hypotheses && hasRunDrafts
+        else -> false
+    }
     val edit = action is SkillAction.Edit || action is SkillAction.SavePromptTemplate
     return idle || (busy == null && edit)
 }

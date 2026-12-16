@@ -30,6 +30,8 @@ public data class SkillState(
     val runningStage: Stage? = null,
     val run: ExecutionSnapshot? = null,
     val step: Step = Step.Inputs,
+    val seriesRunning: Boolean = false,
+    val reviewingDrafts: Boolean = false,
     val activeEnvironment: String? = null,
     val activeRepeat: Int = 0,
     val activeVariant: Hypothesis? = null,
@@ -63,6 +65,11 @@ public data class SkillState(
 ) {
 
     val configuring: Stage? get() = loadingProfiles.firstOrNull()
+
+    public val hasRunDrafts: Boolean
+        get() = current?.let { input -> input.hypotheses.any { it.id in input.drafts } } == true
+
+    public val savedForNextRun: Boolean get() = run != null && current?.resumeSnapshotId == run.id
 
     val canSaveProfiles: Boolean
         get() = settingsOpen && !savingProfiles && loadingProfiles.isEmpty() && profileErrors.isEmpty() &&

@@ -65,7 +65,9 @@ internal fun HeaderSteps(
 ) {
     val focus = remember { Step.entries.associateWith { FocusRequester() } }
     val available = Step.entries.filter {
-        when (it) {
+        if (state.busy != null) {
+            state.seriesRunning && (it == Step.Queue || it == Step.Hypotheses && state.hasRunDrafts)
+        } else when (it) {
             Step.Inputs -> true
             Step.Comparison -> state.run != null
             else -> input.prompt.isNotBlank()
@@ -74,7 +76,7 @@ internal fun HeaderSteps(
     Box(modifier.fillMaxWidth(), contentAlignment = Alignment.BottomStart) {
         Row(Modifier.fillMaxWidth().selectableGroup()) {
             Step.entries.forEach { step ->
-                val enabled = state.busy == null && step in available
+                val enabled = step in available
                 WizardStep(
                     step, step == state.step, enabled,
                     onClick = { onAction(SkillAction.Navigate(step)) },

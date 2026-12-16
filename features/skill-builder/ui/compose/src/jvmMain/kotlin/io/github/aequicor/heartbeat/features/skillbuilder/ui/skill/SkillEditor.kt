@@ -99,7 +99,7 @@ internal fun HypothesisEditor(
                     val title = confirmed?.name ?: "Новая гипотеза"
                     SkillText(title, Modifier.weight(1f), bold = true)
                     if (working) WorkingRobot()
-                    if (changed) SkillButton("Удалить черновик", { discard = true })
+                    if (changed && !state.reviewingDrafts) SkillButton("Удалить черновик", { discard = true })
                     SkillIcon(HbIconGlyph.Close, "Закрыть", onClose)
                 }
                 SkillComparisonDivider()
@@ -118,6 +118,7 @@ internal fun HypothesisEditor(
                                 val width = if (split) Modifier.fillMaxWidth(ChatShare) else Modifier.fillMaxWidth()
                                 HypothesisChat(
                                     draft, chat, dispatchers, width.fillMaxHeight(), ::change,
+                                    readOnly = state.reviewingDrafts,
                                     onSend = { onDone(draft, true) },
                                     onStop = { onAction(SkillAction.StopDraft(input.id, original.id)) },
                                     onRequests = { requests = true },
@@ -126,6 +127,7 @@ internal fun HypothesisEditor(
                             if (split) Spacer(Modifier.width(Layout.Stroke).fillMaxHeight().background(SkillUi.line))
                             if (split || showChanges) ProposedChanges(
                                 draft, input, before, working, ::change,
+                                nextRun = state.reviewingDrafts,
                                 onConfirm = { onDone(draft, false) },
                                 canConfirm = ready && (confirmed == null || changed || confirmed != draft),
                             )
@@ -161,12 +163,17 @@ private fun ProposedChanges(
     before: Map<String, String?>,
     working: Boolean,
     onChange: (Hypothesis) -> Unit,
+    nextRun: Boolean,
     onConfirm: () -> Unit,
     canConfirm: Boolean,
 ) {
-    val existing = input.hypotheses.any { it.id == draft.id }
+    val confirmed = input.hypotheses.firstOrNull { it.id == draft.id }
+    val existing = confirmed != null
     var editing by remember(draft.id, draft.conversation) { mutableStateOf(!existing && draft.files.isEmpty()) }
-    val changes = HypothesisChanges(draft, before, input.prompt)
+    val reference = confirmed?.takeIf { nextRun }
+    val previous = before + reference?.files.orEmpty()
+    val changes = HypothesisChanges(draft, previous, reference?.prompt ?: input.prompt)
+    val removed = reference?.files.orEmpty().keys - draft.files.keys
     Column(
         Modifier.fillMaxSize().padding(Layout.ContentInset),
         verticalArrangement = Arrangement.spacedBy(Layout.Space),
@@ -175,11 +182,13 @@ private fun ProposedChanges(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Layout.Space),
         ) {
-            SkillText("Изменения · ${changes.count}", Modifier.weight(1f), bold = true)
-            SkillButton(if (editing) "Показать изменения" else "Редактировать", { editing = !editing },
-                enabled = !working)
+            SkillText("Изменения · ${changes.count + removed.size}", Modifier.weight(1f), bold = true)
+            if (!nextRun) {
+                SkillButton(if (editing) "Показать изменения" else "Редактировать", { editing = !editing },
+                    enabled = !working)
+            }
         }
-        if (editing && !working) {
+        if (editing && !working && !nextRun) {
             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Layout.MessageGap)) {
                 editableFields(draft, input.throughRepeatLimit, onChange)
             }
@@ -187,17 +196,26 @@ private fun ProposedChanges(
             DiffList(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Layout.Space)) {
                 if (draft.name.isNotBlank()) item { SkillText(draft.name, bold = true) }
                 if (draft.description.isNotBlank()) item { SkillMarkdown(draft.description) }
-                if (changes.count == 0) item { SkillText("Промпт и файлы не изменены.", color = Colors.Muted) }
-                draftDiff(changes, before)
+                if (changes.count == 0 && removed.isEmpty()) item {
+                    SkillText("Промпт и файлы не изменены.", color = Colors.Muted)
+                }
+                draftDiff(changes, previous)
+                items(removed.toList()) { path -> SkillText("Правка файла $path исключена из гипотезы.") }
             }
         }
         SkillComparisonDivider()
-        SkillText(
-            if (!existing || draft.id in input.drafts) "Черновик сохраняется автоматически" else "Сохранённая версия",
-            color = Colors.Muted, size = 12,
-        )
-        SkillButton(if (existing) "Сохранить" else "Добавить гипотезу", onConfirm,
-            Modifier.fillMaxWidth(), primary = true, enabled = canConfirm)
+        val note = when {
+            nextRun -> "Подтверждение не изменит текущую серию."
+            !existing || draft.id in input.drafts -> "Черновик сохраняется автоматически"
+            else -> "Сохранённая версия"
+        }
+        SkillText(note, color = Colors.Muted, size = 12)
+        val label = when {
+            nextRun -> "Сохранить для следующего запуска"
+            existing -> "Сохранить"
+            else -> "Добавить гипотезу"
+        }
+        SkillButton(label, onConfirm, Modifier.fillMaxWidth(), primary = true, enabled = canConfirm)
     }
 }
 

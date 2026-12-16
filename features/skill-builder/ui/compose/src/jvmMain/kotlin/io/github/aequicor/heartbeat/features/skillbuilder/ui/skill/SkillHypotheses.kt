@@ -66,11 +66,13 @@ internal fun Hypotheses(
     var editor by remember { mutableStateOf(state.reviewEditor) }
     var deleting by remember { mutableStateOf<Hypothesis?>(null) }
     val automatic = state.automaticEdit?.takeIf { state.busy != null && state.step == Step.Hypotheses }
-    if (state.busy != null && automatic == null) {
+    if (state.busy != null && automatic == null && !state.reviewingDrafts) {
         SkillText("Агент готовит изменения…", Modifier.padding(Layout.ContentInset))
         return
     }
-    if (automatic == null) {
+    if (state.reviewingDrafts) {
+        RunDrafts(state, input, { editor = it }) { onAction(SkillAction.Navigate(Step.Queue)) }
+    } else if (automatic == null) {
         val dispatch by rememberUpdatedState(onAction)
         val paths = (input.hypotheses + input.drafts.values).flatMap { it.files.keys }.toSet()
         SideEffect(paths) { if (paths.isNotEmpty()) dispatch(SkillAction.IndexFiles) }
@@ -105,6 +107,39 @@ internal fun Hypotheses(
             else {
                 onAction(SkillAction.Commit(input.id, value))
                 editor = null
+            }
+        }
+    }
+}
+
+@Composable
+private fun RunDrafts(
+    state: SkillState,
+    input: Experiment,
+    onOpen: (Hypothesis) -> Unit,
+    onReturn: () -> Unit,
+) {
+    SkillPage(onBack = null, label = "К исполнению  →", enabled = true, onProceed = onReturn) {
+        SkillText("Гипотезы для следующего запуска", bold = true, size = HypothesisTitleSize)
+        SkillText("Текущая серия продолжится с прежними версиями гипотез.")
+        for (card in input.hypotheses) {
+            val draft = input.drafts[card.id]
+            val chat = state.chats[card.id]
+            val previous = state.run?.inputs?.hypotheses?.firstOrNull { it.id == card.id }
+            if (draft == null && card == previous) continue
+            Row(
+                Modifier.fillMaxWidth().border(Layout.Stroke, line, shape).padding(Layout.ContentInset),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Layout.Space),
+            ) {
+                SkillText(card.name, Modifier.weight(1f), bold = true)
+                if (draft == null) {
+                    SkillText("Сохранено", size = 13, color = SkillTokens.HeaderExecution)
+                } else {
+                    if (chat?.running == true) WorkingRobot()
+                    val label = if (chat?.running == true) "Агент работает…" else "Открыть черновик"
+                    SkillButton(label, { onOpen(card) })
+                }
             }
         }
     }
