@@ -36,6 +36,8 @@ public data class SkillState(
     val refinementPrompt: String? = null,
     val automaticEdit: AutomaticEdit? = null,
     val comparedResult: String? = null,
+    val reviewEditor: Hypothesis? = null,
+    val chats: Map<String, DraftChat> = emptyMap(),
     val phase: Phase? = null,
     val busy: String? = null,
     val failure: ExecutionResult.Failure? = null,
@@ -71,6 +73,16 @@ public data class SkillState(
         val parent: Hypothesis,
         val feedback: String,
         val proposal: Hypothesis? = null,
+    )
+
+    public data class DraftChat(
+        val experiment: String,
+        val instruction: String,
+        val running: Boolean = true,
+        val events: List<ExecutionResult.Activity> = emptyList(),
+        val requests: List<AgentRequest> = emptyList(),
+        val receipt: Pair<String, String>? = null,
+        val error: String? = null,
     )
 
     public val recommendation: SeriesRecommendation?

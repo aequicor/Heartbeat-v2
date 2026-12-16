@@ -161,6 +161,9 @@ public data class Experiment(
 
     val selected: List<Hypothesis> get() = hypotheses.filter { it.selected }
 
+    /** Unconfirmed conversations never invalidate a repeat or become part of its execution settings. */
+    public fun sameInputs(other: Experiment?): Boolean = other != null && copy(drafts = other.drafts) == other
+
     val defaultThroughRepeatLimit: Int? get() = throughRepeatLimit.takeIf { throughHypothesesEnabled }
 
     val hasThroughHypotheses: Boolean get() = selected.any { it.throughRepeatLimit != null }

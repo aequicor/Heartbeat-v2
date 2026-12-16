@@ -202,6 +202,8 @@ class VerificationSettingsTest {
         onNodeWithText("Промпт").assertExists()
         onNodeWithText("Исходный промпт").assertExists()
         onNodeWithContentDescription("Доработать гипотезу").performClick()
+        onNodeWithContentDescription("Что ещё изменить?").assertExists()
+        onNodeWithText("Редактировать").performClick()
         onNodeWithContentDescription("Название").assertExists()
         onAllNodesWithText("Сквозная гипотеза").assertCountEquals(2)
         onNode(hasText(variant.prompt) and hasSetTextAction())

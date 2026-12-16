@@ -1,6 +1,7 @@
 package io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor
 
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.DraftPhase
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.WorkspaceDataSource
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.CandidateArchive
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionSnapshot
@@ -13,6 +14,9 @@ import kotlin.Throws as Throwable
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 internal class HypothesisInteractor(
     private val agent: AgentDataSource,
@@ -24,10 +28,39 @@ internal class HypothesisInteractor(
     private val preparation = PreparationInteractor(agent, journal)
 
     @Throwable(CancellationException::class)
-    suspend fun refine(input: Experiment, draft: Hypothesis, directory: String?): Result<Hypothesis> = runCatching {
-        val context = input.copy(hypotheses = listOf(draft))
-        generate(context, draft.id, directory).getOrThrow().single()
+    suspend fun discuss(
+        input: Experiment,
+        draft: Hypothesis,
+        directory: String,
+        instruction: String,
+    ): Result<Hypothesis> = runCatching {
+        val context = input.withRefinementContext().copy(hypotheses = listOf(draft), drafts = emptyMap())
+        val prompt = authoringPrompt(context, draft.id, directory)
+        val request = prompt.copy(
+            frames = draft.images.values.toList(),
+            contract = prompt.contract + "\nОбсуждай последнюю просьбу из draft. " +
+                "В description кратко объясни предложенные изменения пользователю. " +
+                "Если пользователь только задаёт вопрос или нужно уточнение, вместо массива " +
+                "верни объект {\"reply\":\"ответ пользователю\"} без изменений гипотезы.",
+        )
+        val reply = agent.ask(context.forGeneration().forStage(PromptStage.Hypotheses), directory, DraftPhase, request)
+        val text = reply.text.trim()
+        val answer = discussionAnswer(text)
+        val next = if (answer != null) draft else prepareResponse(context, directory, text, draft.id).single()
+        val message = answer ?: next.description.ifBlank { "Подготовил изменения. Проверьте их перед сохранением." }
+        next.copy(
+            draft = null, images = draft.images,
+            conversation = draft.conversation + Hypothesis.Exchange(instruction, message),
+        )
     }.rethrowCancellation()
+
+    private fun discussionAnswer(text: String): String? {
+        if (text.isBlank()) return null
+        if (text.none { it == '[' || it == '{' }) return text
+        val parsed = runCatching { Json.parseToJsonElement(text.jsonBody()) }.rethrowCancellation().getOrNull()
+        val message = (parsed as? JsonObject)?.get("reply") as? JsonPrimitive
+        return message?.content?.takeIf { message.isString && it.isNotBlank() }
+    }
 
     /** Reuse the active run's guard. A second generation journal would lock the same project. */
     @Throwable(CancellationException::class)

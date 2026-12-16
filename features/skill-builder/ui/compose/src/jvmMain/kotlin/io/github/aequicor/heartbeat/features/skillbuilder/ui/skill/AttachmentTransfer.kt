@@ -52,6 +52,11 @@ internal fun rememberAttachmentTransfer(editor: AttachmentInput.Editor): Modifie
 private fun AttachmentInput.Editor.receive(source: () -> Transferable?): Boolean {
     val file = try {
         val data = source()
+        if (onImage != null && data?.isDataFlavorSupported(DataFlavor.imageFlavor) == true) {
+            val image = data.getTransferData(DataFlavor.imageFlavor) as? java.awt.Image ?: return false
+            openImage("Снимок.png") { encodeChatImage(image) }
+            return true
+        }
         if (data?.isDataFlavorSupported(DataFlavor.javaFileListFlavor) != true) return false
         val items = data.getTransferData(DataFlavor.javaFileListFlavor) as? List<*>
         items?.singleOrNull() as? File

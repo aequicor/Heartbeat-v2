@@ -11,7 +11,10 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
 import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as Tokens
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionSnapshot
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionVersion
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Gate
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.VerificationOutcome
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillAction
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState.SeriesRecommendation
@@ -27,8 +30,8 @@ internal fun ComparisonSummary(
     onSelect: (ExecutionVersion) -> Unit,
     onAction: (SkillAction) -> Unit,
 ) {
-    if (summary != null) SeriesSummary(summary, column, current, onSelect)
-    RunMetrics(state)
+    val snapshot = state.run
+    if (summary != null && snapshot != null) SeriesSummary(snapshot, summary, column, current, onSelect)
     val next = state.continuation
     if (next != null) {
         SkillButton(
@@ -40,6 +43,7 @@ internal fun ComparisonSummary(
 
 @Composable
 private fun SeriesSummary(
+    snapshot: ExecutionSnapshot,
     summary: SeriesRecommendation,
     selected: ExecutionVersion?,
     current: Boolean,
@@ -54,14 +58,20 @@ private fun SeriesSummary(
         SkillText(headline, Modifier.semantics { heading() }, bold = true, size = 16)
         if (leader != null) SkillText(summary.rating(leader.planned), size = 13, color = Tokens.ComparisonNoteInk)
         if (current) SkillText(summary.advice(), bold = true)
-        if (summary.gains.isNotEmpty()) {
-            SkillText("Улучшения по критериям ${summary.gains.quoted()}.", size = 13)
+        if (leader != null) {
+            snapshot.reasons(leader, summary.verdict).forEach { SkillText(it, size = 13) }
         }
-        if (summary.declines.isNotEmpty()) {
-            SkillText("Снижение по критериям ${summary.declines.quoted()}.", size = 13)
-        }
-        if (summary.concerns.isNotEmpty()) {
-            SkillText("Нужно проверить ${summary.concerns.quoted()}.", size = 13)
+        if (summary.gains.isNotEmpty()) SkillText("↑ Лучше · ${summary.gains.quoted()}", size = 13)
+        if (summary.declines.isNotEmpty()) SkillText("↓ Хуже · ${summary.declines.quoted()}", size = 13)
+        if (leader != null) {
+            for (title in summary.concerns) {
+                val index = snapshot.criteria.indexOf(title)
+                if (index < 0) continue
+                val scores = leader.results.mapNotNull { it.criterionScore(index, snapshot.criteria.size) }
+                if (scores.isEmpty()) continue
+                val points = scores.average().levelPoints()
+                SkillText("Критерий №${index + 1} набрал $points из 1 · $title", size = 13)
+            }
         }
         if (leader != null && summary.excluded > 0) {
             SkillText("Вариантов без полной оценки · ${summary.excluded}", size = 13, color = Tokens.ComparisonNoteInk)
@@ -80,9 +90,7 @@ private fun SeriesRecommendation.rating(runs: Int): String = buildString {
         val sign = if (it > 0) "+" else ""
         append(" · $sign${it.levelPoints().replace('.', ',')} п. п. к исходному окружению")
     }
-    if (verdict == Verdict.Unconfirmed) {
-        append(" · Недостаточно подтверждений")
-    } else {
+    if (verdict != Verdict.Unconfirmed) {
         append(" · Допуск $passed из $runs")
         append(" · Регрессий $regressions")
     }
@@ -90,7 +98,7 @@ private fun SeriesRecommendation.rating(runs: Int): String = buildString {
 
 private fun SeriesRecommendation.advice(): String = when (verdict) {
     Verdict.Insufficient -> "Проверьте причины пропусков и повторите запуск."
-    Verdict.Unconfirmed -> "Применять рано. Проверьте отчёт и повторите запуск с недостающими проверками."
+    Verdict.Unconfirmed -> "Что мешает применить гипотезу"
     Verdict.Failed -> "Применять рано. Исправьте нарушения обязательных условий и повторите проверку."
     Verdict.Regressions -> "Применять рано. Сначала устраните регрессии."
     Verdict.Decline -> "Есть общий прирост, но часть показателей ухудшилась. Проверьте эти изменения."
@@ -100,4 +108,54 @@ private fun SeriesRecommendation.advice(): String = when (verdict) {
     Verdict.Repeat -> "Повторите проверку. Одного исполнения недостаточно для подтверждения результата."
     Verdict.CheckTransfer -> "Проверьте навык на независимом сценарии и контрпримере перед применением."
     Verdict.Review -> "Все повторы прошли проверки. Просмотрите изменения перед применением."
+}
+
+private fun ExecutionSnapshot.reasons(column: ExecutionVersion, verdict: Verdict): List<String> {
+    val issues = linkedSetOf<String>()
+    for (row in column.results) {
+        val checks = row.finalOutcomes.associateBy { it.label }
+        for (name in verificationLabels.toSet() + checks.keys) {
+            val check = checks[name]
+            if (check?.passed == true) continue
+            val status = if (check?.passed == false) "не пройдена" else "нет результата"
+            val detail = check?.detail?.lineSequence()?.firstOrNull { it.isNotBlank() }?.take(160)
+            val reason = when {
+                name != VerificationOutcome.Automatic -> "«$name» · $status. ${detail.orEmpty()}".trim()
+                check?.passed == false -> "Проверка проекта не прошла. Откройте ошибку на шаге «Исполнение»."
+                row.artifacts?.omittedFiles == true || row.artifacts?.compactOmitted == true ->
+                    "Мастер не смог проверить сборку по неполному списку изменений."
+                check == null || row.artifacts?.changedFiles.isNullOrEmpty() ->
+                    "Нет результата проверки проекта. Откройте сведения об исполнении."
+                check.target == null ->
+                    "Мастер не нашёл команду тестирования для изменённых файлов. " +
+                        "Проверьте сборку и тесты изменённого модуля вручную."
+                detail?.contains("не охватывает") == true ->
+                    "Проверка ${check.target} охватывает только часть изменённых модулей."
+                else -> "Нет результата проверки ${check.target}. Подробности на шаге «Исполнение»."
+            }
+            issues.add(reason)
+        }
+        if (row.artifacts?.omittedFiles == true || row.artifacts?.compactOmitted == true) {
+            issues.add("В отчёт попала только часть изменений. Разделите задачу и повторите запуск.")
+        }
+        val missing = criteria.indices.filter { row.evidence.getOrNull(it).isNullOrBlank() }
+        if (missing.isNotEmpty()) {
+            issues.add("Оценщик не обосновал критерии №${missing.joinToString { (it + 1).toString() }}.")
+        }
+        for ((index, item) in rubric.criteria.withIndex()) {
+            val gate = item.gate ?: continue
+            val level = row.levels.getOrNull(index) ?: continue
+            if (level < gate) issues.add("Критерий №${index + 1} · уровень $level, для допуска нужен $gate.")
+        }
+    }
+    if (issues.isEmpty() && verdict == Verdict.Unconfirmed) {
+        issues.add(when {
+            column.results.any { it.gate == Gate.Undetermined || it.gate == null } ->
+                "Нет решения о допуске. Повторите проверку обязательных условий."
+            column.hypothesis?.files.isNullOrEmpty() ->
+                "Гипотеза меняет только промпт. В проекте нет настроек для применения."
+            else -> "Не удалось сверить настройки с исходными файлами проекта. Повторите запуск."
+        })
+    }
+    return issues.toList()
 }

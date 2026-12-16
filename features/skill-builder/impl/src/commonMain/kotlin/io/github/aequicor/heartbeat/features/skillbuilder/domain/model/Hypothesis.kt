@@ -20,6 +20,7 @@ public data class Hypothesis(
     /** A new through refinement advances the version. Repeated checks retain it. */
     val version: Int = 1,
     val parentVersion: Int? = null,
+    val images: Map<String, String> = emptyMap(),
 ) {
 
     public companion object {

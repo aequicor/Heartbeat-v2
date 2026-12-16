@@ -27,7 +27,9 @@ import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.activi
 import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.activity.toSubagent
 import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.evidence.CompilationEvidence
 import io.github.aequicor.heartbeat.features.skillbuilder.data.mapper.toArtifactMap
+import io.github.aequicor.heartbeat.features.skillbuilder.data.mapper.answerPictures
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.DraftPhase
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.AgentRequest as Request
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
@@ -67,6 +69,7 @@ internal class AgentDataSourceImpl(
     private val progress: (ExecutionResult.Activity) -> Unit,
     private val publishSubagents: (List<Subagent>) -> Unit,
     private val ioDispatcher: CoroutineDispatcher,
+    private val isDraftCopy: suspend (String) -> Boolean = { false },
 ) : AgentDataSource {
 
     @Volatile
@@ -199,7 +202,9 @@ internal class AgentDataSourceImpl(
         if (isolatedReview) check(!write && snapshot != null && execution != null)
         if (write) {
             check(input.project != ":unbound:") { "Для изменения файлов нужен выбранный проект." }
-            check(snapshot != null) { "Для изменения файлов нужен журнал восстановления." }
+            check(snapshot != null || phase == DraftPhase && isDraftCopy(directory)) {
+                "Для изменения файлов нужен журнал восстановления."
+            }
         }
         val engine = connect(key)
         val session = engine.getOrCreateSession(SessionConfig(workingDirectory = directory))
@@ -239,6 +244,9 @@ internal class AgentDataSourceImpl(
                     val message = prompt.text
                     check(!containsSecrets(message)) { "В запросе обнаружены секретные данные" }
                     turn.staged.prepare(input, prompt.files)
+                    check(phase != DraftPhase || prompt.frames.isEmpty() || session.supportsImagePrompts) {
+                        "Движок не поддерживает изображения. Выберите другой движок или уберите снимок."
+                    }
                     val files = prompt.taskFiles(input, directory, session.supportsEmbeddedResources) +
                         prompt.assessmentImages(session.supportsImagePrompts)
                     val request = SessionEvent.SendPrompt(
@@ -588,6 +596,7 @@ internal class AgentDataSourceImpl(
                 val answer = requestSummary(turn, completed, settings)
                 answer.copy(
                     artifacts = first.artifacts + answer.artifacts,
+                    illustrations = first.illustrations + answer.illustrations,
                     charge = answer.charge.takeIf { it.amount != null } ?: first.charge,
                 )
             }
@@ -613,7 +622,7 @@ internal class AgentDataSourceImpl(
             return answer
         }
 
-        fun reply(result: SessionState): AgentDataSource.Reply {
+        suspend fun reply(result: SessionState): AgentDataSource.Reply {
             result.contextWindowUsage?.also { log("$phase · Контекст: ${it.used} из ${it.size}") }
             check(result.turn?.status == SessionTurn.Status.Completed) { "Агент не завершил задачу" }
             val text = result.visibleAnswer()
@@ -624,7 +633,11 @@ internal class AgentDataSourceImpl(
             }
             val usage = result.contextWindowUsage
             val charge = ExecutionResult.Charge(usage?.cost, usage?.currency)
-            return AgentDataSource.Reply(text, compiled, compilation.diagnostic, result.toArtifactMap(), charge)
+            val pictures = if (phase == "Исполнение") withContext(ioDispatcher) { result.answerPictures() }
+            else emptyList()
+            return AgentDataSource.Reply(
+                text, compiled, compilation.diagnostic, result.toArtifactMap(), charge, pictures,
+            )
         }
 
         suspend fun observe(state: SessionState, pending: List<Request>) {
@@ -738,7 +751,7 @@ private fun SessionQuestionnaire.Field.number(text: String?): QuestionnaireAnswe
 
 private val EditingKinds = setOf(ToolCallKind.EDIT, ToolCallKind.DELETE, ToolCallKind.MOVE)
 
-private val DeferredFilename = Regex("[.]attachment-[a-f0-9-]{36}[.]txt")
+internal val DeferredFilename = Regex("[.]attachment-[a-f0-9-]{36}[.]txt")
 
 private suspend fun ExperimentDao.recordProfile(token: String, key: AiEngineKey, settings: SessionSettings): String {
     val verified = listOfNotNull(key.name, settings.model?.current, settings.reasoning?.current)

@@ -56,6 +56,8 @@ private fun SkillWorkspace(
         onAction(action)
     }
     BoxWithConstraints(Modifier.fillMaxSize().background(SkillTokens.Canvas)) {
+        val draftRequests = state.chats.values.filter { it.experiment == state.current?.id }.flatMap { it.requests }
+        val requests = if (draftRequests.isEmpty()) state else state.copy(requests = state.requests + draftRequests)
         val narrow = maxWidth < SkillTokens.SidebarBreakpoint
         val backdrop = if (state.settingsOpen) Modifier.blur(SkillTokens.AgentDialogBlur) else Modifier
         Row(Modifier.fillMaxSize().then(backdrop)) {
@@ -63,7 +65,7 @@ private fun SkillWorkspace(
             Column(Modifier.weight(1f).fillMaxHeight()) {
                 val input = state.current
                 if (input != null) {
-                    SkillHeader(state, input, onAction, narrow, openFolder,
+                    SkillHeader(requests, input, onAction, narrow, openFolder,
                         { sidebar = true }) { panel = "Запросы" }
                     SkillStatusBar(
                         state, onAction,
@@ -83,7 +85,7 @@ private fun SkillWorkspace(
             SkillSidebar(state, openFolder) { sidebar = false; onAction(it) }
         }
         FolderNameDialog(state.folderName, onAction)
-        SkillRequests(state, panel == "Запросы", onAction) { panel = "" }
+        SkillRequests(requests, panel == "Запросы", onAction) { panel = "" }
         if (panel == "Работа агента") {
             AgentWorkDialog(state, { panel = "Запросы" }, { panel = "" })
         }
@@ -174,6 +176,8 @@ private fun ScreenStep(
         Step.Hypotheses -> Hypotheses(state, input, dispatchers, onAction)
         Step.Criteria -> SkillCriteria(state, input, onAction, onRequests)
         Step.Queue -> ExecutionQueue(state, input, onAction, onRequests)
-        Step.Comparison -> SkillComparison(state, dispatchers, onAction)
+        Step.Comparison -> if (state.busy != null && state.runningStage == SkillState.Stage.Generation) {
+            CurrentProgress(state, onRequests, onStop = { onAction(SkillAction.Stop) })
+        } else SkillComparison(state, dispatchers, onAction)
     }
 }

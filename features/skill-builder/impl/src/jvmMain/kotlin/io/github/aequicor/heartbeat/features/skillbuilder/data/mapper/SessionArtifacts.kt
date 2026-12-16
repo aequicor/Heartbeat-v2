@@ -6,6 +6,28 @@ import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionTimelin
 import io.github.aequicor.heartbeat.features.aiengine.api.session.ToolCallKind
 import io.github.aequicor.heartbeat.features.aiengine.api.session.ToolCallStatus
 import io.github.aequicor.heartbeat.features.aiengine.api.session.ToolOutput
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.rethrowCancellation
+import java.util.Base64
+
+private const val MaxIllustrations = 6
+private const val MaxEncodedFrame = 4 * 1024 * 1024
+
+/** Accept images explicitly returned with the current answer, never prompt attachments or raw tool output. */
+internal fun SessionState.answerPictures(): List<String> = messages.items.asReversed().asSequence()
+    .takeWhile { it !is SessionTimelineItem.UserMessage }
+    .filterIsInstance<SessionTimelineItem.AgentMessage>()
+    .filterNot { it.reasoning }
+    .flatMap { it.content.asSequence() }
+    .filterIsInstance<SessionContent.Artifact>()
+    .filter { it.mimeType?.startsWith("image/") == true }
+    .mapNotNull { (it.payload as? SessionContent.Artifact.Payload.Base64)?.data }
+    .filter { it.length <= MaxEncodedFrame }
+    .distinct().take(MaxIllustrations)
+    .mapNotNull { encoded ->
+        runCatching { Base64.getDecoder().decode(encoded).toReportPng() }.rethrowCancellation().getOrNull()
+    }
+    .filter { it.length <= MaxEncodedFrame }
+    .toList()
 
 /** Borrow references from the completed session. Never promote an arbitrary tool frame to a report image. */
 internal fun SessionState.toArtifactMap(): Map<String, String> = buildMap {

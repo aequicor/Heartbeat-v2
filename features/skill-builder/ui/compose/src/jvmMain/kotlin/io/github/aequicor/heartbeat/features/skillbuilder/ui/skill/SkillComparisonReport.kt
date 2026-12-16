@@ -42,38 +42,40 @@ internal fun SkillExecutionReport(
     result: ExecutionResult,
     criteria: List<String>,
     rubric: Rubric? = null,
+    comparison: Boolean = false,
     screenshot: @Composable () -> Unit = {},
 ) {
     key(result.id) {
         val report = remember(result.reportMarkdown) { parseMarkdown(result.reportMarkdown) }
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Layout.PaneGap)) {
-            result.displayFailure?.let { SkillFailurePanel(it) }
+            result.displayFailure?.let {
+                SkillFailurePanel(it)
+                val label = when (it.kind) {
+                    ExecutionResult.Failure.Kind.Cancelled -> "Проверка остановлена"
+                    ExecutionResult.Failure.Kind.Interrupted -> "Причина не сохранена"
+                    ExecutionResult.Failure.Kind.Error -> "Проверка не завершена"
+                }
+                val detail = if (it.kind == ExecutionResult.Failure.Kind.Interrupted) {
+                    label
+                } else {
+                    "$label · ${it.stage.label}"
+                }
+                SkillText(detail, size = ReportTextSize)
+            }
             if (result.response.trimStart().startsWith(Reassessment)) {
                 SkillText("Оценщик проверил сохранённый код. Исполнитель повторно не запускался.",
                     color = SkillTokens.FieldMuted, size = ReportTextSize)
             }
-            SkillAssessment(result, criteria, rubric)
-            EvaluatorReport(result, report)
-            SkillReportSummary(result)
-            // Earlier releases stored a standalone frame. New reports embed the evaluator's own choices.
-            if (result.screenshotAvailable == true) {
-                DisableSelection { screenshot() }
+            if (result.screenshotAvailable == true) DisableSelection { screenshot() }
+            ReportMarkdown(result, report) { SkillAssessment(result, criteria, rubric) }
+            if (!comparison) {
+                SkillReportSummary(result)
+                ExecutorResponse(result)
+                SkillReportLogs(result)
+            } else if (result.regressions.isNotEmpty()) {
+                SkillText("Регрессии", bold = true)
+                result.regressions.forEach { SkillText("• $it", size = ReportTextSize) }
             }
-            ExecutorResponse(result)
-            SkillReportLogs(result)
-        }
-    }
-}
-
-@Composable
-private fun EvaluatorReport(result: ExecutionResult, report: List<MarkdownBlock>) {
-    Column(verticalArrangement = Arrangement.spacedBy(Layout.Space)) {
-        SkillText("Отчёт оценщика", Modifier.semantics { heading() }, bold = true)
-        if (report.isNotEmpty()) {
-            ReportMarkdown(result, report)
-        } else {
-            SkillText("Отдельный отчёт для этого повтора не сохранён.",
-                color = SkillTokens.FieldMuted, size = ReportTextSize)
         }
     }
 }
@@ -97,19 +99,6 @@ private fun SkillReportSummary(result: ExecutionResult) {
     Column(verticalArrangement = Arrangement.spacedBy(Layout.PaneGap)) {
         Column(verticalArrangement = Arrangement.spacedBy(Layout.Space)) {
             SkillText("Проверки", Modifier.semantics { heading() }, bold = true)
-            result.displayFailure?.let {
-                val label = when (it.kind) {
-                    ExecutionResult.Failure.Kind.Cancelled -> "Проверка остановлена"
-                    ExecutionResult.Failure.Kind.Interrupted -> "Причина не сохранена"
-                    ExecutionResult.Failure.Kind.Error -> "Проверка не завершена"
-                }
-                val detail = if (it.kind == ExecutionResult.Failure.Kind.Interrupted) {
-                    label
-                } else {
-                    "$label · ${it.stage.label}"
-                }
-                SkillText(detail, size = ReportTextSize)
-            }
             if (result.verification == ExecutionResult.Verification.Verified) {
                 SkillText("Сборка и проверка интерфейса завершены", size = ReportTextSize)
             }
@@ -196,7 +185,7 @@ internal fun LazyListScope.implementationDiff(result: ExecutionResult, changes: 
             SkillComparisonDivider()
             SkillText("Diff реализации", bold = true)
             if (artifacts == null) {
-                SkillText("Файлы этого повтора не сохранены. Доступны ответ агента и журнал.")
+                SkillText("Файлы этого повтора не сохранены.")
             } else {
                 if (artifacts.changedFiles.isNotEmpty()) {
                     SkillText("Изменённые файлы · ${artifacts.changedFiles.size}", bold = true)

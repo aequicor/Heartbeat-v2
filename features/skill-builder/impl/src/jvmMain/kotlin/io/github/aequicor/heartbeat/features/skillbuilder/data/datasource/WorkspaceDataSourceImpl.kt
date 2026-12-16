@@ -23,6 +23,7 @@ import java.nio.file.StandardOpenOption.CREATE_NEW
 import java.nio.file.StandardOpenOption.READ
 import java.nio.file.StandardOpenOption.WRITE
 import java.nio.file.attribute.BasicFileAttributes
+import java.nio.file.attribute.FileTime
 import java.nio.file.attribute.PosixFilePermissions
 import java.security.MessageDigest
 import java.util.Base64
@@ -58,6 +59,8 @@ internal class WorkspaceDataSourceImpl(
         val repair = AtomicReference<RepairReceipt?>()
     }
 
+    private data class FileStamp(val size: Long, val modified: FileTime)
+
     private class RepairReceipt(
         val trial: ProjectTrial,
         val sources: Map<String, String>,
@@ -75,6 +78,14 @@ internal class WorkspaceDataSourceImpl(
     private val snapshots = WorkspaceSnapshots()
     private val artifacts = WorkspaceArtifacts()
     private val recovery = WorkspaceRecovery()
+
+    /** A draft session may only write in a disposable project copy leased by this workspace. */
+    internal suspend fun isDraftCopy(directory: String): Boolean = withContext(ioDispatcher) {
+        val copy = Path.of(directory)
+        val lease = copies[copy] ?: return@withContext false
+        val attributes = Files.readAttributes(copy, BasicFileAttributes::class.java, NOFOLLOW_LINKS)
+        attributes.isDirectory && attributes.fileKey() == lease.key && copy.toRealPath() == copy
+    }
 
     override suspend fun project(
         directory: String,
@@ -590,8 +601,23 @@ internal class WorkspaceDataSourceImpl(
         }
 
         suspend fun tree(root: Path, excluded: Set<String> = setOf(), strict: Boolean = false): List<Path> {
-            val context = currentCoroutineContext()
             val result = mutableListOf<Path>()
+            walk(root, excluded, strict) { file, _ -> result.add(file) }
+            return result.sorted()
+        }
+
+        suspend fun walk(
+            root: Path,
+            excluded: Set<String>,
+            strict: Boolean = false,
+            visit: (Path, BasicFileAttributes) -> Unit,
+        ) {
+            val context = currentCoroutineContext()
+            var count = 0
+            fun accept(file: Path, attributes: BasicFileAttributes) {
+                check(++count <= SnapshotEntryLimit) { "Слишком много файлов для журнала восстановления" }
+                visit(file, attributes)
+            }
             Files.walkFileTree(root, object : SimpleFileVisitor<Path>() {
                 override fun preVisitDirectory(directory: Path, attributes: BasicFileAttributes): FileVisitResult {
                     context.ensureActive()
@@ -600,20 +626,17 @@ internal class WorkspaceDataSourceImpl(
                         check(!strict) { "В копии появилась посторонняя папка." }
                         return FileVisitResult.SKIP_SUBTREE
                     }
-                    result.add(directory)
-                    check(result.size <= SnapshotEntryLimit) { "Слишком много файлов для журнала восстановления" }
+                    accept(directory, attributes)
                     return FileVisitResult.CONTINUE
                 }
 
                 override fun visitFile(file: Path, attributes: BasicFileAttributes): FileVisitResult {
                     context.ensureActive()
-                    if (!paths.isExcluded(root.relativize(file), excluded)) result.add(file)
+                    if (!paths.isExcluded(root.relativize(file), excluded)) accept(file, attributes)
                     else check(!strict) { "В копии появился посторонний файл." }
-                    check(result.size <= SnapshotEntryLimit) { "Слишком много файлов для журнала восстановления" }
                     return FileVisitResult.CONTINUE
                 }
             })
-            return result.sorted()
         }
 
         /** Match the backup projection, including empty folders and file modes. Never skip extra copy entries. */
@@ -717,6 +740,8 @@ internal class WorkspaceDataSourceImpl(
 
         private val root = Path.of(directory)
         private val edits = CheckoutEdits(owner, root)
+        private var baselineStamps: Map<String, FileStamp>? = null
+        private var observed = emptyMap<String, FileStamp?>()
 
         override suspend fun edited(paths: Set<String>): Unit = withContext(ioDispatcher) {
             edits.record(paths)
@@ -763,7 +788,7 @@ internal class WorkspaceDataSourceImpl(
                 check(lease.repair.get() == null)
                 val manifest = snapshots.repairManifest(root, lease)
                 check(manifest == snapshots.repairManifest(copy, lease))
-                val original = readArtifacts(verifyTree = true)
+                val original = readArtifacts()
                 check(original.changedFiles.containsAll(selected) && !original.omittedFiles && !original.compactOmitted)
                 val sources = selected.associateWith { path ->
                     checkNotNull(copy.checkText(path)).also { check(it == root.checkText(path)) }
@@ -847,21 +872,58 @@ internal class WorkspaceDataSourceImpl(
         private suspend fun verifyOriginal(receipt: RepairReceipt, lease: CopyLease) {
             check(receipt.journal == paths.journal(owner))
             check(receipt.manifest == snapshots.repairManifest(root, lease))
-            check(receipt.original == readArtifacts(verifyTree = true))
+            check(receipt.original == readArtifacts())
         }
 
-        override suspend fun preview(): ExecutionResult.Artifacts? = withContext(ioDispatcher) {
-            // Preview only confirmed edits in every mode. Leave the full tree scan to final capture.
-            runCatching { readArtifacts(verifyTree = false, requireReceipts = true) }
-                .rethrowCancellation().getOrNull()
+        override suspend fun preview(refresh: Boolean): ExecutionResult.Artifacts? = withContext(ioDispatcher) {
+            // Concurrent saves can temporarily move files. Retry on the next tick without failing the worker.
+            runCatching {
+                val value = paths.journal(owner)
+                check(value.operation == "trial" && value.root == directory && root.toRealPath() == root)
+                val backup = owner.resolve("baseline")
+                val changes = if (refresh) changedFiles(backup, value) else observed
+                if (refresh && changes == observed) return@runCatching null
+                // Terminal and external edits are indistinguishable here. Never store them as edit receipts.
+                val names = (value.edits.keys + changes.keys).filterNot(DeferredFilename::matches).sorted()
+                val result = artifacts.capture(root, backup, files, names)
+                observed = changes
+                result
+            }.rethrowCancellation().getOrNull()
+        }
+
+        /** The backup preserves modification times. Only read file contents for candidate changes. */
+        private suspend fun changedFiles(backup: Path, value: WorkspaceJournalEntity): Map<String, FileStamp?> {
+            val excluded = value.excluded.toSet()
+            val baseline = baselineStamps ?: buildMap {
+                snapshots.walk(backup, excluded) { path, attributes ->
+                    if (attributes.isRegularFile) {
+                        val stamp = FileStamp(attributes.size(), attributes.lastModifiedTime())
+                        put(io.portable(backup.relativize(path)), stamp)
+                    }
+                }
+            }.also { baselineStamps = it }
+            val deleted = baseline.keys.toMutableSet()
+            val changes = mutableMapOf<String, FileStamp?>()
+            snapshots.walk(root, excluded) { path, attributes ->
+                if (!attributes.isRegularFile) return@walk
+                val relative = root.relativize(path)
+                val name = io.portable(relative)
+                deleted.remove(name)
+                val stamp = FileStamp(attributes.size(), attributes.lastModifiedTime())
+                if (baseline[name] == stamp || name in files || name in value.omitted) return@walk
+                if (DeferredFilename.matches(name) || relative.any { paths.sensitiveName(it.toString()) }) return@walk
+                changes[name] = stamp
+            }
+            for (name in deleted) if (name !in files) changes[name] = null
+            return changes
         }
 
         override suspend fun capture(): ExecutionResult.Artifacts = withContext(ioDispatcher) {
-            readArtifacts(verifyTree = true)
+            readArtifacts()
         }
 
         override suspend fun captureRecorded(): ExecutionResult.Artifacts = withContext(ioDispatcher) {
-            readArtifacts(verifyTree = true, requireReceipts = true)
+            readArtifacts(requireReceipts = true)
         }
 
         override suspend fun captureAll(): ExecutionResult.Artifacts = withContext(ioDispatcher) {
@@ -877,16 +939,13 @@ internal class WorkspaceDataSourceImpl(
             paths.writeJournal(owner, value.copy(transactional = true))
         }
 
-        private suspend fun readArtifacts(
-            verifyTree: Boolean,
-            requireReceipts: Boolean = false,
-        ): ExecutionResult.Artifacts {
+        private suspend fun readArtifacts(requireReceipts: Boolean = false): ExecutionResult.Artifacts {
             val value = paths.journal(owner)
             check(value.operation == "trial" && value.root == directory)
             val backup = owner.resolve("baseline")
             if (value.transactional && !requireReceipts) return artifacts.captureAll(root, backup, files, value)
             edits.verify(value)
-            if (verifyTree) snapshots.verifyTrialBaseline(root, backup, value)
+            snapshots.verifyTrialBaseline(root, backup, value)
             val result = artifacts.capture(root, backup, files, value.edits.keys)
             edits.verify(value)
             return result

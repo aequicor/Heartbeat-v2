@@ -47,7 +47,7 @@ internal class ExperimentInteractor {
         if (refine == null) {
             variants.map {
                 it.copy(id = Uuid.random().toString(), selected = true, draft = null,
-                    conversation = listOf(), attachments = mapOf(), generatedByAgent = true,
+                    conversation = listOf(), attachments = mapOf(), images = mapOf(), generatedByAgent = true,
                     throughRepeatLimit = input.defaultThroughRepeatLimit, version = 1, parentVersion = null)
             }
         } else {
@@ -68,6 +68,7 @@ internal class ExperimentInteractor {
             selected = previous.selected,
             draft = null,
             attachments = previous.attachments,
+            images = previous.images,
             conversation = previous.conversation + exchange,
         )
     }

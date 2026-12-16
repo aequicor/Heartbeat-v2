@@ -19,6 +19,10 @@ private val ComposeTest = Regex(
 )
 private val Mount = Regex("""(?m)^([ \t]+)setContent[ \t]*\{[^\n]*""")
 private val ProbeName = Regex("HeartbeatProbe[a-f0-9]{32}Test")
+private val Demo = Regex(
+    """(?m)^@Composable\s+(?:@Preview(?:\([^\r\n]*\))?\s+)?(?:public\s+|internal\s+)?""" +
+        """fun\s+([A-Za-z_]\w*(?:Demo|Screen|Preview))\s*\(\s*\)""",
+)
 private val Imports = listOf(
     "androidx.compose.ui.test.*",
     "androidx.compose.ui.graphics.asSkiaBitmap",
@@ -127,6 +131,30 @@ private fun clickAction(label: String): String = """
         waitForIdle()
 """.trimEnd()
 
+/** Only a package and a parameterless public or internal Compose entry point enter the generated test. */
+internal fun composeScreenshot(source: String, name: String, output: Path): String? {
+    require(ProbeName.matches(name))
+    val text = source.replace("\r\n", "\n")
+    val pkg = Package.find(text)?.value ?: return null
+    val entry = Demo.find(text)?.groupValues?.get(1) ?: return null
+    return """
+$pkg
+
+$Imports
+import kotlin.test.Test
+
+@OptIn(ExperimentalTestApi::class)
+class $name {
+    @Test
+    fun render() = runComposeUiTest {
+        setContent { $entry() }
+        waitForIdle()
+${captureFrame(output)}
+    }
+}
+""".trim()
+}
+
 private fun observation(text: String, output: Path): String = """
         val hbFolder = java.nio.file.Paths.get(${literal(output.toString())})
         val hbLabel = ${literal(text)}
@@ -134,6 +162,11 @@ private fun observation(text: String, output: Path): String = """
             .fetchSemanticsNodes().count { it.boundsInRoot.width > 0f && it.boundsInRoot.height > 0f }
         val hbNew = java.nio.file.StandardOpenOption.CREATE_NEW
         java.nio.file.Files.writeString(hbFolder.resolve("count"), hbCount.toString(), hbNew)
+${captureFrame(output)}
+""".trimEnd()
+
+private fun captureFrame(output: Path): String = """
+        val hbImages = java.nio.file.Paths.get(${literal(output.toString())})
         val hbRoots = onAllNodes(isRoot(), useUnmergedTree = true)
         val hbNodes = hbRoots.fetchSemanticsNodes()
         val hbIndex = hbNodes.indices.lastOrNull { hbNodes[it].boundsInRoot.width > 0f }
@@ -142,6 +175,7 @@ private fun observation(text: String, output: Path): String = """
             val hbPng = org.jetbrains.skia.Image.makeFromBitmap(hbShot.asSkiaBitmap()).use { image ->
                 image.encodeToData()?.use { it.bytes }
             }
-            if (hbPng != null) java.nio.file.Files.write(hbFolder.resolve("screen.png"), hbPng, hbNew)
+            if (hbPng != null) java.nio.file.Files.write(hbImages.resolve("screen.png"), hbPng,
+                java.nio.file.StandardOpenOption.CREATE_NEW)
         }
 """.trimEnd()

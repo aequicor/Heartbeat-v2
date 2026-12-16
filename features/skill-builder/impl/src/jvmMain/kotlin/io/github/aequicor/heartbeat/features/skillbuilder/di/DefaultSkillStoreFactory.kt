@@ -44,7 +44,9 @@ public class DefaultSkillStoreFactory(
         return SkillStoreImpl(
             dao,
             { requests, log, progress, subagents ->
-                AgentDataSourceImpl(facade, dao, requests, log, progress, subagents, ioDispatcher)
+                AgentDataSourceImpl(
+                    facade, dao, requests, log, progress, subagents, ioDispatcher, workspace::isDraftCopy,
+                )
             },
             scope,
             defaultDispatcher,

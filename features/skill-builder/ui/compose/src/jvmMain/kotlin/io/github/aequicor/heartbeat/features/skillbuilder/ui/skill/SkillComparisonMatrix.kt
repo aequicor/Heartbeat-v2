@@ -47,6 +47,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as Colors
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
 import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as SkillTokens
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
@@ -76,7 +77,7 @@ internal fun SkillMatrix(
         val grid = remember(snapshot, maxWidth, density, measurer, theme) {
             MatrixGeometry(snapshot, environments.size, maxWidth, density, measurer, theme)
         }
-        val viewport = maxWidth - grid.criteriaWidth
+        val viewport = minOf(maxWidth - grid.criteriaWidth, grid.valueWidth * environments.size)
         LaunchedEffect(selected.key, grid.valueWidth, viewport) {
             val index = environments.indexOfFirst { it.key == selected.key }
             val width = with(density) { grid.valueWidth.roundToPx() }
@@ -85,7 +86,7 @@ internal fun SkillMatrix(
             if (start < scroll.value) scroll.scrollTo(start)
             else if (end > scroll.value) scroll.scrollTo(end)
         }
-        Row(Modifier.fillMaxWidth().semantics {
+        Row(Modifier.width(grid.criteriaWidth + viewport).semantics {
             collectionInfo = CollectionInfo(grid.labels.size + 1, environments.size + 1)
         }) {
             SkillCriteriaColumn(grid)
@@ -119,7 +120,10 @@ private class MatrixGeometry(
     private val labelStyle = matrixTextStyle(theme)
     private val minHeight = SkillTokens.MatrixRowHeight * scale
     private val summaryHeight = SkillTokens.MatrixSummaryHeight * scale
-    private val minimumCriteria = minOf(width / 2, SkillTokens.MatrixCriteriaWidth * scale)
+    private val minimumCriteria = minOf(
+        width / 2, SkillTokens.MatrixCriteriaWidth * scale,
+        (width - SkillTokens.MatrixEnvironmentMinWidth * columns).coerceAtLeast(width / 3),
+    )
     private val maximumWidth = if (snapshot.inputs.hasThroughHypotheses) {
         SkillTokens.MatrixEnvironmentMinWidth * 2
     } else SkillTokens.MatrixEnvironmentMaxWidth
@@ -128,7 +132,7 @@ private class MatrixGeometry(
     val criteriaWidth = with(density) {
         // The column widths round separately on fractional desktop scales.
         val remaining = width.roundToPx() - valueWidth.roundToPx() * columns
-        remaining.toDp().coerceAtLeast(minimumCriteria)
+        remaining.toDp().coerceIn(minimumCriteria, SkillTokens.MatrixCriteriaWidth * 1.7f * scale)
     }
     val headerHeight = with(density) {
         maxOf(summaryHeight, SkillTokens.ComparisonDetailLine.toDp() * HeaderLines + Layout.ControlGap * 2)
@@ -140,7 +144,6 @@ private class MatrixGeometry(
         add("Полностью пройдено" to null)
         add("Регрессии" to null)
         add("Успешные исполнения" to null)
-        snapshot.verificationLabels.forEach { add(it to null) }
         add("Допуск" to null)
         add("Диапазон оценок" to null)
         add("Среднее качество" to "С частичным зачётом")
@@ -182,12 +185,37 @@ private fun SkillEnvironmentColumn(
 ) {
     val name = version.title
     val values = remember(snapshot, version.key) { snapshot.assessmentValues(version) }
+    val trends = remember(snapshot, version.key) { snapshot.criterionTrends(version) }
     Column(Modifier.width(grid.valueWidth).environmentSelection(name, selected, onSelect)) {
         SkillMetricCell(name, 0, column, grid.headerHeight, selected = selected, onSelect = onSelect)
         values.forEachIndexed { index, text ->
-            SkillMetricCell(text, index + 1, column, grid.rowHeights[index],
-                emphasis = grid.labels[index].second != null)
+            val offset = if (snapshot.completed < snapshot.planned) 1 else 0
+            val trend = trends.getOrNull(index - offset) ?: when {
+                text.endsWith("п.п.") && text.startsWith("+") -> 1
+                text.endsWith("п.п.") && text.startsWith("-") -> -1
+                else -> 0
+            }
+            SkillMetricCell(
+                text, index + 1, column, grid.rowHeights[index],
+                emphasis = grid.labels[index].second != null, trend = trend,
+            )
         }
+    }
+}
+
+/** Compare normalized means, even when versions contain different numbers of repeats. */
+internal fun ExecutionSnapshot.criterionTrends(column: ExecutionVersion): List<Int> {
+    if (column.hypothesis == null) return emptyList()
+    val reference = previousVersion(column) ?: versions.firstOrNull { it.hypothesis == null } ?: return emptyList()
+    val count = criteria.size
+    fun ExecutionVersion.average(index: Int): Double? {
+        if (results.isEmpty() || results.size != planned || results.any { !it.restored }) return null
+        return results.map { it.criterionScore(index, count) ?: return null }.average()
+    }
+    return criteria.indices.map { index ->
+        val before = reference.average(index) ?: return@map 0
+        val after = column.average(index) ?: return@map 0
+        if (before.levelPoints() == after.levelPoints()) 0 else after.compareTo(before)
     }
 }
 
@@ -218,11 +246,14 @@ private fun SkillMetricCell(
     emphasis: Boolean = false,
     selected: Boolean = false,
     note: String? = null,
+    trend: Int = 0,
     onSelect: () -> Unit = {},
 ) {
     val header = row == 0
     val label = column == 0
     val surface = when {
+        trend > 0 -> Colors.DiffAddedSurface
+        trend < 0 -> Colors.DiffDeletedSurface
         header -> SkillTokens.ControlSurface
         emphasis -> SkillTokens.ComparisonSummary
         else -> Color.Transparent
@@ -248,7 +279,12 @@ private fun SkillMetricCell(
                 Modifier.padding(horizontal = Layout.Space),
                 horizontalAlignment = if (label) Alignment.Start else Alignment.CenterHorizontally,
             ) {
-                CellText(text, label, header, emphasis)
+                val marker = when {
+                    trend > 0 -> "↑ "
+                    trend < 0 -> "↓ "
+                    else -> ""
+                }
+                CellText(marker + text, label, header, emphasis || trend != 0, trend = trend)
                 if (note != null) CellText(note, label = label, note = true)
             }
         }
@@ -263,6 +299,7 @@ private fun CellText(
     header: Boolean = false,
     emphasis: Boolean = false,
     note: Boolean = false,
+    trend: Int = 0,
 ) {
     BasicText(
         text,
@@ -270,7 +307,12 @@ private fun CellText(
         overflow = if (header) TextOverflow.Ellipsis else TextOverflow.Clip,
         style = matrixTextStyle(HbTypography.Label, header, emphasis).copy(
             textAlign = if (label) TextAlign.Start else TextAlign.Center,
-            color = if (note) SkillTokens.ComparisonNoteInk else SkillTokens.MatrixInk,
+            color = when {
+                trend > 0 -> Colors.DiffAddedInk
+                trend < 0 -> Colors.DiffDeletedInk
+                note -> SkillTokens.ComparisonNoteInk
+                else -> SkillTokens.MatrixInk
+            },
         ),
     )
 }

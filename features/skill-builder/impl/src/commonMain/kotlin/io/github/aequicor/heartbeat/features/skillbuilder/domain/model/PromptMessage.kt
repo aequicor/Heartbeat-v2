@@ -8,7 +8,7 @@ public data class PromptMessage(
     val substitutions: List<Substitution> = listOf(),
     /** Original task attachments travel separately from the unmodified user text. */
     val taskAttachments: Map<String, String> = mapOf(),
-    /** Only baseline-derived UI probes, for a multimodal evaluator. */
+    /** Verified frames for the evaluator or user-supplied images for a draft conversation. */
     val frames: List<String> = listOf(),
 ) {
 

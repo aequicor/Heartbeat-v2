@@ -17,7 +17,7 @@ internal class ApplyInteractor(private val workspace: WorkspaceDataSource) {
         snapshot: ExecutionSnapshot,
         result: ExecutionResult,
     ): Result<Hypothesis> = runCatching {
-        check(current == snapshot.inputs) { "Эксперимент изменён после проверки" }
+        check(current.sameInputs(snapshot.inputs)) { "Эксперимент изменён после проверки" }
         val variant = checkNotNull(snapshot.reviewedVariant(result)) {
             "Нет проверенного результата или исходных настроек. Повторите проверку."
         }

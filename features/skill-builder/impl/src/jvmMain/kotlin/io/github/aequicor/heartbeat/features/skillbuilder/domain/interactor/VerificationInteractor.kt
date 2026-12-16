@@ -40,6 +40,15 @@ internal class VerificationInteractor(
         val captions: Map<String, String> = mapOf(),
     ) {
 
+        fun withIllustrations(pictures: List<String>): Evidence {
+            if (pictures.isEmpty()) return this
+            val extra = pictures.distinct().take(MaxImages).associateBy { "heartbeat-worker-${Uuid.random()}.png" }
+            return copy(
+                images = images + extra,
+                captions = captions + extra.keys.associateWith { "Изображение из ответа исполнителя" },
+            ).distinctFrames()
+        }
+
         fun forAssessment(snapshot: ExecutionSnapshot, artifacts: ExecutionResult.Artifacts): Evidence {
             val catalogue = AutomaticCheck(snapshot.availableChecks.orEmpty())
             val verified = outcomes.map { check ->
@@ -94,18 +103,36 @@ internal class VerificationInteractor(
         val selected = workspace.isolated(trial.directory, copyProject = true) { directory ->
             val options = catalog.discover(directory)
             val target = candidates.select(options, artifacts)
+            val fixtures = candidates.fixtures(options, artifacts, plan.filter { it.valid() })
             for (test in plan.filter { it.fixture.isBlank() && it.valid() }) {
                 collector.observe(test, tasks.count(directory, test))
             }
             if (target != null) {
                 collector.project = runProjectCheck(directory, target)
                 collector.suiteImages = tasks.screenshots(directory, target)
+                if (collector.project?.passed == true && collector.suiteImages.isEmpty() && fixtures.isEmpty() &&
+                    target.id.startsWith("gradle:")
+                ) {
+                    capturePreview(directory, target, artifacts)?.let { collector.frame("Предпросмотр интерфейса", it) }
+                }
             }
-            candidates.fixtures(options, artifacts, plan.filter { it.valid() })
+            fixtures
         }
         for ((target, fixtures) in selected) runComposeChecks(trial, target, fixtures, collector)
         collector.evidence(plan).forAssessment(snapshot, artifacts)
     }.rethrowCancellation()
+
+    // This image illustrates the implementation only. It cannot make a check pass or affect the grade.
+    private suspend fun capturePreview(
+        directory: String,
+        target: Option,
+        artifacts: ExecutionResult.Artifacts,
+    ): String? = runCatching {
+        val probe = tasks.stagePreview(directory, target, artifacts.changedFiles) ?: return@runCatching null
+        notify("Снимок интерфейса")
+        val result = local.run(directory, "${target.command} --tests *.${probe.name}")
+        if (result.exitCode == 0) tasks.observe(directory, probe).image else null
+    }.rethrowCancellation().getOrNull()
 
     private suspend fun runProjectCheck(directory: String, target: Option): VerificationOutcome {
         val outcome = local.run(directory, target.command)

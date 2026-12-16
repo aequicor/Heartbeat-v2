@@ -30,8 +30,8 @@ import java.util.Locale
 
 private const val TableSize = 13
 private const val ColumnCount = 3
-private const val ScoreWeight = 0.55f
-private const val ReasonWeight = 1.65f
+private const val ScoreWeight = 0.48f
+private const val ReasonWeight = 2.25f
 
 internal fun Double.skillPoints(): String = skillNumber().replace('.', ',')
 
@@ -68,25 +68,16 @@ internal fun ExecutionSnapshot.assessmentValues(column: ExecutionVersion): List<
         it.quality == 100.0 && it.regressions.isEmpty() && (it.gate == null || it.gate == Gate.Passed)
     }
     add(if (known) "$successful/${results.size}" else "—")
-    addAll(verificationLabels.map { results.outcomeTotal(it) })
     val gates = results.map { it.gate }
     add(
         when {
-            results.isEmpty() || gates.any { it == null } -> "—"
+            results.isEmpty() || gates.any { it == null || it == Gate.Undetermined } -> "—"
             else -> "${gates.count { it == Gate.Passed }}/${results.size}"
         },
     )
     addAll(qualityValues(results, average))
     if (!inputs.skipBaseline) add(gainText(average, mean("baseline").takeIf { column.hypothesis != null }))
     if (inputs.hasThroughHypotheses) add(gainText(average, previousVersion(column)?.let(::mean)))
-}
-
-private fun List<ExecutionResult>.outcomeTotal(label: String): String {
-    val states = map { row -> row.finalOutcomes.firstOrNull { it.label == label }?.passed }
-    if (states.isEmpty()) return "—"
-    val unknown = states.count { it == null }
-    val suffix = if (unknown == 0) "" else " · ? $unknown"
-    return "${states.count { it == true }}/$size$suffix"
 }
 
 private fun List<ExecutionResult>.criterionTotal(index: Int, criteria: Int): Double? {
@@ -208,7 +199,8 @@ private fun AssessmentTotal(result: ExecutionResult, count: Int, unmatched: Bool
     val text = when {
         result.verification == ExecutionResult.Verification.CompileFailed -> "Ошибка сборки · 0%"
         unmatched -> "Ответ не совпал с набором критериев. Итог не рассчитан."
-        result.verification == ExecutionResult.Verification.Unavailable -> "Оценка недоступна. См. проверки ниже."
+        result.verification == ExecutionResult.Verification.Unavailable ->
+            "Оценка недоступна. Подробности на шаге «Исполнение»."
         percentage == null || count == 0 -> result.missingLevels(count)
         result.gate == null -> "Взвешенная оценка · ${percentage.skillPoints()}%"
         else -> "Взвешенная оценка · ${percentage.skillPoints()}% · ${result.gate?.label()}"

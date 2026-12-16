@@ -72,6 +72,7 @@ internal object AttachmentInput {
         var error by mutableStateOf("")
             private set
         var existing: Set<String> = setOf()
+        var onImage: ((String, String) -> Unit)? = null
         val focus = FocusRequester()
 
         fun close() {
@@ -95,7 +96,7 @@ internal object AttachmentInput {
 
         fun select(allowDeferred: Boolean) {
             if (reading || draft != null) return
-            val selected = selectedAttachment() ?: return
+            val selected = selectedAttachment(onImage != null) ?: return
             open(selected, allowDeferred)
         }
 
@@ -105,6 +106,10 @@ internal object AttachmentInput {
 
         fun open(file: File, allowDeferred: Boolean = deferByDefault) {
             if (reading || draft != null) return
+            if (onImage != null && file.extension.lowercase() in setOf("png", "jpg", "jpeg", "bmp", "gif")) {
+                openImage(file.name) { readChatImage(file) }
+                return
+            }
             canDefer = allowDeferred
             deferred = false
             reading = true
@@ -126,6 +131,26 @@ internal object AttachmentInput {
                 }
             }
         }
+
+        fun openImage(filename: String, encode: () -> String) {
+            if (reading || draft != null) return
+            reading = true
+            error = ""
+            scope.launch {
+                try {
+                    val data = withContext(ioDispatcher) { encode() }
+                    val name = generateSequence(1) { it + 1 }.map { if (it == 1) filename else "$it-$filename" }
+                        .first { it !in existing }
+                    onImage?.invoke(name, data)
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    error = "Не удалось прочитать изображение. Выберите снимок до 8 МБ."
+                } finally {
+                    reading = false
+                }
+            }
+        }
     }
 
     private fun attachmentNameError(name: String, existing: Set<String>): String {
@@ -138,8 +163,9 @@ internal object AttachmentInput {
         }
     }
 
-    private fun selectedAttachment(): File? {
-        val dialog = FileDialog(null as Frame?, "Добавить текстовый файл", FileDialog.LOAD)
+    private fun selectedAttachment(images: Boolean): File? {
+        val label = if (images) "Добавить файл или изображение" else "Добавить текстовый файл"
+        val dialog = FileDialog(null as Frame?, label, FileDialog.LOAD)
         return try {
             dialog.isMultipleMode = false
             dialog.isVisible = true

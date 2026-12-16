@@ -97,8 +97,9 @@ internal interface WorkspaceDataSource {
         @Throwable(CancellationException::class)
         suspend fun markRestore()
 
+        /** A refresh discovers unreported changes for display only. It never grants permission to undo them. */
         @Throwable(CancellationException::class)
-        suspend fun preview(): ExecutionResult.Artifacts? = null
+        suspend fun preview(refresh: Boolean = true): ExecutionResult.Artifacts? = null
     }
 
     @Throwable(CancellationException::class)

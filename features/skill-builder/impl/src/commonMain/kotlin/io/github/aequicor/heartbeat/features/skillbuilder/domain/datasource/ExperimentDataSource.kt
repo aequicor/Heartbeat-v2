@@ -13,6 +13,8 @@ internal interface ExperimentDataSource {
 
     suspend fun save(value: Experiment, receipt: Pair<ExecutionSnapshot, ExecutionResult>? = null)
 
+    suspend fun saveDrafts(value: Experiment)
+
     suspend fun currentRun(id: String): ExecutionSnapshot?
 
     suspend fun snapshot(id: String): ExecutionSnapshot?

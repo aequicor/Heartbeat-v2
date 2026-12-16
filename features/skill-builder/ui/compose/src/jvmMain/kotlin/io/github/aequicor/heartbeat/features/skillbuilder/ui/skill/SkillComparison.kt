@@ -9,6 +9,7 @@ import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -37,6 +38,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import io.github.aequicor.heartbeat.designsystem.components.HbIcon
 import io.github.aequicor.heartbeat.designsystem.components.HbMenu
 import io.github.aequicor.heartbeat.designsystem.components.HbMenuAction
+import io.github.aequicor.heartbeat.designsystem.components.HbTooltip
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
 import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as SkillTokens
@@ -68,13 +70,14 @@ internal fun SkillComparison(
     var preview by remember(snapshot?.id, column?.key, repeat) { mutableStateOf(false) }
     val result = column?.results?.getOrNull(repeat - 1)
     val hypothesis = result?.variant ?: column?.hypothesis
-    val current = snapshot != null && snapshot.inputs == state.current
+    val current = snapshot != null && snapshot.inputs.sameInputs(state.current)
     val eligible = canApplySkillResult(state, snapshot, result, hypothesis)
-    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         val scroll = key(snapshot?.id) { rememberLazyListState() }
         val changes = key(result?.id) { rememberImplementationDiff(result?.artifacts) }
         DiffList(
-            modifier = Modifier.fillMaxSize().padding(bottom = SkillTokens.FooterHeight),
+            modifier = Modifier.widthIn(max = SkillTokens.ComparisonDialogWidth).fillMaxSize()
+                .padding(bottom = SkillTokens.FooterHeight),
             state = scroll,
             contentPadding = PaddingValues(
                 start = Layout.DesktopWorkContentInset, end = Layout.DesktopWorkContentInset,
@@ -83,6 +86,11 @@ internal fun SkillComparison(
         ) {
             item {
                 ComparisonSummary(state, summary, column, current, { selected = it.key }, onAction)
+                if (result?.restored == true && hypothesis != null && state.busy == null &&
+                    state.current?.hypotheses?.any { it.id == hypothesis.id } == true
+                ) {
+                    DisableSelection { RefinementActions(state, result, hypothesis, onAction) }
+                }
                 ComparisonContent(
                     snapshot, current, column, repeat, result,
                     { selected = it.key },
@@ -112,6 +120,34 @@ internal fun SkillComparison(
     }
 }
 
+@Composable
+private fun RefinementActions(
+    state: SkillState,
+    result: ExecutionResult,
+    hypothesis: Hypothesis,
+    onAction: (SkillAction) -> Unit,
+) {
+    val draft = state.current?.drafts?.containsKey(hypothesis.id) == true
+    Column(Modifier.padding(bottom = Layout.PaneGap), verticalArrangement = Arrangement.spacedBy(Layout.Space)) {
+        SkillText("Выбрано · ${hypothesis.name} · исполнение №${result.number}", size = 13)
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(Layout.Space),
+            verticalArrangement = Arrangement.spacedBy(Layout.Space),
+        ) {
+            SkillButton(if (draft) "Открыть черновик" else "Доработать гипотезу", {
+                onAction(SkillAction.RefineResult(result.id, automatic = false))
+            }, enabled = !state.blocked)
+            val hint = if (draft) "Сначала сохраните или удалите черновик."
+            else "Агент предложит одну правку по выбранному отчёту. Исполнение не запустится."
+            HbTooltip(hint) {
+                SkillButton("✦  Доработать с агентом", {
+                    onAction(SkillAction.RefineResult(result.id, automatic = true))
+                }, enabled = !state.blocked && !draft)
+            }
+        }
+    }
+}
+
 private fun ExecutionSnapshot.initialColumn(
     choice: Pair<String, Int?>?,
     leader: ExecutionVersion?,
@@ -138,7 +174,7 @@ private fun canApplySkillResult(
     hypothesis: Hypothesis?,
 ): Boolean {
     if (snapshot == null || result == null || hypothesis?.files.isNullOrEmpty()) return false
-    val current = state.run == snapshot && snapshot.inputs == state.current
+    val current = state.run == snapshot && snapshot.inputs.sameInputs(state.current)
     val verification = when (result.verification) {
         ExecutionResult.Verification.CompileFailed, ExecutionResult.Verification.Unavailable -> false
         else -> true
@@ -175,6 +211,17 @@ private fun ComparisonContent(
         }
         Column(verticalArrangement = Arrangement.spacedBy(Layout.Space)) {
             SkillMatrix(snapshot, column, onVersionChange)
+            val reference = snapshot.previousVersion(column)
+            val comparison = when {
+                reference != null -> "Изменения относительно версии ${reference.number}"
+                !snapshot.inputs.skipBaseline -> "Изменения относительно исходного окружения"
+                else -> null
+            }
+            if (comparison != null) {
+                SkillText("$comparison · ↑ рост · ↓ снижение", size = 12, color = SkillTokens.ComparisonNoteInk)
+            } else {
+                SkillText("Нет исходной оценки для сравнения.", size = 12, color = SkillTokens.ComparisonNoteInk)
+            }
             var scaleOpen by remember(snapshot.id) { mutableStateOf(false) }
             RuleDisclosure("Как рассчитана оценка", scaleOpen) { scaleOpen = !scaleOpen }
             if (scaleOpen) AssessmentLegend()
@@ -191,7 +238,7 @@ private fun ComparisonContent(
             SkillText(message)
         }
         if (result == null) SkillText("Результат этого повтора ещё не сохранён.")
-        else SkillExecutionReport(result, snapshot.criteria, rubric = snapshot.rubric) {
+        else SkillExecutionReport(result, snapshot.criteria, rubric = snapshot.rubric, comparison = true) {
             SkillButton("Открыть сохранённый снимок", { onAction(SkillAction.ViewImage(result.id)) })
         }
     }

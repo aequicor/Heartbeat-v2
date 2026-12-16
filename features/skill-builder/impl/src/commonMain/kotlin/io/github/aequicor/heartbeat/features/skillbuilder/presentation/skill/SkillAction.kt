@@ -50,6 +50,9 @@ public sealed interface SkillAction {
     public data class Commit(val experiment: String, val value: Hypothesis) : SkillAction
     public data class Navigate(val step: SkillState.Step) : SkillAction
     public data class Generate(val draft: Hypothesis? = null) : SkillAction
+    public data class SendDraft(val experiment: String, val value: Hypothesis) : SkillAction
+    public data class StopDraft(val experiment: String, val hypothesis: String) : SkillAction
+    public data class RefineResult(val execution: String, val automatic: Boolean) : SkillAction
     public data class GenerateCriteria(val append: Boolean = false) : SkillAction
 
     public sealed interface Rubric : SkillAction {

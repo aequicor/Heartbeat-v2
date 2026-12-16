@@ -63,7 +63,7 @@ internal fun Hypotheses(
     dispatchers: SkillDispatchers,
     onAction: (SkillAction) -> Unit,
 ) {
-    var editor by remember { mutableStateOf<Hypothesis?>(null) }
+    var editor by remember { mutableStateOf(state.reviewEditor) }
     var deleting by remember { mutableStateOf<Hypothesis?>(null) }
     val automatic = state.automaticEdit?.takeIf { state.busy != null && state.step == Step.Hypotheses }
     if (state.busy != null && automatic == null) {
@@ -92,12 +92,16 @@ internal fun Hypotheses(
         val before = if (automatic == null) state.before else state.before + state.run?.results
             ?.lastOrNull { it.variant == automatic.parent }?.artifacts?.configurationBefore.orEmpty()
         HypothesisEditor(
-            original, input, dispatchers, before, state.failure?.message,
-            automatic = automatic,
+            original, input, dispatchers, before,
+            automatic = automatic, state = state, onAction = onAction,
+            onDiscard = {
+                onAction(SkillAction.Draft(input.id, original, discard = true))
+                editor = input.hypotheses.firstOrNull { it.id == original.id }
+            },
             onClose = { editor = null },
             onDraftChange = { onAction(SkillAction.Draft(input.id, it)) },
         ) { value, refine ->
-            if (refine) onAction(SkillAction.Generate(value))
+            if (refine) onAction(SkillAction.SendDraft(input.id, value))
             else {
                 onAction(SkillAction.Commit(input.id, value))
                 editor = null
@@ -155,7 +159,7 @@ private fun HypothesesPage(
         }
         if (reason != null) SkillText(reason, size = 13, color = Colors.Warning)
         if (input.selected.isEmpty() && !input.skipBaseline) SkillText("Только исходное окружение")
-        HypothesisList(input, state.before, onAction, onEdit, onDelete)
+        HypothesisList(input, state, onAction, onEdit, onDelete)
     }
     if (confirm) ConfirmNewRun({ confirm = false }) { onAction(SkillAction.RunExperiment) }
 }
@@ -163,7 +167,7 @@ private fun HypothesesPage(
 @Composable
 private fun HypothesisList(
     input: Experiment,
-    before: Map<String, String?>,
+    state: SkillState,
     onAction: (SkillAction) -> Unit,
     onEdit: (Hypothesis) -> Unit,
     onDelete: (Hypothesis) -> Unit,
@@ -173,12 +177,14 @@ private fun HypothesisList(
     }
     input.hypotheses.forEachIndexed { index, h ->
         key(h.id) {
-            HypothesisCard(h, input, before, index == 0,
+            HypothesisCard(h, input, state.before, index == 0, state.chats[h.id],
                 { onAction(SkillAction.Edit(input.withCardEdit(h, it))) }, onEdit, { onDelete(h) })
         }
     }
-    input.drafts.values.forEach { draft ->
+    val confirmed = input.hypotheses.map { it.id }.toSet()
+    input.drafts.values.filterNot { it.id in confirmed }.forEach { draft ->
         Row(horizontalArrangement = Arrangement.spacedBy(Layout.Space)) {
+            if (state.chats[draft.id]?.running == true) WorkingRobot()
             SkillButton("Черновик · ${draft.name.ifBlank { "Новая гипотеза" }}", { onEdit(draft) },
                 Modifier.weight(1f))
             SkillButton("Удалить черновик", { onAction(SkillAction.Draft(input.id, draft, discard = true)) })
@@ -209,6 +215,7 @@ private fun HypothesisCard(
     input: Experiment,
     before: Map<String, String?>,
     initiallyExpanded: Boolean,
+    chat: SkillState.DraftChat?,
     onSave: (Hypothesis) -> Unit,
     onEdit: (Hypothesis) -> Unit,
     onDelete: () -> Unit,
@@ -219,7 +226,7 @@ private fun HypothesisCard(
     var menu by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().border(Layout.Stroke, line, shape).clip(shape)) {
         Column(Modifier.padding(Layout.MessageGap), verticalArrangement = Arrangement.spacedBy(Layout.ChromeInset)) {
-            HypothesisHeading(h, changes.count, expanded, onSave, { onEdit(h) },
+            HypothesisHeading(h, changes.count, expanded, h.id in input.drafts, chat, onSave, { onEdit(h) },
                 { expanded = !expanded }, { menu = !menu })
             if (menu) HypothesisMenu(h, onEdit, onDelete) { menu = false }
             Column(
@@ -245,6 +252,8 @@ private fun HypothesisHeading(
     h: Hypothesis,
     changeCount: Int,
     expanded: Boolean,
+    hasDraft: Boolean,
+    chat: SkillState.DraftChat?,
     onSave: (Hypothesis) -> Unit,
     onEdit: () -> Unit,
     onExpand: () -> Unit,
@@ -260,7 +269,7 @@ private fun HypothesisHeading(
             ) {
                 HypothesisSelection(h, onSave)
                 SkillText(h.name, Modifier.weight(1f), true, HypothesisTitleSize)
-                SkillIcon(HbIconGlyph.Pencil, "Доработать гипотезу", onEdit)
+                DraftEditButton(hasDraft, chat, onEdit)
                 if (!compact && changeCount > 0) SkillButton(changes, onExpand)
                 SkillIcon(HbIconGlyph.More, "Действия", onMenu)
             }

@@ -40,6 +40,7 @@ internal class GeneratedHarness(input: Experiment) {
         addAll(input.evaluatorDetails.attachments.keys)
         input.hypotheses.forEach {
             addAll(it.attachments.keys)
+            addAll(it.images.keys)
             addAll(ExampleMedia.findAll(it.draft.orEmpty()).map { match -> match.value })
         }
     }.filter(String::isNotBlank)

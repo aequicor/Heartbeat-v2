@@ -53,7 +53,7 @@ internal fun MarkdownScope(
     onAction: (SkillAction) -> Unit,
     content: @Composable () -> Unit,
 ) {
-    val editable = state.busy == null && !state.blocked && state.run?.inputs == state.current
+    val editable = state.busy == null && !state.blocked && state.run?.inputs?.sameInputs(state.current) == true
     val source = remember(state.reportImages, state.run, editable, onAction) {
         ReportSource(state.reportImages, state.run, editable, onAction)
     }
@@ -61,25 +61,61 @@ internal fun MarkdownScope(
 }
 
 @Composable
-@Suppress("UnnecessaryLaunchedEffect") // Report images are requested once per execution, not per recomposition.
-internal fun ReportMarkdown(result: ExecutionResult, blocks: List<MarkdownBlock>) {
+internal fun ReportMarkdown(
+    result: ExecutionResult,
+    blocks: List<MarkdownBlock>,
+    assessment: @Composable () -> Unit,
+) {
     val execution = result.id
     val source = LocalReportSource.current
     val media = LocalMarkdownMedia.current
-    val selection = source?.selection?.takeIf { it.execution == execution }
-    if (source != null && selection == null) {
+    val selection = if (result.assessmentReady) {
+        SkillState.ReportImages(execution, result.pendingImages)
+    } else source?.selection?.takeIf { it.execution == execution }
+    if (source != null && selection == null && result.reportMarkdown.isNotBlank()) {
         LaunchedEffect(execution) { source.request(SkillAction.LoadReportImages(execution)) }
         SkillText("Загрузка отчёта…", color = Tokens.FieldMuted, size = 13)
-    } else {
-        val resolver = remember(execution, selection?.images, media) {
-            media?.forReport(selection?.images.orEmpty())
+        assessment()
+        return
+    }
+    val saved = selection?.images.orEmpty()
+    val resolver = remember(execution, saved, media) { media?.forReport(saved) }
+    val pictures = remember(saved, blocks) {
+        val inline = blocks.filterIsInstance<MarkdownBlock.Picture>().associateBy { it.source }
+        saved.filterValues { it.isNotBlank() }.entries.distinctBy { it.value }.map { (name, _) ->
+            inline[name] ?: MarkdownBlock.Picture(result.pendingCaptions[name] ?: "Снимок исполнения", name)
         }
-        if (selection != null && media != null) {
-            ReportIllustrations(selection, media, source.editable && result.restored, source.request)
+    }
+    if (selection != null && media != null) {
+        if (pictures.isNotEmpty()) {
+            SkillText("Снимки исполнения · ${pictures.size}", bold = true)
+            pictures.forEach { picture ->
+                SkillText(picture.label, size = 13, color = Tokens.HeaderMuted)
+                MarkdownPicture(picture.copy(link = null), resolver)
+            }
+        } else if (result.screenshotAvailable != true && selection.illustrations.isEmpty() && result.restored) {
+            SkillText(
+                "Снимок не сохранён. Для автоматического снимка нужен запуск интерфейса или изображение от агента.",
+                color = Tokens.FieldMuted, size = 13,
+            )
         }
-        val snapshot = source?.snapshot
-        if (snapshot != null) ReportCriterionChart(snapshot, result)
-        CompositionLocalProvider(LocalMarkdownMedia provides resolver) { MarkdownBody(blocks) }
+        ReportIllustrations(
+            selection, media, source?.editable == true && result.restored && result.reportMarkdown.isNotBlank(),
+            { source?.request?.invoke(it) },
+        )
+    }
+    assessment()
+    val snapshot = source?.snapshot
+    if (snapshot != null) ReportCriterionChart(snapshot, result)
+    if (blocks.isNotEmpty()) {
+        val text = blocks.filterNot {
+            it is MarkdownBlock.Picture && !saved[it.source].isNullOrBlank() ||
+                it is MarkdownBlock.Text && it.heading && it.text.text == "Снимки проверок" && pictures.isNotEmpty()
+        }
+        if (text.isNotEmpty()) {
+            SkillText("Отчёт оценщика", Modifier.semantics { heading() }, bold = true)
+            CompositionLocalProvider(LocalMarkdownMedia provides resolver) { MarkdownBody(text) }
+        }
     }
 }
 

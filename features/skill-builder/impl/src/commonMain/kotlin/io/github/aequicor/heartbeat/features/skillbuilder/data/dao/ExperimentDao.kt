@@ -59,6 +59,14 @@ internal class ExperimentDao(
         }
     }
 
+    override suspend fun saveDrafts(value: Experiment): Unit = access {
+        val row = experiment(value.id).executeAsOne()
+        check(row.revision == value.revision) { "Эксперимент изменён. Откройте его заново." }
+        val stored = FrozenInputsEntity.decodeExperiment(row.inputs)
+        val inputs = Json.encodeToString(stored.copy(drafts = value.drafts))
+        editExperiment(row.name, row.revision, inputs, value.id)
+    }
+
     override suspend fun currentRun(id: String): ExecutionSnapshot? = access {
         activeSnapshot(id).executeAsOneOrNull()?.let { row ->
             FrozenInputsEntity.decode(row.frozen).toDomain(row.fingerprint, row.id).copy(

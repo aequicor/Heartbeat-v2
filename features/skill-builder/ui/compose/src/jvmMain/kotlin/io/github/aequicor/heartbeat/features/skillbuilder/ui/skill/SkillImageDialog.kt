@@ -35,7 +35,12 @@ internal fun ComparisonImage(
 }
 
 @Composable
-internal fun SkillImageDialog(encoded: String, dispatchers: SkillDispatchers, onClose: () -> Unit) {
+internal fun SkillImageDialog(
+    encoded: String,
+    dispatchers: SkillDispatchers,
+    title: String = "Снимок выбранного повтора",
+    onClose: () -> Unit,
+) {
     val dispatcher = dispatchers.default
     val image by produceState<Result<ImageBitmap>?>(null, encoded) {
         value = withContext(dispatcher) {
@@ -47,12 +52,12 @@ internal fun SkillImageDialog(encoded: String, dispatchers: SkillDispatchers, on
             }
         }
     }
-    SkillDialog("Снимок выбранного повтора", onClose) {
+    SkillDialog(title, onClose) {
         val bitmap = image?.getOrNull()
         when {
             image == null -> SkillText("Загрузка снимка…")
-            bitmap == null -> SkillText("Не удалось прочитать сохранённый снимок этого повтора.")
-            else -> Image(bitmap, "Изображение из ответа агента", Modifier.fillMaxWidth())
+            bitmap == null -> SkillText("Не удалось прочитать изображение.")
+            else -> Image(bitmap, title, Modifier.fillMaxWidth())
         }
     }
 }

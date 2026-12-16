@@ -8,6 +8,8 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Execution
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptMessage
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.isReadMode
 
+internal const val DraftPhase = "Обсуждение гипотезы"
+
 internal interface AgentDataSource {
 
     val engines: Map<String, String>
@@ -55,6 +57,7 @@ internal interface AgentDataSource {
         // In-memory references only. The report determines which artifacts become evidence.
         val artifacts: Map<String, String> = mapOf(),
         val charge: ExecutionResult.Charge = ExecutionResult.Charge(),
+        val illustrations: List<String> = emptyList(),
     )
 
     suspend fun ask(

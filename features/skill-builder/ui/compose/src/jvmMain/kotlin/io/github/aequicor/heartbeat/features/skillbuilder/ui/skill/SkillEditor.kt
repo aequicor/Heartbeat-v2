@@ -1,20 +1,22 @@
 package io.github.aequicor.heartbeat.features.skillbuilder.ui.skill
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -23,12 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.isShiftPressed
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
@@ -37,11 +34,13 @@ import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
 import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as SkillTokens
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesis
+import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillAction
+import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState.AutomaticEdit
 
 private const val DescriptionFieldHeight = 70
 private const val FileFieldHeight = 90
-private const val RefinementFieldHeight = 60
+private const val ChatShare = 0.56f
 
 @Composable
 internal fun HypothesisEditor(
@@ -49,9 +48,11 @@ internal fun HypothesisEditor(
     input: Experiment,
     dispatchers: SkillDispatchers,
     before: Map<String, String?>,
-    error: String?,
     onClose: () -> Unit,
     onDraftChange: (Hypothesis) -> Unit,
+    state: SkillState,
+    onAction: (SkillAction) -> Unit,
+    onDiscard: () -> Unit,
     automatic: AutomaticEdit? = null,
     onDone: (Hypothesis, Boolean) -> Unit,
 ) {
@@ -72,37 +73,131 @@ internal fun HypothesisEditor(
         }
         return
     }
-    val existing = input.hypotheses.any { it.id == original.id }
-    var draft by remember(original.id, input.prompt) {
+    val confirmed = input.hypotheses.firstOrNull { it.id == original.id }
+    val chat = state.chats[original.id]
+    val working = chat?.running == true
+    var draft by remember(original.id, input.prompt, original.conversation) {
         mutableStateOf(if (original.prompt.isBlank()) original.copy(prompt = input.prompt) else original)
     }
     fun change(next: Hypothesis) {
         draft = next
         onDraftChange(next)
     }
-    val attachments = rememberAttachmentEditor(dispatchers, draft.id, draft.attachments) { name, text, _ ->
-        change(draft.copy(attachments = draft.attachments + (name to text)))
-    }
-    var preview by remember(original.id) { mutableStateOf<String?>(null) }
+    var showChanges by remember(original.id) { mutableStateOf(false) }
+    var requests by remember(original.id) { mutableStateOf(false) }
+    var discard by remember(original.id) { mutableStateOf(false) }
+    val changed = original.id in input.drafts || draft != original
+    val ready = !working && draft.name.isNotBlank() && draft.prompt.isNotBlank()
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(
-            Modifier.fillMaxSize(EditorFraction).background(SkillTokens.Canvas, RoundedCornerShape(Layout.Space))
-                .padding(Layout.ContentInset),
-            verticalArrangement = Arrangement.spacedBy(Layout.Space),
-        ) {
-            val title = if (existing) draft.name.ifBlank { "Редактирование гипотезы" } else "Новая гипотеза"
-            EditorTitle(title) { SkillIcon(HbIconGlyph.Close, "Закрыть", onClose) }
-            if (error != null) SkillText(error)
-            EditorChat(
-                HypothesisChanges(draft, before, input.prompt), before, Modifier.weight(1f),
-                transferModifier = rememberAttachmentTransfer(attachments),
-            ) {
-                editableFields(draft, input.throughRepeatLimit, attachments, ::change) { preview = it }
+        Box(Modifier.fillMaxSize(EditorFraction).background(SkillTokens.Canvas, SkillUi.shape)) {
+            Column(Modifier.fillMaxSize()) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = Layout.ContentInset, vertical = Layout.Space),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Layout.Space),
+                ) {
+                    val title = confirmed?.name ?: "Новая гипотеза"
+                    SkillText(title, Modifier.weight(1f), bold = true)
+                    if (working) WorkingRobot()
+                    if (changed) SkillButton("Удалить черновик", { discard = true })
+                    SkillIcon(HbIconGlyph.Close, "Закрыть", onClose)
+                }
+                SkillComparisonDivider()
+                BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                    val split = maxWidth >= SkillTokens.HeaderSmall * LocalDensity.current.fontScale
+                    Column(Modifier.fillMaxSize()) {
+                        if (!split) Row(
+                            Modifier.fillMaxWidth().padding(Layout.Space),
+                            horizontalArrangement = Arrangement.spacedBy(Layout.Space),
+                        ) {
+                            SkillButton("Чат", { showChanges = false }, Modifier.weight(1f), primary = !showChanges)
+                            SkillButton("Изменения", { showChanges = true }, Modifier.weight(1f), primary = showChanges)
+                        }
+                        Row(Modifier.fillMaxSize()) {
+                            if (split || !showChanges) {
+                                val width = if (split) Modifier.fillMaxWidth(ChatShare) else Modifier.fillMaxWidth()
+                                HypothesisChat(
+                                    draft, chat, dispatchers, width.fillMaxHeight(), ::change,
+                                    onSend = { onDone(draft, true) },
+                                    onStop = { onAction(SkillAction.StopDraft(input.id, original.id)) },
+                                    onRequests = { requests = true },
+                                )
+                            }
+                            if (split) Spacer(Modifier.width(Layout.Stroke).fillMaxHeight().background(SkillUi.line))
+                            if (split || showChanges) ProposedChanges(
+                                draft, input, before, working, ::change,
+                                onConfirm = { onDone(draft, false) },
+                                canConfirm = ready && (confirmed == null || changed || confirmed != draft),
+                            )
+                        }
+                    }
+                }
             }
-            EditorActions(draft, existing, attachments, ::change, { onDone(draft, it) })
+            if (chat != null) SkillRequests(
+                state.copy(requests = chat.requests, requestReceipt = chat.receipt, deliveryUnknown = false),
+                requests, onAction, { requests = false },
+            )
         }
-        AttachmentDialog(attachments)
-        preview?.let { MarkdownPreview(it) { preview = null } }
+        if (discard) SkillDialog("Удалить черновик?", { discard = false }) {
+            val message = if (confirmed == null) "Черновик и переписка будут удалены."
+            else "Вернётся сохранённая версия гипотезы. Несохранённые правки и сообщения будут удалены."
+            SkillText(message)
+            Row(horizontalArrangement = Arrangement.spacedBy(Layout.Space)) {
+                SkillButton("Отмена", { discard = false })
+                SkillButton("Удалить", {
+                    discard = false
+                    if (confirmed != null) draft = confirmed
+                    onDiscard()
+                }, primary = true)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProposedChanges(
+    draft: Hypothesis,
+    input: Experiment,
+    before: Map<String, String?>,
+    working: Boolean,
+    onChange: (Hypothesis) -> Unit,
+    onConfirm: () -> Unit,
+    canConfirm: Boolean,
+) {
+    val existing = input.hypotheses.any { it.id == draft.id }
+    var editing by remember(draft.id, draft.conversation) { mutableStateOf(!existing && draft.files.isEmpty()) }
+    val changes = HypothesisChanges(draft, before, input.prompt)
+    Column(
+        Modifier.fillMaxSize().padding(Layout.ContentInset),
+        verticalArrangement = Arrangement.spacedBy(Layout.Space),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Layout.Space),
+        ) {
+            SkillText("Изменения · ${changes.count}", Modifier.weight(1f), bold = true)
+            SkillButton(if (editing) "Показать изменения" else "Редактировать", { editing = !editing },
+                enabled = !working)
+        }
+        if (editing && !working) {
+            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Layout.MessageGap)) {
+                editableFields(draft, input.throughRepeatLimit, onChange)
+            }
+        } else {
+            DiffList(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Layout.Space)) {
+                if (draft.name.isNotBlank()) item { SkillText(draft.name, bold = true) }
+                if (draft.description.isNotBlank()) item { SkillMarkdown(draft.description) }
+                if (changes.count == 0) item { SkillText("Промпт и файлы не изменены.", color = Colors.Muted) }
+                draftDiff(changes, before)
+            }
+        }
+        SkillComparisonDivider()
+        SkillText(
+            if (!existing || draft.id in input.drafts) "Черновик сохраняется автоматически" else "Сохранённая версия",
+            color = Colors.Muted, size = 12,
+        )
+        SkillButton(if (existing) "Сохранить" else "Добавить гипотезу", onConfirm,
+            Modifier.fillMaxWidth(), primary = true, enabled = canConfirm)
     }
 }
 
@@ -114,20 +209,19 @@ private fun EditorTitle(title: String, trailing: @Composable () -> Unit = {}) {
     }
 }
 
-/** Both modes use the same responsive conversation and file preview. Only manual editing installs input handlers. */
+/** Read-only playback of an automatic round. */
 @Composable
 private fun EditorChat(
     changes: HypothesisChanges,
     before: Map<String, String?>,
     modifier: Modifier = Modifier,
-    transferModifier: Modifier = Modifier,
     content: LazyListScope.() -> Unit,
 ) {
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val sideBySide = maxWidth >= SkillTokens.ApplyMaxWidth && changes.count > 0
         Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(Layout.ContentInset)) {
             LazyColumn(
-                Modifier.weight(1f).then(transferModifier),
+                Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(Layout.MessageGap),
             ) {
                 content()
@@ -175,9 +269,7 @@ private fun EditorExchange(author: String, instruction: String, response: String
 private fun LazyListScope.editableFields(
     draft: Hypothesis,
     defaultLimit: Int,
-    attachments: AttachmentInput.Editor,
     onChange: (Hypothesis) -> Unit,
-    onPreview: (String) -> Unit,
 ) {
     item {
         SkillField(draft.name, "Название", { onChange(draft.copy(name = it)) })
@@ -201,14 +293,6 @@ private fun LazyListScope.editableFields(
         }, height = FileFieldHeight)
     }
     item { AddConfiguration(draft, onChange) }
-    items(draft.conversation) { exchange ->
-        EditorExchange("Вы", exchange.instruction, exchange.response)
-    }
-    item {
-        AttachmentList(draft.attachments, attachments, onPreview) { name ->
-            onChange(draft.copy(attachments = draft.attachments - name))
-        }
-    }
 }
 
 private fun LazyListScope.draftDiff(
@@ -228,41 +312,13 @@ private fun AddConfiguration(draft: Hypothesis, onChange: (Hypothesis) -> Unit) 
         SkillField(path, "AGENTS.md или skills/name/SKILL.md", { path = it })
         val valid = path !in draft.files &&
             (path == "AGENTS.md" || path.matches(Regex("skills/[a-zA-Z0-9_-]+/SKILL[.]md")))
-        Row(horizontalArrangement = Arrangement.spacedBy(Layout.Space)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(Layout.Space)) {
             SkillButton("＋  Файл настроек", {
                 onChange(draft.copy(files = draft.files + (path to "")))
             }, enabled = valid)
             SkillButton("Предложить удаление", {
                 onChange(draft.copy(files = draft.files + (path to null)))
             }, enabled = valid)
-        }
-    }
-}
-
-@Composable
-private fun EditorActions(
-    draft: Hypothesis,
-    existing: Boolean,
-    attachments: AttachmentInput.Editor,
-    onChange: (Hypothesis) -> Unit,
-    onDone: (Boolean) -> Unit,
-) {
-    val canSend = draft.prompt.isNotBlank() && !attachments.reading
-    Column(Modifier.then(rememberAttachmentTransfer(attachments))) {
-        SkillField(draft.draft.orEmpty(), "Что ещё изменить?", { onChange(draft.copy(draft = it)) },
-            Modifier.onPreviewKeyEvent { event ->
-                val enter = event.key == Key.Enter && !event.isShiftPressed
-                if (enter && event.type == KeyEventType.KeyDown && canSend) onDone(true)
-                enter
-            }, height = RefinementFieldHeight)
-        SkillText("Черновик сохраняется автоматически. Enter — отправить, Shift+Enter — новая строка.",
-            size = 12, color = Colors.Muted)
-        Row(Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(Layout.Space)) {
-            SkillButton("＋ Вложение", attachments::select, enabled = !attachments.reading)
-            SkillButton("Доработать с агентом", { onDone(true) }, enabled = canSend)
-            SkillButton(if (existing) "Сохранить" else "Добавить гипотезу", { onDone(false) },
-                primary = true, enabled = canSend && draft.name.isNotBlank())
         }
     }
 }

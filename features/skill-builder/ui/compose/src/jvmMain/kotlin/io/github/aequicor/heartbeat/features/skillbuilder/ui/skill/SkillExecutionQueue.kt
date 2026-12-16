@@ -145,7 +145,7 @@ private fun QueueFooter(
 private fun QueueVariant(state: SkillState, input: Experiment, variant: Hypothesis?, onRequests: () -> Unit) {
     val id = variant?.id ?: "baseline"
     val name = variant?.name ?: "Исходное окружение"
-    val snapshot = state.run?.takeIf { it.inputs == input }
+    val snapshot = state.run?.takeIf { it.inputs.sameInputs(input) }
     val results = snapshot?.results.orEmpty().filter { it.environment == id }
     val failures = results.count { it.displayFailure != null }
     val planned = snapshot?.plannedRepeats(id) ?: input.repeats
@@ -187,7 +187,7 @@ private fun SkillState.throughProgress(
     val completed = results.count { it.restored } / input.repeats
     val active = if (activeEnvironment == id) (activeRepeat - 1) / input.repeats else 0
     return when {
-        run?.takeIf { it.inputs == input }?.isStable(id) == true -> "Стабильный результат без регрессий"
+        run?.takeIf { it.inputs.sameInputs(input) }?.isStable(id) == true -> "Стабильный результат без регрессий"
         completed > limit -> "Достигнут лимит сквозных повторов"
         active > 0 -> "Сквозной повтор $active из $limit"
         completed > 1 -> "Завершено сквозных повторов · ${completed - 1} из $limit"

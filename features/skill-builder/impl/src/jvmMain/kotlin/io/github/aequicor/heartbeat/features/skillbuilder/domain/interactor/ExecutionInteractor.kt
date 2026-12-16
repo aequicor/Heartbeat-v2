@@ -21,7 +21,14 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.TimeSource
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+
+private const val PreviewIntervalMillis = 1_500L
 
 internal class ExecutionInteractor(
     private val dao: ExperimentDataSource,
@@ -65,19 +72,21 @@ internal class ExecutionInteractor(
         var failure: ExecutionResult.Failure? = null
         try {
             dao.start(snapshot.id, ExecutionResult(id, environment, number, variant = throughVariant))
-            val edited: suspend (Set<String>) -> Unit = { files -> updateFiles(trial, files) }
             stage = ExecutionResult.Failure.Stage.Execute
             val independent = transfer.check(snapshot, trial, id).getOrThrow()
             independent?.let { outcomes.add(it.outcome) }
-            val worker = agent.ask(
-                executor, trial.directory, "Исполнение", prompt, snapshot.id, id, edited,
-                hasExecutionChanges = { trial.capture().reviewDiff.isNotBlank() },
-            )
+            val worker = withLivePreview(trial) { edited ->
+                agent.ask(
+                    executor, trial.directory, "Исполнение", prompt, snapshot.id, id, edited,
+                    hasExecutionChanges = { trial.capture().reviewDiff.isNotBlank() },
+                )
+            }
             response = worker.text
             stage = ExecutionResult.Failure.Stage.Capture
             artifacts = trial.capture()
             preview(artifacts)
             val evidence = verification.check(snapshot, trial, artifacts).getOrThrow()
+                .withIllustrations(worker.illustrations)
             outcomes += evidence.outcomes
             val primary = ExecutionResult(id, environment, number, response,
                 log = log(), artifacts = artifacts, activity = activity(), variant = throughVariant,
@@ -290,10 +299,26 @@ internal class ExecutionInteractor(
         check(before == after) { "Изменения проекта во время оценки. Результат не подтверждён." }
     }
 
-    private suspend fun updateFiles(trial: WorkspaceDataSource.Trial, files: Set<String>) {
-        trial.edited(files)
-        val current = trial.preview()
-        if (current != null) preview(current)
+    private suspend fun withLivePreview(
+        trial: WorkspaceDataSource.Trial,
+        execute: suspend (onEdited: suspend (Set<String>) -> Unit) -> Reply,
+    ): Reply = coroutineScope {
+        val updates = Mutex()
+        val watcher = launch {
+            while (true) {
+                delay(PreviewIntervalMillis)
+                updates.withLock { trial.preview()?.let(preview) }
+            }
+        }
+        try {
+            execute { files ->
+                trial.edited(files)
+                updates.withLock { trial.preview(refresh = false)?.let(preview) }
+            }
+        } finally {
+            // The scope joins the watcher before final capture, recovery or the next repeat.
+            watcher.cancel()
+        }
     }
 
     private fun evaluate(
