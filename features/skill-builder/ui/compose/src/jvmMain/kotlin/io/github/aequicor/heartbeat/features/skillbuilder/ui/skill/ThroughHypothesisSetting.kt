@@ -24,7 +24,7 @@ private const val ThroughHint = "Агент доработает гипотез�
     "Первая серия в лимит не входит."
 
 @Composable
-internal fun ThroughHypothesisSetting(hypothesis: Hypothesis, onChange: (Hypothesis) -> Unit) {
+internal fun ThroughHypothesisSetting(hypothesis: Hypothesis, defaultLimit: Int, onChange: (Hypothesis) -> Unit) {
     val limit = hypothesis.throughRepeatLimit
     FlowRow(
         Modifier.fillMaxWidth(),
@@ -33,22 +33,28 @@ internal fun ThroughHypothesisSetting(hypothesis: Hypothesis, onChange: (Hypothe
         itemVerticalAlignment = Alignment.CenterVertically,
     ) {
         ThroughCheckbox(limit != null) { checked ->
-            val next = if (checked) Hypothesis.DefaultThroughRepeatLimit else null
+            val next = if (checked) defaultLimit else null
             onChange(hypothesis.copy(throughRepeatLimit = next))
         }
         if (limit != null) {
-            val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(Layout.Space),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                SkillText(LimitLabel, Modifier.weight(1f, fill = false), size = 13)
-                SkillCountField(
-                    LimitLabel, limit, { onChange(hypothesis.copy(throughRepeatLimit = it)) },
-                    Modifier.size(Tokens.CountWidth * scale, Tokens.CountHeight * scale),
-                )
-            }
+            ThroughRepeatCount(limit, { onChange(hypothesis.copy(throughRepeatLimit = it)) })
         }
+    }
+}
+
+@Composable
+internal fun ThroughRepeatCount(limit: Int, onChange: (Int) -> Unit, modifier: Modifier = Modifier) {
+    val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+    Row(
+        modifier,
+        horizontalArrangement = Arrangement.spacedBy(Layout.Space),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        SkillText(LimitLabel, Modifier.weight(1f, fill = false), size = 13)
+        SkillCountField(
+            LimitLabel, limit, onChange,
+            Modifier.size(Tokens.CountWidth * scale, Tokens.CountHeight * scale),
+        )
     }
 }
 

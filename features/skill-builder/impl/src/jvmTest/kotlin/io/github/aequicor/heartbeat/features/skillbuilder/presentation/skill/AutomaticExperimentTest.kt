@@ -52,7 +52,10 @@ class AutomaticExperimentTest {
     @Test
     fun resumedSeriesSendsAndReportsEachRefinedPromptWithoutChangingTheSource() = runSeries(rewrite = true)
 
-    private fun runSeries(rewrite: Boolean) = runBlocking {
+    @Test
+    fun disablingThroughHypothesesRunsEachVariantOnce() = runSeries(rewrite = false, through = false)
+
+    private fun runSeries(rewrite: Boolean, through: Boolean = true) = runBlocking {
         val temp = Files.createTempDirectory("skill-chain-").toRealPath()
         val connection = object : DatabaseConnection {
             override val driver = JvmSqlDriverFactory(temp.toString()).create("auto.db", HeartbeatDatabase.Schema)
@@ -70,6 +73,7 @@ class AutomaticExperimentTest {
             val input = checkNotNull(store.state.value.current)
             store.dispatch(SkillAction.Edit(input.copy(
                 prompt = original, expected = "Сохрани действие", examples = example, limit = 1,
+                throughHypothesesEnabled = through,
                 conflictPolicy = ConflictPolicy.ContinueAndRestore,
             )))
             store.dispatch(SkillAction.RunExperiment)
@@ -91,7 +95,8 @@ class AutomaticExperimentTest {
             val report = assertNotNull(state.run)
             assertEquals(first.id, report.id)
             val expected = if (rewrite) listOf(original, "Версия 1", "Версия 2", "Версия 2")
-            else List(3) { original }
+            else List(if (through) 3 else 2) { original }
+            assertEquals(through, report.inputs.hasThroughHypotheses)
             assertEquals(expected.size, report.completed)
             assertEquals(expected.size, agent.workers)
             assertEquals(expected, agent.prompts)
@@ -109,6 +114,49 @@ class AutomaticExperimentTest {
             assertFalse(Files.exists(project.resolve("AGENTS.md")))
             assertNull(dao.guardFor(project.toString()))
             assertEquals(SkillState.Step.Comparison, state.step)
+        } finally {
+            connection.driver.close()
+            temp.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun commonSettingsUpdateDraftsAndCardsUntilTheNextIndividualEdit() = runBlocking {
+        val temp = Files.createTempDirectory("through-settings-").toRealPath()
+        val connection = object : DatabaseConnection {
+            override val driver = JvmSqlDriverFactory(temp.toString()).create("settings.db", HeartbeatDatabase.Schema)
+        }
+        try {
+            val dao = ExperimentDao(connection, io, ReportImageMapper::capture, { it })
+            val agent = RecordedAgent(dao, rewrite = false)
+            val store = store(connection, dao, agent)
+            store.dispatch(SkillAction.Load)
+            fun current() = assertNotNull(store.state.value.current)
+            val custom = Hypothesis("Manual", original, selected = false)
+            store.dispatch(SkillAction.Edit(current().copy(
+                prompt = original, throughRepeatLimit = 5, hypotheses = listOf(custom),
+            )))
+            assertEquals(5, current().hypotheses.single().throughRepeatLimit)
+            assertFalse(current().hypotheses.single().selected)
+            assertEquals(5, current().drafts.values.single().throughRepeatLimit)
+            store.dispatch(SkillAction.Edit(current().copy(hypotheses = listOf(custom.copy(throughRepeatLimit = 3)))))
+            store.dispatch(SkillAction.Edit(current().copy(repeats = 4)))
+            store.dispatch(SkillAction.Generate())
+            assertNull(store.state.value.failure)
+            assertEquals(listOf(3, 5), current().hypotheses.map { it.throughRepeatLimit })
+            store.dispatch(SkillAction.Edit(current().copy(throughHypothesesEnabled = false)))
+            assertTrue(current().hypotheses.all { it.throughRepeatLimit == null })
+            assertNull(current().drafts.values.single().throughRepeatLimit)
+            val restored = store(connection, dao, agent)
+            restored.dispatch(SkillAction.Load)
+            val saved = assertNotNull(restored.state.value.current)
+            assertFalse(saved.throughHypothesesEnabled)
+            assertEquals(5, saved.throughRepeatLimit)
+            assertEquals(4, saved.repeats)
+            restored.dispatch(SkillAction.Edit(saved.copy(throughHypothesesEnabled = true)))
+            val enabled = assertNotNull(restored.state.value.current)
+            assertEquals(listOf(5, 5), enabled.hypotheses.map { it.throughRepeatLimit })
+            assertEquals(5, enabled.drafts.values.single().throughRepeatLimit)
         } finally {
             connection.driver.close()
             temp.toFile().deleteRecursively()

@@ -59,6 +59,8 @@ public data class Experiment(
     val taskChecks: List<TaskCheck> = listOf(),
     val transferId: String? = null,
     val transferRevision: Long? = null,
+    val throughHypothesesEnabled: Boolean = true,
+    val throughRepeatLimit: Int = Hypothesis.DefaultThroughRepeatLimit,
 ) {
 
     @Serializable
@@ -159,6 +161,8 @@ public data class Experiment(
 
     val selected: List<Hypothesis> get() = hypotheses.filter { it.selected }
 
+    val defaultThroughRepeatLimit: Int? get() = throughRepeatLimit.takeIf { throughHypothesesEnabled }
+
     val hasThroughHypotheses: Boolean get() = selected.any { it.throughRepeatLimit != null }
 
     val remainingGeneration: Int get() = (limit - hypotheses.count { it.generatedByAgent }).coerceAtLeast(0)
@@ -186,10 +190,26 @@ public data class Experiment(
     internal companion object {
 
         fun fresh(project: String, engine: String): Experiment {
-            val manual = Hypothesis(name = "Ручная гипотеза", prompt = "")
-            return Experiment(project, engine = engine, drafts = mapOf(manual.id to manual))
+            val input = Experiment(project, engine = engine)
+            val manual = input.newHypothesis("Ручная гипотеза")
+            return input.copy(drafts = mapOf(manual.id to manual))
         }
     }
+}
+
+public fun Experiment.newHypothesis(name: String = ""): Hypothesis =
+    Hypothesis(name, prompt, throughRepeatLimit = defaultThroughRepeatLimit)
+
+/** Individual card overrides survive unrelated edits, including changes to the ordinary repeat count. */
+public fun Experiment.applyThroughSettings(previous: Experiment): Experiment {
+    if (throughHypothesesEnabled == previous.throughHypothesesEnabled &&
+        throughRepeatLimit == previous.throughRepeatLimit
+    ) return this
+    val limit = defaultThroughRepeatLimit
+    return copy(
+        hypotheses = hypotheses.map { it.copy(throughRepeatLimit = limit) },
+        drafts = drafts.mapValues { it.value.copy(throughRepeatLimit = limit) },
+    )
 }
 
 /** File-only hypotheses follow edits to the source task. An explicit rewrite belongs to its own variant. */

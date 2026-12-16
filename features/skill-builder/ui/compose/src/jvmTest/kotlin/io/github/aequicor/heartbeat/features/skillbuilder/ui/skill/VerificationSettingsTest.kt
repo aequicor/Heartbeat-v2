@@ -3,6 +3,9 @@ package io.github.aequicor.heartbeat.features.skillbuilder.ui.skill
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -69,6 +72,34 @@ class VerificationSettingsTest {
             onNode(hasText(number) and hasText(label) and hasClickAction()).performScrollTo().performClick()
             onNodeWithContentDescription("Промпт · $label").assertExists()
         }
+    }
+
+    @Test
+    fun advancedThroughSettingsKeepTheLimitAndOrdinaryRepeatsSeparate() = runDesktopComposeUiTest(440, 760) {
+        val changes = mutableListOf<SkillAction>()
+        setContent { HbTheme { SkillInputs(input, dispatchers, { changes += it }) } }
+        val checkbox = onNodeWithText("Сквозные гипотезы")
+        val limit = onNodeWithContentDescription("Лимит сквозных повторов")
+        val advanced = onNodeWithText("Расширенные настройки")
+        checkbox.assertDoesNotExist()
+        advanced.performScrollTo().performClick()
+        checkbox.performScrollTo().assertIsOn()
+        limit.performScrollTo().assertTextEquals("2")
+        limit.performTextReplacement("20")
+        limit.assertTextEquals("10")
+        limit.performTextReplacement("0")
+        limit.assertTextEquals("1")
+        limit.performTextReplacement("4")
+        checkbox.performScrollTo().performClick()
+        checkbox.assertIsOff()
+        limit.assertDoesNotExist()
+        checkbox.performClick()
+        advanced.performScrollTo().performClick()
+        advanced.performScrollTo().performClick()
+        limit.assertTextEquals("4")
+        val saved = (changes.last() as SkillAction.Edit).value
+        assertEquals(4, saved.defaultThroughRepeatLimit)
+        assertEquals(input.repeats, saved.repeats)
     }
 
     @Test

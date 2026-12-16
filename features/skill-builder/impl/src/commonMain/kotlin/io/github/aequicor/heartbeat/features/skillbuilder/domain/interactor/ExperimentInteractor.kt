@@ -24,9 +24,10 @@ internal class ExperimentInteractor {
         require(input.limit in 1..MaxVariants && input.repeats in 1..MaxRepeats)
         require(input.hypotheses.map { it.id }.distinct().size == input.hypotheses.size)
         require(input.hypotheses.all { it.files.keys.all(::allowedFile) }) { "Недопустимый файл настроек" }
-        require((input.hypotheses + input.drafts.values).all {
-            it.throughRepeatLimit == null || it.throughRepeatLimit in 1..Hypothesis.MaxThroughRepeatLimit
-        }) { "Проверьте лимит сквозных повторов." }
+        val limits = (input.hypotheses + input.drafts.values).mapNotNull { it.throughRepeatLimit }
+        require((limits + input.throughRepeatLimit).all { it in 1..Hypothesis.MaxThroughRepeatLimit }) {
+            "Проверьте лимит сквозных повторов."
+        }
         val criteria = input.rubric.criteria
         require(input.criteriaLimit in 1..MaxCriteria)
         require(criteria.map { it.title.trim().lowercase() }.distinct().size == criteria.size)
@@ -48,7 +49,7 @@ internal class ExperimentInteractor {
             variants.map {
                 it.copy(id = Uuid.random().toString(), selected = true, draft = null,
                     conversation = listOf(), attachments = mapOf(), generatedByAgent = true,
-                    throughRepeatLimit = null, version = 1, parentVersion = null)
+                    throughRepeatLimit = input.defaultThroughRepeatLimit, version = 1, parentVersion = null)
             }
         } else {
             input.hypotheses.map {

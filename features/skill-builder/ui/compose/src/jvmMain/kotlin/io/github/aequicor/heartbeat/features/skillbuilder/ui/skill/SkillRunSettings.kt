@@ -34,50 +34,66 @@ internal fun RunSettings(input: Experiment, onEdit: (Experiment) -> Unit) {
             SkillCount("Лимит гипотез", input.limit, { onEdit(input.copy(limit = it)) }, Modifier.weight(1f))
             SkillCount("Повторов", input.repeats, { onEdit(input.copy(repeats = it)) }, Modifier.weight(1f))
         }
+        ThroughSettings(input, onEdit)
         BaselineSetting(input, onEdit)
         ConflictPolicySetting(input, onEdit)
     }
 }
 
 @Composable
+private fun ThroughSettings(input: Experiment, onEdit: (Experiment) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(Layout.SmallGap)) {
+        RunToggle(
+            "Сквозные гипотезы",
+            "После оценки агент дорабатывает гипотезы и проверяет их снова. Первая серия в лимит не входит.",
+            input.throughHypothesesEnabled,
+        ) { onEdit(input.copy(throughHypothesesEnabled = it)) }
+        val inset = Modifier.padding(start = Tokens.SelectionTarget + Layout.Space)
+        if (input.throughHypothesesEnabled) {
+            ThroughRepeatCount(input.throughRepeatLimit, { onEdit(input.copy(throughRepeatLimit = it)) }, inset)
+        }
+        if (input.hypotheses.any { it.throughRepeatLimit != input.defaultThroughRepeatLimit }) {
+            SkillText(
+                "Изменение общей настройки заменит индивидуальные лимиты на карточках.",
+                inset, size = 12, color = Tokens.FieldMuted,
+            )
+        }
+    }
+}
+
+@Composable
+private fun RunToggle(label: String, hint: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = Tokens.ActionHeight)
+            .toggleable(checked, role = Role.Checkbox, onValueChange = onChange)
+            .padding(vertical = Layout.SmallGap),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Layout.Space),
+    ) {
+        val box = RoundedCornerShape(Tokens.ChoiceRadius)
+        Box(
+            Modifier.size(Tokens.SelectionTarget).clip(box)
+                .background(if (checked) Tokens.Ink else Tokens.Canvas)
+                .border(Layout.Stroke, Tokens.FieldOutline, box),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (checked) HbIcon(HbIconGlyph.Check, tint = Tokens.OnAction, size = Tokens.CriterionToggleKnob)
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Layout.SmallGap)) {
+            SkillText(label, size = 13, bold = checked)
+            SkillText(hint, size = 12, color = Tokens.FieldMuted)
+        }
+    }
+}
+
+@Composable
 private fun BaselineSetting(input: Experiment, onEdit: (Experiment) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(Layout.SmallGap)) {
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = Tokens.ActionHeight)
-                .toggleable(
-                    value = input.skipBaseline,
-                    role = Role.Checkbox,
-                ) { checked ->
-                    onEdit(input.copy(skipBaseline = checked))
-                }
-                .padding(vertical = Layout.SmallGap),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Layout.Space),
-        ) {
-            val box = RoundedCornerShape(Tokens.ChoiceRadius)
-            Box(
-                Modifier.size(Tokens.SelectionTarget).clip(box)
-                    .background(if (input.skipBaseline) Tokens.Ink else Tokens.Canvas)
-                    .border(Layout.Stroke, Tokens.FieldOutline, box),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (input.skipBaseline) {
-                    HbIcon(HbIconGlyph.Check, tint = Tokens.OnAction, size = Tokens.CriterionToggleKnob)
-                }
-            }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Layout.SmallGap)) {
-                SkillText(
-                    "Без прогона исполнения в исходном окружении",
-                    size = 13,
-                    bold = input.skipBaseline,
-                )
-                SkillText(
-                    "Запускать только выбранные гипотезы, без baseline.",
-                    size = 12,
-                    color = Tokens.FieldMuted,
-                )
-            }
-        }
+        RunToggle(
+            "Без прогона исполнения в исходном окружении",
+            "Запускать только выбранные гипотезы, без baseline.",
+            input.skipBaseline,
+        ) { onEdit(input.copy(skipBaseline = it)) }
         if (input.skipBaseline && input.selected.isEmpty()) {
             SkillText(
                 "Выберите хотя бы одну гипотезу, иначе запускать нечего.",

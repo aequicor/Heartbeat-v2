@@ -52,6 +52,7 @@ import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as Tokens
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptStage
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.applyThroughSettings
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillAction
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState.Continuation
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState.Step
@@ -76,7 +77,7 @@ internal fun SkillInputs(
     }
     fun edit(next: Experiment) {
         val saved = if (next.templates == null) next.copy(templates = editing.prompts) else next
-        editing = saved.copy(revision = next.revision + 1)
+        editing = saved.copy(revision = next.revision + 1).applyThroughSettings(editing)
         onAction(SkillAction.Edit(saved))
     }
     val prompt = rememberAttachmentEditor(

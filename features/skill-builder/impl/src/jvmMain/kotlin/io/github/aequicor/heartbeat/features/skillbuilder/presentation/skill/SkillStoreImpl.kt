@@ -31,6 +31,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ProjectSe
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ProjectSettings.SnapshotExclusion
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptStage
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Subagent
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.applyThroughSettings
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.followSourcePrompt
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.forOriginalTask
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.freezeTransfer
@@ -303,7 +304,7 @@ internal class SkillStoreImpl(
 
         suspend fun edit(value: Experiment) {
             if (value.id != current.id) return
-            val proposed = mergeEdit(value).followSourcePrompt(current.prompt)
+            val proposed = mergeEdit(value).followSourcePrompt(current.prompt).applyThroughSettings(current)
             check(proposed.project == current.project && proposed.generation == current.generation &&
                 proposed.executionProfile == current.executionProfile &&
                 proposed.assessment == current.assessment &&
@@ -691,7 +692,7 @@ internal class SkillStoreImpl(
         }
     }
 
-    private suspend fun generate(draft: Hypothesis?, automatic: Boolean = false) {
+    private suspend fun generate(draft: Hypothesis?) {
         check(!state.value.blocked) { "Сначала проверьте состояние рабочей папки." }
         profiles.prepare(Stage.Generation)
         val input = current
@@ -699,10 +700,7 @@ internal class SkillStoreImpl(
             val path = if (input.project == ":unbound:") null else drafts.project(input).path
             try {
                 if (draft == null) {
-                    val proposed = hypotheses.generate(input, null, path).getOrThrow()
-                    input.copy(hypotheses = if (!automatic) proposed else proposed.map {
-                        it.copy(throughRepeatLimit = Hypothesis.DefaultThroughRepeatLimit)
-                    })
+                    input.copy(hypotheses = hypotheses.generate(input, null, path).getOrThrow())
                 } else {
                     val refined = hypotheses.refine(input, draft, path).getOrThrow()
                     input.copy(drafts = input.drafts + (draft.id to refined))
@@ -772,7 +770,7 @@ internal class SkillStoreImpl(
                 mutable.update {
                     it.copy(step = Step.Hypotheses, busy = "Составление гипотез", runningStage = Stage.Generation)
                 }
-                val ready = prepareStage(ExecutionResult.Failure.Stage.Generation) { generate(null, automatic = true) }
+                val ready = prepareStage(ExecutionResult.Failure.Stage.Generation) { generate(null) }
                 if (!ready) return
             }
             check(current.executionVariants.isNotEmpty()) { "Выберите гипотезу или включите исходное окружение." }

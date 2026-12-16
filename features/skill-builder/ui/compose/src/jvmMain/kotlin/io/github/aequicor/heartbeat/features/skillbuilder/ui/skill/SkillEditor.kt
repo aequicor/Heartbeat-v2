@@ -97,7 +97,7 @@ internal fun HypothesisEditor(
                 HypothesisChanges(draft, before, input.prompt), before, Modifier.weight(1f),
                 transferModifier = rememberAttachmentTransfer(attachments),
             ) {
-                editableFields(draft, attachments, ::change) { preview = it }
+                editableFields(draft, input.throughRepeatLimit, attachments, ::change) { preview = it }
             }
             EditorActions(draft, existing, attachments, ::change, { onDone(draft, it) })
         }
@@ -174,6 +174,7 @@ private fun EditorExchange(author: String, instruction: String, response: String
 
 private fun LazyListScope.editableFields(
     draft: Hypothesis,
+    defaultLimit: Int,
     attachments: AttachmentInput.Editor,
     onChange: (Hypothesis) -> Unit,
     onPreview: (String) -> Unit,
@@ -187,7 +188,7 @@ private fun LazyListScope.editableFields(
         SkillText("Промпт исполнителя", bold = true)
         SkillField(draft.prompt, "Новый промпт", { onChange(draft.copy(prompt = it)) }, height = FileFieldHeight)
     }
-    item { ThroughHypothesisSetting(draft, onChange) }
+    item { ThroughHypothesisSetting(draft, defaultLimit, onChange) }
     items(draft.files.keys.toList(), key = { it }) { path ->
         Row(verticalAlignment = Alignment.CenterVertically) {
             SkillText(path, Modifier.weight(1f), true)

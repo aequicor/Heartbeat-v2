@@ -42,6 +42,7 @@ import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as SkillTo
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesis
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.newHypothesis
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillAction
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState.Step
@@ -133,7 +134,7 @@ private fun HypothesesPage(
             horizontalArrangement = Arrangement.spacedBy(Layout.Space),
             verticalArrangement = Arrangement.spacedBy(Layout.Space),
         ) {
-            SkillButton("＋  Новая гипотеза", { onEdit(Hypothesis("", input.prompt)) })
+            SkillButton("＋  Новая гипотеза", { onEdit(input.newHypothesis()) })
             if (through) SkillButton("К критериям  →", criteria)
         }
         if (reason != null) SkillText(reason, size = 13, color = Colors.Warning)
@@ -155,7 +156,7 @@ private fun HypothesisList(
     }
     input.hypotheses.forEachIndexed { index, h ->
         key(h.id) {
-            HypothesisCard(h, input.prompt, before, index == 0,
+            HypothesisCard(h, input, before, index == 0,
                 { onAction(SkillAction.Edit(input.withCardEdit(h, it))) }, onEdit, { onDelete(h) })
         }
     }
@@ -188,13 +189,14 @@ private fun HypothesisDeleteDialog(value: Hypothesis, onClose: () -> Unit, onDel
 @Composable
 private fun HypothesisCard(
     h: Hypothesis,
-    prompt: String,
+    input: Experiment,
     before: Map<String, String?>,
     initiallyExpanded: Boolean,
     onSave: (Hypothesis) -> Unit,
     onEdit: (Hypothesis) -> Unit,
     onDelete: () -> Unit,
 ) {
+    val prompt = input.prompt
     val changes = remember(h.prompt, h.files, before, prompt) { HypothesisChanges(h, before, prompt) }
     var expanded by remember { mutableStateOf(initiallyExpanded) }
     var menu by remember { mutableStateOf(false) }
@@ -209,7 +211,7 @@ private fun HypothesisCard(
             ) {
                 HypothesisDescription(h.description)
                 HypothesisBadges(h, changes)
-                ThroughHypothesisSetting(h, onSave)
+                ThroughHypothesisSetting(h, input.throughRepeatLimit, onSave)
             }
         }
         if (expanded && changes.count > 0) {
