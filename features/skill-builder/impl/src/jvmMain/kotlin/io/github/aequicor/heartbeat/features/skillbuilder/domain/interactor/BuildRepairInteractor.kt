@@ -91,11 +91,11 @@ internal class BuildRepairInteractor(
     ): AgentDataSource.Reply? {
         val inputs = snapshot.inputs
         // Empty project context, same ACP engine/model/effort. No privileged mode, tools or task attachments requested.
-        val profile = inputs.executionProfile.copy(mode = "", options = emptyMap())
+        val profile = inputs.executionProfile.copy(mode = "", options = mapOf())
         val reviewer = Experiment(inputs.project, id = inputs.id).withExecution(profile)
         return workspace.isolated(root, copyProject = false) { empty ->
             val reply = runCatching {
-                agent.ask(reviewer, empty, "Исправление сборки", prompt, snapshot.id, id)
+                agent.ask(reviewer, empty, "Исправление сборки", prompt, snapshot.id, id, isolatedReview = true)
             }.rethrowCancellation()
             agent.verifyRelease(snapshot.id)
             reply.getOrNull()

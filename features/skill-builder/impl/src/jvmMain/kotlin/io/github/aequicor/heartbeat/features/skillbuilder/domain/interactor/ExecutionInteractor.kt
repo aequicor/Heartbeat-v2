@@ -82,7 +82,10 @@ internal class ExecutionInteractor(
             checkpoint = primary
             stage = ExecutionResult.Failure.Stage.Save
             dao.record(primary, finished = false)
-            val sites = CompilerSite.find(snapshot, artifacts, primary.outcomes)
+            val sites = CompilerSite.find(
+                snapshot, artifacts, primary.outcomes, trial.directory,
+                workerDiagnostic = worker.diagnostic.takeIf { worker.compiled == false },
+            )
             val pending = if (sites.isEmpty()) primary else {
                 val reviewed = repair.correct(snapshot, trial, primary, sites).getOrThrow()
                 verifyEvidence(artifacts, trial.capture())
@@ -383,7 +386,7 @@ private fun VerificationOutcome.buildFailure(): String? {
     }
 }
 
-private fun VerificationOutcome.includesBuild(): Boolean =
+internal fun VerificationOutcome.includesBuild(): Boolean =
     !control && (label == LegacyBuild || label == VerificationOutcome.Automatic &&
         (target?.startsWith("gradle:") == true || target?.endsWith(":build") == true))
 

@@ -43,6 +43,10 @@ class VerificationWorkflowTest {
     private val workspace = WorkspaceDataSourceImpl(Dispatchers.IO, ProjectSettingsDataSourceImpl(Dispatchers.IO))
     private var proposal: String? = null
     private var includeSecondSource = false
+    private var kotlinRepair = false
+    private val trigger = "shared/src/commonMain/kotlin/ru/aequicor/uikit/components/dropdown/AuroraDropdownTrigger.kt"
+    private val badLine = "                StateDescription = value"
+    private val fixedLine = "                stateDescription = value"
     private val promptLog = mutableListOf<Pair<String, String>>()
     private val records = mutableListOf<ExecutionResult>()
     private val temporary = mutableSetOf<Path>()
@@ -373,6 +377,36 @@ class VerificationWorkflowTest {
     }
 
     @Test
+    fun kotlinCompilerLocationFromWorkerRepairsOnlyTheCopyAndRetestsTheFrozenModule() = runBlocking {
+        kotlinRepair = true
+        proposal = """{"edits":[{"line":70,"replacement":"$fixedLine"}]}"""
+        val checks = mutableListOf<String>()
+        val result = execute(CheckDataSource { directory, command ->
+            checks += command
+            assertTrue(command.endsWith(" :shared:jvmTest"))
+            val line = Files.readAllLines(Path.of(directory, trigger))[69]
+            if (checks.size == 1) {
+                assertEquals(badLine, line)
+                CheckDataSource.Outcome(1, "Compilation error. See log for more details")
+            } else {
+                assertEquals(fixedLine, line)
+                CheckDataSource.Outcome(0, "BUILD SUCCESSFUL")
+            }
+        })
+        assertEquals(2, checks.size)
+        assertEquals(checks.first(), checks.last())
+        assertEquals(listOf("Исполнение", "Исправление сборки", "Оценка"), promptLog.map { it.first })
+        val repair = checkNotNull(result.buildRepair)
+        assertTrue(repair.accepted)
+        assertEquals(trigger, repair.path)
+        assertTrue(badLine in repair.original.implementationDiff)
+        assertTrue(fixedLine in checkNotNull(result.artifacts).implementationDiff)
+        assertEquals(ExecutionResult.Verification.Assessed, result.verification)
+        assertEquals(Gate.Passed, result.gate)
+        assertEquals(100.0, result.quality)
+    }
+
+    @Test
     fun compilerRepairIsAnIndependentTurnOverAnIsolatedCopyWithBothChecksRecorded() = runBlocking {
         val row = correctBuild(testExit = 0)
         assertEquals(listOf("Исполнение", "Исправление сборки", "Оценка"), promptLog.map { it.first })
@@ -494,7 +528,14 @@ class VerificationWorkflowTest {
                 val child = Files.createDirectory(root.resolve("orders"))
                 Files.writeString(child.resolve("package.json"), """{"scripts":{"test":"check-mock"}}""")
             }
-            if (proposal != null) Files.writeString(root.resolve("Cart.ts"), "const price = 3;")
+            if (kotlinRepair) {
+                val wrapper = if (java.io.File.separatorChar == '\\') "gradlew.bat" else "gradlew"
+                Files.writeString(root.resolve(wrapper), "")
+                Files.writeString(root.resolve("settings.gradle.kts"), """include(":shared")""")
+                Files.createDirectories(root.resolve(trigger).parent)
+                Files.writeString(root.resolve("shared/build.gradle.kts"),
+                    "plugins { alias(libs.plugins.kotlinMultiplatform) }\nkotlin { jvm() }")
+            } else if (proposal != null) Files.writeString(root.resolve("Cart.ts"), "const price = 3;")
             if (includeSecondSource) Files.writeString(root.resolve("Basket.ts"), "const sku = 7;")
             val hash = workspace.fingerprint(directory)
             val retired = VerificationPlan(
@@ -570,6 +611,7 @@ class VerificationWorkflowTest {
             snapshot: String?,
             execution: String?,
             onEdited: suspend (Set<String>) -> Unit,
+            isolatedReview: Boolean,
         ): Reply {
             val path = Path.of(directory)
             if (path != project) temporary.add(path)
@@ -587,8 +629,13 @@ class VerificationWorkflowTest {
                     Reply(text, charge = ExecutionResult.Charge(0.1, "USD"))
                 }
                 "Исправление сборки" -> {
+                    assertTrue(isolatedReview)
                     assertTrue(Files.list(path).use { it.findAny().isEmpty })
-                    assertTrue("Cannot find name" in prompt.text)
+                    if (kotlinRepair) {
+                        assertTrue("Unresolved reference 'StateDescription'" in prompt.text)
+                        assertTrue("70 | $badLine" in prompt.text)
+                        assertFalse(project.toString() in prompt.text)
+                    } else assertTrue("Cannot find name" in prompt.text)
                     assertFalse("private-worker" in prompt.text || "private-rule" in prompt.text)
                     assertFalse(input.writeInProject)
                     assertTrue(input.attachments.isEmpty() && prompt.files.isEmpty())
@@ -600,6 +647,16 @@ class VerificationWorkflowTest {
                     assertEquals("main-task", prompt.text)
                     assertTrue(prompt.contract.isEmpty())
                     assertEquals("original", Files.readString(path.resolve("task.txt")))
+                    if (kotlinRepair) {
+                        val source = path.resolve(trigger)
+                        val code = "package sample\nimport androidx.compose.ui.semantics.SemanticsPropertyReceiver\n" +
+                            "import androidx.compose.ui.semantics.stateDescription\n" + "\n".repeat(65) +
+                            "fun SemanticsPropertyReceiver.trigger(value: String) {\n$badLine\n}\n"
+                        Files.writeString(source, code)
+                        onEdited(setOf(trigger))
+                        val diagnostic = "e: ${source.toUri()}:70:17 Unresolved reference 'StateDescription'."
+                        return Reply("private-worker", compiled = false, diagnostic = diagnostic)
+                    }
                     Files.writeString(path.resolve("task.txt"), "result")
                     val edits = mutableSetOf("task.txt")
                     if (proposal != null) {

@@ -15,7 +15,11 @@ import java.nio.file.Path
 internal fun supportsProjectWrite(settings: SessionSettings): Boolean =
     settings.securityMode?.choices.orEmpty().any { !it.id.isReadMode() }
 
-private fun SessionSettings.Selector.targetMode(requested: String, preview: Boolean): String {
+private fun SessionSettings.Selector.targetMode(
+    requested: String,
+    preview: Boolean,
+    isolatedReview: Boolean,
+): String {
     if (requested.isNotBlank()) {
         check(choices.any { it.id == requested } || choices.isEmpty() && current == requested && current.isReadMode()) {
             "Выбранный режим доступа больше недоступен. Проверьте настройки агента."
@@ -24,15 +28,19 @@ private fun SessionSettings.Selector.targetMode(requested: String, preview: Bool
     }
     val target = choices.firstOrNull { it.id.isReadMode() }?.id
         ?: current.takeIf { choices.isEmpty() && it.isReadMode() }
-        ?: choices.firstOrNull { preview && it.id == "default" }?.id
+        ?: choices.firstOrNull { (preview || isolatedReview) && it.id == "default" }?.id
     check(target != null || preview && choices.isNotEmpty()) { "Выберите режим доступа в параметрах агента." }
     return target.orEmpty()
 }
 
-internal suspend fun Session.configureProfile(profile: EngineProfile, preview: Boolean): SessionSettings {
+internal suspend fun Session.configureProfile(
+    profile: EngineProfile,
+    preview: Boolean,
+    isolatedReview: Boolean = false,
+): SessionSettings {
     val initial = state.value.settings
     val mode = initial.securityMode
-    val target = mode?.targetMode(profile.mode, preview).orEmpty()
+    val target = mode?.targetMode(profile.mode, preview, isolatedReview).orEmpty()
     var settings = if (mode == null) {
         check(preview || profile.mode.isBlank()) {
             "Движок не поддерживает выбранный режим доступа. Выберите настройки агента."

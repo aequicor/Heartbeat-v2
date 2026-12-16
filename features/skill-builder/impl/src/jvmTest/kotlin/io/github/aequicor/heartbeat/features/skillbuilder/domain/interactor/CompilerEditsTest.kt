@@ -48,6 +48,33 @@ class CompilerEditsTest {
     }
 
     @Test
+    fun windowsKotlinDiagnosticResolvesOnlyUnderTheRecordedProject() {
+        val root = """C:\Users\dev\StudioProjects\aurora compose"""
+        val path = "shared/src/commonMain/kotlin/ru/aequicor/uikit/components/dropdown/AuroraDropdownTrigger.kt"
+        val error = ":70:17 Unresolved reference 'StateDescription'."
+        val body = "\n".repeat(69) + "                StateDescription = value\n"
+        val patch = Artifacts(listOf(path), toCompactPatch(path, null, body))
+        val expected = CompilerSite(path, 70, "e: ./$path$error", target)
+        val prefix = "file:///C:/Users/dev/StudioProjects/aurora%20compose"
+        val diagnostic = "e: $prefix/$path$error"
+        for (name in listOf("$prefix/$path", "$root/$path".replace('/', '\\'), "./$path")) {
+            val row = failure.copy(detail = "e: $name$error")
+            assertEquals(listOf(expected), CompilerSite.find(snapshot, patch, listOf(row), root))
+        }
+        val brief = failure.copy(detail = "Compilation error. See log for more details")
+        assertEquals(listOf(expected), CompilerSite.find(snapshot, patch, listOf(brief), root, diagnostic))
+        for (untrusted in listOf("$prefix-other/$path", "$prefix/../$path", "$prefix/%2E%2E/$path",
+            "$prefix/%2f$path", "file://other/$path", "https://example.org/$path", "D:/elsewhere/$path")) {
+            val row = failure.copy(detail = "e: $untrusted$error")
+            assertTrue(CompilerSite.find(snapshot, patch, listOf(row), root).isEmpty(), untrusted)
+        }
+        for (row in listOf(brief.copy(passed = true), brief.copy(passed = null), brief.copy(attempt = 2),
+            brief.copy(target = "other"), failure.copy(detail = "e: ./outside.kt$error"))) {
+            assertTrue(CompilerSite.find(snapshot, patch, listOf(row), root, diagnostic).isEmpty())
+        }
+    }
+
+    @Test
     fun replacementsRequireTheDiagnosticAndCannotSupplyPathsCommandsOrEmptyLines() {
         assertTrue("2 | val value = price" in assertNotNull(edits.request()).text)
         assertEquals("package shop\nval value = cost\n", edits.apply(

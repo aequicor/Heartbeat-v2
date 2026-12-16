@@ -36,7 +36,7 @@ private val GradleSettings = listOf("settings.gradle.kts", "settings.gradle")
 private val Includes = Regex("""(?m)^[ \t]*include[ \t]*(?:\(([^)]*)\)|([^\r\n]+))""")
 private val IncludedName = Regex("""["']:?[A-Za-z0-9_.:-]+["']""")
 private val HeartbeatJvm = Regex("""\bheartbeat-kmp-(?:api|universal|compose|decompose)\b""")
-private val Multiplatform = Regex("""\b(?:multiplatform|kmp)\b""")
+private val Multiplatform = Regex("""\b(?:multiplatform|kmp|kotlinMultiplatform)\b""")
 private val JvmTarget = Regex("""\bjvm\s*(?:\(\s*\)|\{)""")
 private val JvmPlugin = Regex(
     """\bkotlin(?:\.jvm\b|\s*\(\s*["']jvm["']\s*\))|""" +

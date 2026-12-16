@@ -65,6 +65,7 @@ internal interface AgentDataSource {
         snapshot: String? = null,
         execution: String? = null,
         onEdited: suspend (Set<String>) -> Unit = {},
+        isolatedReview: Boolean = false,
     ): Reply
 }
 

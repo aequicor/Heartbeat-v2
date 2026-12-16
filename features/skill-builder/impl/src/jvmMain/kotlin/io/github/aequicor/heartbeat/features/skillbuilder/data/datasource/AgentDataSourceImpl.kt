@@ -184,11 +184,13 @@ internal class AgentDataSourceImpl(
         snapshot: String?,
         execution: String?,
         onEdited: suspend (Set<String>) -> Unit,
+        isolatedReview: Boolean,
     ): AgentDataSource.Reply {
         check(prompt.body.isNotBlank()) { "Заполните шаблон этапа «$phase» во входных параметрах." }
         val key = facade.availableEngines.value.firstOrNull { it.id == input.engine }
             ?: error("Выберите доступный движок")
         val write = input.writeInProject
+        if (isolatedReview) check(!write && snapshot != null && execution != null)
         if (write) {
             check(input.project != ":unbound:") { "Для изменения файлов нужен выбранный проект." }
             check(snapshot != null) { "Для изменения файлов нужен журнал восстановления." }
@@ -223,7 +225,9 @@ internal class AgentDataSourceImpl(
                     if (input.project != ":unbound:" || write) {
                         withContext(ioDispatcher) { verifyProjectDirectory(session.key.workingDirectory, directory) }
                     }
-                    val settings = session.configureProfile(input.executionProfile, preview = false)
+                    val settings = session.configureProfile(
+                        input.executionProfile, preview = false, isolatedReview = isolatedReview,
+                    )
                     verifyTurnSettings(session.state.value, settings)
                     log("$phase · ${dao.recordProfile(token, key, settings)}")
                     val message = prompt.text

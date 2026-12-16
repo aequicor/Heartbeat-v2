@@ -43,6 +43,25 @@ class TurnSettingsTest {
     }
 
     @Test
+    fun isolatedBuildReviewerUsesReadOnlyOrStandardModeAndNeverFullAccess() = runBlocking {
+        val choices = listOf(Choice("danger-full-access", "Full"), Choice("default", "Default"))
+        val mode = Selector("mode", "danger-full-access", choices)
+        val reviewer = EngineProfile("acp")
+        val session = FakeSession(settings(mode))
+        assertFailsWith<IllegalStateException> { session.configureProfile(reviewer, preview = false) }
+        val standard = session.configureProfile(reviewer, preview = false, isolatedReview = true)
+        assertEquals("default", standard.securityMode?.current)
+        val mixed = FakeSession(settings(mode.copy(choices = choices + readOnly.choices)))
+        val restricted = mixed.configureProfile(reviewer, preview = false, isolatedReview = true)
+        assertEquals("read-only", restricted.securityMode?.current)
+        val privileged = FakeSession(settings(mode.copy(choices = choices.take(1))))
+        assertFailsWith<IllegalStateException> {
+            privileged.configureProfile(reviewer, preview = false, isolatedReview = true)
+        }
+        Unit
+    }
+
+    @Test
     fun previewIgnoresModeFromPreviousEngineWhenNewEngineOffersNone() = runBlocking {
         val session = FakeSession(settings())
 

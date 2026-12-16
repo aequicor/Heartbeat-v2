@@ -5,6 +5,8 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Execution
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionSnapshot
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.VerificationOutcome
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.compilerDiagnostic
+import java.net.URI
+import java.net.URISyntaxException
 
 private val Location = Regex("""^(?:e:\s+)?(?:\./)?(.+?\.(?:java|kt|tsx?|jsx?))(?::\s*\(?|\()(\d+)\b""")
 private val MissingParameter = Regex("""No value passed for parameter '([\w]+)'""")
@@ -23,20 +25,68 @@ internal data class CompilerSite(val path: String, val line: Int, val diagnostic
             snapshot: ExecutionSnapshot,
             artifacts: Artifacts,
             checks: List<VerificationOutcome>,
+            root: String? = null,
+            workerDiagnostic: String? = null,
         ): List<CompilerSite> {
-            if (!snapshot.repairCompilation || !snapshot.usesDirectPrompt || artifacts.incomplete) return emptyList()
+            val enabled = snapshot.repairCompilation && snapshot.usesDirectPrompt && !artifacts.incomplete
             val failed = checks.singleOrNull { it.label == VerificationOutcome.Automatic && !it.control }
-                ?.takeIf { it.passed == false && it.attempt == 1 } ?: return emptyList()
-            val target = failed.target?.takeIf { it in snapshot.availableChecks.orEmpty() } ?: return emptyList()
-            return failed.detail.lineSequence().mapNotNull { it.compilerDiagnostic() }.mapNotNull { error ->
-                val location = Location.find(error.replace('\\', '/')) ?: return@mapNotNull null
-                val path = location.groupValues[1]
-                val number = location.groupValues[2].toIntOrNull() ?: return@mapNotNull null
-                val site = CompilerSite(path, number, error, target)
-                val indirect = path !in artifacts.changedFiles && path.endsWith(".kt") && site.missingParameter != null
-                site.takeIf { artifacts.introduced(path, number) || indirect }
-            }.distinct().toList()
+                ?.takeIf { it.passed == false && it.attempt == 1 }
+            val target = failed?.target?.takeIf { it in snapshot.availableChecks.orEmpty() }
+            if (!enabled || target == null) return listOf()
+            val diagnostics = failed.detail.lineSequence().mapNotNull { it.compilerDiagnostic() }
+                .filter { Location.containsMatchIn(it) }.toList()
+            // Tool output can supply a location only when the frozen build failed without reporting one.
+            val errors = diagnostics.ifEmpty {
+                listOfNotNull(workerDiagnostic?.takeIf { failed.includesBuild() }?.compilerDiagnostic())
+            }
+            return errors.mapNotNull { it.siteIn(root, artifacts, target) }.distinct()
         }
+    }
+}
+
+private fun String.siteIn(root: String?, artifacts: Artifacts, target: String): CompilerSite? {
+    val error = replace('\\', '/')
+    val location = Location.find(error)
+    val raw = location?.groupValues?.get(1)
+    val relative = raw?.relativeSource(root)
+    val number = location?.groupValues?.get(2)?.toIntOrNull()
+    if (relative == null || number == null) return null
+    val diagnostic = if (raw == relative) this else error.replaceFirst(raw, "./$relative")
+    val site = CompilerSite(relative, number, diagnostic, target)
+    val indirect = relative !in artifacts.changedFiles && relative.endsWith(".kt") && site.missingParameter != null
+    return site.takeIf { artifacts.introduced(relative, number) || indirect }
+}
+
+private val Drive = Regex("^[A-Za-z]:/")
+private val EscapedSeparator = Regex("(?i)%(?:2f|5c)")
+
+/** Compare compiler paths lexically, without opening files or guessing their location by suffix. */
+private fun String.relativeSource(root: String?): String? {
+    val source = if (startsWith("file:", ignoreCase = true)) localFilePath() ?: return null else this
+    val prefix = root?.replace('\\', '/')?.trimEnd('/')?.plus("/")
+    val windows = Drive.containsMatchIn(source)
+    val relative = when {
+        !windows && !source.startsWith('/') -> source.removePrefix("./")
+        prefix != null && source.startsWith(prefix, ignoreCase = windows) -> source.drop(prefix.length)
+        else -> null
+    }
+    return relative?.takeUnless { path ->
+        ':' in path || path.any(Char::isISOControl) || path.split('/').any { it.isEmpty() || it == "." || it == ".." }
+    }
+}
+
+private fun String.localFilePath(): String? {
+    val uri = try {
+        URI(replace(" ", "%20"))
+    } catch (_: URISyntaxException) {
+        return null
+    }
+    val local = uri.rawAuthority == null && uri.rawQuery == null && uri.rawFragment == null
+    val path = uri.path
+    return when {
+        path == null || !local || EscapedSeparator.containsMatchIn(this) -> null
+        Drive.containsMatchIn(path.removePrefix("/")) -> path.removePrefix("/")
+        else -> path
     }
 }
 
@@ -93,17 +143,16 @@ private fun changedSignature(
 }
 
 private fun Artifacts.introduced(path: String, number: Int): Boolean {
-    if (path !in changedFiles) return false
     var selected = false
     var cursor = 0
     for (line in reviewDiff.lineSequence()) {
         when {
             line.startsWith("diff --git ") -> {
-                selected = line == "diff --git a/$path b/$path"
+                selected = line == "diff --git a/$path b/$path" && path in changedFiles
                 cursor = 0
             }
-            !selected -> continue
-            line.startsWith("@@ ") -> cursor = Hunk.matchEntire(line)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+            selected && line.startsWith("@@ ") ->
+                cursor = Hunk.matchEntire(line)?.groupValues?.get(1)?.toIntOrNull() ?: 0
             cursor <= 0 -> continue
             line.startsWith('+') -> if (cursor++ == number) return true
             line.startsWith(' ') -> cursor++

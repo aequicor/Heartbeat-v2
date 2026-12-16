@@ -159,6 +159,7 @@ class AutomaticExperimentTest {
             snapshot: String?,
             execution: String?,
             onEdited: suspend (Set<String>) -> Unit,
+            isolatedReview: Boolean,
         ): Reply {
             if (execution != null) {
                 val key = UUID.randomUUID().toString()
