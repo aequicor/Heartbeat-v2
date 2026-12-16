@@ -9,10 +9,13 @@ import io.github.aequicor.heartbeat.features.aiengine.api.AiEngineEvent
 import io.github.aequicor.heartbeat.features.aiengine.api.AiEngineKey
 import io.github.aequicor.heartbeat.features.aiengine.api.AiEngineState
 import io.github.aequicor.heartbeat.features.aiengine.api.session.HistorySyncStatus
+import io.github.aequicor.heartbeat.features.aiengine.api.session.QuestionnaireAnswer
+import io.github.aequicor.heartbeat.features.aiengine.api.session.Session
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionConfig
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionContent
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionEvent
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionListConfig
+import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionQuestionnaire
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionStatus
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionSubagents
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionTimelineItem
@@ -26,7 +29,11 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.future.await
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import java.nio.file.Path
 import kotlin.test.Test
@@ -112,6 +119,92 @@ internal class AcpAiEngineTest {
         val completed = assertIs<SessionTimelineItem.ToolCall>(messages[2])
         assertEquals(tool.id, completed.id)
         assertEquals(ToolCallStatus.COMPLETED, completed.status)
+    }
+
+    @Test
+    fun embeddedQuestionsReturnIndexedAnswersInTheOriginalPermissionResponse() = withAgent("questions") { engine ->
+        val session = engine.getOrCreateSession(SessionConfig(directory.toString()))
+        val question = session.ask("multiple")
+        assertEquals(listOf("Platform?", "Themes?"), question.fields.map { it.title })
+        assertEquals(listOf("0", "1"), question.fields.map { it.id })
+        assertEquals(SessionQuestionnaire.Type.MultiChoice, question.fields.last().type)
+        assertEquals("Mobile — Android and iOS", question.fields.first().options.last().label)
+        assertTrue(question.fields.all { it.freeText })
+        session.dispatch(SessionEvent.AnswerPermission(question.id, "proceed_once"))
+        assertEquals(question, session.state.value.questionnaires.single())
+        val values = mapOf(
+            "0" to QuestionnaireAnswer.Value.Text("Desktop"),
+            "1" to QuestionnaireAnswer.Value.Choices(listOf("Light", "Dark")),
+        )
+        session.dispatch(SessionEvent.AnswerQuestionnaire(question.id, QuestionnaireAnswer.Accept(values)))
+        val response = session.answerEcho()
+        assertEquals(JsonPrimitive("proceed_once"), response.getValue("outcome").jsonObject["optionId"])
+        val expected = buildJsonObject {
+            put("0", "Desktop")
+            put("1", "Light, Dark")
+        }
+        assertEquals(expected, response["answers"])
+    }
+
+    @Test
+    fun singleQuestionAcceptsCustomTextAndDeclineDoesNotSendAnswers() = withAgent("questions") { engine ->
+        val session = engine.getOrCreateSession(SessionConfig(directory.toString()))
+        val first = session.ask("raw")
+        assertEquals("Platform?", first.message)
+        assertEquals(SessionQuestionnaire.Type.Choice, first.fields.single().type)
+        val answer = QuestionnaireAnswer.Accept(mapOf("0" to QuestionnaireAnswer.Value.Text("Web")))
+        session.dispatch(SessionEvent.AnswerQuestionnaire(first.id, answer))
+        assertEquals(buildJsonObject { put("0", "Web") }, session.answerEcho()["answers"])
+
+        val second = session.ask("single")
+        session.dispatch(SessionEvent.AnswerQuestionnaire(first.id, answer))
+        assertEquals(second, session.state.value.questionnaires.single())
+        session.dispatch(SessionEvent.AnswerQuestionnaire(second.id, QuestionnaireAnswer.Decline))
+        val declined = session.answerEcho()
+        assertEquals(JsonPrimitive("cancel"), declined.getValue("outcome").jsonObject["optionId"])
+        assertTrue("answers" !in declined)
+    }
+
+    @Test
+    fun questionAnswerNeverApprovesALateCommand() = withAgent("questions") { engine ->
+        val session = engine.getOrCreateSession(SessionConfig(directory.toString()))
+        val question = session.ask("single")
+        assertIs<AcpSession>(session).update(
+            SessionUpdate.ToolCallUpdate(
+                ToolCallId("ask"), title = "Bash",
+                rawInput = buildJsonObject { put("command", "pwd") },
+            ),
+        )
+        val answer = QuestionnaireAnswer.Accept(mapOf("0" to QuestionnaireAnswer.Value.Text("Desktop")))
+        session.dispatch(SessionEvent.AnswerQuestionnaire(question.id, answer))
+        val response = session.answerEcho()
+        assertEquals(JsonPrimitive("cancelled"), response.getValue("outcome").jsonObject["outcome"])
+        assertTrue("answers" !in response)
+    }
+
+    @Test
+    fun cancellingTheTurnCancelsItsEmbeddedQuestion() = withAgent("questions") { engine ->
+        val session = engine.getOrCreateSession(SessionConfig(directory.toString()))
+        session.ask("single")
+        session.dispatch(SessionEvent.Cancel)
+        val response = session.answerEcho()
+        assertEquals(JsonPrimitive("cancelled"), response.getValue("outcome").jsonObject["outcome"])
+        assertTrue("answers" !in response)
+    }
+
+    private suspend fun Session.ask(mode: String): SessionQuestionnaire {
+        dispatch(SessionEvent.SendPrompt(mode))
+        val pending = state.first { it.questionnaires.isNotEmpty() || it.status is SessionStatus.AwaitingPermission }
+        assertTrue(pending.status !is SessionStatus.AwaitingPermission)
+        return pending.questionnaires.single()
+    }
+
+    private suspend fun Session.answerEcho(): JsonObject {
+        val finished = state.first { it.status == SessionStatus.Idle }
+        assertTrue(finished.questionnaires.isEmpty())
+        val message = finished.messages.items.filterIsInstance<SessionTimelineItem.AgentMessage>().last()
+        val text = assertIs<SessionContent.Text>(message.content.single())
+        return Json.parseToJsonElement(text.text).jsonObject
     }
 
     @Test

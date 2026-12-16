@@ -11,7 +11,6 @@ import com.agentclientprotocol.model.PermissionOptionId
 import com.agentclientprotocol.model.PromptRequest
 import com.agentclientprotocol.model.RequestPermissionOutcome
 import com.agentclientprotocol.model.RequestPermissionRequest
-import com.agentclientprotocol.model.RequestPermissionResponse
 import com.agentclientprotocol.model.SessionId
 import com.agentclientprotocol.model.SessionUpdate
 import com.agentclientprotocol.model.StopReason
@@ -210,10 +209,20 @@ internal class AcpSession(
     suspend fun requestPermission(
         request: RequestPermissionRequest,
         childId: SessionId? = null,
-    ): RequestPermissionResponse {
+    ): PermissionReply {
+        val form = request.questionForm()
+        if (form != null && hasNoToolAction(request, childId)) {
+            val message = form.fields.singleOrNull()?.title ?: "Вопросы агента"
+            val answer = requestQuestionnaire(message, childId) { id, title ->
+                SessionQuestionnaire(id, title, form.fields)
+            }
+            // Tool updates can arrive while the form is open. An answer cannot approve a late command.
+            return if (hasNoToolAction(request, childId)) form.reply(answer.action)
+            else PermissionReply(RequestPermissionOutcome.Cancelled)
+        }
         val permission = synchronized(lock) {
             if (!acceptsRequests || request.options.isEmpty()) {
-                return RequestPermissionResponse(RequestPermissionOutcome.Cancelled)
+                return PermissionReply(RequestPermissionOutcome.Cancelled)
             }
             val tool = if (childId == null) {
                 if (status == SessionStatus.Running) promptAccepted = true
@@ -246,7 +255,7 @@ internal class AcpSession(
             }
         }
         return try {
-            RequestPermissionResponse(permission.answer.await())
+            PermissionReply(permission.answer.await())
         } finally {
             synchronized(lock) {
                 permissions.remove(permission.request.requestId)
@@ -255,7 +264,25 @@ internal class AcpSession(
         }
     }
 
-    suspend fun requestQuestionnaire(message: String, schema: ElicitationSchema, childId: SessionId? = null): CreateElicitationResponse {
+    private fun hasNoToolAction(request: RequestPermissionRequest, childId: SessionId?): Boolean = synchronized(lock) {
+        val items = if (childId == null) timeline.items else {
+            children.state.value.firstOrNull { it.id == childId.value }?.items.orEmpty()
+        }
+        val previous = items.firstOrNull { it.id == "tool-${request.toolCall.toolCallId.value}" }
+        previous == null || previous is SessionTimelineItem.ToolCall && previous.isQuestionOnly()
+    }
+
+    suspend fun requestQuestionnaire(
+        message: String,
+        schema: ElicitationSchema,
+        childId: SessionId? = null,
+    ): CreateElicitationResponse = requestQuestionnaire(message, childId, schema::toQuestionnaire)
+
+    private suspend fun requestQuestionnaire(
+        message: String,
+        childId: SessionId?,
+        create: (String, String) -> SessionQuestionnaire,
+    ): CreateElicitationResponse {
         val questionnaire = synchronized(lock) {
             if (!acceptsRequests) {
                 return CreateElicitationResponse(ElicitationAction.Cancel)
@@ -265,7 +292,7 @@ internal class AcpSession(
             }
             val title = if (childId == null) message else "${children.title(childId.value)}: $message"
             val requestId = UUID.randomUUID().toString()
-            Questionnaire(schema.toQuestionnaire(requestId, title), childId).also {
+            Questionnaire(create(requestId, title), childId).also {
                 questionnaires[requestId] = it
                 publish()
             }

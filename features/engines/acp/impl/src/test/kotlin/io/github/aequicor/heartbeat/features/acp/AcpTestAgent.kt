@@ -54,7 +54,12 @@ internal object AcpTestAgent {
                 "session/prompt" -> {
                     check(params?.get("sessionId") == JsonPrimitive(Session))
                     if (params.toString().contains("exit")) return
-                    if (profile == "images") {
+                    if (profile == "questions") {
+                        promptId = id
+                        cancelled = false
+                        val prompt = params.getValue("prompt") as JsonArray
+                        askQuestions(prompt.first().jsonObject.getValue("text").jsonPrimitive.content)
+                    } else if (profile == "images") {
                         respondToImagePrompt(id, checkNotNull(params))
                     } else {
                         check(params.toString().contains("hello"))
@@ -80,6 +85,13 @@ internal object AcpTestAgent {
                 "session/cancel" -> cancelled = true
                 null -> {
                     check(id == JsonPrimitive(PermissionId))
+                    if (profile == "questions") {
+                        val result = message.getValue("result").jsonObject
+                        chunk("agent_message_chunk", result.toString())
+                        val reason = if (cancelled) "cancelled" else "end_turn"
+                        reply(promptId, """{"stopReason":"$reason"}""")
+                        continue
+                    }
                     check("answers" !in message.getValue("result").jsonObject)
                     val outcome = message.getValue("result").jsonObject.getValue("outcome").jsonObject
                     val reason = if (cancelled) {
@@ -102,6 +114,25 @@ internal object AcpTestAgent {
                 else -> error("Unexpected ACP message: $message")
             }
         }
+    }
+
+    private fun askQuestions(mode: String) {
+        val single = """{"question":"Platform?","header":"Target","options":[{"label":"Desktop"},""" +
+            """{"label":"Mobile","description":"Android and iOS"}],"multiSelect":false}"""
+        val multi = """{"question":"Themes?","options":[{"label":"Light"},{"label":"Dark"}],"multiSelect":true}"""
+        val fields = if (mode == "multiple") "[$single,$multi]" else "[$single]"
+        val meta = if (mode == "raw") """{"toolName":"ask_user_question"}""" else
+            """{"toolName":"ask_user_question","qwenInteractionKind":"user_question","qwenQuestions":$fields}"""
+        val raw = if (mode == "raw") ""","rawInput":{"questions":$fields}""" else ""
+        val title = if (mode == "multiple") "Ask user 2 questions" else "Ask user 1 question"
+        update("""{"sessionUpdate":"tool_call","toolCallId":"ask","kind":"think","title":"$title"}""")
+        emit(
+            """{"jsonrpc":"2.0","id":"$PermissionId","method":"session/request_permission","params":""" +
+                """{"sessionId":"$Session","toolCall":{"toolCallId":"ask","kind":"think","title":"$title",""" +
+                """"_meta":$meta$raw},"options":[""" +
+                """{"optionId":"proceed_once","name":"Allow","kind":"allow_once"},""" +
+                """{"optionId":"cancel","name":"Reject","kind":"reject_once"}]}}""",
+        )
     }
 
     private fun respondToImagePrompt(id: JsonElement?, params: JsonObject) {
@@ -156,7 +187,7 @@ internal object AcpTestAgent {
     }
 
     private fun chunk(kind: String, text: String) =
-        update("""{"sessionUpdate":"$kind","content":{"type":"text","text":"$text"}}""")
+        update("""{"sessionUpdate":"$kind","content":{"type":"text","text":${JsonPrimitive(text)}}}""")
 
     private fun announce(state: String) =
         update("""{"sessionUpdate":"subagent_update","sessionId":"$Child","title":"Child investigator","state":{"state":"$state"}}""")

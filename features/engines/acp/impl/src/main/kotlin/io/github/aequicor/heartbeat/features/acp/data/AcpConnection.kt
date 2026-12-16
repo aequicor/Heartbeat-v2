@@ -17,7 +17,7 @@ import com.agentclientprotocol.model.McpServer
 import com.agentclientprotocol.model.NewSessionRequest
 import com.agentclientprotocol.model.PROTOCOL_VERSION_V1
 import com.agentclientprotocol.model.RequestPermissionOutcome
-import com.agentclientprotocol.model.RequestPermissionResponse
+import com.agentclientprotocol.model.RequestPermissionRequest
 import com.agentclientprotocol.model.ResumeSessionRequest
 import com.agentclientprotocol.model.SessionId
 import com.agentclientprotocol.model.SessionUpdate
@@ -92,10 +92,18 @@ internal class AcpConnection(
                 if (!route(id, update) && creating) earlyUpdates.add(id to update)
             }
         }
-        protocol.setRequestHandler(ClientMethods.SessionRequestPermission) { request ->
+        // The SDK's response model cannot carry the top-level answers used by Qwen.
+        protocol.setRequestHandlerRaw(ClientMethods.SessionRequestPermission) { rpc ->
+            val params = rpc.params as? JsonObject ?: throw jsonRpcInvalidParams("Expected a permission request")
+            val request = try {
+                ACPJson.decodeFromJsonElement(RequestPermissionRequest.serializer(), params)
+            } catch (_: IllegalArgumentException) {
+                throw jsonRpcInvalidParams("Malformed permission request")
+            }
             val (session, childId) = requestOwner(request.sessionId)
-            session?.requestPermission(request, childId)
-                ?: RequestPermissionResponse(RequestPermissionOutcome.Cancelled)
+            val reply = session?.requestPermission(request, childId)
+                ?: PermissionReply(RequestPermissionOutcome.Cancelled)
+            reply.toJson()
         }
         protocol.setRequestHandler(ClientMethods.ElicitationCreate) { request ->
             val form = request.mode as? ElicitationMode.Form
