@@ -21,7 +21,7 @@ internal class GenerationJournal(
         request: suspend (snapshot: String) -> Unit,
     ) {
         val folder = workspace.temporary(path)
-        val snapshot = ExecutionSnapshot(input, workspace.fingerprint(path))
+        val snapshot = ExecutionSnapshot(input.forSnapshot(), workspace.fingerprint(path))
         dao.begin(snapshot, path, folder, generation = true)
         try {
             workspace.exclusive(folder, path, snapshot.fingerprint, GenerationOperation) {

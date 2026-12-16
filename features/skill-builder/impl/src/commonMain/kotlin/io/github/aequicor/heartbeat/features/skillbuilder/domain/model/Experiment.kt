@@ -162,7 +162,17 @@ public data class Experiment(
     val selected: List<Hypothesis> get() = hypotheses.filter { it.selected }
 
     /** Unconfirmed conversations never invalidate a repeat or become part of its execution settings. */
-    public fun sameInputs(other: Experiment?): Boolean = other != null && copy(drafts = other.drafts) == other
+    public fun sameInputs(other: Experiment?): Boolean = other != null && forSnapshot() == other.forSnapshot()
+
+    /** Legacy cards may also contain an unsent message outside the drafts map. */
+    internal fun forSnapshot(): Experiment {
+        val hasMessages = hypotheses.any { it.draft != null }
+        if (drafts.isEmpty() && !hasMessages) return this
+        return copy(
+            drafts = emptyMap(),
+            hypotheses = if (hasMessages) hypotheses.map { it.copy(draft = null) } else hypotheses,
+        )
+    }
 
     val defaultThroughRepeatLimit: Int? get() = throughRepeatLimit.takeIf { throughHypothesesEnabled }
 

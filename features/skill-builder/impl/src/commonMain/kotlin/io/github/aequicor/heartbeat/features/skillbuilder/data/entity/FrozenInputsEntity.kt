@@ -36,8 +36,9 @@ internal data class FrozenInputsEntity(
 
         fun from(snapshot: ExecutionSnapshot): FrozenInputsEntity =
             FrozenInputsEntity(
-                snapshot.inputs, snapshot.rubric, availableChecks = snapshot.availableChecks,
-                usesOriginalPrompt = snapshot.usesOriginalPrompt, independentTask = snapshot.independentTask,
+                snapshot.inputs.forSnapshot(), snapshot.rubric, availableChecks = snapshot.availableChecks,
+                usesOriginalPrompt = snapshot.usesOriginalPrompt,
+                independentTask = snapshot.independentTask?.forSnapshot(),
                 repairCompilation = snapshot.repairCompilation, usesVariantPrompt = snapshot.usesVariantPrompt,
             )
 
@@ -54,13 +55,17 @@ internal data class FrozenInputsEntity(
             val frozen = content["experiment"]
             if (frozen != null) {
                 val migrated = JsonObject(content + ("experiment" to frozen.jsonObject.withRepeats()))
-                return Json.decodeFromJsonElement<FrozenInputsEntity>(migrated).withLegacyRubric()
+                val decoded = Json.decodeFromJsonElement<FrozenInputsEntity>(migrated).withLegacyRubric()
+                return decoded.copy(
+                    experiment = decoded.experiment.forSnapshot(),
+                    independentTask = decoded.independentTask?.forSnapshot(),
+                )
             }
             val input = Json.decodeFromJsonElement<Experiment>(content.withRepeats())
             // Before criteria were stored explicitly, a nonblank line was a single criterion.
             val lines = input.expected.lines().filter(String::isNotBlank)
             return FrozenInputsEntity(
-                input,
+                input.forSnapshot(),
                 legacyRubric(lines.ifEmpty { listOf("Выполнение исходной задачи") }, version = 1),
             )
         }

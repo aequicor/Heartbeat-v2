@@ -1302,8 +1302,8 @@ internal class SkillStoreImpl(
             val fingerprint = workspace.fingerprint(path)
             val targets = withContext(defaultDispatcher) { verification.availableChecks(path).getOrThrow() }
             return ExecutionSnapshot(
-                input, fingerprint, rubric = input.rubric, availableChecks = targets, usesVariantPrompt = true,
-                repairCompilation = true,
+                input.forSnapshot(), fingerprint, rubric = input.rubric, availableChecks = targets,
+                usesVariantPrompt = true, repairCompilation = true,
                 independentTask = if (input.transferId == null) null else input.freezeTransfer(dao.list()),
             )
         }
