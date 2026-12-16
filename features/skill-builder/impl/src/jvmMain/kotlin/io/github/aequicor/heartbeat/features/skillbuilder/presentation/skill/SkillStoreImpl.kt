@@ -358,9 +358,10 @@ internal class SkillStoreImpl(
             if (project != ":unbound:") {
                 withContext(defaultDispatcher) { catalog.directoryFor(project).getOrThrow() }
             }
-            val fresh = Experiment.fresh(project, engine = agent.engines.keys.firstOrNull().orEmpty())
-            // Experiments are newest first. Skip untouched drafts created before profiles were inherited.
-            val previous = state.value.experiments.firstOrNull { it.project == project && it.hasAgentSettings() }
+            // The latest experiment may have repeat settings even if no agents have been configured yet.
+            val history = state.value.experiments.asSequence().filter { it.project == project }
+            val fresh = Experiment.fresh(project, agent.engines.keys.firstOrNull().orEmpty(), history.firstOrNull())
+            val previous = history.firstOrNull { it.hasAgentSettings() }
             val input = if (previous == null) fresh else fresh.withExecution(previous.executionProfile)
                 .withAssessment(previous.assessmentProfile)
                 .withCriteriaProfile(previous.criteriaProfile)

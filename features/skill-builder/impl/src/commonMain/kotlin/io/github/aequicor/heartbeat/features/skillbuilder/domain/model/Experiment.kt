@@ -189,8 +189,13 @@ public data class Experiment(
 
     internal companion object {
 
-        fun fresh(project: String, engine: String): Experiment {
-            val input = Experiment(project, engine = engine)
+        fun fresh(project: String, engine: String, previous: Experiment? = null): Experiment {
+            val defaults = Experiment(project, engine = engine)
+            val input = if (previous == null || previous.project != project) defaults else defaults.copy(
+                repeats = previous.repeats,
+                throughHypothesesEnabled = previous.throughHypothesesEnabled,
+                throughRepeatLimit = previous.throughRepeatLimit,
+            )
             val manual = input.newHypothesis("Ручная гипотеза")
             return input.copy(drafts = mapOf(manual.id to manual))
         }

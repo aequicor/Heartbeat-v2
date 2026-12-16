@@ -18,6 +18,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.Chec
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.AgentRequest
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ConflictPolicy
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Criterion
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.EngineProfile
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionSnapshot
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesis
@@ -157,6 +158,60 @@ class AutomaticExperimentTest {
             val enabled = assertNotNull(restored.state.value.current)
             assertEquals(listOf(5, 5), enabled.hypotheses.map { it.throughRepeatLimit })
             assertEquals(5, enabled.drafts.values.single().throughRepeatLimit)
+        } finally {
+            connection.driver.close()
+            temp.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun newExperimentInheritsOnlyTheLatestProjectRepeatSettingsAcrossRestarts() = runBlocking {
+        val temp = Files.createTempDirectory("repeat-settings-").toRealPath()
+        val connection = object : DatabaseConnection {
+            override val driver = JvmSqlDriverFactory(temp.toString()).create("settings.db", HeartbeatDatabase.Schema)
+        }
+        try {
+            val catalog = SkillBuilderProjectCatalogImpl(connection, io)
+            catalog.open(Files.createDirectory(temp.resolve("first")).toString()).getOrThrow()
+            val project = catalog.list().getOrThrow().single().id
+            val dao = ExperimentDao(connection, io, ReportImageMapper::capture, { it })
+            val agent = RecordedAgent(dao, rewrite = false)
+            val profile = EngineProfile("test", model = "saved")
+            val older = Experiment(project, repeats = 2, throughRepeatLimit = 3, generation = profile)
+            dao.save(older)
+            val latest = Experiment(
+                project, prompt = original, repeats = 4, throughHypothesesEnabled = false, throughRepeatLimit = 7,
+                hypotheses = listOf(Hypothesis("Individual", original, throughRepeatLimit = 9)),
+            )
+            dao.save(latest)
+            val store = store(connection, dao, agent)
+            store.dispatch(SkillAction.Load)
+            store.dispatch(SkillAction.Create(":unbound:"))
+            val other = assertNotNull(store.state.value.current)
+            assertEquals(1, other.repeats)
+            assertEquals(Hypothesis.DefaultThroughRepeatLimit, other.defaultThroughRepeatLimit)
+
+            val reopened = store(connection, dao, agent)
+            reopened.dispatch(SkillAction.Load)
+            reopened.dispatch(SkillAction.Select(older.id))
+            reopened.dispatch(SkillAction.Create(project))
+            val fresh = assertNotNull(reopened.state.value.current)
+            assertNull(reopened.state.value.failure)
+            assertEquals(project, fresh.project)
+            assertEquals(4, fresh.repeats)
+            assertFalse(fresh.throughHypothesesEnabled)
+            assertEquals(7, fresh.throughRepeatLimit)
+            assertNull(fresh.drafts.values.single().throughRepeatLimit)
+            assertEquals(profile, fresh.generationProfile)
+            assertTrue(fresh.prompt.isEmpty() && fresh.hypotheses.isEmpty())
+            reopened.dispatch(SkillAction.Edit(fresh.copy(throughHypothesesEnabled = true, throughRepeatLimit = 6)))
+            reopened.dispatch(SkillAction.Create(project))
+            val enabled = assertNotNull(reopened.state.value.current)
+            assertEquals(6, enabled.defaultThroughRepeatLimit)
+            assertEquals(6, enabled.drafts.values.single().throughRepeatLimit)
+            assertEquals(4, enabled.repeats)
+            assertEquals(enabled, dao.list().first())
+            assertEquals(latest, dao.list().single { it.id == latest.id })
         } finally {
             connection.driver.close()
             temp.toFile().deleteRecursively()
