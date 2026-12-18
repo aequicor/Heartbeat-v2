@@ -49,10 +49,12 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -85,6 +87,9 @@ internal class AgentDataSourceImpl(
     }
 
     override val engines get() = facade.availableEngines.value.associate { it.id to it.name }
+
+    override val engineCatalog: Flow<Map<String, String>> =
+        facade.availableEngines.map { engines -> engines.associate { it.id to it.name } }
 
     private suspend fun connect(key: AiEngineKey): AiEngine {
         val engine = facade.getEngine(key)
@@ -199,7 +204,9 @@ internal class AgentDataSourceImpl(
         val key = facade.availableEngines.value.firstOrNull { it.id == input.engine }
             ?: error("Выберите доступный движок")
         val write = input.writeInProject
-        if (isolatedReview) check(!write && snapshot != null && execution != null)
+        if (isolatedReview) check(snapshot != null && execution != null) {
+            "Для изолированной проверки нужен запуск и повтор исполнения."
+        }
         if (write) {
             check(input.project != ":unbound:") { "Для изменения файлов нужен выбранный проект." }
             check(snapshot != null || phase == DraftPhase && isDraftCopy(directory)) {

@@ -30,7 +30,9 @@ import io.github.aequicor.heartbeat.features.skillbuilder.data.dao.ExperimentDao
 import io.github.aequicor.heartbeat.features.skillbuilder.db.HeartbeatDatabase
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.AgentRequest
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.EngineProfile
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionSnapshot
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptMessage
 import java.nio.file.Files
@@ -140,6 +142,46 @@ class AgentPermissionTest {
             assertTrue(events.any {
                 it.phase == "Оценка" && it.kind == "prompt" && "score this" in it.detail
             })
+        } finally {
+            connection.driver.close()
+            folder.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun evaluatorWithSelectedWriteModeStartsIsolatedReview() = runBlocking {
+        val folder = Files.createTempDirectory("agent-evaluator-write").toRealPath()
+        val connection = object : DatabaseConnection {
+            override val driver = JvmSqlDriverFactory(folder.toString()).create("test.db", HeartbeatDatabase.Schema)
+        }
+        try {
+            val dao = ExperimentDao(connection, Dispatchers.IO, { _, _, _ -> mapOf() }, { it })
+            val engine = TestEngine(scripted = true)
+            val agent = AgentDataSourceImpl(
+                engine, dao, {}, {}, {}, {}, Dispatchers.IO,
+            )
+            val base = Experiment("project", engine = engine.key.id)
+            val input = base.withAssessment(
+                EngineProfile(engine.key.id, mode = "workspace-write"),
+            ).forRole(evaluating = true)
+            assertTrue(input.writeInProject)
+            dao.save(input)
+            val snapshot = ExecutionSnapshot(input, "fingerprint")
+            dao.begin(snapshot, folder.toString(), folder.toString(), generation = true)
+            dao.start(snapshot.id, ExecutionResult("execution", "baseline", 1))
+            withTimeout(10_000) {
+                val run = async {
+                    agent.ask(
+                        input, folder.toString(), "Оценка", PromptMessage("score this", ""),
+                        snapshot = snapshot.id, execution = "execution", isolatedReview = true,
+                    )
+                }
+                val turn = engine.sent.receive()
+                engine.completeWith(turn, listOf(
+                    SessionTimelineItem.AgentMessage("reply", listOf(SessionContent.Text("ok"))),
+                ))
+                assertEquals("ok", run.await().text)
+            }
         } finally {
             connection.driver.close()
             folder.toFile().deleteRecursively()

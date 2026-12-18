@@ -76,7 +76,10 @@ class PromptRendererTest {
         assertTrue("Агент исполнения получит prompt дословно" in rendered.contract)
         assertTrue("пустой объект files" in rendered.contract)
         assertTrue("только переносимые инструкции" in rendered.contract)
+        assertTrue("Изучи проект доступными инструментами чтения и поиска" in rendered.contract)
         assertTrue("Не ссылайся на них" in rendered.contract)
+        assertTrue("проверочный пример класса задач" in rendered.contract)
+        assertTrue("тот же навык должен применяться к другому примеру той же области" in rendered.contract)
         assertTrue("AGENTS.md верни только добавку" in rendered.contract)
     }
 

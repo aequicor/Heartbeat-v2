@@ -71,7 +71,10 @@ internal fun HypothesisEditor(
             verticalArrangement = Arrangement.spacedBy(Layout.Space),
         ) {
             EditorTitle("${current.name} · Версия ${current.version}")
-            val changes = HypothesisChanges(current.copy(files = files), previous, automatic.parent.prompt)
+            val changes = HypothesisChanges(
+                current.copy(files = files), previous, automatic.parent.prompt,
+                current.description, current.name,
+            )
             EditorChat(changes, previous, Modifier.weight(1f)) {
                 item { AutomaticExchange(automatic, changes.count == 0) }
             }
@@ -184,7 +187,9 @@ private fun ProposalApproval(
     onReject: () -> Unit,
 ) {
     val removed = draft.files.keys - proposal.files.keys
-    val changes = HypothesisChanges(proposal, draft.files, draft.prompt).count + removed.size
+    val changes = HypothesisChanges(
+        proposal, draft.files, draft.prompt, draft.description, draft.name,
+    ).count + removed.size
     Column(
         Modifier.fillMaxWidth().padding(horizontal = Layout.ContentInset, vertical = Layout.Space)
             .background(SkillTokens.ControlSurface, SkillUi.shape)
@@ -238,7 +243,17 @@ private fun ProposedChanges(
         reference != null -> reference.prompt
         else -> input.prompt
     }
-    val changes = HypothesisChanges(shown, previous, original)
+    val originalDescription = when {
+        proposal != null -> draft.description
+        reference != null -> reference.description
+        else -> shown.description
+    }
+    val originalName = when {
+        proposal != null -> draft.name
+        reference != null -> reference.name
+        else -> shown.name
+    }
+    val changes = HypothesisChanges(shown, previous, original, originalDescription, originalName)
     val removed = when {
         proposal != null -> draft.files.keys - proposal.files.keys
         else -> reference?.files.orEmpty().keys - draft.files.keys
@@ -335,6 +350,8 @@ private fun EditorChat(
                 content()
                 if (!sideBySide && changes.count > 0) item {
                     DiffPreview(Arrangement.spacedBy(Layout.MessageGap)) {
+                        changes.name?.let { PromptChanges(changes.originalName, it, "Название") }
+                        changes.description?.let { PromptChanges(changes.originalDescription, it, "Описание") }
                         changes.prompt?.let { PromptChanges(changes.originalPrompt, it) }
                         changes.files.forEach { (path, value) ->
                             key(path) { PromptChanges(before[path], value, path, path in before) }
@@ -407,6 +424,8 @@ private fun LazyListScope.draftDiff(
     changes: HypothesisChanges,
     before: Map<String, String?>,
 ) {
+    changes.name?.let { item { PromptChanges(changes.originalName, it, "Название") } }
+    changes.description?.let { item { PromptChanges(changes.originalDescription, it, "Описание") } }
     if (changes.prompt != null) item { PromptChanges(changes.originalPrompt, changes.prompt) }
     items(changes.files.keys.toList(), key = { "preview:$it" }) { path ->
         PromptChanges(before[path], changes.files.getValue(path), path, path in before)

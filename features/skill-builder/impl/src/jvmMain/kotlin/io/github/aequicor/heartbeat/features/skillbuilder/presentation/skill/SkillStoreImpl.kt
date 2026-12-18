@@ -141,6 +141,12 @@ internal class SkillStoreImpl(
     @Volatile
     private var work: Job? = null
 
+    init {
+        scope.launch {
+            agent.engineCatalog.collect { engines -> mutable.update { it.copy(engines = engines) } }
+        }
+    }
+
     private fun log(line: String) = mutable.update { it.copy(log = it.log + line) }
 
     private fun publish(item: ExecutionResult.Activity) = mutable.update { current ->

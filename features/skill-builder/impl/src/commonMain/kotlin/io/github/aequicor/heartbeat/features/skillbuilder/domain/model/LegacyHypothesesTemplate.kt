@@ -76,17 +76,60 @@ private const val EditableHypotheses =
 private const val RulesSuffix = "\n\n\${rules}"
 private const val AttachmentsSuffix = "\n\n\${attachments}"
 
+internal const val PreviousHypothesesSystemDefault =
+    "Ты — агент гипотез: проектируешь настройки харнесса агента исполнения.\n\n" +
+        "# Глоссарий\n" +
+        "- Исходный промпт — текст задачи, который получает агент исполнения.\n" +
+        "- Агент исполнения — ИИ-агент, который выполняет исходный промпт.\n" +
+        "- Ожидаемый результат — требуемый результат выполнения исходного промпта.\n" +
+        "- Харнесс ИИ-агента — всё, что управляет поведением агента исполнения вокруг исходного промпта: " +
+        "сам исходный промпт, AGENTS.md, скилы, хуки, скрипты и другие возможности и настройки агента исполнения.\n" +
+        "- Изменяемая часть харнесса — исходный промпт и файлы инструкций: AGENTS.md и skills/<имя>/SKILL.md.\n" +
+        "- Настройка харнесса — изменение его элементов, которое ожидаемо приводит исходный промпт " +
+        "к ожидаемому результату, как интерполяция между исходным промптом и ожидаемым результатом.\n" +
+        "- Гипотеза — вариант настройки харнесса, проверяющий одно изменение поведения.\n" +
+        "- Замечания — проблемы гипотезы или запрос на её доработку.\n\n" +
+        "# Ограничения\n" +
+        "НЕ выполняй задачу, не создавай файлы, не запускай команды и не вызывай инструменты. " +
+        "Ответ — JSON по контракту в конце."
+
+internal const val PreviousHypothesesGenerationDefault =
+    "Предложи разные настройки харнесса, закрывающие разрыв между исходным промптом и " +
+        "ожидаемым результатом. Вариантов — до \${params.remaining}, общий лимит — " +
+        "\${params.hypothesis_limit}. В description опиши, на что опирается гипотеза, " +
+        "ожидаемый эффект, другой пример для проверки и случай, когда правило не применять.\n\n" +
+        "<исходный_промпт>\n\${params.prompt}\n</исходный_промпт>\n\n" +
+        "<ожидаемый_результат>\n\${params.expected}\n</ожидаемый_результат>"
+
+internal const val PreviousRefinementDefault =
+    "Доработай гипотезу целиком: сохрани удачные решения, устрани замечания, верни один вариант.\n\n" +
+        "<гипотеза>\n\${hypothesis}\n</гипотеза>\n\n" +
+        "<замечания>\n\${feedback}\n</замечания>\n\n" +
+        "<исходный_промпт>\n\${params.prompt}\n</исходный_промпт>\n\n" +
+        "<ожидаемый_результат>\n\${params.expected}\n</ожидаемый_результат>"
+
 // Keep the old binding choices even if the experiment's current rules or attachments have since changed.
-private val defaultHypotheses by lazy {
-    PromptTemplates.defaults(Experiment(project = "", id = "")).hypotheses
+private val currentDefaults by lazy {
+    PromptTemplates.defaults(Experiment(project = "", id = ""))
 }
+
+private val defaultHypotheses: String get() = currentDefaults.hypotheses
 
 internal fun PromptTemplates.withCurrentHypothesesDefault(): PromptTemplates {
     val previous = listOf(ArchivedHypotheses, FileOnlyHypotheses, EditableHypotheses)
-        .firstOrNull { hypotheses.startsWith(it) } ?: return this
-    return when (hypotheses.substring(previous.length)) {
-        "", RulesSuffix, AttachmentsSuffix, RulesSuffix + AttachmentsSuffix ->
-            copy(hypotheses = defaultHypotheses, hypothesesSystem = null, refinement = null)
-        else -> this
+        .firstOrNull { hypotheses.startsWith(it) }
+    if (previous != null) {
+        return when (hypotheses.substring(previous.length)) {
+            "", RulesSuffix, AttachmentsSuffix, RulesSuffix + AttachmentsSuffix ->
+                copy(hypotheses = defaultHypotheses, hypothesesSystem = null, refinement = null)
+            else -> this
+        }
     }
+    var next = this
+    if (hypotheses == PreviousHypothesesGenerationDefault) next = next.copy(hypotheses = currentDefaults.hypotheses)
+    if (hypothesesSystem == PreviousHypothesesSystemDefault) {
+        next = next.copy(hypothesesSystem = currentDefaults.hypothesesSystem)
+    }
+    if (refinement == PreviousRefinementDefault) next = next.copy(refinement = currentDefaults.refinement)
+    return next
 }

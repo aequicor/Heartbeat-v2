@@ -31,6 +31,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -129,11 +130,14 @@ internal fun AgentWorkWindow(
     onSaveLayout: (SkillState.AgentWorkLayout) -> Unit,
     onClose: () -> Unit,
     headerTabs: List<WorkStage>,
-    selectedStage: WorkStage?,
-    onStageSelect: (WorkStage) -> Unit,
-    content: @Composable (Boolean, AgentWorkLayoutController) -> Unit,
+    initialStage: WorkStage,
+    content: @Composable (Boolean, AgentWorkLayoutController, WorkStage?) -> Unit,
 ) {
     var expanded by rememberSaveable { mutableStateOf(false) }
+    var modalStageOrdinal by rememberSaveable { mutableIntStateOf(initialStage.ordinal) }
+    var fullscreenStageOrdinal by rememberSaveable { mutableIntStateOf(initialStage.ordinal) }
+    val modalStage = stageAt(headerTabs, modalStageOrdinal)
+    val fullscreenStage = stageAt(headerTabs, fullscreenStageOrdinal)
     val host = LocalAwtWindow.current
     val controller = remember { AgentWorkLayoutController(layout) }
     val saveLayout = rememberUpdatedState(onSaveLayout)
@@ -145,24 +149,33 @@ internal fun AgentWorkWindow(
     DisposableEffect(controller) {
         onDispose { controller.commit(saveLayout.value) }
     }
+    val expand = {
+        fullscreenStageOrdinal = modalStageOrdinal
+        expanded = true
+    }
     AgentWorkModalLayer(
-        title, { expanded = true }, onClose, controller, headerTabs, selectedStage, onStageSelect, content,
+        title, expand, onClose, controller, headerTabs, modalStage,
+        { stage -> modalStageOrdinal = headerTabs.indexOf(stage) }, content,
     )
     if (expanded) {
         val dismiss = { expanded = false }
+        val selectFullscreen = { stage: WorkStage -> fullscreenStageOrdinal = headerTabs.indexOf(stage) }
         if (host != null) {
             AgentWorkFullscreenDialog(
-                title, controller, dismiss, onClose, headerTabs, selectedStage, onStageSelect, content,
+                title, controller, dismiss, onClose, headerTabs, fullscreenStage, selectFullscreen, content,
             )
         } else {
             ComposeWindowOverlay {
                 AgentWorkFullscreenView(
-                    title, controller, dismiss, onClose, headerTabs, selectedStage, onStageSelect, content,
+                    title, controller, dismiss, onClose, headerTabs, fullscreenStage, selectFullscreen, content,
                 )
             }
         }
     }
 }
+
+private fun stageAt(tabs: List<WorkStage>, ordinal: Int): WorkStage? =
+    if (tabs.isEmpty()) null else tabs[ordinal.coerceIn(0, tabs.lastIndex)]
 
 @Composable
 private fun AgentWorkModalLayer(
@@ -173,7 +186,7 @@ private fun AgentWorkModalLayer(
     headerTabs: List<WorkStage>,
     selectedStage: WorkStage?,
     onStageSelect: (WorkStage) -> Unit,
-    content: @Composable (Boolean, AgentWorkLayoutController) -> Unit,
+    content: @Composable (Boolean, AgentWorkLayoutController, WorkStage?) -> Unit,
 ) {
     val focus = remember { FocusRequester() }
     ComposeWindowOverlay {
@@ -190,7 +203,7 @@ private fun AgentWorkModalLayer(
             AgentWorkTitleBar()
             AgentWorkHeader(title, false, onExpand, onClose, headerTabs, selectedStage, onStageSelect)
             SkillComparisonDivider()
-            Box(Modifier.weight(1f).fillMaxWidth()) { content(false, controller) }
+            Box(Modifier.weight(1f).fillMaxWidth()) { content(false, controller, selectedStage) }
         }
         LaunchedEffect(Unit) { focus.requestFocus() }
     }
@@ -206,7 +219,7 @@ private fun AgentWorkFullscreenDialog(
     headerTabs: List<WorkStage>,
     selectedStage: WorkStage?,
     onStageSelect: (WorkStage) -> Unit,
-    content: @Composable (Boolean, AgentWorkLayoutController) -> Unit,
+    content: @Composable (Boolean, AgentWorkLayoutController, WorkStage?) -> Unit,
 ) {
     val density = LocalDensity.current
     val screen = remember {
@@ -245,7 +258,7 @@ private fun AgentWorkFullscreenView(
     headerTabs: List<WorkStage>,
     selectedStage: WorkStage?,
     onStageSelect: (WorkStage) -> Unit,
-    content: @Composable (Boolean, AgentWorkLayoutController) -> Unit,
+    content: @Composable (Boolean, AgentWorkLayoutController, WorkStage?) -> Unit,
 ) {
     val focus = remember { FocusRequester() }
     val dismiss = rememberUpdatedState(onDismiss)
@@ -280,7 +293,7 @@ private fun AgentWorkFullscreenView(
                     width = panelWidth,
                     range = range,
                     direction = -1f,
-                    onWidth = controller::resizeWidth,
+                    onWidth = { controller.resizeWidth(it.coerceIn(range)) },
                     modifier = Modifier.align(Alignment.CenterStart).fillMaxHeight().width(WidthHandleWidth),
                 )
                 AgentWorkWidthHandle(
@@ -288,7 +301,7 @@ private fun AgentWorkFullscreenView(
                     width = panelWidth,
                     range = range,
                     direction = 1f,
-                    onWidth = controller::resizeWidth,
+                    onWidth = { controller.resizeWidth(it.coerceIn(range)) },
                     modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(WidthHandleWidth),
                 )
             }
@@ -326,7 +339,7 @@ private fun AgentWorkWidthHandle(
                     onDragStart = { target = currentWidth },
                 ) { change, drag ->
                     change.consume()
-                    val delta = drag.x.toDp().value * direction
+                    val delta = drag.x.toDp().value * direction * 2f
                     val bounds = currentRange
                     target = (target + delta).coerceIn(bounds.start, bounds.endInclusive)
                     resize(target)
@@ -344,7 +357,7 @@ private fun AgentWorkExpandedPanel(
     headerTabs: List<WorkStage>,
     selectedStage: WorkStage?,
     onStageSelect: (WorkStage) -> Unit,
-    content: @Composable (Boolean, AgentWorkLayoutController) -> Unit,
+    content: @Composable (Boolean, AgentWorkLayoutController, WorkStage?) -> Unit,
 ) {
     val shape = RoundedCornerShape(Tokens.DialogRadius)
     Column(
@@ -352,7 +365,7 @@ private fun AgentWorkExpandedPanel(
     ) {
         AgentWorkHeader(title, true, onCollapse, onClose, headerTabs, selectedStage, onStageSelect)
         SkillComparisonDivider()
-        Box(Modifier.weight(1f).fillMaxWidth()) { content(true, controller) }
+        Box(Modifier.weight(1f).fillMaxWidth()) { content(true, controller, selectedStage) }
     }
 }
 

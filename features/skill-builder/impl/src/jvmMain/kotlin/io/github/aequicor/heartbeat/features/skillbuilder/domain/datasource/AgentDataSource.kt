@@ -7,12 +7,16 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experimen
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptMessage
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.isReadMode
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 
 internal const val DraftPhase = "Обсуждение гипотезы"
 
 internal interface AgentDataSource {
 
     val engines: Map<String, String>
+
+    val engineCatalog: Flow<Map<String, String>> get() = flowOf(engines)
 
     /** Read-only compatibility with an earlier version's standalone snapshot. */
     suspend fun legacyImage(experiment: String, execution: String): String?

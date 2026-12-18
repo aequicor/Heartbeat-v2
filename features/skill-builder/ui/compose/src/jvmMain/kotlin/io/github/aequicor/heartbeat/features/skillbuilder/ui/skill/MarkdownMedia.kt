@@ -47,14 +47,14 @@ internal class MarkdownMedia(
                 target.startsWith("data:", ignoreCase = true) -> embeddedImage(target)
                 // A saved report must never read an overwritten path from another repeat.
                 saved != null -> {
-                    val png = saved[target]?.takeIf { it.isNotEmpty() } ?: return@safely null
-                    Base64.getDecoder().decode(png)
+                    val png = saved[target] ?: return@safely null
+                    if (png.isNotEmpty()) {
+                        Base64.getDecoder().decode(png)
+                    } else {
+                        localImageBytes(target) ?: return@safely null
+                    }
                 }
-                else -> {
-                    val file = resolve(target) ?: return@safely null
-                    require(Files.size(file) <= MaxBytes)
-                    Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS).use { it.boundedBytes() }
-                }
+                else -> localImageBytes(target) ?: return@safely null
             }
             decode(bytes, stored = isSaved(target))
         }
@@ -75,6 +75,12 @@ internal class MarkdownMedia(
         }
     }
 
+    private fun localImageBytes(target: String): ByteArray? {
+        val file = resolve(target) ?: return null
+        require(Files.size(file) <= MaxBytes)
+        return Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS).use { it.boundedBytes() }
+    }
+
     suspend fun externalFile(target: String): ExternalFile? = runInterruptible(dispatchers.io) {
         safely {
             resolve(target)?.let { path -> ExternalFile(path.toUri().toASCIIString(), path.fileName.toString()) }
@@ -88,6 +94,9 @@ internal class MarkdownMedia(
             if (folder != null) add(folder)
             if (path.isAbsolute) {
                 add(Path.of(System.getProperty("java.io.tmpdir")))
+                System.getProperty("user.home")?.takeIf { it.isNotBlank() }?.let { home ->
+                    Path.of(home).takeIf { it.isAbsolute }?.let { add(it.resolve(".qwen").resolve("tmp")) }
+                }
                 if (File.separatorChar == '/') addAll(listOf(Path.of("/tmp"), Path.of("/private/tmp")))
             }
         }

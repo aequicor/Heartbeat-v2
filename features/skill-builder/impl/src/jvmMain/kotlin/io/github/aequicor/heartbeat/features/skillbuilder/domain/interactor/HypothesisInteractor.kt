@@ -19,6 +19,11 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
+internal fun hypothesisChatRequest(instruction: String, context: String?): String {
+    val extra = context?.trim().orEmpty()
+    return if (extra.isEmpty() || extra == instruction.trim()) instruction else "$instruction\n\n$extra"
+}
+
 internal class HypothesisInteractor(
     private val agent: AgentDataSource,
     private val workspace: WorkspaceDataSource,
@@ -37,7 +42,7 @@ internal class HypothesisInteractor(
     ): Result<Hypothesis> = runCatching {
         val context = preparedInput(input.copy(hypotheses = listOf(draft), drafts = mapOf()), draft.id, directory)
         val prepared = context.hypotheses.first { it.id == draft.id }
-        val prompt = context.hypothesisChatPrompt(prepared, instruction)
+        val prompt = context.hypothesisChatPrompt(prepared, hypothesisChatRequest(instruction, draft.draft))
         val request = prompt.copy(
             frames = draft.images.values.toList(),
             contract = prompt.contract + "\nВ обсуждении сохраняй исходную гипотезу целиком: не меняй prompt, " +

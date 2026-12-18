@@ -63,7 +63,7 @@ internal object ReportImageMapper {
     }
 
     private fun read(target: String, directory: String): String? {
-        val path = resolve(target, directory) ?: return null
+        val path = resolveReportImage(target, directory) ?: return null
         require(Files.size(path) in 1..MaxSourceBytes.toLong())
         val bytes = Files.newInputStream(path, LinkOption.NOFOLLOW_LINKS).use { it.readNBytes(MaxSourceBytes + 1) }
         require(bytes.size in 1..MaxSourceBytes)
@@ -115,45 +115,9 @@ internal object ReportImageMapper {
         return picture || name.substringAfterLast('.', "").lowercase() in ImageExtensions
     }
 
-    private fun resolve(target: String, directory: String): Path? {
-        val path = localPath(target) ?: return null
-        val project = Path.of(directory)
-        val roots = buildList {
-            if (project.isAbsolute) add(project.normalize())
-            if (path.isAbsolute) {
-                add(Path.of(System.getProperty("java.io.tmpdir")))
-                if (File.separatorChar == '/') addAll(listOf(Path.of("/tmp"), Path.of("/private/tmp")))
-            }
-        }
-        return roots.firstNotNullOfOrNull { root ->
-            val candidate = root.resolve(path)
-            if (!candidate.startsWith(root)) return@firstNotNullOfOrNull null
-            val actual = candidate.toRealPath()
-            actual.takeIf { it.startsWith(root.toRealPath()) && Files.isRegularFile(it, LinkOption.NOFOLLOW_LINKS) }
-        }
-    }
+    private fun resolve(target: String, directory: String): Path? = resolveReportImage(target, directory)
 
-    private fun localPath(target: String): Path? {
-        if (target.startsWith("data:", true) || target.isBlank() || target.any(Char::isISOControl)) return null
-        val raw = target.substringBefore('#').substringBefore('?')
-        val fileUri = raw.startsWith("file:", ignoreCase = true)
-        val decoded = if (fileUri) {
-            val uri = URI.create(raw.replace(" ", "%20"))
-            require(uri.rawAuthority == null)
-            requireNotNull(uri.path).removePrefixForWindows()
-        } else {
-            URLDecoder.decode(raw.replace("+", "%2B"), Charsets.UTF_8)
-        }
-        require(decoded.isNotBlank() && decoded.none(Char::isISOControl))
-        require(!decoded.replace('\\', '/').startsWith("//"))
-        val local = Path.of(decoded)
-        require(local.none { ':' in it.toString() || it.toString() == ".." })
-        require(local.isAbsolute || (!fileUri && local.root == null))
-        return local.normalize().takeIf { it.fileName?.toString()?.isNotBlank() == true }
-    }
-
-    private fun String.removePrefixForWindows(): String =
-        if (File.separatorChar == '\\' && Regex("^/[a-zA-Z]:/").containsMatchIn(this)) drop(1) else this
+    private fun localPath(target: String): Path? = reportImageLocalPath(target)
 
     private val FileDestination = Regex(
         """\]\(([^()<>\r\n|"'\x60]*+(?:\([^()\r\n]*+\)[^()<>\r\n|"'\x60]*+)*+)\)""",
@@ -181,3 +145,46 @@ internal object ReportImageMapper {
         null
     }
 }
+
+internal fun resolveReportImage(target: String, directory: String): Path? {
+    val path = reportImageLocalPath(target) ?: return null
+    val project = Path.of(directory)
+    val roots = buildList {
+        if (project.isAbsolute) add(project.normalize())
+        if (path.isAbsolute) {
+            add(Path.of(System.getProperty("java.io.tmpdir")))
+            System.getProperty("user.home")?.takeIf { it.isNotBlank() }?.let { home ->
+                Path.of(home).takeIf { it.isAbsolute }?.let { add(it.resolve(".qwen").resolve("tmp")) }
+            }
+            if (File.separatorChar == '/') addAll(listOf(Path.of("/tmp"), Path.of("/private/tmp")))
+        }
+    }
+    return roots.firstNotNullOfOrNull { root ->
+        val candidate = root.resolve(path)
+        if (!candidate.startsWith(root)) return@firstNotNullOfOrNull null
+        val actual = candidate.toRealPath()
+        actual.takeIf { it.startsWith(root.toRealPath()) && Files.isRegularFile(it, LinkOption.NOFOLLOW_LINKS) }
+    }
+}
+
+private fun reportImageLocalPath(target: String): Path? {
+    if (target.startsWith("data:", true) || target.isBlank() || target.any(Char::isISOControl)) return null
+    val raw = target.substringBefore('#').substringBefore('?')
+    val fileUri = raw.startsWith("file:", ignoreCase = true)
+    val decoded = if (fileUri) {
+        val uri = URI.create(raw.replace(" ", "%20"))
+        require(uri.rawAuthority == null)
+        requireNotNull(uri.path).removePrefixForWindowsInReport()
+    } else {
+        URLDecoder.decode(raw.replace("+", "%2B"), Charsets.UTF_8)
+    }
+    require(decoded.isNotBlank() && decoded.none(Char::isISOControl))
+    require(!decoded.replace('\\', '/').startsWith("//"))
+    val local = Path.of(decoded)
+    require(local.none { ':' in it.toString() || it.toString() == ".." })
+    require(local.isAbsolute || (!fileUri && local.root == null))
+    return local.normalize().takeIf { it.fileName?.toString()?.isNotBlank() == true }
+}
+
+private fun String.removePrefixForWindowsInReport(): String =
+    if (File.separatorChar == '\\' && Regex("^/[a-zA-Z]:/").containsMatchIn(this)) drop(1) else this

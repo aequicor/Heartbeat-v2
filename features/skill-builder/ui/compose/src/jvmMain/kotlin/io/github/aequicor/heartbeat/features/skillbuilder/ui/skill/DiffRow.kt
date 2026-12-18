@@ -9,11 +9,15 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as Colors
@@ -36,7 +40,7 @@ internal fun DiffHint(hint: String) {
 @Composable
 internal fun DiffRow(file: DiffFile, row: DiffFile.Row, mode: Mode, onToggle: () -> Unit) {
     when (row) {
-        is DiffFile.Line -> CodeLine(row, mode, file.digits)
+        is DiffFile.Line -> CodeLine(row, mode, file.digits, file.highlights[row.key].orEmpty())
         is DiffFile.Hunk -> DisableSelection { DiffHunk(row.range) }
         is DiffFile.Gap -> DisableSelection {
             DiffFoldButton(row, onToggle)
@@ -45,13 +49,29 @@ internal fun DiffRow(file: DiffFile, row: DiffFile.Row, mode: Mode, onToggle: ()
 }
 
 @Composable
-private fun CodeLine(line: Line, mode: Mode, digits: Int) {
+private fun CodeLine(line: Line, mode: Mode, digits: Int, highlights: List<IntRange>) {
     val kind = if (mode == Mode.Unified) line.kind else ' '
     val background = lineBackground(kind)
     val color = lineInk(kind)
     val style = HbTypography.Code.copy(
         color = Tokens.MatrixInk, fontSize = Tokens.CodeSize, lineHeight = Tokens.CodeLineHeight,
     )
+    val ranges = if (mode == Mode.Unified) highlights else emptyList()
+    val text = remember(line.key, line.text, ranges, kind) {
+        if (ranges.isEmpty()) {
+            AnnotatedString(line.text)
+        } else {
+            val highlight = inlineBackground(kind)
+            buildAnnotatedString {
+                append(line.text)
+                ranges.forEach { range ->
+                    val start = range.first.coerceIn(0, line.text.length)
+                    val end = (range.last + 1).coerceIn(start, line.text.length)
+                    if (end > start) addStyle(SpanStyle(background = highlight), start, end)
+                }
+            }
+        }
+    }
     val numberWidth = with(LocalDensity.current) {
         val extra = (digits - MinimumDigits).coerceAtLeast(0)
         (Tokens.DiffLineNumber + Layout.Space * extra) * fontScale
@@ -65,7 +85,7 @@ private fun CodeLine(line: Line, mode: Mode, digits: Int) {
     ) {
         DisableSelection { LineGutter(line, mode, kind, numberWidth) }
         Column(Modifier.weight(1f)) {
-            BasicText(line.text, style = style)
+            BasicText(text, style = style)
             if (mode == Mode.Unified && line.missingNewline) {
                 DisableSelection {
                     BasicText("\\ Нет перевода строки в конце файла", style = style.copy(color = Tokens.FieldMuted))
@@ -105,4 +125,10 @@ private fun lineInk(kind: Char): Color = when (kind) {
     '+' -> Colors.DiffAddedInk
     '-' -> Colors.DiffDeletedInk
     else -> Tokens.FieldMuted
+}
+
+private fun inlineBackground(kind: Char): Color = when (kind) {
+    '+' -> Colors.DiffAddedHighlight
+    '-' -> Colors.DiffDeletedHighlight
+    else -> Color.Transparent
 }

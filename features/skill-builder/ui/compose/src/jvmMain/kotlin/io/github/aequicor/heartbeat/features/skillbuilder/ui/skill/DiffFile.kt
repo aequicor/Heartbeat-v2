@@ -46,6 +46,7 @@ internal class DiffFile(
     val removed = lines.count { it.kind == '-' }
     val digits = (lines.size - minOf(added, removed)).toString().length
     private val blocks = diffBlocks(lines.size) { lines[it].kind == ' ' }
+    val highlights = inlineHighlights(lines)
 
     fun hint(mode: Mode): String? = when {
         !known && after == null -> "Файл будет удалён. Исходное содержимое недоступно."

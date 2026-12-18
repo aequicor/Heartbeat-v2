@@ -12,13 +12,47 @@ class PromptTemplatesTest {
 
         assertTrue(prompt.startsWith("Ты — агент гипотез"))
         assertTrue("# Ограничения" in prompt)
-        assertTrue("НЕ выполняй задачу" in prompt)
-        assertTrue("не вызывай инструменты" in prompt)
+        assertTrue("НЕ выполняй задачу за исполнителя" in prompt)
+        assertTrue("изучи проект доступными инструментами чтения и поиска" in prompt)
+        assertTrue("не создавай и не изменяй файлы проекта" in prompt)
         assertTrue("<исходный_промпт>" in prompt)
         assertTrue("<ожидаемый_результат>" in prompt)
         assertTrue("разные настройки харнесса" in prompt)
         assertTrue("КРИТИЧЕСКИ ВАЖНО" in prompt)
         assertTrue("Первый символ ответа" in prompt)
+    }
+
+    @Test
+    fun hypothesesPromptBuildsPortableRulesForTheTaskClass() {
+        val prompt = Experiment("project", prompt = "Реализуй dropdown menu").render(PromptStage.Hypotheses)
+
+        assertTrue("Класс задач" in prompt.body)
+        assertTrue("проверочный пример" in prompt.body)
+        assertTrue("переносимые правила для этого класса задач" in prompt.body)
+        assertTrue("другому примеру той же области" in prompt.contract)
+        assertTrue("не завязывай имя навыка, description и текст инструкции на конкретный пример" in prompt.contract)
+    }
+
+    @Test
+    fun hypothesesPromptRequiresExecutorSelfVerificationWithoutProgrammingOnlyWording() {
+        val prompt = Experiment("project", prompt = "Напиши научный обзор").render(PromptStage.Hypotheses)
+
+        assertTrue("самопроверку результата" in prompt.body)
+        assertTrue("включая визуальную проверку для визуальных результатов" in prompt.body)
+        assertTrue("самопроверку результата" in prompt.contract)
+        assertTrue("включая визуальную проверку для визуальных результатов" in prompt.contract)
+        assertFalse("компонент" in prompt.body || "компонент" in prompt.contract)
+    }
+
+    @Test
+    fun refinementKeepsRulesPortableForTheTaskClass() {
+        val draft = Hypothesis("Черновик", "Старый промпт", description = "Описание", draft = "Исправь")
+        val input = Experiment("project", hypotheses = listOf(draft))
+
+        val prompt = input.render(PromptStage.Refinement, PromptContext(refinement = draft)).body
+
+        assertTrue("Сохраняй переносимость правил для класса задач" in prompt)
+        assertTrue("сохраняй самопроверку результата агентом исполнения" in prompt)
     }
 
     @Test

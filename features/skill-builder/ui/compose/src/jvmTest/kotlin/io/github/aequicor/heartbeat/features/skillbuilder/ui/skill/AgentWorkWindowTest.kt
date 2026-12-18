@@ -4,6 +4,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -12,7 +15,9 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -221,8 +226,8 @@ class AgentWorkWindowTest {
                     Box(Modifier.fillMaxSize().clickable { backgroundClicks++ })
                     AgentWorkWindow(
                         "Работа агента", SkillState.AgentWorkLayout(), {}, {},
-                        emptyList(), null, {},
-                    ) { _, _ ->
+                        emptyList(), WorkStage.Execution,
+                    ) { _, _, _ ->
                         Box(Modifier.fillMaxSize().background(Color.White))
                     }
                 }
@@ -264,6 +269,116 @@ class AgentWorkWindowTest {
 
         onNodeWithContentDescription("Работа агента").performClick()
         onNodeWithText("Восстановление не подтверждено").assertDoesNotExist()
+    }
+
+    @Test
+    fun draggedRightBorderFollowsCursorWhileWorkspaceStaysCentered() = runDesktopComposeUiTest(2200, 1000) {
+        val state = SkillState(
+            projects = listOf(SkillState.Project("project", "Проект", "/example")),
+            current = input, experiments = listOf(input), run = run, step = Step.Queue,
+        )
+        setContent { HbTheme { ComposeWindowOverlayHost { ExecutionQueue(state, input, {}, {}) } } }
+
+        onNodeWithContentDescription("Работа агента").performClick()
+        onNodeWithContentDescription("Развернуть").performClick()
+        val beforeRight = onNodeWithContentDescription("Правая граница окна «Работа агента»")
+            .fetchSemanticsNode().boundsInRoot
+        val beforeLeft = onNodeWithContentDescription("Левая граница окна «Работа агента»")
+            .fetchSemanticsNode().boundsInRoot
+        onRoot().performMouseInput {
+            moveTo(Offset(beforeRight.right - 2f, beforeRight.center.y))
+            press()
+            moveTo(Offset(beforeRight.right + 98f, beforeRight.center.y), delayMillis = 0)
+            moveTo(Offset(beforeRight.right + 198f, beforeRight.center.y), delayMillis = 0)
+            release()
+        }
+        waitForIdle()
+        val afterRight = onNodeWithContentDescription("Правая граница окна «Работа агента»")
+            .fetchSemanticsNode().boundsInRoot
+        val afterLeft = onNodeWithContentDescription("Левая граница окна «Работа агента»")
+            .fetchSemanticsNode().boundsInRoot
+        assertTrue(afterRight.left - beforeRight.left > 180f)
+        assertTrue(beforeLeft.left - afterLeft.left > 180f)
+    }
+
+    @Test
+    fun switchingStageInFullscreenDoesNotSwitchStageInAppWindow() = runDesktopComposeUiTest(1400, 900) {
+        val bothStages = result.copy(
+            activity = listOf(
+                ExecutionResult.Activity("exec:1", "Исполнение", "message", "Вывод исполнителя тест", status = "done"),
+                ExecutionResult.Activity("eval:1", "Оценка", "message", "Вывод оценщика тест", status = "done"),
+            ),
+        )
+        val state = SkillState(
+            projects = listOf(SkillState.Project("project", "Проект", "/example")),
+            current = input, experiments = listOf(input),
+            run = run.copy(results = listOf(bothStages)), step = Step.Queue,
+        )
+        setContent { HbTheme { ComposeWindowOverlayHost { ExecutionQueue(state, input, {}, {}) } } }
+        val assessmentTab = hasText("Оценка") and isSelectable()
+        val executionTab = hasText("Исполнение") and isSelectable()
+
+        onNodeWithContentDescription("Работа агента").performClick()
+        onNode(assessmentTab).performClick()
+        onNodeWithText("Вывод оценщика тест").assertExists()
+
+        onNodeWithContentDescription("Развернуть").performClick()
+        onNodeWithText("Вывод оценщика тест").assertExists()
+        onNode(executionTab).performClick()
+        onNodeWithText("Вывод исполнителя тест").assertExists()
+        onNodeWithText("Вывод оценщика тест").assertDoesNotExist()
+
+        onNodeWithContentDescription("Свернуть").performClick()
+        onNodeWithText("Вывод оценщика тест").assertExists()
+        onNodeWithText("Вывод исполнителя тест").assertDoesNotExist()
+    }
+
+    @Test
+    fun layoutPersistsBetweenWorkDialogReopens() = runDesktopComposeUiTest(2200, 1000) {
+        var state by mutableStateOf(
+            SkillState(
+                projects = listOf(SkillState.Project("project", "Проект", "/example")),
+                current = input, experiments = listOf(input), run = run, step = Step.Queue,
+            ),
+        )
+        setContent {
+            HbTheme {
+                ComposeWindowOverlayHost {
+                    ExecutionQueue(state, input, { action ->
+                        if (action is SkillAction.SaveAgentWorkLayout) {
+                            state = state.copy(
+                                agentWorkLayout = SkillState.AgentWorkLayout(
+                                    action.expandedWidthDp, action.chatFraction,
+                                ),
+                            )
+                        }
+                    }, {})
+                }
+            }
+        }
+
+        onNodeWithContentDescription("Работа агента").performClick()
+        onNodeWithContentDescription("Развернуть").performClick()
+        onNodeWithContentDescription("Правая граница окна «Работа агента»")
+            .performSemanticsAction(SemanticsActions.SetProgress) { it(1900f) }
+        val splitterDefault = onNodeWithContentDescription("Изменить ширину чата")
+            .fetchSemanticsNode().boundsInRoot.left
+        val splitter = onNodeWithContentDescription("Изменить ширину чата")
+        splitter.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+        splitter.performKeyInput { pressKey(Key.DirectionLeft) }
+        waitForIdle()
+        val splitterBefore = onNodeWithContentDescription("Изменить ширину чата")
+            .fetchSemanticsNode().boundsInRoot.left
+        assertTrue(kotlin.math.abs(splitterBefore - splitterDefault) > 5f)
+
+        onNodeWithContentDescription("Закрыть").performClick()
+        waitForIdle()
+        onNodeWithContentDescription("Работа агента").performClick()
+        onNodeWithContentDescription("Развернуть").performClick()
+        assertTrue(onNodeWithText("Анализ · Повтор 1").fetchSemanticsNode().boundsInRoot.left < 250f)
+        val splitterAfter = onNodeWithContentDescription("Изменить ширину чата")
+            .fetchSemanticsNode().boundsInRoot.left
+        assertTrue(kotlin.math.abs(splitterAfter - splitterBefore) < 1f)
     }
 
     @Test

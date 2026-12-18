@@ -187,7 +187,8 @@ private fun HypothesisList(
     }
     input.hypotheses.forEachIndexed { index, h ->
         key(h.id) {
-            HypothesisCard(h, input, state.before, index == 0, state.chats[h.id],
+            val previous = state.run?.inputs?.hypotheses?.firstOrNull { it.id == h.id }
+            HypothesisCard(h, input, state.before, previous, state.reviewingDrafts, index == 0, state.chats[h.id],
                 { onAction(SkillAction.Edit(input.withCardEdit(h, it))) }, onEdit, { onDelete(h) })
         }
     }
@@ -225,19 +226,31 @@ private fun HypothesisCard(
     h: Hypothesis,
     input: Experiment,
     before: Map<String, String?>,
+    previous: Hypothesis?,
+    nextRun: Boolean,
     initiallyExpanded: Boolean,
     chat: SkillState.DraftChat?,
     onSave: (Hypothesis) -> Unit,
     onEdit: (Hypothesis) -> Unit,
     onDelete: () -> Unit,
 ) {
-    val prompt = input.prompt
-    val changes = remember(h.prompt, h.files, before, prompt) { HypothesisChanges(h, before, prompt) }
+    val reference = previous?.takeIf { nextRun }
+    val baselineBefore = if (reference != null) before + reference.files else before
+    val baselinePrompt = reference?.prompt ?: input.prompt
+    val baselineDescription = reference?.description ?: h.description
+    val baselineName = reference?.name ?: h.name
+    val changes = remember(
+        h.name, h.description, h.prompt, h.files, baselineBefore, baselinePrompt, baselineDescription, baselineName,
+    ) {
+        HypothesisChanges(h, baselineBefore, baselinePrompt, baselineDescription, baselineName)
+    }
+    val removed = reference?.files?.keys?.minus(h.files.keys).orEmpty()
+    val changeCount = changes.count + removed.size
     var expanded by remember { mutableStateOf(initiallyExpanded) }
     var menu by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().border(Layout.Stroke, line, shape).clip(shape)) {
         Column(Modifier.padding(Layout.MessageGap), verticalArrangement = Arrangement.spacedBy(Layout.ChromeInset)) {
-            HypothesisHeading(h, changes.count, expanded, h.id in input.drafts, h.id in input.proposals, chat,
+            HypothesisHeading(h, changeCount, expanded, h.id in input.drafts, h.id in input.proposals, chat,
                 onSave, { onEdit(h) }, { expanded = !expanded }, { menu = !menu })
             if (menu) HypothesisMenu(h, onEdit, onDelete) { menu = false }
             Column(
@@ -249,10 +262,15 @@ private fun HypothesisCard(
                 ThroughHypothesisSetting(h, input.throughRepeatLimit, onSave)
             }
         }
-        if (expanded && changes.count > 0) {
+        if (expanded && changeCount > 0) {
             DiffPreview {
-                changes.prompt?.let { PromptChanges(prompt, it) }
-                changes.files.forEach { (file, text) -> PromptChanges(before[file], text, file, file in before) }
+                changes.name?.let { PromptChanges(changes.originalName, it, "Название") }
+                changes.description?.let { PromptChanges(changes.originalDescription, it, "Описание") }
+                changes.prompt?.let { PromptChanges(changes.originalPrompt, it) }
+                changes.files.forEach { (file, text) ->
+                    PromptChanges(baselineBefore[file], text, file, file in baselineBefore)
+                }
+                removed.forEach { SkillText("Правка файла $it исключена из гипотезы.") }
             }
         }
     }
@@ -325,6 +343,8 @@ private fun HypothesisMenu(
 private fun HypothesisBadges(h: Hypothesis, changes: HypothesisChanges) {
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Layout.Space)) {
         HypothesisBadge(if (h.selected) "В очереди" else "Пропустить при запуске")
+        if (changes.name != null) HypothesisBadge("Название")
+        if (changes.description != null) HypothesisBadge("Описание")
         if (changes.prompt != null) HypothesisBadge("Промпт")
         if (changes.files.isNotEmpty()) HypothesisBadge("Настройки · ${changes.files.size}")
         if (!h.draft.isNullOrBlank()) HypothesisBadge("Есть черновик доработки")

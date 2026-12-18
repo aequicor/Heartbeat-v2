@@ -24,6 +24,37 @@ class ExperimentTest {
     }
 
     @Test
+    fun previousHypothesisDefaultsUpgradeToCurrentPrompt() {
+        val current = PromptTemplates.defaults(Experiment("project"))
+        val legacy = current.copy(
+            hypotheses = PreviousHypothesesGenerationDefault,
+            hypothesesSystem = PreviousHypothesesSystemDefault,
+            refinement = PreviousRefinementDefault,
+        )
+
+        val prompts = Experiment("project", templates = legacy).prompts
+
+        assertTrue("изучи проект доступными инструментами чтения и поиска" in prompts.hypothesesSystem.orEmpty())
+        assertTrue("самопроверку" in prompts.hypotheses)
+        assertTrue("самопроверку" in prompts.refinement.orEmpty())
+    }
+
+    @Test
+    fun customizedHypothesisPromptIsNotReplacedByDefaultMigration() {
+        val current = PromptTemplates.defaults(Experiment("project"))
+        val custom = current.copy(
+            hypotheses = PreviousHypothesesGenerationDefault,
+            hypothesesSystem = "Мой системный промпт",
+            refinement = PreviousRefinementDefault,
+        )
+
+        val prompts = Experiment("project", templates = custom).prompts
+
+        assertEquals("Мой системный промпт", prompts.hypothesesSystem)
+        assertTrue("самопроверку" in prompts.hypotheses)
+    }
+
+    @Test
     fun legacyAssessmentUsesExecutionProfile() {
         val input = experiment(write = true)
 

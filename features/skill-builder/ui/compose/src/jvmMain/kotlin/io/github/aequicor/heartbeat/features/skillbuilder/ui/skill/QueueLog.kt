@@ -15,13 +15,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
@@ -32,6 +32,7 @@ import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
 import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as Tokens
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillAction
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState
+import java.awt.Cursor
 
 private const val LogWidth = 0.60f
 private const val CaptionSize = 13
@@ -73,9 +74,8 @@ internal fun AgentWorkDialog(
             { onAction(SkillAction.SaveAgentWorkLayout(it.expandedWidthDp, it.chatFraction)) },
             onClose,
             emptyList(),
-            null,
-            {},
-        ) { _, _ ->
+            WorkStage.Execution,
+        ) { _, _, _ ->
             CurrentProgress(state, onRequests)
         }
     }
@@ -102,23 +102,14 @@ internal fun QueueLog(
     val snapshot = state.run ?: return
     val feed = state.repeatFeed(environment, number)
     key(snapshot.id, environment, number) {
-        var stageOrdinal by rememberSaveable(snapshot.id, environment, number) {
-            mutableIntStateOf(feed.initialWorkStage().ordinal)
-        }
-        val stage = if (feed.stageTabs) {
-            WorkStage.entries[stageOrdinal.coerceIn(0, WorkStage.entries.lastIndex)]
-        } else {
-            null
-        }
         AgentWorkWindow(
             title,
             state.agentWorkLayout,
             { onAction(SkillAction.SaveAgentWorkLayout(it.expandedWidthDp, it.chatFraction)) },
             onClose,
             if (feed.stageTabs) WorkStage.entries else emptyList(),
-            stage,
-            { stageOrdinal = it.ordinal },
-        ) { expanded, layout ->
+            feed.initialWorkStage(),
+        ) { expanded, layout, stage ->
             QueueLogBody(feed, onRequests, expanded, layout, stage)
         }
     }
@@ -159,6 +150,7 @@ private fun ResizableQueuePanes(
     val minFraction = (Tokens.AgentWorkChatMinWidth.value / totalWidth.value).coerceAtMost(0.5f)
     val maxFraction = (1f - Tokens.AgentWorkChangesMinWidth.value / totalWidth.value).coerceAtLeast(0.5f)
     val current = chatFraction.coerceIn(minFraction, maxFraction)
+    val resizeCursor = remember { PointerIcon(Cursor.getPredefinedCursor(Cursor.E_RESIZE_CURSOR)) }
     Row(Modifier.fillMaxSize()) {
         Box(Modifier.weight(current).fillMaxHeight()) {
             ProgressTimeline(feed, onRequests, stage, Modifier.fillMaxSize())
@@ -174,7 +166,8 @@ private fun ResizableQueuePanes(
                 wider = "Расширить чат",
                 reset = "Сбросить ширину чата",
             ),
-            modifier = Modifier.semantics { contentDescription = "Изменить ширину чата" },
+            modifier = Modifier.pointerHoverIcon(resizeCursor)
+                .semantics { contentDescription = "Изменить ширину чата" },
             onDragStart = {
                 val start = current
                 { displacement ->

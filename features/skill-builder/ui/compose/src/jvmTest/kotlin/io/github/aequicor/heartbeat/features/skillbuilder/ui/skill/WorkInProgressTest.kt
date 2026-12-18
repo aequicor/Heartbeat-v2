@@ -2,8 +2,10 @@ package io.github.aequicor.heartbeat.features.skillbuilder.ui.skill
 
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -148,6 +150,24 @@ class WorkInProgressTest {
         onNodeWithText("Гипотеза A").assertExists()
         runOnIdle { current.value = current.value.copy(step = Step.Criteria, reviewingDrafts = false) }
         onNodeWithText("Критерий").assertExists()
+    }
+
+    @Test
+    fun refinedNextRunHypothesisShowsDescriptionChangeFromPreviousVersion() = runDesktopComposeUiTest(1240, 900) {
+        val previous = hypothesis.copy(prompt = "Старый промпт", description = "Старое описание")
+        val refined = previous.copy(description = "Новое описание")
+        val running = input.copy(hypotheses = listOf(previous))
+        val next = input.copy(hypotheses = listOf(refined))
+        val snapshot = ExecutionSnapshot(running, "project", rubric = input.rubric, usesOriginalPrompt = true)
+        val view = state.copy(
+            current = next, experiments = listOf(next), run = snapshot, step = Step.Hypotheses,
+            reviewingDrafts = true, seriesRunning = true, busy = "Исполнение · Гипотеза A",
+        )
+        setContent { HbTheme { SkillScreen(view, dispatchers) {} } }
+
+        onNodeWithText("Скрыть изменения · 1").assertExists()
+        onAllNodesWithText("Описание").assertCountEquals(2)
+        onNodeWithText("Исходный промпт").assertDoesNotExist()
     }
 
     @Test

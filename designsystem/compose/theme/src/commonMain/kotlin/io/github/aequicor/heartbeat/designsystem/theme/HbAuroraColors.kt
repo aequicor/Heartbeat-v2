@@ -15,8 +15,10 @@ object HbAuroraColors {
     val SyntaxNumber = Color(0xFF884A17)
     val DiffAddedInk = Color(0xFF255D2D)
     val DiffAddedSurface = Color(0xFFEAF4E9)
+    val DiffAddedHighlight = Color(0xFFC3E3BF)
     val DiffDeletedInk = Color(0xFF91362C)
     val DiffDeletedSurface = Color(0xFFFBEEEC)
+    val DiffDeletedHighlight = Color(0xFFF3C5BF)
     val Canvas = Color(0xFFF7F8FA)
     val DesktopCanvas = Color.White
 
