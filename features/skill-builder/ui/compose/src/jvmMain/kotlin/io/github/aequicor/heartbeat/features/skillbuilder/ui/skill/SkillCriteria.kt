@@ -85,8 +85,8 @@ internal fun SkillCriteria(
     var weighting by remember(input.id) { mutableStateOf<String?>(null) }
     var weightDraft by remember(input.id) { mutableDoubleStateOf(Criterion.DefaultWeight) }
     val criteria = input.rubric.criteria
-    val canEdit = !busy && editingId == null
-    val canGenerate = canEdit && !state.blocked && input.prompt.isNotBlank()
+    val canEdit = editingId == null
+    val canGenerate = !busy && canEdit && !state.blocked && input.prompt.isNotBlank()
     val generatingCriteria = state.busy != null && state.runningStage == SkillState.Stage.Criteria
 
     fun startEdit(criterion: Criterion?) {
@@ -123,7 +123,7 @@ internal fun SkillCriteria(
     SkillPage(
         onBack = { onAction(SkillAction.Navigate(Step.Hypotheses)) },
         label = "К исполнению  →",
-        enabled = criteria.isNotEmpty() && !busy && editingId == null,
+        enabled = criteria.isNotEmpty() && editingId == null,
         onProceed = { onAction(SkillAction.Navigate(Step.Queue)) },
     ) {
         if (generatingCriteria) {

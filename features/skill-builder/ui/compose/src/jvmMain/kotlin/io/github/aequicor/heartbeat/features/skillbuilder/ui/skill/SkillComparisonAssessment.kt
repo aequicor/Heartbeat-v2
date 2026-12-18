@@ -4,7 +4,6 @@ package io.github.aequicor.heartbeat.features.skillbuilder.ui.skill
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -124,15 +123,22 @@ internal fun AssessmentLegend() {
 @Suppress("CyclomaticComplexMethod") // Rows differ only by the source of the label and the score.
 internal fun SkillAssessment(result: ExecutionResult, criteria: List<String>, rubric: Rubric? = null) {
     val failure = result.displayFailure
-    if (failure != null && result.scores.none { it != null }) {
+    val unfinished = failure == null && !result.restored
+    if ((failure != null || unfinished) && result.scores.none { it != null }) {
         SkillText("Оценка по критериям", Modifier.semantics { heading() }, bold = true)
-        val reason = if (failure.kind == ExecutionResult.Failure.Kind.Interrupted) {
-            "причина не сохранилась в этой версии"
+        val reason = when {
+            unfinished -> "повтор не завершён"
+            failure?.kind == ExecutionResult.Failure.Kind.Interrupted -> "причина не сохранилась в этой версии"
+            failure != null -> "проверка прервана на этапе «${failure.stage.label}»"
+            else -> "повтор не завершён"
+        }
+        val advice = if (unfinished) {
+            "Дождитесь завершения повтора или перезапустите серию, чтобы получить доказательства."
         } else {
-            "проверка прервана на этапе «${failure.stage.label}»"
+            "Повторите запуск, чтобы получить доказательства."
         }
         SkillText(
-            "Критерии не оценены: $reason. Повторите запуск, чтобы получить доказательства.",
+            "Критерии не оценены: $reason. $advice",
             size = TableSize, color = Tokens.QueueStatusInk,
         )
         return
@@ -144,28 +150,25 @@ internal fun SkillAssessment(result: ExecutionResult, criteria: List<String>, ru
         SkillText("Оценка по критериям", Modifier.semantics { heading() }, bold = true)
         AssessmentTotal(result, count, unmatched)
         if (unmatched) SkillText("Ответ оценщика без привязки к критериям", bold = true, size = TableSize)
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val compact = maxWidth < Tokens.QueueFooterBreakpoint
-            Column(Modifier.fillMaxWidth().semantics { collectionInfo = CollectionInfo(count + 1, ColumnCount) }) {
-                AssessmentRow(0, if (unmatched) "Строка" else "Критерий", "Уровень", "Обоснование", compact)
-                repeat(count) { index ->
-                    val criterion = rubric?.criteria?.getOrNull(index)
-                    val label = when {
-                        unmatched -> "№ ${index + 1}"
-                        criterion != null -> "${index + 1}. ${criterion.title}${criterion.meta()}"
-                        else -> "${index + 1}. ${criteria.getOrNull(index).orEmpty()}"
-                    }
-                    val score = when {
-                        unmatched -> scores.getOrNull(index)?.levelPoints()
-                        criterion != null -> result.levels.getOrNull(index)?.let { level ->
-                            "${CriterionLevels.value(criterion.levels.size, level).levelPoints()} · " +
-                                CriterionLevels.label(criterion.levels.size, level)
-                        } ?: result.scores.getOrNull(index)?.levelPoints()
-                        else -> result.criterionScore(index, count)?.levelPoints()
-                    } ?: "—"
-                    val detail = result.evidence.getOrNull(index).orEmpty().trim()
-                    AssessmentRow(index + 1, label, score, detail.ifBlank { "—" }, compact)
+        Column(Modifier.fillMaxWidth().semantics { collectionInfo = CollectionInfo(count + 1, ColumnCount) }) {
+            AssessmentRow(0, if (unmatched) "Строка" else "Критерий", "Оценка", "Обоснование")
+            repeat(count) { index ->
+                val criterion = rubric?.criteria?.getOrNull(index)
+                val label = when {
+                    unmatched -> "№ ${index + 1}"
+                    criterion != null -> "${index + 1}. ${criterion.title}${criterion.meta()}"
+                    else -> "${index + 1}. ${criteria.getOrNull(index).orEmpty()}"
                 }
+                val score = when {
+                    unmatched -> scores.getOrNull(index)?.levelPoints()
+                    criterion != null -> result.levels.getOrNull(index)?.let { level ->
+                        "${CriterionLevels.value(criterion.levels.size, level).levelPoints()} · " +
+                            CriterionLevels.label(criterion.levels.size, level)
+                    } ?: result.scores.getOrNull(index)?.levelPoints()
+                    else -> result.criterionScore(index, count)?.levelPoints()
+                } ?: "—"
+                val detail = result.evidence.getOrNull(index).orEmpty().trim()
+                AssessmentRow(index + 1, label, score, detail.ifBlank { "—" })
             }
         }
     }
@@ -209,23 +212,17 @@ private fun AssessmentTotal(result: ExecutionResult, count: Int, unmatched: Bool
 }
 
 @Composable
-private fun AssessmentRow(index: Int, criterion: String, points: String, reason: String, compact: Boolean) {
+private fun AssessmentRow(index: Int, criterion: String, points: String, reason: String) {
     val header = index == 0
     val tint = if (header) Modifier.background(Tokens.ControlSurface) else Modifier
-    val criteriaWeight = if (compact) ReasonWeight else 1f
     Column(
         Modifier.fillMaxWidth().then(tint).padding(Layout.Space),
         verticalArrangement = Arrangement.spacedBy(Layout.SmallGap),
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Layout.Space)) {
-            SkillText(criterion, Modifier.weight(criteriaWeight).assessmentCell(index, 0), header, TableSize)
+            SkillText(criterion, Modifier.weight(1f).assessmentCell(index, 0), header, TableSize)
             SkillText(points, Modifier.weight(ScoreWeight).assessmentCell(index, 1), true, TableSize)
-            if (!compact) {
-                SkillText(reason, Modifier.weight(ReasonWeight).assessmentCell(index, 2), header, TableSize)
-            }
-        }
-        if (compact && !header) {
-            SkillText(reason, Modifier.assessmentCell(index, 2), size = TableSize, color = Tokens.QueueStatusInk)
+            SkillText(reason, Modifier.weight(ReasonWeight).assessmentCell(index, 2), header, TableSize)
         }
     }
     SkillComparisonDivider()

@@ -86,7 +86,7 @@ internal fun SkillComparison(
         ) {
             item {
                 ComparisonSummary(state, summary, column, current, { selected = it.key }, onAction)
-                if (result?.restored == true && hypothesis != null && state.busy == null &&
+                if (result?.restored == true && hypothesis != null &&
                     state.current?.hypotheses?.any { it.id == hypothesis.id } == true
                 ) {
                     DisableSelection { RefinementActions(state, result, hypothesis, onAction) }
@@ -103,12 +103,12 @@ internal fun SkillComparison(
             }
             if (result != null) implementationDiff(result, changes)
         }
-        if (state.busy == null) SkillFloatingButton("←  Назад", {
+        SkillFloatingButton("←  Назад", {
             onAction(SkillAction.Navigate(SkillState.Step.Queue))
         }, Modifier.align(Alignment.BottomStart)
             .padding(start = Layout.DesktopWorkContentInset, bottom = Layout.ContentInset)
             .width(SkillTokens.QueueBackWidth), primary = false)
-        if (state.busy == null) ComparisonFooter(snapshot, column, eligible, onAction, { preview = true },
+        ComparisonFooter(snapshot, column, eligible, onAction, { preview = true },
             Modifier.align(Alignment.BottomEnd).padding(
                 end = Layout.DesktopWorkContentInset, bottom = Layout.ContentInset,
             ))
@@ -134,15 +134,16 @@ private fun RefinementActions(
             horizontalArrangement = Arrangement.spacedBy(Layout.Space),
             verticalArrangement = Arrangement.spacedBy(Layout.Space),
         ) {
+            val locked = state.blocked && state.busy == null
             SkillButton(if (draft) "Открыть черновик" else "Доработать гипотезу", {
                 onAction(SkillAction.RefineResult(result.id, automatic = false))
-            }, enabled = !state.blocked)
+            }, enabled = !locked)
             val hint = if (draft) "Сначала сохраните или удалите черновик."
             else "Агент предложит одну правку по выбранному отчёту. Исполнение не запустится."
             HbTooltip(hint) {
                 SkillButton("✦  Доработать с агентом", {
                     onAction(SkillAction.RefineResult(result.id, automatic = true))
-                }, enabled = !state.blocked && !draft)
+                }, enabled = !locked && !draft)
             }
         }
     }

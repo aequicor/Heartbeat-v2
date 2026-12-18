@@ -1,8 +1,8 @@
 package io.github.aequicor.heartbeat.features.skillbuilder.ui.skill
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -10,26 +10,27 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
-import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
+import io.github.aequicor.heartbeat.designsystem.components.HbOrientation
+import io.github.aequicor.heartbeat.designsystem.components.HbSplitter
+import io.github.aequicor.heartbeat.designsystem.components.HbSplitterLabels
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
 import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as Tokens
+import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillAction
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState
 
 private const val LogWidth = 0.60f
@@ -48,7 +49,12 @@ internal fun SkillState.repeatLabel(environment: String, number: Int): String {
 }
 
 @Composable
-internal fun AgentWorkDialog(state: SkillState, onRequests: () -> Unit, onClose: () -> Unit) {
+internal fun AgentWorkDialog(
+    state: SkillState,
+    onAction: (SkillAction) -> Unit,
+    onRequests: () -> Unit,
+    onClose: () -> Unit,
+) {
     val target = remember { state.activeEnvironment?.let { it to state.activeRepeat } }
     if (target != null && state.run != null) {
         val (environment, number) = target
@@ -56,9 +62,20 @@ internal fun AgentWorkDialog(state: SkillState, onRequests: () -> Unit, onClose:
             ?: state.activeVariant?.takeIf { state.activeRepeat == number && it.id == environment }
             ?: state.run?.inputs?.hypotheses?.firstOrNull { it.id == environment }
         val name = variant?.name ?: "Исходное окружение"
-        QueueLog("$name · ${state.repeatLabel(environment, number)}", environment, number, state, onRequests, onClose)
+        QueueLog(
+            "$name · ${state.repeatLabel(environment, number)}", environment, number, state,
+            onAction, onRequests, onClose,
+        )
     } else {
-        ProgressDialog("Работа агента", onClose) {
+        AgentWorkWindow(
+            "Работа агента",
+            state.agentWorkLayout,
+            { onAction(SkillAction.SaveAgentWorkLayout(it.expandedWidthDp, it.chatFraction)) },
+            onClose,
+            emptyList(),
+            null,
+            {},
+        ) { _, _ ->
             CurrentProgress(state, onRequests)
         }
     }
@@ -68,7 +85,7 @@ internal fun AgentWorkDialog(state: SkillState, onRequests: () -> Unit, onClose:
 @Suppress("NoNullableLambdaWithDefaultNull") // Null means this surface has no stop action.
 internal fun CurrentProgress(state: SkillState, onRequests: () -> Unit, onStop: (() -> Unit)? = null) {
     key(state.run?.id, state.activeEnvironment, state.activeRepeat) {
-        ProgressTimeline(state.currentFeed(), onRequests, Modifier.fillMaxSize(), onStop)
+        ProgressTimeline(state.currentFeed(), onRequests, null, Modifier.fillMaxSize(), onStop)
     }
 }
 
@@ -78,52 +95,101 @@ internal fun QueueLog(
     environment: String,
     number: Int,
     state: SkillState,
+    onAction: (SkillAction) -> Unit,
     onRequests: () -> Unit,
     onClose: () -> Unit,
 ) {
     val snapshot = state.run ?: return
     val feed = state.repeatFeed(environment, number)
     key(snapshot.id, environment, number) {
-        ProgressDialog(title, onClose) {
-            BoxWithConstraints(Modifier.fillMaxSize()) {
-                if (maxWidth >= Tokens.QueueInfoBreakpoint) {
-                    Row(Modifier.fillMaxSize()) {
-                        ProgressTimeline(feed, onRequests, Modifier.fillMaxWidth(LogWidth).fillMaxHeight())
-                        Spacer(Modifier.width(Layout.Stroke).fillMaxHeight().background(Tokens.Outline))
-                        RepeatChanges(feed, Modifier.weight(1f))
-                    }
-                } else {
-                    CompactProgress(feed, onRequests)
+        var stageOrdinal by rememberSaveable(snapshot.id, environment, number) {
+            mutableIntStateOf(feed.initialWorkStage().ordinal)
+        }
+        val stage = if (feed.stageTabs) {
+            WorkStage.entries[stageOrdinal.coerceIn(0, WorkStage.entries.lastIndex)]
+        } else {
+            null
+        }
+        AgentWorkWindow(
+            title,
+            state.agentWorkLayout,
+            { onAction(SkillAction.SaveAgentWorkLayout(it.expandedWidthDp, it.chatFraction)) },
+            onClose,
+            if (feed.stageTabs) WorkStage.entries else emptyList(),
+            stage,
+            { stageOrdinal = it.ordinal },
+        ) { expanded, layout ->
+            QueueLogBody(feed, onRequests, expanded, layout, stage)
+        }
+    }
+}
+
+@Composable
+private fun QueueLogBody(
+    feed: ProgressFeed,
+    onRequests: () -> Unit,
+    expanded: Boolean,
+    layout: AgentWorkLayoutController,
+    stage: WorkStage?,
+) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        if (maxWidth >= Tokens.QueueInfoBreakpoint) {
+            if (expanded) {
+                ResizableQueuePanes(feed, onRequests, layout.chatFraction, layout::resizeChat, maxWidth, stage)
+            } else Row(Modifier.fillMaxSize()) {
+                ProgressTimeline(feed, onRequests, stage, Modifier.fillMaxWidth(LogWidth).fillMaxHeight())
+                Spacer(Modifier.width(Layout.Stroke).fillMaxHeight().background(Tokens.Outline))
+                RepeatChanges(feed, Modifier.weight(1f))
+            }
+        } else {
+            CompactProgress(feed, onRequests, stage)
+        }
+    }
+}
+
+@Composable
+private fun ResizableQueuePanes(
+    feed: ProgressFeed,
+    onRequests: () -> Unit,
+    chatFraction: Float,
+    onChatFraction: (Float) -> Unit,
+    totalWidth: Dp,
+    stage: WorkStage?,
+) {
+    val minFraction = (Tokens.AgentWorkChatMinWidth.value / totalWidth.value).coerceAtMost(0.5f)
+    val maxFraction = (1f - Tokens.AgentWorkChangesMinWidth.value / totalWidth.value).coerceAtLeast(0.5f)
+    val current = chatFraction.coerceIn(minFraction, maxFraction)
+    Row(Modifier.fillMaxSize()) {
+        Box(Modifier.weight(current).fillMaxHeight()) {
+            ProgressTimeline(feed, onRequests, stage, Modifier.fillMaxSize())
+        }
+        HbSplitter(
+            orientation = HbOrientation.Vertical,
+            onResize = { delta ->
+                onChatFraction((current + delta / totalWidth.value).coerceIn(minFraction, maxFraction))
+            },
+            onReset = { onChatFraction(LogWidth) },
+            labels = HbSplitterLabels(
+                narrower = "Сузить чат",
+                wider = "Расширить чат",
+                reset = "Сбросить ширину чата",
+            ),
+            modifier = Modifier.semantics { contentDescription = "Изменить ширину чата" },
+            onDragStart = {
+                val start = current
+                { displacement ->
+                    onChatFraction((start + displacement / totalWidth.value).coerceIn(minFraction, maxFraction))
                 }
-            }
+            },
+        )
+        Box(Modifier.weight(1f - current).fillMaxHeight()) {
+            RepeatChanges(feed, Modifier.fillMaxSize())
         }
     }
 }
 
 @Composable
-private fun ProgressDialog(title: String, onClose: () -> Unit, content: @Composable () -> Unit) {
-    val shape = RoundedCornerShape(Tokens.DialogRadius)
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(
-            Modifier.widthIn(max = Tokens.ComparisonDialogWidth).heightIn(max = Tokens.ComparisonDialogHeight)
-                .fillMaxSize().clip(shape).background(Tokens.Canvas).border(Layout.Stroke, Tokens.Outline, shape),
-        ) {
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = Tokens.FloatingActionHeight)
-                    .padding(horizontal = Layout.ContentInset),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                SkillText(title, Modifier.weight(1f), bold = true)
-                SkillIcon(HbIconGlyph.Close, "Закрыть", onClose)
-            }
-            SkillComparisonDivider()
-            content()
-        }
-    }
-}
-
-@Composable
-private fun CompactProgress(feed: ProgressFeed, onRequests: () -> Unit) {
+private fun CompactProgress(feed: ProgressFeed, onRequests: () -> Unit, stage: WorkStage?) {
     var changes by remember { mutableStateOf(false) }
     val pages = rememberSaveableStateHolder()
     val count = feed.changes?.changedFiles?.size ?: 0
@@ -137,7 +203,7 @@ private fun CompactProgress(feed: ProgressFeed, onRequests: () -> Unit) {
         }
         pages.SaveableStateProvider(changes) {
             if (changes) RepeatChanges(feed, Modifier.fillMaxSize())
-            else ProgressTimeline(feed, onRequests, Modifier.fillMaxSize())
+            else ProgressTimeline(feed, onRequests, stage, Modifier.fillMaxSize())
         }
     }
 }

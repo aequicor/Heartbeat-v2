@@ -1,6 +1,7 @@
 package io.github.aequicor.heartbeat.features.skillbuilder.ui.skill
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -18,6 +19,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -53,6 +55,9 @@ internal fun HypothesisEditor(
     state: SkillState,
     onAction: (SkillAction) -> Unit,
     onDiscard: () -> Unit,
+    proposal: Hypothesis?,
+    onApproveProposal: () -> Unit,
+    onRejectProposal: () -> Unit,
     automatic: AutomaticEdit? = null,
     onDone: (Hypothesis, Boolean) -> Unit,
 ) {
@@ -78,6 +83,14 @@ internal fun HypothesisEditor(
     val working = chat?.running == true
     var draft by remember(original.id, input.prompt, original.conversation) {
         mutableStateOf(if (original.prompt.isBlank()) original.copy(prompt = input.prompt) else original)
+    }
+    LaunchedEffect(proposal, original.name, original.prompt, original.description, original.files) {
+        if (proposal == null &&
+            (original.name != draft.name || original.prompt != draft.prompt ||
+                original.description != draft.description || original.files != draft.files)
+        ) {
+            draft = original.copy(draft = draft.draft)
+        }
     }
     fun change(next: Hypothesis) {
         draft = next
@@ -106,6 +119,9 @@ internal fun HypothesisEditor(
                     SkillIcon(HbIconGlyph.Close, "Закрыть", onClose)
                 }
                 SkillComparisonDivider()
+                if (proposal != null) {
+                    ProposalApproval(proposal, draft, working, onApproveProposal, onRejectProposal)
+                }
                 BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                     val split = maxWidth >= SkillTokens.HeaderSmall * LocalDensity.current.fontScale
                     Column(Modifier.fillMaxSize()) {
@@ -129,9 +145,10 @@ internal fun HypothesisEditor(
                             if (split) Spacer(Modifier.width(Layout.Stroke).fillMaxHeight().background(SkillUi.line))
                             if (split || showChanges) ProposedChanges(
                                 draft, input, before, working, ::change,
+                                proposal = proposal,
                                 nextRun = state.reviewingDrafts,
                                 onConfirm = { onDone(draft, false) },
-                                canConfirm = ready && canConfirm,
+                                canConfirm = ready && canConfirm && proposal == null,
                             )
                         }
                     }
@@ -159,12 +176,50 @@ internal fun HypothesisEditor(
 }
 
 @Composable
+private fun ProposalApproval(
+    proposal: Hypothesis,
+    draft: Hypothesis,
+    working: Boolean,
+    onApprove: () -> Unit,
+    onReject: () -> Unit,
+) {
+    val removed = draft.files.keys - proposal.files.keys
+    val changes = HypothesisChanges(proposal, draft.files, draft.prompt).count + removed.size
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = Layout.ContentInset, vertical = Layout.Space)
+            .background(SkillTokens.ControlSurface, SkillUi.shape)
+            .border(Layout.Stroke, SkillTokens.Outline, SkillUi.shape)
+            .padding(Layout.ContentInset),
+        verticalArrangement = Arrangement.spacedBy(Layout.Space),
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Layout.Space),
+        ) {
+            SkillText("Предложение агента", Modifier.weight(1f), bold = true)
+            SkillText("Изменений: $changes", size = 12, color = Colors.Muted)
+        }
+        if (proposal.description.isNotBlank()) SkillText(proposal.description, size = 13)
+        Row(horizontalArrangement = Arrangement.spacedBy(Layout.Space)) {
+            SkillButton("Применить к черновику", onApprove, primary = true, enabled = !working)
+            SkillButton("Отклонить", onReject, enabled = !working)
+        }
+        SkillText(
+            "Изменения попадут в черновик, но не в гипотезу. Можно отклонить и продолжить обсуждение.",
+            size = 12, color = Colors.Muted,
+        )
+    }
+}
+
+@Composable
 private fun ProposedChanges(
     draft: Hypothesis,
     input: Experiment,
     before: Map<String, String?>,
     working: Boolean,
     onChange: (Hypothesis) -> Unit,
+    proposal: Hypothesis?,
     nextRun: Boolean,
     onConfirm: () -> Unit,
     canConfirm: Boolean,
@@ -173,10 +228,22 @@ private fun ProposedChanges(
     val existing = confirmed != null
     var editing by remember(draft.id, draft.conversation) { mutableStateOf(!existing && draft.files.isEmpty()) }
     val reference = confirmed?.takeIf { nextRun }
-    val previous = before + reference?.files.orEmpty()
-    val changes = HypothesisChanges(draft, previous, reference?.prompt ?: input.prompt)
-    val removed = reference?.files.orEmpty().keys - draft.files.keys
-    val showCurrent = nextRun && changes.count == 0 && removed.isEmpty()
+    val shown = proposal ?: draft
+    val previous = when {
+        proposal != null -> before + draft.files
+        else -> before + reference?.files.orEmpty()
+    }
+    val original = when {
+        proposal != null -> draft.prompt
+        reference != null -> reference.prompt
+        else -> input.prompt
+    }
+    val changes = HypothesisChanges(shown, previous, original)
+    val removed = when {
+        proposal != null -> draft.files.keys - proposal.files.keys
+        else -> reference?.files.orEmpty().keys - draft.files.keys
+    }
+    val showCurrent = proposal == null && nextRun && changes.count == 0 && removed.isEmpty()
     Column(
         Modifier.fillMaxSize().padding(Layout.ContentInset),
         verticalArrangement = Arrangement.spacedBy(Layout.Space),
@@ -185,21 +252,25 @@ private fun ProposedChanges(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Layout.Space),
         ) {
-            val title = if (showCurrent) "Сохранённая гипотеза" else "Изменения · ${changes.count + removed.size}"
+            val title = when {
+                proposal != null -> "Предложение агента · ${changes.count + removed.size}"
+                showCurrent -> "Сохранённая гипотеза"
+                else -> "Изменения · ${changes.count + removed.size}"
+            }
             SkillText(title, Modifier.weight(1f), bold = true)
-            if (!nextRun) {
+            if (!nextRun && proposal == null) {
                 SkillButton(if (editing) "Показать изменения" else "Редактировать", { editing = !editing },
                     enabled = !working)
             }
         }
-        if (editing && !working && !nextRun) {
+        if (editing && !working && !nextRun && proposal == null) {
             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Layout.MessageGap)) {
                 editableFields(draft, input.throughRepeatLimit, onChange)
             }
         } else {
             DiffList(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Layout.Space)) {
-                if (draft.name.isNotBlank()) item { SkillText(draft.name, bold = true) }
-                if (draft.description.isNotBlank()) item { SkillMarkdown(draft.description) }
+                if (shown.name.isNotBlank()) item { SkillText(shown.name, bold = true) }
+                if (shown.description.isNotBlank()) item { SkillMarkdown(shown.description) }
                 if (showCurrent && reference != null) {
                     item {
                         SkillText("Промпт исполнителя", bold = true)
@@ -217,19 +288,24 @@ private fun ProposedChanges(
             }
         }
         SkillComparisonDivider()
-        val note = when {
-            showCurrent && !canConfirm -> "Здесь появятся предложения агента."
-            nextRun -> "Подтверждение не изменит текущую серию."
-            !existing || draft.id in input.drafts -> "Черновик сохраняется автоматически"
-            else -> "Сохранённая версия"
+        if (proposal != null) {
+            SkillText("Предложение агента ожидает подтверждения", color = Colors.Muted, size = 12)
+            SkillButton("Ожидает подтверждения", onConfirm, Modifier.fillMaxWidth(), primary = false, enabled = false)
+        } else {
+            val note = when {
+                showCurrent && !canConfirm -> "Здесь появятся предложения агента."
+                nextRun -> "Подтверждение не изменит текущую серию."
+                !existing || draft.id in input.drafts -> "Черновик сохраняется автоматически"
+                else -> "Сохранённая версия"
+            }
+            SkillText(note, color = Colors.Muted, size = 12)
+            val label = when {
+                nextRun -> "Сохранить для следующего запуска"
+                existing -> "Сохранить"
+                else -> "Добавить гипотезу"
+            }
+            SkillButton(label, onConfirm, Modifier.fillMaxWidth(), primary = true, enabled = canConfirm)
         }
-        SkillText(note, color = Colors.Muted, size = 12)
-        val label = when {
-            nextRun -> "Сохранить для следующего запуска"
-            existing -> "Сохранить"
-            else -> "Добавить гипотезу"
-        }
-        SkillButton(label, onConfirm, Modifier.fillMaxWidth(), primary = true, enabled = canConfirm)
     }
 }
 

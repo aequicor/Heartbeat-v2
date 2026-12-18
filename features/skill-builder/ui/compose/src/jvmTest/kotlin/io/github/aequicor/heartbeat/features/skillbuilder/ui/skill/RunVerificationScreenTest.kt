@@ -18,6 +18,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesi
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Rubric
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillAction
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState
+import io.github.aequicor.heartbeat.navigation.compose.ComposeWindowOverlayHost
 import kotlin.test.Test
 import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
@@ -77,14 +78,14 @@ class RunVerificationScreenTest {
         )
         val series = ExecutionSnapshot(task, "hash", results = listOf(row), rubric = rubric, usesVariantPrompt = true)
         val partial = SkillState(current = task, run = series, step = SkillState.Step.Queue)
-        setContent { HbTheme { ExecutionQueue(partial, task, {}, {}) } }
+        setContent { HbTheme { ComposeWindowOverlayHost { ExecutionQueue(partial, task, {}, {}) } } }
         onNodeWithText("Оценено 1 из 2").assertIsDisplayed()
         onNodeWithText("Версия 1 · Исполнение 1").performClick()
         onNodeWithText("—   Оценка результатов · Оценено 1 из 2").assertIsDisplayed()
         onNodeWithText("✓   Восстановление окружения").assertIsDisplayed()
         onNodeWithContentDescription("Работа агента").performClick()
         onNodeWithText("Ошибка · thinking").assertDoesNotExist()
-        onNodeWithText("Проверки и оценка").performClick()
+        onNodeWithText("Оценка").performClick()
         onNodeWithText("не хватает оценки по критерию № 2", substring = true).performScrollTo().assertIsDisplayed()
         onNodeWithText("0,75", substring = true).assertExists()
         onNodeWithText("Нет снимка").assertExists()

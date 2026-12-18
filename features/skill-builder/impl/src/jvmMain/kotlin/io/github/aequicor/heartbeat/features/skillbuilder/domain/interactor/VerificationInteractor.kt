@@ -40,12 +40,12 @@ internal class VerificationInteractor(
         val captions: Map<String, String> = mapOf(),
     ) {
 
-        fun withIllustrations(pictures: List<String>): Evidence {
+        fun withIllustrations(pictures: List<String>, caption: String): Evidence {
             if (pictures.isEmpty()) return this
             val extra = pictures.distinct().take(MaxImages).associateBy { "heartbeat-worker-${Uuid.random()}.png" }
             return copy(
                 images = images + extra,
-                captions = captions + extra.keys.associateWith { "Изображение из ответа исполнителя" },
+                captions = captions + extra.keys.associateWith { caption },
             ).distinctFrames()
         }
 
@@ -110,29 +110,12 @@ internal class VerificationInteractor(
             if (target != null) {
                 collector.project = runProjectCheck(directory, target)
                 collector.suiteImages = tasks.screenshots(directory, target)
-                if (collector.project?.passed == true && collector.suiteImages.isEmpty() && fixtures.isEmpty() &&
-                    target.id.startsWith("gradle:")
-                ) {
-                    capturePreview(directory, target, artifacts)?.let { collector.frame("Предпросмотр интерфейса", it) }
-                }
             }
             fixtures
         }
         for ((target, fixtures) in selected) runComposeChecks(trial, target, fixtures, collector)
         collector.evidence(plan).forAssessment(snapshot, artifacts)
     }.rethrowCancellation()
-
-    // This image illustrates the implementation only. It cannot make a check pass or affect the grade.
-    private suspend fun capturePreview(
-        directory: String,
-        target: Option,
-        artifacts: ExecutionResult.Artifacts,
-    ): String? = runCatching {
-        val probe = tasks.stagePreview(directory, target, artifacts.changedFiles) ?: return@runCatching null
-        notify("Снимок интерфейса")
-        val result = local.run(directory, "${target.command} --tests *.${probe.name}")
-        if (result.exitCode == 0) tasks.observe(directory, probe).image else null
-    }.rethrowCancellation().getOrNull()
 
     private suspend fun runProjectCheck(directory: String, target: Option): VerificationOutcome {
         val outcome = local.run(directory, target.command)

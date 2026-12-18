@@ -1,8 +1,5 @@
 package io.github.aequicor.heartbeat.features.skillbuilder.ui.skill
 
-import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -13,9 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -30,7 +25,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -42,10 +36,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import io.github.aequicor.heartbeat.designsystem.foundation.HbMotionPreference
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
 import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as Tokens
-import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillAction
@@ -53,8 +45,6 @@ import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.Ski
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState.Step
 
 private val Labels = listOf("Параметры", "Гипотезы", "Критерии", "Исполнение", "Сравнение")
-private val StepEasing = CubicBezierEasing(0.2f, 0.8f, 0.3f, 1f)
-private const val SlideDuration = 260
 
 @Composable
 internal fun HeaderSteps(
@@ -65,9 +55,7 @@ internal fun HeaderSteps(
 ) {
     val focus = remember { Step.entries.associateWith { FocusRequester() } }
     val available = Step.entries.filter {
-        if (state.busy != null) {
-            state.seriesRunning && it == Step.Queue || state.canDiscussRunHypotheses && it == Step.Hypotheses
-        } else when (it) {
+        when (it) {
             Step.Inputs -> true
             Step.Comparison -> state.run != null
             else -> input.prompt.isNotBlank()
@@ -90,7 +78,6 @@ internal fun HeaderSteps(
                 )
             }
         }
-        StepUnderline(state.step)
     }
 }
 
@@ -103,17 +90,6 @@ private fun adjacent(step: Step, key: Key, available: List<Step>): Step? {
         Key.MoveEnd -> available.last()
         else -> null
     }
-}
-
-@Composable
-private fun StepUnderline(step: Step) {
-    val motion = HbTheme.motion != HbMotionPreference.Reduced
-    val position by animateFloatAsState(
-        step.ordinal.toFloat(), animationSpec = tween(if (motion) SlideDuration else 0, easing = StepEasing),
-    )
-    Spacer(Modifier.fillMaxWidth(1f / Step.entries.size).height(Tokens.HeaderRule)
-        .graphicsLayer { translationX = position * size.width }
-        .background(Tokens.HeaderInk, CircleShape))
 }
 
 @Composable

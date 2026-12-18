@@ -30,6 +30,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.data.dao.ExperimentDao
 import io.github.aequicor.heartbeat.features.skillbuilder.db.HeartbeatDatabase
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.AgentRequest
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptMessage
 import java.nio.file.Files
@@ -105,6 +106,40 @@ class AgentPermissionTest {
                 assertEquals(SessionEvent.AnswerPermission("one", "yes"), engine.answers.last())
                 assertEquals(listOf(prompt.text, prompt.text), engine.prompts)
             }
+        } finally {
+            connection.driver.close()
+            folder.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun evaluatorPromptIsPublishedBeforeTurn() = runBlocking {
+        val folder = Files.createTempDirectory("agent-evaluator").toRealPath()
+        val connection = object : DatabaseConnection {
+            override val driver = JvmSqlDriverFactory(folder.toString()).create("test.db", HeartbeatDatabase.Schema)
+        }
+        try {
+            val dao = ExperimentDao(connection, Dispatchers.IO, { _, _, _ -> mapOf() }, { it })
+            val engine = TestEngine(scripted = true)
+            val events = mutableListOf<ExecutionResult.Activity>()
+            val agent = AgentDataSourceImpl(
+                engine, dao, {}, {}, { events += it }, {}, Dispatchers.IO,
+            )
+            val input = Experiment("project", engine = engine.key.id)
+            dao.save(input)
+            withTimeout(10_000) {
+                val run = async {
+                    agent.ask(input, folder.toString(), "Оценка", PromptMessage("score this", ""))
+                }
+                val turn = engine.sent.receive()
+                engine.completeWith(turn, listOf(
+                    SessionTimelineItem.AgentMessage("reply", listOf(SessionContent.Text("ok"))),
+                ))
+                assertEquals("ok", run.await().text)
+            }
+            assertTrue(events.any {
+                it.phase == "Оценка" && it.kind == "prompt" && "score this" in it.detail
+            })
         } finally {
             connection.driver.close()
             folder.toFile().deleteRecursively()

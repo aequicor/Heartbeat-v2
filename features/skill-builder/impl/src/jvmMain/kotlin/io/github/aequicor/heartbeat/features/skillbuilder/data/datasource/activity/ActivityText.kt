@@ -2,7 +2,6 @@ package io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.activ
 
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.containsSecrets
 
-private const val MessageLength = 1800
 private const val TitleLength = 120
 private const val CommandLength = 320
 private const val PathLength = 180
@@ -20,11 +19,14 @@ private val Shell = Regex("""^(?:\S*/)?(?:ba|z|fi)?sh\s+-[a-z]*c\s+""")
 private val Payload = Regex("""(?:^|[;&|]\s*)(?:echo|printf|eval|(?:python\w*|node|ruby|perl)\s+-[ce])\s+""")
 private val Structured = Regex("""(?m)(?:\{|\[|^\s*[`~])""")
 
-internal fun String.activityMessage(phase: String): String {
-    val text = take(MessageLength * 2)
-    val visible = if (phase == "Исполнение") text else text.take(Structured.find(text)?.range?.first ?: text.length)
+internal fun String.activityMessage(phase: String, reasoning: Boolean): String {
+    val visible = if (phase == "Исполнение" || phase == "Оценка" || reasoning) {
+        this
+    } else {
+        take(Structured.find(this)?.range?.first ?: length)
+    }
     if (visible.contains("-----BEGIN") || containsSecrets(visible)) return Hidden
-    return visible.lineSequence().map { it.safeLine() }.joinToString("\n").trim().bounded(MessageLength)
+    return visible.lineSequence().map { it.safeLine() }.joinToString("\n").trim()
 }
 
 internal fun String.activityTitle(): String = lineSequence().first().safeLine().bounded(TitleLength)

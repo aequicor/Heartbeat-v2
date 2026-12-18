@@ -106,64 +106,8 @@ internal fun SkillState.failureLog(): List<String> {
     return saved?.log.orEmpty().ifEmpty { display?.let { listOf(it.logLine) } ?: log }
 }
 
-private fun SkillState.stopInStatusBar(): Boolean = when (step) {
-    Step.Queue, Step.Inputs -> false
-    Step.Criteria -> runningStage != SkillState.Stage.Criteria
-    Step.Hypotheses, Step.Comparison -> true
-}
-
 internal fun SkillState.failureForDetails(): ExecutionResult.Failure? =
     failure ?: run?.results?.lastOrNull { it.displayFailure != null }?.displayFailure
-
-@Composable
-@Suppress("CyclomaticComplexMethod") // The bar selects one of the run states and its available actions.
-internal fun SkillStatusBar(
-    state: SkillState,
-    onAction: (SkillAction) -> Unit,
-    onLog: () -> Unit,
-    onDetails: () -> Unit,
-    onUnlock: () -> Unit,
-) {
-    val status = state.status()
-    val ink = when (status.tone) {
-        SkillStatusTone.Error -> Colors.Error
-        SkillStatusTone.Warning -> Colors.Warning
-        SkillStatusTone.Success -> Tokens.Ink
-        SkillStatusTone.Info -> Tokens.Ink
-        SkillStatusTone.Neutral -> Tokens.HeaderMuted
-    }
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = Tokens.ActionHeight).background(Tokens.ControlSurface)
-            .padding(horizontal = Layout.ContentInset, vertical = Layout.SmallGap)
-            .semantics { liveRegion = LiveRegionMode.Polite },
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Layout.Space),
-    ) {
-        Box(Modifier.size(Tokens.StatusDot).clip(CircleShape).background(ink))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Layout.SmallGap)) {
-            SkillText(status.title, bold = true, size = CaptionSize, color = ink)
-            status.detail?.let {
-                SkillText(it, size = CaptionSize, color = Tokens.HeaderMuted)
-            }
-        }
-        if (status.details) {
-            SkillButton("Подробнее", onDetails)
-        }
-        if (status.retry != null && state.busy == null && !state.blocked) {
-            SkillButton("Повторить", { onAction(status.retry) }, primary = true)
-        }
-        if (state.busy != null) {
-            SkillButton("Журнал", onLog)
-            if (state.stopInStatusBar()) SkillButton("Остановить", { onAction(SkillAction.Stop) })
-        } else if (state.blocked) {
-            SkillButton("Разблокировать", onUnlock, primary = true)
-        } else if (status.details && state.run != null) {
-            SkillButton("К сравнению", { onAction(SkillAction.Navigate(Step.Comparison)) })
-        } else if (state.run?.results?.any { it.displayFailure != null } == true) {
-            SkillButton("К сравнению", { onAction(SkillAction.Navigate(Step.Comparison)) })
-        }
-    }
-}
 
 @Composable
 @Suppress("NoNullableLambdaWithDefaultNull", "CyclomaticComplexMethod") // Optional actions and disclosures.

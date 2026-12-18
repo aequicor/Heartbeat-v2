@@ -35,6 +35,8 @@ private const val CaptionSize = 12
 private const val ActionSize = 13
 private const val ExpandedAngle = 180f
 private const val SummaryLines = 2
+private const val ReasoningPreviewChars = 240
+private const val ReasoningPreviewLines = 3
 
 @Composable
 internal fun ProgressEvent(event: Activity, heading: Boolean, onRead: () -> Unit) {
@@ -42,27 +44,60 @@ internal fun ProgressEvent(event: Activity, heading: Boolean, onRead: () -> Unit
         if (heading && event.phase.isNotBlank() && event.phase != event.title) {
             SkillText(event.phase, Modifier.padding(top = Layout.SmallGap), bold = true, size = ActionSize)
         }
-        if (event.kind == "message") AgentMessage(event) else AgentOperation(event, onRead)
+        when (event.kind) {
+            "message" -> AgentMessage(event)
+            "reasoning" -> AgentReasoning(event)
+            "prompt" -> TaskPreview(event.title, event.detail, onRead)
+            else -> AgentOperation(event, onRead)
+        }
     }
 }
 
 @Composable
 private fun AgentMessage(event: Activity) {
+    AgentHeading(event, event.role())
+    SelectionContainer { SkillMarkdown(event.title) }
+}
+
+@Composable
+private fun AgentReasoning(event: Activity) {
+    val long = event.title.length > ReasoningPreviewChars ||
+        event.title.lineSequence().count() > ReasoningPreviewLines
+    var expanded by rememberSaveable(event.id) { mutableStateOf(false) }
+    AgentHeading(event, "${event.role()} · Размышления")
+    if (!long || expanded) {
+        SelectionContainer { SkillMarkdown(event.title) }
+    } else {
+        BasicText(
+            event.title,
+            maxLines = ReasoningPreviewLines,
+            overflow = TextOverflow.Ellipsis,
+            style = HbTypography.Body.copy(color = Tokens.MatrixInk),
+        )
+    }
+    if (long) {
+        RuleDisclosure(if (expanded) "Свернуть" else "Показать полностью", expanded) { expanded = !expanded }
+    }
+}
+
+private fun Activity.role(): String = when (phase) {
+    "Оценка" -> "Оценщик"
+    "Критерии" -> "Составитель критериев"
+    "Исполнение" -> "Исполнитель"
+    "Обсуждение гипотезы" -> "Агент гипотез"
+    else -> "Агент"
+}
+
+@Composable
+private fun AgentHeading(event: Activity, label: String) {
     Row(
         Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(Layout.Space),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val label = when (event.phase) {
-                "Оценка" -> "Оценщик"
-                "Критерии" -> "Составитель критериев"
-                "Исполнение" -> "Исполнитель"
-                else -> "Агент"
-            }
         SkillText(label, Modifier.weight(1f), size = CaptionSize, color = Tokens.FieldMuted)
         EventStatus(event)
     }
-    SelectionContainer { SkillMarkdown(event.title) }
 }
 
 @Composable

@@ -38,10 +38,11 @@ import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState.DraftChat
 
 @Composable
-internal fun DraftEditButton(hasDraft: Boolean, chat: DraftChat?, onEdit: () -> Unit) {
+internal fun DraftEditButton(hasDraft: Boolean, hasProposal: Boolean, chat: DraftChat?, onEdit: () -> Unit) {
     val status = when {
         !chat?.requests.isNullOrEmpty() -> "Агент ждёт ответа"
         chat?.running == true -> "Агент работает"
+        hasProposal -> "Есть предложение агента"
         hasDraft -> "Есть черновик"
         else -> "Доработать гипотезу"
     }
@@ -61,8 +62,9 @@ internal fun DraftEditButton(hasDraft: Boolean, chat: DraftChat?, onEdit: () -> 
         ) {
             if (chat?.running == true) WorkingRobot()
             else HbIcon(HbIconGlyph.Pencil, tint = Tokens.Ink, size = Layout.PaneGap)
-            if (hasDraft) {
-                val tint = if (chat?.requests.isNullOrEmpty()) Tokens.HeaderGeneration else Tokens.HeaderAssessment
+            if (hasDraft || hasProposal) {
+                val tint = if (chat?.requests.isNullOrEmpty() && !hasProposal) Tokens.HeaderGeneration
+                else Tokens.HeaderAssessment
                 Box(Modifier.align(Alignment.TopEnd).size(Layout.Space).background(tint, CircleShape))
             }
         }

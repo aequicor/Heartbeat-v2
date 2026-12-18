@@ -62,7 +62,7 @@ internal class ExecutionActivityMapper(
         for (item in items) {
             when (item) {
                 is SessionTimelineItem.AgentMessage -> {
-                    if (!item.reasoning) message(item, streaming && item === items.lastOrNull())
+                    message(item, streaming && item === items.lastOrNull(), item.reasoning)
                 }
                 is SessionTimelineItem.ToolCall -> {
                     if (!item.isReasoningMarker()) tool(item)
@@ -72,14 +72,16 @@ internal class ExecutionActivityMapper(
         }
     }
 
-    private fun message(item: SessionTimelineItem.AgentMessage, streaming: Boolean) {
-        val key = "message:${item.id}"
+    private fun message(item: SessionTimelineItem.AgentMessage, streaming: Boolean, reasoning: Boolean) {
+        val key = "${if (reasoning) "reasoning" else "message"}:${item.id}"
         val status = if (streaming) "running" else "done"
         if (observed[key]?.get() === item && rows[key]?.status == status) return
         observed[key] = WeakReference(item)
         val text = item.content.filterIsInstance<SessionContent.Text>().joinToString("\n") { it.text }
-            .activityMessage(phase)
-        if (text.isNotBlank()) update(item.id, Activity("", phase, "message", text, status = status))
+            .activityMessage(phase, reasoning)
+        if (text.isNotBlank()) {
+            update(item.id, Activity("", phase, if (reasoning) "reasoning" else "message", text, status = status))
+        }
     }
 
     private fun tool(item: SessionTimelineItem.ToolCall) {

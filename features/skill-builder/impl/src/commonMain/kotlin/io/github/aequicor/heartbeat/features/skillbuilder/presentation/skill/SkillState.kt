@@ -23,6 +23,7 @@ public data class SkillState(
     val writeEngine: String? = null,
     val choices: Map<Stage, Choices> = mapOf(),
     val settingsOpen: Boolean = false,
+    val settingsReadOnly: Boolean = false,
     val loadingProfiles: Set<Stage> = setOf(),
     val profileErrors: Map<Stage, String> = mapOf(),
     val savingProfiles: Boolean = false,
@@ -30,6 +31,7 @@ public data class SkillState(
     val runningStage: Stage? = null,
     val run: ExecutionSnapshot? = null,
     val step: Step = Step.Inputs,
+    val pinnedStep: Step? = null,
     val seriesRunning: Boolean = false,
     val reviewingDrafts: Boolean = false,
     val activeEnvironment: String? = null,
@@ -58,6 +60,7 @@ public data class SkillState(
     val blocked: Boolean = false,
     val retainedPatchHash: String? = null,
     val promptLibrary: Map<PromptStage, Map<String, String>> = mapOf(),
+    val agentWorkLayout: AgentWorkLayout = AgentWorkLayout(),
     val projectSettings: ProjectSettings = ProjectSettings(),
     val projectSettingsOpen: Boolean = false,
     val projectSettingsSaving: Boolean = false,
@@ -75,8 +78,20 @@ public data class SkillState(
     public val savedForNextRun: Boolean get() = run != null && current?.resumeSnapshotId == run.id
 
     val canSaveProfiles: Boolean
-        get() = settingsOpen && !savingProfiles && loadingProfiles.isEmpty() && profileErrors.isEmpty() &&
+        get() = settingsOpen && !settingsReadOnly && busy == null && !savingProfiles &&
+            loadingProfiles.isEmpty() && profileErrors.isEmpty() &&
             Stage.entries.all { choices[it]?.isReady == true }
+
+    public data class AgentWorkLayout(
+        val expandedWidthDp: Float = DefaultExpandedWidthDp,
+        val chatFraction: Float = DefaultChatFraction,
+    ) {
+
+        public companion object {
+            public const val DefaultExpandedWidthDp: Float = 1440f
+            public const val DefaultChatFraction: Float = 0.60f
+        }
+    }
 
     /** A run-scoped view of the same draft and response used by the hypothesis editor. */
     public data class AutomaticEdit(
@@ -176,4 +191,30 @@ public data class SkillState(
     }
 
     public enum class Step { Inputs, Hypotheses, Criteria, Queue, Comparison }
+}
+
+internal fun SkillState.autoStep(target: SkillState.Step): SkillState.Step = pinnedStep ?: target
+
+internal fun SkillState.acceptsDraftChat(experiment: String): Boolean =
+    busy != null && !settingsOpen && !projectSettingsOpen && current?.id == experiment
+
+internal fun SkillState.accepts(action: SkillAction): Boolean {
+    if (seriesRunning) return when (action) {
+        is SkillAction.Commit,
+        is SkillAction.ApproveDraftProposal,
+        is SkillAction.RejectDraftProposal -> true
+        is SkillAction.Draft -> current?.hypotheses?.any { it.id == action.value.id } == true
+        is SkillAction.Navigate, is SkillAction.ViewImage, is SkillAction.LoadReportImages,
+        is SkillAction.SaveAgentWorkLayout -> true
+        else -> false
+    }
+    val idle = busy == null && !settingsOpen && !projectSettingsOpen && loadingProfiles.isEmpty()
+    if (idle) return true
+    return when (action) {
+        is SkillAction.Navigate, is SkillAction.ViewImage, is SkillAction.LoadReportImages,
+        is SkillAction.Edit, is SkillAction.Draft, is SkillAction.Commit,
+        is SkillAction.ApproveDraftProposal, is SkillAction.RejectDraftProposal,
+        is SkillAction.Rubric, is SkillAction.SavePromptTemplate, is SkillAction.SaveAgentWorkLayout -> true
+        else -> false
+    }
 }

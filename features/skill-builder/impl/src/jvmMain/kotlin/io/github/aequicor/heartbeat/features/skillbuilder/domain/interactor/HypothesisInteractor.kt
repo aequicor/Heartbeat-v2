@@ -9,6 +9,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experimen
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesis
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptMessage
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptStage
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.hypothesisChatPrompt
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.rethrowCancellation
 import kotlin.Throws as Throwable
 import kotlin.coroutines.cancellation.CancellationException
@@ -34,16 +35,21 @@ internal class HypothesisInteractor(
         directory: String,
         instruction: String,
     ): Result<Hypothesis> = runCatching {
-        val context = input.withRefinementContext().copy(hypotheses = listOf(draft), drafts = emptyMap())
-        val prompt = authoringPrompt(context, draft.id, directory)
+        val context = preparedInput(input.copy(hypotheses = listOf(draft), drafts = mapOf()), draft.id, directory)
+        val prepared = context.hypotheses.first { it.id == draft.id }
+        val prompt = context.hypothesisChatPrompt(prepared, instruction)
         val request = prompt.copy(
             frames = draft.images.values.toList(),
-            contract = prompt.contract + "\nОбсуждай последнюю просьбу из draft. " +
-                "В description кратко объясни предложенные изменения пользователю. " +
+            contract = prompt.contract + "\nВ обсуждении сохраняй исходную гипотезу целиком: не меняй prompt, " +
+                "description и files, которых не касается последняя просьба, и сохраняй ранее добавленные файлы. " +
+                "Для AGENTS.md верни полную итоговую добавку гипотезы, сохраняя её прежние правила, " +
+                "если пользователь не просит их убрать. " +
+                "description — полное описание итоговой гипотезы: сохрани прежние важные пункты и уточни их, " +
+                "не заменяй описание пересказом последнего сообщения. " +
                 "Если пользователь только задаёт вопрос или нужно уточнение, вместо массива " +
                 "верни объект {\"reply\":\"ответ пользователю\"} без изменений гипотезы.",
         )
-        val reply = agent.ask(context.forGeneration().forStage(PromptStage.Hypotheses), directory, DraftPhase, request)
+        val reply = agent.ask(context.forGeneration().forStage(PromptStage.Refinement), directory, DraftPhase, request)
         val text = reply.text.trim()
         val answer = discussionAnswer(text)
         val next = if (answer != null) draft else prepareResponse(context, directory, text, draft.id).single()
@@ -77,12 +83,12 @@ internal class HypothesisInteractor(
         onDraft(parent, feedback)
         val request = feedback + "\n\n" + snapshot.refinementFeedback(parent) + "\n" + archive.feedback()
         val draft = parent.copy(draft = request)
-        val input = snapshot.inputs.withRefinementContext().copy(hypotheses = listOf(draft))
+        val input = snapshot.inputs.copy(hypotheses = listOf(draft))
         val trial = workspace.variant(folder, mapOf())
         val next = author(input, draft.id, trial.directory) { prompt ->
             onPrompt(prompt.text)
             val response = agent.ask(
-                input.forGeneration().forStage(PromptStage.Hypotheses),
+                input.forGeneration().forStage(PromptStage.Refinement),
                 trial.directory,
                 "Доработка гипотезы",
                 prompt,
@@ -149,15 +155,17 @@ internal class HypothesisInteractor(
         return if (refine == null) input.hypotheses + prepared else prepared
     }
 
-    private suspend fun authoringPrompt(input: Experiment, refine: String?, directory: String?): PromptMessage {
+    private suspend fun authoringPrompt(input: Experiment, refine: String?, directory: String?): PromptMessage =
+        domain.generation(preparedInput(input, refine, directory), refine).getOrThrow()
+
+    private suspend fun preparedInput(input: Experiment, refine: String?, directory: String?): Experiment {
         val draft = input.hypotheses.firstOrNull { it.id == refine }
-        val context = if (directory != null && draft != null && "AGENTS.md" in draft.files) {
+        return if (directory != null && draft != null && "AGENTS.md" in draft.files) {
             val original = workspace.project(directory, index = false, reviewed = setOf("AGENTS.md")).before
             check("AGENTS.md" in original) { "Не удалось безопасно прочитать AGENTS.md." }
             val changes = GeneratedHarness(input).forRefinement(draft, original["AGENTS.md"].orEmpty())
             input.copy(hypotheses = listOf(changes))
         } else input
-        return domain.generation(context, refine).getOrThrow()
     }
 
     private suspend fun checkedProject(

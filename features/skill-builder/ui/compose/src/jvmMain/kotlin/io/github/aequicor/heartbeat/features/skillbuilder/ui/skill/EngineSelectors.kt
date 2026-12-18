@@ -59,7 +59,7 @@ internal fun EngineSelectors(
     val choices = state.choices[stage]
     val profile = choices?.profile ?: stage.profile(input)
     val loading = stage in state.loadingProfiles
-    val enabled = !loading && !state.savingProfiles
+    val enabled = !loading && !state.savingProfiles && !state.settingsReadOnly && state.busy == null
     val role = stage.label
     fun change(next: EngineProfile) {
         if (next != profile) onAction(SkillAction.Configure(stage, next))
@@ -75,6 +75,7 @@ internal fun EngineSelectors(
         }
         ProfileFields(state, stage, profile, role, enabled, ::change)
         val modes = choices?.modes.orEmpty().mapValues { (id, name) -> accessName(id, name) }
+            .ifEmpty { profile.mode.takeIf(String::isNotBlank)?.let { mapOf(it to accessName(it, it)) }.orEmpty() }
         if (choices?.supportsMode != false) {
             ProfileField(role, "Режим безопасности", modes, profile.mode, enabled, {
                 change(profile.copy(mode = it))
@@ -109,8 +110,13 @@ private fun ProfileFields(
     onChange: (EngineProfile) -> Unit,
 ) {
     val engines = state.engines.mapValues { (_, name) -> name.removePrefix("ChatGPT / ") }
-    val models = state.choices[stage]?.models.orEmpty()
-    val efforts = state.choices[stage]?.efforts.orEmpty()
+        .ifEmpty { profile.engine.takeIf(String::isNotBlank)?.let { mapOf(it to it) }.orEmpty() }
+    val models = state.choices[stage]?.models.orEmpty().ifEmpty {
+        profile.model.takeIf(String::isNotBlank)?.let { mapOf(it to it.modelLabel()) }.orEmpty()
+    }
+    val efforts = state.choices[stage]?.efforts.orEmpty().ifEmpty {
+        profile.effort.takeIf(String::isNotBlank)?.let { mapOf(it to it.effortLabel()) }.orEmpty()
+    }
     val active = when (state.step) {
         Step.Inputs, Step.Hypotheses -> Stage.Generation
         Step.Criteria -> Stage.Criteria

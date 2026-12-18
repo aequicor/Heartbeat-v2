@@ -53,6 +53,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptSta
 internal fun PromptTemplatesMenu(
     stage: PromptStage,
     saved: Map<String, String>,
+    defaultText: String,
     onClose: () -> Unit,
     onPick: (String) -> Unit,
     onSave: (String) -> Unit,
@@ -80,7 +81,7 @@ internal fun PromptTemplatesMenu(
             }, Modifier.fillMaxWidth())
         }
         SkillButton("Восстановить стандартный промпт", {
-            onPick(Experiment(project = "").prompts[stage])
+            onPick(defaultText)
             onClose()
         })
     }

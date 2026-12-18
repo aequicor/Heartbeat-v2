@@ -46,10 +46,17 @@ public sealed interface SkillAction {
         val name: String,
         val text: String,
     ) : SkillAction
+    public data class SaveAgentWorkLayout(
+        val expandedWidthDp: Float,
+        val chatFraction: Float,
+    ) : SkillAction
     public data class Draft(val experiment: String, val value: Hypothesis, val discard: Boolean = false) : SkillAction
+    public data class ApproveDraftProposal(val experiment: String, val hypothesis: String) : SkillAction
+    public data class RejectDraftProposal(val experiment: String, val hypothesis: String) : SkillAction
     public data class Commit(val experiment: String, val value: Hypothesis) : SkillAction
     public data class Navigate(val step: SkillState.Step) : SkillAction
     public data class Generate(val draft: Hypothesis? = null) : SkillAction
+    public data object Regenerate : SkillAction
     public data class SendDraft(val experiment: String, val value: Hypothesis) : SkillAction
     public data class StopDraft(val experiment: String, val hypothesis: String) : SkillAction
     public data class RefineResult(val execution: String, val automatic: Boolean) : SkillAction

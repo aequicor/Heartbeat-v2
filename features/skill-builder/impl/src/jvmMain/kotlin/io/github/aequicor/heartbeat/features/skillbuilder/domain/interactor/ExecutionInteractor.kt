@@ -85,8 +85,13 @@ internal class ExecutionInteractor(
             stage = ExecutionResult.Failure.Stage.Capture
             artifacts = trial.capture()
             preview(artifacts)
-            val evidence = verification.check(snapshot, trial, artifacts).getOrThrow()
-                .withIllustrations(worker.illustrations)
+            val evidence = if (snapshot.availableChecks != null) {
+                verification.check(snapshot, trial, artifacts).getOrThrow()
+                    .withIllustrations(worker.illustrations, "Изображение из ответа исполнителя")
+            } else {
+                VerificationInteractor.Evidence(emptyList())
+                    .withIllustrations(worker.illustrations, "Изображение из ответа исполнителя")
+            }
             outcomes += evidence.outcomes
             val primary = ExecutionResult(id, environment, number, response,
                 log = log(), artifacts = artifacts, activity = activity(), variant = throughVariant,
@@ -114,14 +119,18 @@ internal class ExecutionInteractor(
             stage = ExecutionResult.Failure.Stage.Evaluate
             evaluating(number)
             val review = assess(snapshot, trial.directory, pending, worker, context) { checkpoint = it }
+            val evaluatorImages = VerificationInteractor.Evidence(emptyList())
+                .withIllustrations(review.illustrations, "Изображение от оценщика")
+            val images = pending.pendingImages + evaluatorImages.images
+            val captions = pending.pendingCaptions + evaluatorImages.captions
             val result = snapshot.withComparison(review.result)
-                .withEvidence(pending.pendingImages, pending.pendingCaptions, started.elapsedNow().inWholeMilliseconds)
+                .withEvidence(images, captions, started.elapsedNow().inWholeMilliseconds)
             stage = ExecutionResult.Failure.Stage.Capture
             verifyEvidence(artifacts, trial.capture())
             // Persist the report and its referenced images atomically before the checkout is restored.
             stage = ExecutionResult.Failure.Stage.Save
             withContext(NonCancellable) {
-                dao.record(result, artifacts = worker.artifacts + review.artifacts + pending.pendingImages)
+                dao.record(result, artifacts = worker.artifacts + review.artifacts + images)
                 finished = true
             }
             result
@@ -183,9 +192,11 @@ internal class ExecutionInteractor(
         val before = trial.interruptedChanges(pending, retainedPatchHash)
         val captured = pending.buildRepair?.original ?: pending.artifacts
         val reuse = captured == before && pending.assessmentReady
-        val evidence = if (reuse) {
-            VerificationInteractor.Evidence(pending.outcomes, pending.pendingImages, pending.pendingCaptions)
-        } else verification.check(snapshot, trial, before).getOrThrow()
+        val evidence = when {
+            reuse -> VerificationInteractor.Evidence(pending.outcomes, pending.pendingImages, pending.pendingCaptions)
+            snapshot.availableChecks != null -> verification.check(snapshot, trial, before).getOrThrow()
+            else -> VerificationInteractor.Evidence(emptyList())
+        }
         val independent = pending.outcomes.filter { it.label == VerificationOutcome.Transfer }
         check(snapshot.independentTask == null || independent.isNotEmpty()) { "Продолжите серию с контрольной задачи." }
         val updated = pending.copy(
@@ -222,9 +233,15 @@ internal class ExecutionInteractor(
         verify: suspend () -> Unit,
     ): ExecutionResult {
         val started = TimeSource.Monotonic.markNow()
-        val evidence = VerificationInteractor.Evidence(
-            checkpoint.outcomes, checkpoint.pendingImages, checkpoint.pendingCaptions,
-        ).forAssessment(snapshot, checkNotNull(checkpoint.artifacts))
+        val evidence = if (snapshot.availableChecks != null) {
+            VerificationInteractor.Evidence(
+                checkpoint.outcomes, checkpoint.pendingImages, checkpoint.pendingCaptions,
+            ).forAssessment(snapshot, checkNotNull(checkpoint.artifacts))
+        } else {
+            VerificationInteractor.Evidence(
+                checkpoint.outcomes, checkpoint.pendingImages, checkpoint.pendingCaptions,
+            ).distinctFrames()
+        }
         val pending = checkpoint.copy(
             outcomes = evidence.outcomes, pendingImages = evidence.images, pendingCaptions = evidence.captions,
         )
@@ -238,7 +255,11 @@ internal class ExecutionInteractor(
         return result
     }
 
-    private data class Review(val result: ExecutionResult, val artifacts: Map<String, String>)
+    private data class Review(
+        val result: ExecutionResult,
+        val artifacts: Map<String, String>,
+        val illustrations: List<String>,
+    )
 
     private suspend fun assess(
         snapshot: ExecutionSnapshot,
@@ -255,7 +276,7 @@ internal class ExecutionInteractor(
         val missing = progress.missing
         // One targeted follow-up per assessment. Missing evidence must never cause an unbounded agent loop.
         if (resumed != null || missing.isEmpty() || result.verification == Verification.CompileFailed) {
-            return Review(result, first.artifacts)
+            return Review(result, first.artifacts, first.illustrations)
         }
         val partial = result.copy(
             gate = null, weightedScore = null, reportMarkdown = progress.report, assessmentReady = true,
@@ -264,7 +285,7 @@ internal class ExecutionInteractor(
         dao.record(partial, finished = false)
         val next = askEvaluator(snapshot, directory, partial, context, missing)
         val completed = evaluate(snapshot, partial, worker, next, progress)
-        return Review(completed, first.artifacts + next.artifacts)
+        return Review(completed, first.artifacts + next.artifacts, first.illustrations + next.illustrations)
     }
 
     private suspend fun askEvaluator(
@@ -290,9 +311,15 @@ internal class ExecutionInteractor(
             incomplete = artifacts.incomplete,
             checks = checks, assessmentIds = ids,
         ).copy(frames = frames.values.toList())
-        return workspace.isolated(directory, copyProject = false) { empty ->
-            agent.ask(snapshot.inputs.forRole(evaluating = true), empty, "Оценка", request, snapshot.id, pending.id)
+        if (snapshot.availableChecks != null) {
+            return workspace.isolated(directory, copyProject = false) { empty ->
+                agent.ask(snapshot.inputs.forRole(evaluating = true), empty, "Оценка", request, snapshot.id, pending.id)
+            }
         }
+        return agent.ask(
+            snapshot.inputs.forRole(evaluating = true), directory, "Оценка", request, snapshot.id, pending.id,
+            isolatedReview = true,
+        )
     }
 
     private fun verifyEvidence(before: ExecutionResult.Artifacts, after: ExecutionResult.Artifacts) {

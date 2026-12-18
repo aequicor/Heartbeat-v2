@@ -4,7 +4,8 @@ public enum class PromptStage(val label: String) {
     Hypotheses("Гипотезы"),
     Criteria("Критерии"),
     Execution("Исполнение"),
-    Evaluation("Оценка");
+    Evaluation("Оценка"),
+    Refinement("Доработка");
 
     /** Only canonical keys appear in the insertion menu. Existing shorthand remains editable. */
     public val variables: Map<String, String> by lazy {
@@ -25,7 +26,6 @@ public enum class PromptStage(val label: String) {
                 put("params.criteria_limit", "Лимит критериев")
                 put("params.remaining_criteria", "Осталось критериев")
                 put("criteria.existing", "Текущие критерии")
-                put("params.hypotheses", "Гипотезы")
             }
             if (this@PromptStage == Evaluation) {
                 put("execution.diff", "Изменения реализации")
@@ -34,12 +34,15 @@ public enum class PromptStage(val label: String) {
             }
             put(PromptAttachments.Stage, "Вложения этапа")
             put("params.remaining", "Осталось гипотез")
-            if (this@PromptStage == Hypotheses) put("refinement", "Данные для доработки")
+            if (this@PromptStage == Refinement) {
+                put("hypothesis", "Гипотеза")
+                put("feedback", "Замечания")
+            }
             if (this@PromptStage == Execution || this@PromptStage == Evaluation) put("hypothesis", "Гипотеза")
         }
     }
 
-    public fun variableLabel(key: String): String? = canonicalKey(key)?.let(variables::get)
+    public fun variableLabel(key: String): String? = canonicalKey(key)?.let { variables[it] ?: legacyLabel(it) }
 
     internal fun canonicalKey(key: String): String? {
         val name = when (key) {
@@ -53,6 +56,15 @@ public enum class PromptStage(val label: String) {
             "response" -> "execution.response"
             else -> key
         }
-        return name.takeIf { it in variables }
+        return name.takeIf {
+            it in variables || (it == "refinement" && this == Hypotheses) ||
+                (it == "params.hypotheses" && this == Criteria)
+        }
+    }
+
+    private fun legacyLabel(key: String): String? = when (key) {
+        "refinement" -> "Данные для доработки"
+        "params.hypotheses" -> "Гипотезы"
+        else -> null
     }
 }

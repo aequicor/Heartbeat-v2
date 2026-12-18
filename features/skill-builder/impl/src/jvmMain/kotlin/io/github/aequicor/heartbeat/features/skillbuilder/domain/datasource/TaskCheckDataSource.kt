@@ -28,12 +28,4 @@ internal interface TaskCheckDataSource {
 
     @Throwable(CancellationException::class)
     suspend fun screenshots(directory: String, target: ProjectCheckCatalog.Option): List<String>
-
-    /** Optional illustration in the isolated copy. This probe supplies no score or assertion. */
-    @Throwable(CancellationException::class)
-    suspend fun stagePreview(
-        directory: String,
-        target: ProjectCheckCatalog.Option,
-        changedFiles: List<String>,
-    ): Probe?
 }

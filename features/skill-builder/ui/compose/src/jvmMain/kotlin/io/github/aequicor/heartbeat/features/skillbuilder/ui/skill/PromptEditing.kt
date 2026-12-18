@@ -60,6 +60,7 @@ internal fun TextFieldValue.insertToken(token: String, range: TextRange): TextFi
 internal fun PromptEditing(
     input: Experiment,
     stage: PromptStage,
+    label: String,
     field: TextFieldValue,
     focus: FocusRequester,
     onChange: (TextFieldValue) -> Unit,
@@ -75,7 +76,7 @@ internal fun PromptEditing(
         field, onChange,
         modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(Tokens.PromptPreviewInset)
             .focusRequester(focus).skillFocus()
-            .semantics { contentDescription = "Промпт · ${stage.label}" }
+            .semantics { contentDescription = label }
             .onPreviewKeyEvent { event ->
                 val hit = chips.deleteRange(event.key, field.selection)
                 if (event.type == KeyEventType.KeyDown && hit != null) {

@@ -141,6 +141,11 @@ object HbSkillBuilder {
     val AgentFieldHeight = 39.dp
     val AgentActionHeight = 35.dp
     val AgentDialogScrim = Color(0x50161923)
+    val AgentWorkExpandedMaxWidth = 1440.dp
+    val AgentWorkExpandedMinWidth = 760.dp
+    val AgentWorkExpandedInset = 20.dp
+    val AgentWorkChatMinWidth = 360.dp
+    val AgentWorkChangesMinWidth = 320.dp
     val DialogMaxWidth = 740.dp
     val DialogMaxHeight = 640.dp
     val ApplyMaxWidth = 680.dp

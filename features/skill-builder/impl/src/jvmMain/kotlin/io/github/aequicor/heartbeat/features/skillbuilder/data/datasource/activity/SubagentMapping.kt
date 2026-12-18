@@ -6,9 +6,7 @@ import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionTimelin
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Subagent
 
-private const val MessageTextLimit = 2_000
 private const val EventLimit = 200
-private const val TitleLimit = 120
 
 internal fun SessionSubagents.Subagent.toSubagent(directory: String): Subagent = Subagent(
     id = id,
@@ -48,12 +46,12 @@ private fun message(
         is SessionTimelineItem.AgentMessage -> item.content
         is SessionTimelineItem.UserMessage -> item.content
         else -> listOf()
-    }.filterIsInstance<SessionContent.Text>().joinToString("\n") { it.text }.take(MessageTextLimit)
+    }.filterIsInstance<SessionContent.Text>().joinToString("\n") { it.text }
     return ExecutionResult.Activity(
         id = id,
         phase = "Субагент",
         kind = "message",
-        title = text.lineSequence().firstOrNull()?.trim()?.take(TitleLimit)?.takeIf(String::isNotBlank) ?: title,
+        title = text.lineSequence().firstOrNull()?.trim()?.takeIf(String::isNotBlank) ?: title,
         detail = text,
         status = if (running) "running" else "done",
     )

@@ -43,26 +43,45 @@ import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
 import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as Tokens
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.HypothesisPromptPart
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptStage
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.hypothesis
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.withHypothesis
 import kotlin.math.roundToInt
 
 private const val CharsPerToken = 3
 private const val DialogFraction = 0.9f
 
+private data class ComposerTarget(
+    val stage: PromptStage,
+    val label: String,
+    val editorLabel: String,
+    val value: String,
+)
+
+private fun composerTarget(input: Experiment, stage: PromptStage, part: HypothesisPromptPart?): ComposerTarget {
+    val uiStage = if (part == HypothesisPromptPart.Refinement) PromptStage.Refinement else stage
+    val value = if (part != null) input.prompts.hypothesis(part) else input.prompts[stage]
+    val label = part?.label ?: stage.label
+    val editorLabel = if (part != null) part.label else "Промпт · ${stage.label}"
+    return ComposerTarget(uiStage, label, editorLabel, value)
+}
+
 @Composable
 internal fun SkillRoleComposer(
     input: Experiment,
     stage: PromptStage,
+    part: HypothesisPromptPart?,
     dispatchers: SkillDispatchers,
     preview: Boolean,
     onTogglePreview: () -> Unit,
     onEdit: (Experiment) -> Unit,
 ) {
-    val value = input.prompts[stage]
-    val message = remember(input, stage, preview) {
-        if (preview) input.render(stage, preview = true) else null
+    val (uiStage, label, editorLabel, value) = composerTarget(input, stage, part)
+    val message = remember(input, uiStage, preview) {
+        if (preview) input.render(uiStage, preview = true) else null
     }
-    val details = input.detailsFor(stage)
+    val details = input.detailsFor(uiStage)
     var source by remember { mutableStateOf<String?>(null) }
     var wide by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
@@ -72,27 +91,32 @@ internal fun SkillRoleComposer(
     var refocus by remember { mutableStateOf(false) }
     fun change(next: TextFieldValue) {
         editing = next
-        if (next.text != value) onEdit(input.copy(templates = input.prompts.with(stage, next.text)))
+        if (next.text == value) return
+        val templates = if (part != null) input.prompts.withHypothesis(part, next.text) else
+            input.prompts.with(stage, next.text)
+        onEdit(input.copy(templates = templates))
     }
     val editor = rememberAttachmentEditor(
         dispatchers, input.id, details.attachments, allowDeferred = true,
     ) { name, content, defer ->
-        onEdit(input.withDetails(stage, details.copy(
+        onEdit(input.withDetails(uiStage, details.copy(
             attachments = details.attachments + (name to content),
             deferred = if (defer) details.deferred + name else details.deferred - name,
         )))
     }
-    PromptSurface(wide, stage, { wide = false }) {
+    PromptSurface(wide, label, { wide = false }) {
         PromptFrame(
             preview, wide, message?.text?.length ?: value.length, editor,
-            { target = PromptChips(stage, value).expand(field.selection) to it },
+            { target = PromptChips(uiStage, value).expand(field.selection) to it },
             onTogglePreview, { wide = !wide },
             attachments = {
-                InstructionFiles(input, stage, editor, { source = it }, onEdit)
+                InstructionFiles(input, uiStage, editor, { source = it }, onEdit)
             },
         ) { modifier ->
-            if (message != null) PromptPreview(message, stage, wide, modifier)
-            else PromptEditing(input, stage, field, focus, ::change, { span, rect -> target = span to rect }, modifier)
+            if (message != null) PromptPreview(message, uiStage, wide, modifier)
+            else PromptEditing(
+                input, uiStage, editorLabel, field, focus, ::change, { span, rect -> target = span to rect }, modifier,
+            )
         }
         val location = target
         if (location != null) {
@@ -101,7 +125,7 @@ internal fun SkillRoleComposer(
                 target = null
                 refocus = true
             }
-            PromptVariableMenu(anchor, input, stage, !range.collapsed, dismiss) { token ->
+            PromptVariableMenu(anchor, input, uiStage, !range.collapsed, dismiss) { token ->
                 change(field.insertToken(token, range))
                 dismiss()
             }
@@ -111,7 +135,7 @@ internal fun SkillRoleComposer(
             focus.requestFocus()
             refocus = false
         }
-        AttachmentDialog(editor, stage.label)
+        AttachmentDialog(editor, label)
         val text = source
         if (text != null) MarkdownPreview(text) { source = null }
     }
@@ -139,14 +163,14 @@ private fun InstructionFiles(
 }
 
 @Composable
-private fun PromptSurface(wide: Boolean, stage: PromptStage, onClose: () -> Unit, content: @Composable () -> Unit) {
+private fun PromptSurface(wide: Boolean, label: String, onClose: () -> Unit, content: @Composable () -> Unit) {
     val latest by rememberUpdatedState(content)
     val surface = remember { movableContentOf { latest() } }
     if (wide) {
         Dialog(onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
             Column(Modifier.fillMaxSize(DialogFraction).background(Tokens.Canvas, SkillUi.shape)
                 .padding(Layout.PaneGap), verticalArrangement = Arrangement.spacedBy(Layout.Space)) {
-                SkillText("Инструкции агентам · ${stage.label}", bold = true)
+                SkillText("Инструкции агентам · $label", bold = true)
                 surface()
             }
         }

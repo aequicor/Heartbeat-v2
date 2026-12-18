@@ -62,7 +62,7 @@ internal fun ExecutionQueue(
     onAction: (SkillAction) -> Unit,
     onRequests: () -> Unit,
 ) {
-    val running = state.busy != null
+    val running = state.busy != null && state.failure == null
     val reason = startBlockReason(state, input)
     var confirm by remember(input.id, state.run?.id) { mutableStateOf(false) }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -74,19 +74,15 @@ internal fun ExecutionQueue(
                 ),
             verticalArrangement = Arrangement.spacedBy(Layout.PaneGap),
         ) {
-            RunMetrics(state)
             val next = state.continuation
             if (next != null) {
                 SkillButton(next.label, { onAction(next.action) }, primary = true)
-            }
-            if (state.canDiscussRunHypotheses) {
-                SkillButton("Доработать гипотезу", { onAction(SkillAction.Navigate(Step.Hypotheses)) })
             }
             if (state.savedForNextRun) {
                 SkillText("Новые версии сохранены для следующего запуска. Здесь показана исходная серия.", size = 13)
             }
             val series = state.run?.inputs?.takeIf { state.seriesRunning || state.savedForNextRun } ?: input
-            for (variant in series.executionVariants) QueueVariant(state, series, variant, onRequests)
+            for (variant in series.executionVariants) QueueVariant(state, series, variant, onRequests, onAction)
             if (input.project != ":unbound:") {
                 val policyNote = when (input.conflictPolicy) {
                     ConflictPolicy.Stop ->
@@ -125,14 +121,12 @@ private fun QueueFooter(
         horizontalArrangement = Arrangement.spacedBy(Layout.ChromeInset),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (!running) {
-            SkillFloatingButton(
-                "←  Назад",
-                { onAction(SkillAction.Navigate(Step.Criteria)) },
-                Modifier.width(SkillTokens.QueueBackWidth),
-                primary = false,
-            )
-        }
+        SkillFloatingButton(
+            "←  Назад",
+            { onAction(SkillAction.Navigate(Step.Criteria)) },
+            Modifier.width(SkillTokens.QueueBackWidth),
+            primary = false,
+        )
         Spacer(Modifier.weight(1f))
         val action = if (running) "Остановить" else "Запустить"
         val button: @Composable () -> Unit = {
@@ -149,12 +143,19 @@ private fun QueueFooter(
 }
 
 @Composable
-private fun QueueVariant(state: SkillState, input: Experiment, variant: Hypothesis?, onRequests: () -> Unit) {
+private fun QueueVariant(
+    state: SkillState,
+    input: Experiment,
+    variant: Hypothesis?,
+    onRequests: () -> Unit,
+    onAction: (SkillAction) -> Unit,
+) {
     val id = variant?.id ?: "baseline"
     val name = variant?.name ?: "Исходное окружение"
-    val snapshot = state.run?.takeIf { it.inputs.sameInputs(input) }
+    val snapshot = state.run?.takeIf { it.inputs.sameInputs(input) || state.busy != null }
     val results = snapshot?.results.orEmpty().filter { it.environment == id }
-    val failures = results.count { it.displayFailure != null }
+    val activeNumber = state.activeRepeat.takeIf { state.busy != null && state.activeEnvironment == id }
+    val failures = results.count { it.displayFailure != null && it.number != activeNumber }
     val planned = snapshot?.plannedRepeats(id) ?: input.repeats
     Column {
         Row(
@@ -177,10 +178,15 @@ private fun QueueVariant(state: SkillState, input: Experiment, variant: Hypothes
         repeat(planned) { index ->
             val number = index + 1
             val result = results.firstOrNull { it.number == number }
-            val version = result?.variant ?: state.activeVariant?.takeIf {
-                state.activeEnvironment == id && state.activeRepeat == number
+            val active = state.busy != null && state.activeEnvironment == id && state.activeRepeat == number
+            val version = if (active) {
+                state.activeVariant ?: result?.variant
+            } else {
+                result?.variant ?: state.activeVariant?.takeIf {
+                    state.activeEnvironment == id && state.activeRepeat == number
+                }
             }
-            QueueRepeat(state, id, version?.name ?: name, number, result, onRequests)
+            QueueRepeat(state, id, version?.name ?: name, number, result, onRequests, onAction)
         }
     }
 }
@@ -194,7 +200,7 @@ private fun SkillState.throughProgress(
     val completed = results.count { it.restored } / input.repeats
     val active = if (activeEnvironment == id) (activeRepeat - 1) / input.repeats else 0
     return when {
-        run?.takeIf { it.inputs.sameInputs(input) }?.isStable(id) == true -> "Стабильный результат без регрессий"
+        run?.takeIf { it.inputs.sameInputs(input) || busy != null }?.isStable(id) == true -> "Стабильный результат без регрессий"
         completed > limit -> "Достигнут лимит сквозных повторов"
         active > 0 -> "Сквозной повтор $active из $limit"
         completed > 1 -> "Завершено сквозных повторов · ${completed - 1} из $limit"
@@ -211,14 +217,16 @@ private fun QueueRepeat(
     number: Int,
     result: ExecutionResult?,
     onRequests: () -> Unit,
+    onAction: (SkillAction) -> Unit,
 ) {
     var showLog by remember(state.run?.id, environment, number) { mutableStateOf(false) }
-    val failure = result?.displayFailure
     val completed = result?.restored == true
-    val active = result?.displayFailure == null && !completed && state.busy != null &&
+    val active = !completed && state.busy != null &&
         state.activeEnvironment == environment && state.activeRepeat == number
+    val failure = result?.displayFailure?.takeUnless { active }
     val interrupted = result != null && !completed && !active
-    var expanded by remember(environment, number) { mutableStateOf(false) }
+    var manualExpanded by remember(environment, number) { mutableStateOf(false) }
+    val expanded = active || manualExpanded
     val status = queueStatus(state, result, active)
     Column {
         Row(
@@ -229,7 +237,7 @@ private fun QueueRepeat(
         ) {
             RepeatDisclosure(
                 state.repeatLabel(environment, number), completed, interrupted, failure, expanded, status,
-                { expanded = !expanded }, Modifier.weight(1f),
+                { if (!active) manualExpanded = !manualExpanded }, Modifier.weight(1f),
             )
             Box(Modifier.width(SkillTokens.QueueLogSlot), contentAlignment = Alignment.CenterEnd) {
                 if (active || completed || interrupted) {
@@ -239,10 +247,14 @@ private fun QueueRepeat(
         }
         if (active && state.requests.isNotEmpty()) SkillButton("Открыть запрос", onRequests)
         if (showLog) {
-            QueueLog("$name · ${state.repeatLabel(environment, number)}", environment, number, state, {
-                showLog = false
-                onRequests()
-            }, { showLog = false })
+            QueueLog(
+                "$name · ${state.repeatLabel(environment, number)}", environment, number, state, onAction,
+                {
+                    showLog = false
+                    onRequests()
+                },
+                { showLog = false },
+            )
         }
         if (expanded) QueuePhases(state.phase, result, active) { showLog = true }
         Spacer(Modifier.fillMaxWidth().height(Layout.Stroke).background(line))
@@ -302,7 +314,7 @@ private fun queueStatus(state: SkillState, result: ExecutionResult?, active: Boo
     val failure = result?.displayFailure
     return when {
         active && state.requests.isNotEmpty() -> "Ожидает ответа"
-        active -> state.phase?.label.orEmpty()
+        active -> state.phase?.label ?: "Подготовка"
         failure != null -> failure.queueLabel()
         result?.restored == true -> result.completedLabel()
         result != null -> "Прервано"
@@ -331,7 +343,7 @@ private fun QueuePhases(
     onDetails: () -> Unit,
 ) {
     val completed = result?.restored == true
-    val failure = result?.displayFailure
+    val failure = result?.displayFailure?.takeUnless { active }
     val gap = result?.takeIf { completed }?.assessmentGap()
     Column(Modifier.padding(start = SkillTokens.QueueStepInset, bottom = Layout.Space)) {
         SkillState.Phase.entries.forEach { phase ->

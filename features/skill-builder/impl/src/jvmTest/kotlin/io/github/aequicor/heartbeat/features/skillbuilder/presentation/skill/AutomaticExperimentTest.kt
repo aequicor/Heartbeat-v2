@@ -15,6 +15,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.db.HeartbeatDatabase
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource.Reply
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.CheckDataSource
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.DraftPhase
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.AgentRequest
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ConflictPolicy
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Criterion
@@ -25,6 +26,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesi
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Rubric
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Gate
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.inputsChangedSinceGeneration
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptMessage
 import java.lang.reflect.Proxy
 import java.nio.file.Files
@@ -55,6 +57,44 @@ class AutomaticExperimentTest {
 
     @Test
     fun disablingThroughHypothesesRunsEachVariantOnce() = runSeries(rewrite = false, through = false)
+
+    @Test
+    fun existingCriteriaRunWithoutPlanningHardcodedChecks() = runBlocking {
+        val temp = Files.createTempDirectory("skill-no-checks-").toRealPath()
+        val connection = object : DatabaseConnection {
+            override val driver = JvmSqlDriverFactory(temp.toString()).create("no-checks.db", HeartbeatDatabase.Schema)
+        }
+        try {
+            val project = Files.createDirectory(temp.resolve("project"))
+            Files.writeString(project.resolve("package.json"), """{"scripts":{"test":"test"}}""")
+            Files.writeString(project.resolve("panel.kt"), "initial")
+            val catalog = SkillBuilderProjectCatalogImpl(connection, io)
+            catalog.open(project.toString()).getOrThrow()
+            val dao = ExperimentDao(connection, io, ReportImageMapper::capture, { it })
+            val agent = RecordedAgent(dao, rewrite = false)
+            val store = store(connection, dao, agent)
+            store.dispatch(SkillAction.Load)
+            val input = assertNotNull(store.state.value.current)
+            val variant = Hypothesis("A", original, files = emptyMap())
+            store.dispatch(SkillAction.Edit(input.copy(
+                prompt = original, expected = "Сохрани действие", examples = example, limit = 1,
+                hypotheses = listOf(variant), rubric = Rubric(listOf(Criterion(title = "one"))),
+                skipBaseline = true, taskChecks = emptyList(),
+            )))
+            store.dispatch(SkillAction.RunExperiment)
+            val state = store.state.value
+            assertNull(state.failure)
+            assertNull(state.busy)
+            assertEquals(0, agent.plans)
+            assertEquals(1, agent.workers)
+            assertEquals(1, agent.assessments)
+            assertTrue(checkNotNull(state.run).inputs.taskChecks.isEmpty())
+            assertTrue(checkNotNull(state.run).results.single().finalOutcomes.isEmpty())
+        } finally {
+            connection.driver.close()
+            temp.toFile().deleteRecursively()
+        }
+    }
 
     private fun runSeries(rewrite: Boolean, through: Boolean = true) = runBlocking {
         val temp = Files.createTempDirectory("skill-chain-").toRealPath()
@@ -89,18 +129,16 @@ class AutomaticExperimentTest {
             assertEquals(0, agent.plans)
             assertEquals(0, agent.workers)
             assertEquals(0, agent.assessments)
-            if (!through) {
-                store.dispatch(SkillAction.Navigate(SkillState.Step.Criteria))
-                assertEquals(0, agent.plans)
-                store.dispatch(SkillAction.GenerateCriteria())
-                assertEquals(SkillState.Step.Criteria, store.state.value.step)
-                assertEquals(1, agent.plans)
-                assertEquals(0, agent.workers)
-                store.dispatch(SkillAction.Navigate(SkillState.Step.Queue))
-                store.dispatch(SkillAction.Start)
-            } else {
-                store.dispatch(SkillAction.RunExperiment)
-            }
+            store.dispatch(SkillAction.RunExperiment)
+            val prepared = store.state.value
+            assertNull(prepared.failure)
+            assertNull(prepared.busy)
+            assertEquals(SkillState.Step.Criteria, prepared.step)
+            assertTrue(checkNotNull(prepared.current).rubric.criteria.isNotEmpty())
+            assertTrue(checkNotNull(prepared.current).taskChecks.isEmpty())
+            assertEquals(1, agent.plans)
+            assertEquals(0, agent.workers)
+            store.dispatch(SkillAction.RunExperiment)
             val stopped = store.state.value
             assertTrue(stopped.canResumeRun, stopped.failure.toString())
             val first = assertNotNull(stopped.run)
@@ -128,7 +166,7 @@ class AutomaticExperimentTest {
             assertEquals(agent.prompts, report.results.map { report.executionPrompt(it).text })
             assertEquals(1, agent.plans)
             assertEquals(expected.size + 1, agent.assessments)
-            assertEquals(2, report.inputs.taskChecks.size)
+            assertTrue(report.inputs.taskChecks.isEmpty())
             val failed = if (rewrite) 2 else 1
             assertTrue(report.results.take(failed).all { it.gate == Gate.Failed })
             assertTrue(report.results.drop(failed).all { it.gate == Gate.Passed })
@@ -138,6 +176,53 @@ class AutomaticExperimentTest {
             assertFalse(Files.exists(project.resolve("AGENTS.md")))
             assertNull(dao.guardFor(project.toString()))
             assertEquals(SkillState.Step.Comparison, state.step)
+        } finally {
+            connection.driver.close()
+            temp.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun changedInputsReplaceHypothesesAndUnchangedInputsAppend() = runBlocking {
+        val temp = Files.createTempDirectory("regenerate-").toRealPath()
+        val connection = object : DatabaseConnection {
+            override val driver = JvmSqlDriverFactory(temp.toString()).create("regenerate.db", HeartbeatDatabase.Schema)
+        }
+        try {
+            val dao = ExperimentDao(connection, io, ReportImageMapper::capture, { it })
+            val agent = RecordedAgent(dao, rewrite = false)
+            val store = store(connection, dao, agent)
+            store.dispatch(SkillAction.Load)
+            val input = checkNotNull(store.state.value.current)
+            store.dispatch(SkillAction.Edit(input.copy(prompt = original, expected = "Ожидание", limit = 3)))
+            store.dispatch(SkillAction.Generate())
+            val first = assertNotNull(store.state.value.current)
+            assertNull(store.state.value.failure)
+            assertEquals(1, agent.generations)
+            assertEquals(1, first.hypotheses.size)
+            assertTrue(first.drafts.isEmpty())
+            assertFalse(first.inputsChangedSinceGeneration)
+            val firstId = first.hypotheses.single().id
+            assertEquals(SkillState.Step.Hypotheses, store.state.value.step)
+
+            store.dispatch(SkillAction.Edit(first.copy(expected = "Новое ожидание")))
+            val changed = assertNotNull(store.state.value.current)
+            assertTrue(changed.inputsChangedSinceGeneration)
+            store.dispatch(SkillAction.Regenerate)
+            val replaced = assertNotNull(store.state.value.current)
+            assertNull(store.state.value.failure)
+            assertEquals(2, agent.generations)
+            assertEquals(1, replaced.hypotheses.size)
+            assertTrue(replaced.hypotheses.single().id != firstId)
+            assertFalse(replaced.inputsChangedSinceGeneration)
+            assertEquals(replaced, dao.list().single { it.id == first.id })
+
+            store.dispatch(SkillAction.Generate())
+            val appended = assertNotNull(store.state.value.current)
+            assertNull(store.state.value.failure)
+            assertEquals(3, agent.generations)
+            assertEquals(2, appended.hypotheses.size)
+            assertTrue(firstId !in appended.hypotheses.map { it.id })
         } finally {
             connection.driver.close()
             temp.toFile().deleteRecursively()
@@ -156,6 +241,8 @@ class AutomaticExperimentTest {
             val store = store(connection, dao, agent)
             store.dispatch(SkillAction.Load)
             fun current() = assertNotNull(store.state.value.current)
+            val seed = current().drafts.values.single()
+            store.dispatch(SkillAction.Draft(current().id, seed.copy(name = "Черновик")))
             val custom = Hypothesis("Manual", original, selected = false)
             store.dispatch(SkillAction.Edit(current().copy(
                 prompt = original, throughRepeatLimit = 5, hypotheses = listOf(custom),
@@ -251,16 +338,22 @@ class AutomaticExperimentTest {
     }
 
     @Test
-    fun assessmentOnlyRecoversAPreviousEmptyReplyAfterRestart() = recoverEmptyReply(keepJournal = false)
+    fun assessmentOnlyRecoversAPreviousEmptyReplyAfterRestart() =
+        recoverEmptyReply(keepJournal = false, crashBeforeRecord = false, detached = false)
 
     @Test
-    fun assessmentOnlyAlsoWorksWithTheInterruptedTrialStillInstalled() = recoverEmptyReply(keepJournal = true)
+    fun assessmentOnlyAlsoWorksWithTheInterruptedTrialStillInstalled() =
+        recoverEmptyReply(keepJournal = true, crashBeforeRecord = false, detached = false)
 
     @Test
     fun editReceiptsSurviveACrashBeforeThePatchWasRecorded() =
-        recoverEmptyReply(keepJournal = true, crashBeforeRecord = true)
+        recoverEmptyReply(keepJournal = true, crashBeforeRecord = true, detached = false)
 
-    private fun recoverEmptyReply(keepJournal: Boolean, crashBeforeRecord: Boolean = false) = runBlocking {
+    @Test
+    fun restartDuringAssessmentDetachesTheLostSessionAndOffersContinuation() =
+        recoverEmptyReply(keepJournal = true, crashBeforeRecord = false, detached = true)
+
+    private fun recoverEmptyReply(keepJournal: Boolean, crashBeforeRecord: Boolean, detached: Boolean) = runBlocking {
         val temp = Files.createTempDirectory("skill-saved-").toRealPath()
         val connection = object : DatabaseConnection {
             override val driver = JvmSqlDriverFactory(temp.toString()).create("saved.db", HeartbeatDatabase.Schema)
@@ -311,11 +404,17 @@ class AutomaticExperimentTest {
                 Files.writeString(source, "later user edit")
             }
             val agent = RecordedAgent(dao, rewrite = false)
+            agent.detached = detached
             val reopened = store(connection, dao, agent)
             reopened.dispatch(SkillAction.Load)
             val loaded = reopened.state.value
-            if (keepJournal) assertTrue(loaded.canResumeGuardedEvaluation, loaded.failure.toString())
-            else assertEquals(SkillAction.ResumeEvaluation, loaded.continuation?.action)
+            if (keepJournal) {
+                assertTrue(loaded.canResumeGuardedEvaluation, loaded.failure.toString())
+                assertEquals(SkillAction.ResumeEvaluation, loaded.continuation?.action)
+                if (detached) assertNull(loaded.failure)
+            } else {
+                assertEquals(SkillAction.ResumeEvaluation, loaded.continuation?.action)
+            }
             reopened.dispatch(SkillAction.ResumeEvaluation)
             val state = reopened.state.value
             assertNull(state.failure)
@@ -348,6 +447,93 @@ class AutomaticExperimentTest {
         }
     }
 
+    @Test
+    fun draftProposalNeedsApprovalSurvivesRestartAndAppliesToDraftOnly() = runBlocking {
+        val temp = Files.createTempDirectory("draft-proposal-").toRealPath()
+        val connection = object : DatabaseConnection {
+            override val driver = JvmSqlDriverFactory(temp.toString()).create("proposal.db", HeartbeatDatabase.Schema)
+        }
+        try {
+            val project = Files.createDirectory(temp.resolve("project"))
+            Files.writeString(project.resolve("package.json"), """{"scripts":{"test":"test"}}""")
+            Files.writeString(project.resolve("panel.kt"), "panel")
+            val catalog = SkillBuilderProjectCatalogImpl(connection, io)
+            catalog.open(project.toString()).getOrThrow()
+            val dao = ExperimentDao(connection, io, ReportImageMapper::capture, { it })
+            val agent = RecordedAgent(dao, rewrite = false)
+            agent.draftReply =
+                """[{"name":"A","prompt":"Updated","description":"Новое описание","files":{"AGENTS.md":"New rules"}}]"""
+            val store = store(connection, dao, agent)
+            store.dispatch(SkillAction.Load)
+            val input = assertNotNull(store.state.value.current)
+            val draft = Hypothesis("A", original, description = "old", files = mapOf("AGENTS.md" to "Old rules"))
+            store.dispatch(SkillAction.Draft(input.id, draft))
+            store.dispatch(SkillAction.SendDraft(input.id, draft.copy(draft = "сделай новее")))
+            val afterSend = assertNotNull(store.state.value.current)
+            assertEquals(original, afterSend.drafts[draft.id]?.prompt)
+            assertEquals(1, afterSend.drafts[draft.id]?.conversation?.size)
+            assertEquals("Updated", afterSend.proposals[draft.id]?.prompt)
+            assertTrue(afterSend.hypotheses.none { it.id == draft.id })
+
+            val reopened = store(connection, dao, agent)
+            reopened.dispatch(SkillAction.Load)
+            val loaded = assertNotNull(reopened.state.value.current)
+            assertEquals("Updated", loaded.proposals[draft.id]?.prompt)
+            assertEquals("сделай новее", loaded.drafts[draft.id]?.conversation?.single()?.instruction)
+
+            agent.draftReply = """[{"name":"A","prompt":"Updated 2","description":"","files":{}}]"""
+            val pendingDraft = loaded.drafts.getValue(draft.id)
+            reopened.dispatch(SkillAction.SendDraft(input.id, pendingDraft.copy(draft = "учти ещё")))
+            val continued = assertNotNull(reopened.state.value.current)
+            assertTrue("New rules" in agent.lastDraftPrompt)
+            assertTrue("Новое описание" in agent.lastDraftPrompt)
+            assertEquals("Updated 2", continued.proposals[draft.id]?.prompt)
+            assertEquals("New rules", continued.proposals[draft.id]?.files?.get("AGENTS.md"))
+            assertEquals("Новое описание", continued.proposals[draft.id]?.description)
+            assertEquals(original, continued.drafts[draft.id]?.prompt)
+            assertEquals(2, continued.drafts[draft.id]?.conversation?.size)
+
+            reopened.dispatch(SkillAction.RejectDraftProposal(input.id, draft.id))
+            val rejected = assertNotNull(reopened.state.value.current)
+            assertTrue(draft.id !in rejected.proposals)
+            assertEquals(original, rejected.drafts[draft.id]?.prompt)
+            assertEquals(2, rejected.drafts[draft.id]?.conversation?.size)
+
+            agent.draftReply = "Понял, продолжаем обсуждение."
+            val rejectedDraft = rejected.drafts.getValue(draft.id)
+            reopened.dispatch(SkillAction.SendDraft(input.id, rejectedDraft.copy(draft = "продолжим")))
+            val afterAnswer = assertNotNull(reopened.state.value.current)
+            assertTrue("New rules" !in agent.lastDraftPrompt)
+            assertTrue(draft.id !in afterAnswer.proposals)
+            assertEquals(original, afterAnswer.drafts[draft.id]?.prompt)
+            assertEquals(3, afterAnswer.drafts[draft.id]?.conversation?.size)
+
+            agent.draftReply =
+                """[{"name":"A","prompt":"Updated","description":"Новое описание","files":{"AGENTS.md":"New rules"}}]"""
+            val answeredDraft = afterAnswer.drafts.getValue(draft.id)
+            reopened.dispatch(SkillAction.SendDraft(input.id, answeredDraft.copy(draft = "сделай ещё лучше")))
+            reopened.dispatch(SkillAction.ApproveDraftProposal(input.id, draft.id))
+            val approved = assertNotNull(reopened.state.value.current)
+            assertEquals("Updated", approved.drafts[draft.id]?.prompt)
+            assertEquals("New rules", approved.drafts[draft.id]?.files?.get("AGENTS.md"))
+            assertTrue(draft.id !in approved.proposals)
+            assertTrue(approved.hypotheses.none { it.id == draft.id })
+
+            val restarted = store(connection, dao, agent)
+            restarted.dispatch(SkillAction.Load)
+            val restored = assertNotNull(restarted.state.value.current)
+            val confirmedDraft = restored.drafts.getValue(draft.id)
+            assertEquals("Updated", confirmedDraft.prompt)
+            restarted.dispatch(SkillAction.Commit(input.id, confirmedDraft))
+            val committed = assertNotNull(restarted.state.value.current)
+            assertEquals("Updated", committed.hypotheses.single { it.id == draft.id }.prompt)
+            assertTrue(draft.id !in committed.drafts)
+        } finally {
+            connection.driver.close()
+            temp.toFile().deleteRecursively()
+        }
+    }
+
     private fun CoroutineScope.store(
         connection: DatabaseConnection,
         dao: ExperimentDao,
@@ -357,13 +543,14 @@ class AutomaticExperimentTest {
             PreferencesStore::class.java.classLoader, arrayOf(PreferencesStore::class.java),
         ) { _, method, _ ->
             check(method.name == "observeString")
-            flowOf("")
+            flowOf("{}")
         } as PreferencesStore
         val settings = ProjectSettingsDataSourceImpl(io)
         return SkillStoreImpl(
             dao, { _, _, _, _ -> agent }, this, Dispatchers.Default,
             WorkspaceDataSourceImpl(io, settings), settings, SkillBuilderProjectCatalogImpl(connection, io),
-            PromptLibrary(prefs, io), CheckDataSource { _, _ -> CheckDataSource.Outcome(0, "") },
+            PromptLibrary(prefs, io), AgentWorkLayoutStore(prefs, io),
+            CheckDataSource { _, _ -> CheckDataSource.Outcome(0, "") },
             ProjectCheckCatalogImpl(io), TaskCheckDataSourceImpl(io, WorkspaceDataSourceImpl(io, settings)),
         )
     }
@@ -375,12 +562,23 @@ class AutomaticExperimentTest {
         var assessments = 0
         var lastAssessment = ""
         var plans = 0
+        var generations = 0
 
         override val engines = mapOf("test" to "Local")
 
         override suspend fun legacyImage(experiment: String, execution: String): String? = null
 
-        override suspend fun verifyRelease(snapshot: String) = Unit
+        var detached = false
+        var draftReply = ""
+        var lastDraftPrompt = ""
+
+        override suspend fun verifyRelease(snapshot: String) {
+            check(!detached) { "Статус предыдущей сессии неизвестен. Завершите работу агента и разблокируйте папку." }
+        }
+
+        override suspend fun verifyRecovery(snapshot: String) {
+            detached = false
+        }
 
         override suspend fun discover(input: Experiment, folder: String) =
             AgentDataSource.Settings(SessionSettings(), false)
@@ -410,10 +608,14 @@ class AutomaticExperimentTest {
                 }
             }
             return when (phase) {
-                "Гипотезы" -> if (rewrite) {
-                    Reply("""[{"name":"A","prompt":"Версия 1","files":{}}]""")
-                } else {
-                    Reply("""[{"name":"A","prompt":"$original","files":{"AGENTS.md":"Keep useful actions."}}]""")
+                DraftPhase -> {
+                    lastDraftPrompt = prompt.text
+                    Reply(draftReply)
+                }
+                "Гипотезы" -> {
+                    generations++
+                    if (rewrite) Reply("""[{"name":"A","prompt":"Версия 1","files":{}}]""")
+                    else Reply("""[{"name":"A","prompt":"$original","files":{"AGENTS.md":"Keep useful actions."}}]""")
                 }
                 "Доработка гипотезы" -> {
                     assertTrue("Версия 1" in prompt.text)
@@ -445,12 +647,18 @@ class AutomaticExperimentTest {
                     assessments++
                     lastAssessment = prompt.text
                     check(assessments != 2) { "Disconnected" }
-                    assertTrue("Контрпример" in prompt.text)
                     assertFalse("Keep useful actions" in prompt.text)
                     assertFalse("Версия 1" in prompt.text)
                     assertFalse("Версия 2" in prompt.text)
+                    val root = Path.of(directory)
+                    if (Files.exists(root.resolve("package.json"))) {
+                        assertFalse(input.writeInProject)
+                        assertTrue(isolatedReview)
+                        assertTrue(Files.exists(root.resolve("panel.kt")))
+                    }
+                    val level = if ("message message" in prompt.text) 2 else 3
                     Reply(
-                        """{"rows":[{"id":1,"level":3,"evidence":"checked"}],"regressions":[],"reportMarkdown":"OK"}""",
+                        """{"rows":[{"id":1,"level":$level,"evidence":"checked"}],"regressions":[],"reportMarkdown":"OK"}""",
                         charge = ExecutionResult.Charge(0.01, "USD"),
                     )
                 }

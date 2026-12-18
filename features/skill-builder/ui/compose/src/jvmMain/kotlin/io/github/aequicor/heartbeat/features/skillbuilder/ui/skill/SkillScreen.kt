@@ -2,6 +2,7 @@ package io.github.aequicor.heartbeat.features.skillbuilder.ui.skill
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -67,13 +68,9 @@ private fun SkillWorkspace(
             Column(Modifier.weight(1f).fillMaxHeight()) {
                 val input = state.current
                 if (input != null) {
-                    SkillHeader(requests, input, onAction, narrow, openFolder,
-                        { sidebar = true }) { panel = "Запросы" }
-                    SkillStatusBar(
-                        state, onAction,
+                    SkillHeader(
+                        requests, input, onAction, narrow, openFolder, { sidebar = true }, { panel = "Запросы" },
                         onLog = { panel = "Работа агента" },
-                        onDetails = { failureDialog = true },
-                        onUnlock = { unlockDialog = true },
                     )
                 }
                 ScreenBody(
@@ -89,7 +86,7 @@ private fun SkillWorkspace(
         FolderNameDialog(state.folderName, onAction)
         SkillRequests(requests, panel == "Запросы", onAction) { panel = "" }
         if (panel == "Работа агента") {
-            AgentWorkDialog(state, { panel = "Запросы" }, { panel = "" })
+            AgentWorkDialog(state, onAction, { panel = "Запросы" }, { panel = "" })
         }
         if (state.settingsOpen) state.current?.let { input ->
             key(input.id) { AgentSettingsDialog(state, input, onAction) }
@@ -149,13 +146,17 @@ private fun ScreenBody(
         if (input == null) SkillText("Выберите проект для эксперимента", Modifier.padding(SkillTokens.PageInset))
         else {
             if (state.blocked && state.busy == null) {
-                SkillButton("Проверить окружение", { onAction(SkillAction.Check) },
-                    Modifier.padding(Layout.ChromeInset))
+                Row(
+                    Modifier.padding(Layout.ChromeInset),
+                    horizontalArrangement = Arrangement.spacedBy(Layout.Space),
+                ) {
+                    SkillButton("Проверить окружение", { onAction(SkillAction.Check) })
+                    SkillButton("Разблокировать", onUnlock)
+                }
             }
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 key(input.id, state.step) {
-                    ScreenStep(state, input, dispatchers, onAction,
-                        { onPanel("Запросы") })
+                    ScreenStep(state, input, dispatchers, onAction, { onPanel("Запросы") })
                 }
             }
         }
@@ -171,15 +172,13 @@ private fun ScreenStep(
     onRequests: () -> Unit,
 ) {
     when (state.step) {
-        Step.Inputs -> if (state.busy == null) {
-            SkillInputs(input, dispatchers, onAction, state.promptLibrary,
-                continuation = state.continuation, experiments = state.experiments)
-        } else CurrentProgress(state, onRequests, onStop = { onAction(SkillAction.Stop) })
+        Step.Inputs -> SkillInputs(
+            input, dispatchers, onAction, busy = state.busy != null,
+            promptLibrary = state.promptLibrary, continuation = state.continuation, experiments = state.experiments,
+        )
         Step.Hypotheses -> Hypotheses(state, input, dispatchers, onAction)
         Step.Criteria -> SkillCriteria(state, input, onAction, onRequests)
         Step.Queue -> ExecutionQueue(state, input, onAction, onRequests)
-        Step.Comparison -> if (state.busy != null && state.runningStage == SkillState.Stage.Generation) {
-            CurrentProgress(state, onRequests, onStop = { onAction(SkillAction.Stop) })
-        } else SkillComparison(state, dispatchers, onAction)
+        Step.Comparison -> SkillComparison(state, dispatchers, onAction)
     }
 }

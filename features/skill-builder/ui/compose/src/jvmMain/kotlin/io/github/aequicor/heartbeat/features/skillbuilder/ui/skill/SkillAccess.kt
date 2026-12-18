@@ -83,6 +83,12 @@ internal fun AgentSettingsDialog(state: SkillState, input: Experiment, onAction:
                         .padding(horizontal = inset, vertical = Tokens.PageInset),
                     verticalArrangement = Arrangement.spacedBy(Tokens.PageInset),
                 ) {
+                    if (state.settingsReadOnly || state.busy != null) {
+                        SkillText(
+                            "Идёт работа: параметры агентов доступны только для просмотра.",
+                            size = ErrorSize, color = Tokens.FieldMuted,
+                        )
+                    }
                     ProfileFields(state, input, onAction)
                 }
                 AgentSeparator()
@@ -108,7 +114,10 @@ private fun SettingsActions(state: SkillState, inset: Dp, onCancel: () -> Unit, 
             Modifier.align(Alignment.End),
             horizontalArrangement = Arrangement.spacedBy(Layout.ChromeInset),
         ) {
-            DialogAction("Отмена", !state.savingProfiles, false, onCancel)
+            DialogAction(
+                if (state.settingsReadOnly || state.busy != null) "Закрыть" else "Отмена",
+                !state.savingProfiles, false, onCancel,
+            )
             DialogAction(if (state.savingProfiles) "Сохранение…" else "Сохранить", state.canSaveProfiles, true, onSave)
         }
     }

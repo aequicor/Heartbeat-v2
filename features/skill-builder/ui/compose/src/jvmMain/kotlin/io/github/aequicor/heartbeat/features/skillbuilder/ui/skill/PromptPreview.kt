@@ -120,4 +120,12 @@ private fun PromptStage.example(): String = when (this) {
           "compilerError": ""
         }
     """.trimIndent()
+    PromptStage.Refinement -> """
+        [{
+          "name": "Компактная шапка",
+          "prompt": "Сверстай шапку мастера скилов.",
+          "description": "Уточнил отступы по замечанию.",
+          "files": {}
+        }]
+    """.trimIndent()
 }

@@ -92,6 +92,7 @@ internal fun SkillHeader(
     onOpenFolder: () -> Unit,
     onMenu: () -> Unit,
     onRequests: () -> Unit,
+    onLog: () -> Unit,
 ) {
     val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
     BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.BottomStart) {
@@ -137,6 +138,18 @@ internal fun SkillHeader(
                 val tabs = if (stacked) Modifier else Modifier.widthIn(max = Tokens.HeaderTabsWidth * scale)
                 Box(Modifier.weight(1f)) { HeaderSteps(state, input, onAction, tabs) }
                 if (!stacked) requests()
+            }
+            val busy = state.busy
+            if (busy != null && state.failure == null && state.step != Step.Criteria && state.step != Step.Queue) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Layout.Space),
+                ) {
+                    SkillText(busy, Modifier.weight(1f), bold = true, size = 13)
+                    SkillButton("Журнал", onLog)
+                    SkillButton("Остановить", { onAction(SkillAction.Stop) })
+                }
             }
         }
     }
@@ -285,11 +298,15 @@ private fun HeaderProfile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val stage = when (state.step) {
-        Step.Inputs, Step.Hypotheses -> Stage.Generation
-        Step.Criteria -> Stage.Criteria
-        Step.Queue -> Stage.Execution
-        Step.Comparison -> Stage.Assessment
+    val stage = when {
+        state.phase == SkillState.Phase.Evaluate -> Stage.Assessment
+        state.runningStage == Stage.Assessment && state.busy != null -> Stage.Assessment
+        else -> when (state.step) {
+            Step.Inputs, Step.Hypotheses -> Stage.Generation
+            Step.Criteria -> Stage.Criteria
+            Step.Queue -> Stage.Execution
+            Step.Comparison -> Stage.Assessment
+        }
     }
     val role = stage.label
     val profile = stage.profile(input)
@@ -303,7 +320,7 @@ private fun HeaderProfile(
         BoxWithConstraints {
             val compact = maxWidth <= Tokens.HeaderProfileWrapAt * scale
             val button = Modifier.semantics { contentDescription = label }
-                .headerButton(state.busy == null, profile = true, onClick = onClick)
+                .headerButton(!state.savingProfiles, profile = true, onClick = onClick)
                 .heightIn(min = Tokens.HeaderProfileHeight)
                 .padding(start = Layout.ControlGap, end = Layout.ContentInset,
                     top = Layout.SmallGap, bottom = Layout.SmallGap)

@@ -19,10 +19,6 @@ private val ComposeTest = Regex(
 )
 private val Mount = Regex("""(?m)^([ \t]+)setContent[ \t]*\{[^\n]*""")
 private val ProbeName = Regex("HeartbeatProbe[a-f0-9]{32}Test")
-private val Demo = Regex(
-    """(?m)^@Composable\s+(?:@Preview(?:\([^\r\n]*\))?\s+)?(?:public\s+|internal\s+)?""" +
-        """fun\s+([A-Za-z_]\w*(?:Demo|Screen|Preview))\s*\(\s*\)""",
-)
 private val Imports = listOf(
     "androidx.compose.ui.test.*",
     "androidx.compose.ui.graphics.asSkiaBitmap",
@@ -130,30 +126,6 @@ private fun clickAction(label: String): String = """
         hbCandidates[hbButton].performClick()
         waitForIdle()
 """.trimEnd()
-
-/** Only a package and a parameterless public or internal Compose entry point enter the generated test. */
-internal fun composeScreenshot(source: String, name: String, output: Path): String? {
-    require(ProbeName.matches(name))
-    val text = source.replace("\r\n", "\n")
-    val pkg = Package.find(text)?.value ?: return null
-    val entry = Demo.find(text)?.groupValues?.get(1) ?: return null
-    return """
-$pkg
-
-$Imports
-import kotlin.test.Test
-
-@OptIn(ExperimentalTestApi::class)
-class $name {
-    @Test
-    fun render() = runComposeUiTest {
-        setContent { $entry() }
-        waitForIdle()
-${captureFrame(output)}
-    }
-}
-""".trim()
-}
 
 private fun observation(text: String, output: Path): String = """
         val hbFolder = java.nio.file.Paths.get(${literal(output.toString())})

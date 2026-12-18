@@ -36,9 +36,8 @@ class PromptRendererTest {
         assertTrue("Старая инструкция" in message.body)
         assertTrue(legacy.prompt in message.body)
         assertTrue(legacy.expected in message.body)
-        assertTrue("полном контексте" in message.contract)
-        assertTrue("path, fixture и click" in message.contract)
-        assertTrue("контрпример" in message.contract)
+        assertTrue("JSON-объект" in message.contract)
+        assertTrue("checks" !in message.contract)
         assertEquals(legacy.prompt, legacy.render(PromptStage.Execution).text)
     }
 
@@ -61,7 +60,10 @@ class PromptRendererTest {
         assertTrue("1. Регрессии — Нет регрессий" in rendered.body)
         assertTrue("Вес 4, допуск не ниже 4/4" in rendered.body)
         assertTrue("4/4 · 1 — Выполнен: d" in rendered.body)
+        assertTrue("<задача>" in rendered.body && "</задача>" in rendered.body)
+        assertTrue("<критерии>" in rendered.body && "</критерии>" in rendered.body)
         assertTrue("level" in rendered.contract)
+        assertTrue("1–2 предложениях" in rendered.contract)
     }
 
     @Test
@@ -71,7 +73,7 @@ class PromptRendererTest {
         val rendered = legacy.render(PromptStage.Hypotheses)
 
         assertTrue("Старый шаблон гипотез" in rendered.body)
-        assertTrue("Исполнитель получит prompt дословно" in rendered.contract)
+        assertTrue("Агент исполнения получит prompt дословно" in rendered.contract)
         assertTrue("пустой объект files" in rendered.contract)
         assertTrue("только переносимые инструкции" in rendered.contract)
         assertTrue("Не ссылайся на них" in rendered.contract)

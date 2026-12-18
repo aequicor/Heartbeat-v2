@@ -19,15 +19,15 @@ internal class ThroughWizard(
 ) {
 
     fun creatingCriteria() = state.update {
-        it.copy(step = Step.Criteria, runningStage = Stage.Criteria, busy = "Составление критериев")
+        it.copy(step = it.autoStep(Step.Criteria), runningStage = Stage.Criteria, busy = "Составление критериев")
     }
 
     suspend fun criteria() {
         state.update {
             val count = it.current?.rubric?.criteria?.size ?: 0
             it.copy(
-                step = Step.Criteria, busy = "Критерии проверки · $count", runningStage = Stage.Execution,
-                automaticEdit = null, refinementPrompt = null, phase = null,
+                step = it.autoStep(Step.Criteria), busy = "Критерии проверки · $count",
+                runningStage = Stage.Execution, automaticEdit = null, refinementPrompt = null, phase = null,
             )
         }
         preview(CriteriaPreviewMillis)
@@ -37,7 +37,7 @@ internal class ThroughWizard(
         require(result.restored)
         state.update {
             it.copy(
-                step = Step.Comparison, comparedResult = result.id, busy = "Сравнение результатов",
+                step = it.autoStep(Step.Comparison), comparedResult = result.id, busy = "Сравнение результатов",
                 runningStage = Stage.Assessment, activeEnvironment = result.environment,
                 activeRepeat = result.number, activeVariant = result.variant, phase = null,
                 liveArtifacts = null, automaticEdit = null, reportImages = null,
@@ -49,7 +49,7 @@ internal class ThroughWizard(
     fun startEdit(parent: Hypothesis, feedback: String) = state.update {
         val title = "Доработка гипотезы · версия ${parent.version}"
         it.copy(
-            step = Step.Hypotheses, runningStage = Stage.Generation, busy = title,
+            step = it.autoStep(Step.Hypotheses), runningStage = Stage.Generation, busy = title,
             automaticEdit = AutomaticEdit(parent, feedback), activeVariant = parent, activeEnvironment = parent.id,
             activeRepeat = 0, phase = null, log = listOf(title), activity = listOf(), liveArtifacts = null,
             refinementPrompt = null,
@@ -70,7 +70,7 @@ internal class ThroughWizard(
 
     fun queue() = state.update {
         it.copy(
-            step = Step.Queue, runningStage = Stage.Execution, busy = "Проверка окружения",
+            step = it.autoStep(Step.Queue), runningStage = Stage.Execution, busy = "Проверка окружения",
             automaticEdit = null, refinementPrompt = null, phase = null,
         )
     }

@@ -93,11 +93,6 @@ internal fun ReportMarkdown(
                 SkillText(picture.label, size = 13, color = Tokens.HeaderMuted)
                 MarkdownPicture(picture.copy(link = null), resolver)
             }
-        } else if (result.screenshotAvailable != true && selection.illustrations.isEmpty() && result.restored) {
-            SkillText(
-                "Снимок не сохранён. Для автоматического снимка нужен запуск интерфейса или изображение от агента.",
-                color = Tokens.FieldMuted, size = 13,
-            )
         }
         ReportIllustrations(
             selection, media, source?.editable == true && result.restored && result.reportMarkdown.isNotBlank(),

@@ -2,6 +2,7 @@ package io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill
 
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionSnapshot
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesis
 
 /** One cursor for the live queue and for a restored queue. Only a verified, contiguous prefix is reusable. */
@@ -76,18 +77,25 @@ internal fun ExecutionSnapshot.pendingEvaluation(): ExecutionResult? {
 
 public val SkillState.continuation: SkillState.Continuation?
     get() = when {
+        busy == null && canResumeGuardedEvaluation ->
+            SkillState.Continuation("Продолжить исполнение", SkillAction.ResumeEvaluation)
         !canResumeRun -> null
         run?.pendingEvaluation() != null -> SkillState.Continuation("Продолжить оценку", SkillAction.ResumeEvaluation)
         else -> SkillState.Continuation("Продолжить серию", SkillAction.ResumeRun)
     }
 
 public val SkillState.canResumeGuardedEvaluation: Boolean
-    get() {
-        val snapshot = run ?: return false
-        val pending = snapshot.results.singleOrNull { !it.restored }
-        val currentRun = blocked && snapshot.canResumeWith(current) && snapshot.applied.isEmpty()
-        return currentRun && pending != null && snapshot.canEvaluateTrial(pending, retainedPatchHash)
-    }
+    get() = run?.canResumeGuardedEvaluation(current, blocked, retainedPatchHash) == true
+
+internal fun ExecutionSnapshot.canResumeGuardedEvaluation(
+    current: Experiment?,
+    blocked: Boolean,
+    retainedPatchHash: String?,
+): Boolean {
+    val pending = results.singleOrNull { !it.restored } ?: return false
+    val currentRun = blocked && canResumeWith(current) && applied.isEmpty()
+    return currentRun && canEvaluateTrial(pending, retainedPatchHash)
+}
 
 private fun ExecutionSnapshot.canEvaluateTrial(pending: ExecutionResult, retainedPatchHash: String?): Boolean {
     val cursor = nextCheckpoint() ?: return false

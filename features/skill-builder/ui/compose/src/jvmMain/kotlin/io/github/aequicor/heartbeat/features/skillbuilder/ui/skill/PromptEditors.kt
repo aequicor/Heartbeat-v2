@@ -39,9 +39,14 @@ import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
 import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as Tokens
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.HypothesisPromptPart
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptStage
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptTemplates
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.hypothesis
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.withHypothesis
 
 private val InstructionStages = listOf(PromptStage.Hypotheses, PromptStage.Criteria, PromptStage.Evaluation)
+private const val PresetSeparator = "\u001F"
 
 @Composable
 internal fun PromptEditors(
@@ -74,14 +79,66 @@ internal fun PromptEditors(
         PromptStages(stage) { selection = it }
         Spacer(Modifier.height(Layout.ChromeInset))
         key(input.id, stage) {
-            SkillRoleComposer(input, stage, dispatchers, preview, { preview = !preview }, onEdit)
+            if (stage == PromptStage.Hypotheses) {
+                Column(
+                    Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(Layout.Space),
+                ) {
+                    HypothesisPromptPart.entries.forEach { part ->
+                        Column(verticalArrangement = Arrangement.spacedBy(Layout.SmallGap)) {
+                            SkillText(part.label, bold = true, size = 13)
+                            SkillRoleComposer(
+                                input, stage, part, dispatchers, preview, { preview = !preview }, onEdit,
+                            )
+                        }
+                    }
+                }
+            } else {
+                SkillRoleComposer(input, stage, null, dispatchers, preview, { preview = !preview }, onEdit)
+            }
         }
     }
-    if (menu) PromptTemplatesMenu(
-        stage, library[stage].orEmpty(), { menu = false },
-        { value -> onEdit(input.copy(templates = input.prompts.with(stage, value))) },
-        { name -> onSave(stage, name, input.prompts[stage]) },
+    if (menu) {
+        PromptTemplatePicker(input, stage, library, onEdit, onSave) { menu = false }
+    }
+}
+
+@Composable
+private fun PromptTemplatePicker(
+    input: Experiment,
+    stage: PromptStage,
+    library: Map<PromptStage, Map<String, String>>,
+    onEdit: (Experiment) -> Unit,
+    onSave: (PromptStage, String, String) -> Unit,
+    onClose: () -> Unit,
+) {
+    val defaults = Experiment(project = "").prompts
+    val defaultText = if (stage == PromptStage.Hypotheses) encodeHypothesesPreset(defaults) else defaults[stage]
+    val currentText = if (stage == PromptStage.Hypotheses) encodeHypothesesPreset(input.prompts) else input.prompts[stage]
+    PromptTemplatesMenu(
+        stage, library[stage].orEmpty(), defaultText, onClose,
+        { value ->
+            val templates = if (stage == PromptStage.Hypotheses) {
+                decodeHypothesesPreset(value, input.prompts)
+                    ?: input.prompts.withHypothesis(HypothesisPromptPart.Generation, value)
+            } else {
+                input.prompts.with(stage, value)
+            }
+            onEdit(input.copy(templates = templates))
+        },
+        { name -> onSave(stage, name, currentText) },
     )
+}
+
+private fun encodeHypothesesPreset(prompts: PromptTemplates): String =
+    HypothesisPromptPart.entries.joinToString(PresetSeparator) { prompts.hypothesis(it) }
+
+private fun decodeHypothesesPreset(value: String, current: PromptTemplates): PromptTemplates? {
+    val parts = value.split(PresetSeparator)
+    if (parts.size != HypothesisPromptPart.entries.size) return null
+    return HypothesisPromptPart.entries.zip(parts).fold(current) { templates, (part, text) ->
+        templates.withHypothesis(part, text)
+    }
 }
 
 @Composable

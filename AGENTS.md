@@ -29,6 +29,10 @@ Name tests `*Test.kt`. Use `kotlin.test` in `src/commonTest/kotlin/` for shared 
 behavior, including state transitions, failures, and cancellation where relevant. Use Compose UI
 tests for interactions and Konsist tests in `architecture-tests/` for architectural rules.
 
+## Test-Case Workflow
+
+Work is driven by short test cases derived from the user's messages, not by architecture documents. Append cases with an ID and a reference to the source message to `testcases/<area>.md` incrementally; the agent invents no requirements — if input is missing, gently ask the user. Implement against the cases and verify the result by passing them. The business-design pipeline is cancelled for this workflow; read `.agents/skills/heartbeat-testcases/SKILL.md`.
+
 ## Kotlin Style
 
 Follow `.editorconfig`. Use four spaces, a 120-character line limit, and one blank line after the

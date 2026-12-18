@@ -1,0 +1,32 @@
+package io.github.aequicor.heartbeat.features.skillbuilder.domain.model
+
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.put
+
+internal fun Hypothesis.promptDetails(refining: Boolean): String = buildJsonObject {
+    put("name", name)
+    put("prompt", prompt)
+    put("description", description)
+    put("files", Json.encodeToJsonElement(files))
+    if (refining) {
+        put("conversation", Json.encodeToJsonElement(conversation))
+        put("attachments", Json.encodeToJsonElement(attachments))
+    }
+}.toString()
+
+internal fun Experiment.hypothesisChatPrompt(draft: Hypothesis, instruction: String): PromptMessage {
+    val systemOnly = copy(templates = prompts.copy(refinement = ""))
+    val system = systemOnly.render(PromptStage.Refinement, PromptContext(refinement = draft))
+    return system.copy(
+        body = buildString {
+            append(system.body)
+            append("\n\n<гипотеза>\n")
+            append(draft.promptDetails(refining = true))
+            append("\n</гипотеза>\n\n<запрос>\n")
+            append(instruction)
+            append("\n</запрос>")
+        },
+    )
+}

@@ -108,7 +108,7 @@ class ExperimentTest {
     fun criteriaPromptInlinesTheSourceTask() {
         val prompt = experiment().copy(prompt = "Исходная задача").render(PromptStage.Criteria).text
 
-        assertTrue("Составь единые критерии" in prompt)
+        assertTrue("Составь критерии оценки результата" in prompt)
         assertTrue("Исходная задача" in prompt)
     }
 

@@ -2,27 +2,16 @@ package io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor
 
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionSnapshot
-import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesis
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptContext
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptMessage
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptStage
-import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.includes
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.redactSecrets
 
 private const val TimelineLimit = 8_000
 private const val EvidenceLimit = 4_000
 private const val SummaryLimit = 1_000
 private const val CriterionLimit = 120
-
-/** Only the automatic turn needs feedback in older templates. Preserve the user's saved text. */
-internal fun Experiment.withRefinementContext(): Experiment {
-    val stage = PromptStage.Hypotheses
-    check(prompts[stage].isNotBlank()) { "Заполните промпт формирования гипотез." }
-    if (includes(stage, "refinement")) return this
-    val source = prompts[stage] + "\n\nДанные для доработки\n\${refinement}"
-    return copy(templates = prompts.with(stage, source))
-}
 
 /** The evaluator sees only the frozen task, rubric and current evidence, including on resume. */
 internal fun ExecutionSnapshot.evaluationPrompt(

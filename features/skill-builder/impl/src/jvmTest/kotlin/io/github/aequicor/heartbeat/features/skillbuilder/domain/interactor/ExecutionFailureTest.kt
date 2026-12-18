@@ -37,6 +37,18 @@ class ExecutionFailureTest {
     }
 
     @Test
+    fun internalCoroutineCancellationUsesTheReadableMessage() {
+        val failure = failureOf(
+            ExecutionResult.Failure.Stage.Execute,
+            CancellationException("LazyStandaloneCoroutine was cancelled"),
+        )
+
+        assertEquals(ExecutionResult.Failure.Kind.Cancelled, failure.kind)
+        assertEquals("Запуск остановлен.", failure.message)
+        assertTrue(failure.technical.contains("LazyStandaloneCoroutine"))
+    }
+
+    @Test
     fun explainsHowToSelectAProjectForFileChanges() {
         val failure = failureOf(
             ExecutionResult.Failure.Stage.Generation,

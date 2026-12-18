@@ -46,7 +46,7 @@ internal class PromptLibrary(
     }.rethrowCancellation().getOrElse { fail("Не удалось загрузить шаблоны.", it) }
 
     private fun StoredPrompts.byStage(): Map<PromptStage, Map<String, String>> =
-        PromptStage.entries.filterNot { it == PromptStage.Execution }
+        PromptStage.entries.filterNot { it == PromptStage.Execution || it == PromptStage.Refinement }
             .mapNotNull { stage -> this[stage.name]?.let { stage to it } }.toMap()
 
     private fun fail(message: String, cause: Throwable): Nothing {

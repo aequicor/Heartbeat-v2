@@ -16,6 +16,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.TaskCh
 import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.WorkspaceDataSourceImpl
 import io.github.aequicor.heartbeat.features.skillbuilder.data.mapper.ReportImageMapper
 import io.github.aequicor.heartbeat.features.skillbuilder.data.mapper.toReportIllustration
+import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.AgentWorkLayoutStore
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.PromptLibrary
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillStore
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillStoreFactory
@@ -30,10 +31,12 @@ public class DefaultSkillStoreFactory(
     @Named("skill-default") private val defaultDispatcher: CoroutineDispatcher,
     @Named("io") private val ioDispatcher: CoroutineDispatcher,
     private val catalog: SkillBuilderProjectCatalog,
-    preferences: PreferencesStoreFactory,
+    preferencesFactory: PreferencesStoreFactory,
 ) : SkillStoreFactory {
 
-    private val library = PromptLibrary(preferences.forNamespace("skill-builder"), ioDispatcher)
+    private val preferences = preferencesFactory.forNamespace("skill-builder")
+    private val library = PromptLibrary(preferences, ioDispatcher)
+    private val layout = AgentWorkLayoutStore(preferences, ioDispatcher)
 
     override fun create(scope: CoroutineScope): SkillStore {
         val dao = ExperimentDao(
@@ -54,6 +57,7 @@ public class DefaultSkillStoreFactory(
             settings,
             catalog,
             library,
+            layout,
             CheckDataSourceImpl(ioDispatcher),
             ProjectCheckCatalogImpl(ioDispatcher),
             TaskCheckDataSourceImpl(ioDispatcher, workspace),

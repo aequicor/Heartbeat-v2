@@ -20,6 +20,8 @@ internal data class ProgressFeed(
     val changes: ExecutionResult.Artifacts? = null,
     val failure: ExecutionResult.Failure? = null,
     val subagents: List<Subagent> = listOf(),
+    val stageTabs: Boolean = false,
+    val evaluating: Boolean = false,
 )
 
 private val SkillState.executingPrompt: String?
@@ -73,6 +75,8 @@ internal fun SkillState.repeatFeed(environment: String, number: Int): ProgressFe
             changes = liveArtifacts ?: saved?.artifacts,
             failure = failure,
             subagents = subagents,
+            stageTabs = true,
+            evaluating = phase == SkillState.Phase.Evaluate || runningStage == SkillState.Stage.Assessment,
         )
     }
     val events = saved?.activity.orEmpty().filterNot { it.isLegacyThinkingMarker() }
@@ -89,6 +93,7 @@ internal fun SkillState.repeatFeed(environment: String, number: Int): ProgressFe
         rubric = snapshot.rubric,
         changes = saved?.artifacts,
         failure = saved?.failure,
+        stageTabs = true,
     )
 }
 
@@ -99,7 +104,7 @@ private fun Activity.isLegacyThinkingMarker(): Boolean =
 
 private fun ExecutionResult?.summary(): String = when {
     this == null -> "Повтор прерван"
-    !restored -> "Восстановление не подтверждено"
+    !restored -> ""
     verification == ExecutionResult.Verification.CompileFailed -> "Ошибка сборки · 0%"
     quality == null -> assessmentGap() ?: "Нет оценки"
     else -> "Завершено · ${quality?.skillNumber()}%"

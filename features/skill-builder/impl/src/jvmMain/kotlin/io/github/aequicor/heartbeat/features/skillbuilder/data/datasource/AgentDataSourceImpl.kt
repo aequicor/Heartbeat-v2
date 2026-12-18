@@ -243,6 +243,12 @@ internal class AgentDataSourceImpl(
                     log("$phase · ${dao.recordProfile(token, key, settings)}")
                     val message = prompt.text
                     check(!containsSecrets(message)) { "В запросе обнаружены секретные данные" }
+                    if (phase == "Оценка") {
+                        progress(ExecutionResult.Activity(
+                            id = "prompt:$id", phase = phase, kind = "prompt", title = "Промпт оценщика",
+                            detail = message.redactSecrets(), status = "done",
+                        ))
+                    }
                     turn.staged.prepare(input, prompt.files)
                     check(phase != DraftPhase || prompt.frames.isEmpty() || session.supportsImagePrompts) {
                         "Движок не поддерживает изображения. Выберите другой движок или уберите снимок."
@@ -633,8 +639,11 @@ internal class AgentDataSourceImpl(
             }
             val usage = result.contextWindowUsage
             val charge = ExecutionResult.Charge(usage?.cost, usage?.currency)
-            val pictures = if (phase == "Исполнение") withContext(ioDispatcher) { result.answerPictures() }
-            else emptyList()
+            val pictures = if (phase == "Исполнение" || phase == "Оценка") {
+                withContext(ioDispatcher) { result.answerPictures() }
+            } else {
+                emptyList()
+            }
             return AgentDataSource.Reply(
                 text, compiled, compilation.diagnostic, result.toArtifactMap(), charge, pictures,
             )

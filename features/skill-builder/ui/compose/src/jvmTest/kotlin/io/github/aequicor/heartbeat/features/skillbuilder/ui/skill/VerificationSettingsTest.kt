@@ -52,7 +52,7 @@ class VerificationSettingsTest {
     @Test
     fun parametersOnlyOfferInstructionsForThreeRoles() = runDesktopComposeUiTest(440, 760) {
         setContent {
-            HbTheme { SkillInputs(input, dispatchers, onAction = {}) }
+            HbTheme { SkillInputs(input, dispatchers, onAction = {}, busy = false) }
         }
         onNodeWithText("Исходный промпт").assertExists()
         onNodeWithText("Ожидаемый результат").assertExists()
@@ -70,14 +70,21 @@ class VerificationSettingsTest {
         onNodeWithText("Лимит гипотез").assertExists()
         for ((number, label) in listOf("01" to "Гипотезы", "02" to "Критерии", "03" to "Оценка")) {
             onNode(hasText(number) and hasText(label) and hasClickAction()).performScrollTo().performClick()
-            onNodeWithContentDescription("Промпт · $label").assertExists()
+            if (label == "Гипотезы") {
+                for (part in listOf("Системный промпт", "Промпт генерации", "Промпт сквозной доработки")) {
+                    onNodeWithText(part).assertExists()
+                    onNodeWithContentDescription(part).assertExists()
+                }
+            } else {
+                onNodeWithContentDescription("Промпт · $label").assertExists()
+            }
         }
     }
 
     @Test
     fun advancedThroughSettingsKeepTheLimitAndOrdinaryRepeatsSeparate() = runDesktopComposeUiTest(440, 760) {
         val changes = mutableListOf<SkillAction>()
-        setContent { HbTheme { SkillInputs(input, dispatchers, { changes += it }) } }
+        setContent { HbTheme { SkillInputs(input, dispatchers, { changes += it }, busy = false) } }
         val checkbox = onNodeWithText("Сквозные гипотезы")
         val limit = onNodeWithContentDescription("Лимит сквозных повторов")
         val advanced = onNodeWithText("Расширенные настройки")
@@ -106,7 +113,7 @@ class VerificationSettingsTest {
     fun parametersGenerateOrReopenHypothesesWithoutStartingTheExperiment() = runDesktopComposeUiTest(1000, 760) {
         val actions = mutableListOf<SkillAction>()
         val current = mutableStateOf(input.copy(hypotheses = emptyList(), rubric = Rubric()))
-        setContent { HbTheme { SkillInputs(current.value, dispatchers, { actions += it }) } }
+        setContent { HbTheme { SkillInputs(current.value, dispatchers, { actions += it }, busy = false) } }
         onNodeWithText("Примеры · необязательно").assertExists()
         onNodeWithText("Повторов").assertDoesNotExist()
         onNodeWithText("Запустить эксперимент").assertDoesNotExist()

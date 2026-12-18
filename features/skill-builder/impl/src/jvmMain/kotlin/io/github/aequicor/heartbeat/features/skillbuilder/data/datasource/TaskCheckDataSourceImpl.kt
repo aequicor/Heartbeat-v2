@@ -99,36 +99,6 @@ internal class TaskCheckDataSourceImpl(
         Observation(count, root.frame(folder.resolve("screen.png")))
     }
 
-    override suspend fun stagePreview(
-        directory: String,
-        target: ProjectCheckCatalog.Option,
-        changedFiles: List<String>,
-    ): Probe? = withContext(ioDispatcher) {
-        val root = Path.of(directory)
-        val scope = target.scope.takeIf { it.isNotBlank() }?.plus("/").orEmpty()
-        val sourceSet = if (target.id.endsWith(":jvmTest")) "jvmTest" else "test"
-        val folder = root.resolve("${scope}src/$sourceSet/kotlin")
-        val name = "HeartbeatProbe" + UUID.randomUUID().toString().replace("-", "") + "Test"
-        val receipt = root.resolve(name)
-        val source = changedFiles.asSequence()
-            .filter { it.startsWith("${scope}src/") && it.endsWith(".kt") }
-            .filter { it.removePrefix("${scope}src/").substringBefore('/') in MainSourceSets }
-            .sortedByDescending { it.endsWith("Demo.kt") }
-            .mapNotNull { root.checkText(it) }
-            .firstNotNullOfOrNull { composeScreenshot(it, name, receipt) } ?: return@withContext null
-        attempt {
-            var parent = root
-            for (part in root.relativize(folder)) {
-                parent = parent.resolve(part)
-                if (Files.notExists(parent, NOFOLLOW_LINKS)) Files.createDirectory(parent)
-                require(Files.isDirectory(parent, NOFOLLOW_LINKS) && root.containsSafely(parent))
-            }
-            Files.createDirectory(receipt)
-            Files.writeString(folder.resolve("$name.kt"), source, CREATE_NEW)
-            Probe(name)
-        }
-    }
-
     override suspend fun screenshots(directory: String, target: ProjectCheckCatalog.Option): List<String> =
         withContext(ioDispatcher) {
             val root = Path.of(directory)
@@ -147,8 +117,6 @@ internal class TaskCheckDataSourceImpl(
             pictures
         }
 }
-
-private val MainSourceSets = setOf("main", "commonMain", "jvmMain")
 
 internal fun isTestPath(path: String): Boolean = safeName(path) && TestFile.matches(path)
 

@@ -63,7 +63,7 @@ internal class ExperimentDao(
         val row = experiment(value.id).executeAsOne()
         check(row.revision == value.revision) { "Эксперимент изменён. Откройте его заново." }
         val stored = FrozenInputsEntity.decodeExperiment(row.inputs)
-        val inputs = Json.encodeToString(stored.copy(drafts = value.drafts))
+        val inputs = Json.encodeToString(stored.copy(drafts = value.drafts, proposals = value.proposals))
         editExperiment(row.name, row.revision, inputs, value.id)
     }
 

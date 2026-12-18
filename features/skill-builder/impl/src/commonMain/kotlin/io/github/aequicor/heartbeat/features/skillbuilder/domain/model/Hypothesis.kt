@@ -33,5 +33,9 @@ public data class Hypothesis(
     }
 
     @Serializable
-    public data class Exchange(val instruction: String, val response: String)
+    public data class Exchange(
+        val instruction: String,
+        val response: String,
+        val activity: List<ExecutionResult.Activity> = emptyList(),
+    )
 }

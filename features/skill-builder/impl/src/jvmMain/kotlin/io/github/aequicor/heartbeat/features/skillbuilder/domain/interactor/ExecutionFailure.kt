@@ -23,9 +23,11 @@ internal fun failureOf(
     at: String = LocalTime.now().format(Clock),
 ): ExecutionResult.Failure {
     val cancelled = cause is CancellationException
-    val message = cause.message.orEmpty().clean()
-        .ifBlank { if (cancelled) "Запуск остановлен." else "Не удалось завершить операцию." }
-        .take(MessageLimit)
+    val detail = cause.message.orEmpty().clean()
+    val message = when {
+        cancelled -> detail.takeIf { it.isNotBlank() && !it.isCoroutineCancellation() } ?: "Запуск остановлен."
+        else -> detail.ifBlank { "Не удалось завершить операцию." }
+    }.take(MessageLimit)
     return ExecutionResult.Failure(
         stage = stage,
         kind = if (cancelled) ExecutionResult.Failure.Kind.Cancelled else ExecutionResult.Failure.Kind.Error,
@@ -56,6 +58,11 @@ private fun String.clean(): String = lineSequence()
     .filter(String::isNotBlank)
     .joinToString(" ")
     .redactSecrets()
+
+private fun String.isCoroutineCancellation(): Boolean {
+    val lower = lowercase()
+    return "was cancelled" in lower || "coroutine" in lower && "cancel" in lower
+}
 
 @Suppress("CyclomaticComplexMethod") // One readable decision table over known failure messages.
 private fun failureHint(

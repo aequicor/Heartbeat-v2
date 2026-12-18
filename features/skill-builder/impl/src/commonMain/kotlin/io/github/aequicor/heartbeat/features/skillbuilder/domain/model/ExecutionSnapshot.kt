@@ -88,10 +88,14 @@ public data class ExecutionSnapshot(
 
     public val verificationLabels: List<String>
         get() = buildList {
-            if (availableChecks != null) add(VerificationOutcome.Automatic)
-            addAll(inputs.taskChecks.map { it.label })
+            val legacyChecks = availableChecks != null || inputs.taskChecks.isNotEmpty() ||
+                !usesDirectPrompt && inputs.verificationPlan.labels.isNotEmpty()
+            if (legacyChecks) {
+                if (availableChecks != null) add(VerificationOutcome.Automatic)
+                addAll(inputs.taskChecks.map { it.label })
+                if (!usesDirectPrompt) addAll(inputs.verificationPlan.labels)
+            }
             if (independentTask != null) add(VerificationOutcome.Transfer)
-            if (!usesDirectPrompt) addAll(inputs.verificationPlan.labels)
         }
 
     public val versions: List<ExecutionVersion> by lazy { comparisonVersions() }

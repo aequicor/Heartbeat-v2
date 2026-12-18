@@ -5,6 +5,16 @@ import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonIgnoreUnknownKeys
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+
+private const val FingerprintOffset = 14695981039346656037uL
+private const val FingerprintPrime = 1099511628211uL
+private const val FingerprintRadix = 16
 
 // Older experiments and frozen inputs may contain retired preferences.
 @OptIn(ExperimentalSerializationApi::class)
@@ -43,6 +53,7 @@ public data class Experiment(
     val criteriaAgent: EngineProfile? = null,
     val hypotheses: List<Hypothesis> = listOf(),
     val drafts: Map<String, Hypothesis> = mapOf(),
+    val proposals: Map<String, Hypothesis> = emptyMap(),
     val deferred: Set<String> = setOf(),
     val attachments: Map<String, String> = mapOf(),
     val executorDetails: Details = Details(),
@@ -63,6 +74,7 @@ public data class Experiment(
     val throughRepeatLimit: Int = Hypothesis.DefaultThroughRepeatLimit,
     // Only a confirmation during this specific run may advance the editable revision without invalidating resume.
     internal val resumeSnapshotId: String? = null,
+    val generationInputs: String? = null,
 ) {
 
     @Serializable
@@ -113,7 +125,7 @@ public data class Experiment(
     internal fun forCriteria(): Experiment = withExecution(criteriaProfile)
 
     public fun detailsFor(stage: PromptStage): Details = when (stage) {
-        PromptStage.Hypotheses -> hypothesisDetails
+        PromptStage.Hypotheses, PromptStage.Refinement -> hypothesisDetails
         PromptStage.Criteria -> criteriaDetails
         PromptStage.Execution -> executorDetails
         PromptStage.Evaluation -> evaluatorDetails
@@ -123,7 +135,7 @@ public data class Experiment(
         // Freeze the visible source before adding files so legacy defaults cannot insert an attachment token.
         val visible = if (templates == null && details.attachments.isNotEmpty()) prompts else templates
         return when (stage) {
-            PromptStage.Hypotheses -> copy(hypothesisDetails = details, templates = visible)
+            PromptStage.Hypotheses, PromptStage.Refinement -> copy(hypothesisDetails = details, templates = visible)
             PromptStage.Criteria -> copy(criteriaDetails = details, templates = visible)
             PromptStage.Execution -> copy(executorDetails = details, templates = visible)
             PromptStage.Evaluation -> copy(evaluatorDetails = details, templates = visible)
@@ -169,11 +181,15 @@ public data class Experiment(
     /** Legacy cards may also contain an unsent message outside the drafts map. */
     internal fun forSnapshot(): Experiment {
         val hasMessages = hypotheses.any { it.draft != null }
-        if (drafts.isEmpty() && !hasMessages && resumeSnapshotId == null) return this
+        if (drafts.isEmpty() && proposals.isEmpty() && !hasMessages && resumeSnapshotId == null &&
+            generationInputs == null
+        ) return this
         return copy(
             resumeSnapshotId = null,
-            drafts = emptyMap(),
+            drafts = mapOf(),
+            proposals = mapOf(),
             hypotheses = if (hasMessages) hypotheses.map { it.copy(draft = null) } else hypotheses,
+            generationInputs = null,
         )
     }
 
@@ -201,7 +217,17 @@ public data class Experiment(
 
     // Resolve the editable source without rewriting stored templates or frozen snapshots.
     public val prompts: PromptTemplates
-        get() = templates?.withCurrentHypothesesDefault() ?: PromptTemplates.defaults(this)
+        get() {
+            val current = templates?.withCurrentHypothesesDefault() ?: return PromptTemplates.defaults(this)
+            val defaults = PromptTemplates.defaults(this)
+            return current.copy(
+                criteria = if (current.criteria.isLegacyCriteriaDefault()) defaults.criteria else current.criteria,
+                evaluation = if (current.evaluation.isLegacyEvaluationDefault()) defaults.evaluation
+                else current.evaluation,
+                hypothesesSystem = current.hypothesesSystem ?: defaults.hypothesesSystem,
+                refinement = current.refinement ?: defaults.refinement,
+            )
+        }
 
     public companion object {
 
@@ -220,11 +246,18 @@ public data class Experiment(
                 throughHypothesesEnabled = previous.throughHypothesesEnabled,
                 throughRepeatLimit = previous.throughRepeatLimit,
             )
-            val manual = input.newHypothesis("Ручная гипотеза")
+            val manual = input.newHypothesis(ManualHypothesisName)
             return input.copy(drafts = mapOf(manual.id to manual))
         }
     }
 }
+
+internal const val ManualHypothesisName = "Ручная гипотеза"
+
+internal fun Experiment.isSeedDraft(value: Hypothesis): Boolean =
+    value.name == ManualHypothesisName && value.prompt == prompt && value.description.isBlank() &&
+        value.files.isEmpty() && value.conversation.isEmpty() && value.attachments.isEmpty() &&
+        value.images.isEmpty() && value.draft == null && !value.generatedByAgent
 
 public fun Experiment.newHypothesis(name: String = ""): Hypothesis =
     Hypothesis(name, prompt, throughRepeatLimit = defaultThroughRepeatLimit)
@@ -238,6 +271,7 @@ public fun Experiment.applyThroughSettings(previous: Experiment): Experiment {
     return copy(
         hypotheses = hypotheses.map { it.copy(throughRepeatLimit = limit) },
         drafts = drafts.mapValues { it.value.copy(throughRepeatLimit = limit) },
+        proposals = proposals.mapValues { it.value.copy(throughRepeatLimit = limit) },
     )
 }
 
@@ -246,7 +280,11 @@ internal fun Experiment.followSourcePrompt(previous: String): Experiment {
     if (previous == prompt) return this
     val next = prompt
     fun Hypothesis.follow(): Hypothesis = if (prompt == previous) copy(prompt = next) else this
-    return copy(hypotheses = hypotheses.map { it.follow() }, drafts = drafts.mapValues { it.value.follow() })
+    return copy(
+        hypotheses = hypotheses.map { it.follow() },
+        drafts = drafts.mapValues { it.value.follow() },
+        proposals = proposals.mapValues { it.value.follow() },
+    )
 }
 
 /** Drop retired per-run settings before starting a new series, preserving historic frozen snapshots. */
@@ -256,3 +294,84 @@ internal fun Experiment.forOriginalTask(): Experiment = copy(
     templates = templates?.copy(execution = ""),
     verificationPlan = VerificationPlan(),
 )
+
+public val Experiment.inputsChangedSinceGeneration: Boolean
+    get() = hypotheses.isNotEmpty() && generationInputs != null &&
+        generationInputs != inputFingerprint()
+
+internal fun Experiment.inputFingerprint(): String {
+    val snapshot = buildJsonObject {
+        put("rules", rules)
+        put("executorRules", executorRules)
+        put("evaluatorRules", evaluatorRules)
+        put("prompt", prompt)
+        put("expected", expected)
+        put("examples", examples)
+        put("limit", limit)
+        put("criteriaLimit", criteriaLimit)
+        put("repeats", repeats)
+        put("skipBaseline", skipBaseline)
+        put("conflictPolicy", conflictPolicy.name)
+        put("throughHypothesesEnabled", throughHypothesesEnabled)
+        put("throughRepeatLimit", throughRepeatLimit)
+        put("transferId", transferId?.let(::JsonPrimitive) ?: JsonNull)
+        put("transferRevision", transferRevision?.let(::JsonPrimitive) ?: JsonNull)
+        put("engine", engine)
+        put("model", model)
+        put("effort", effort)
+        put("executionMode", executionMode)
+        put("executionOptions", executionOptions.fingerprintJson())
+        put("writeInProject", writeInProject)
+        put("generation", generation?.fingerprintJson() ?: JsonNull)
+        put("criteriaAgent", criteriaAgent?.fingerprintJson() ?: JsonNull)
+        put("assessment", assessment?.fingerprintJson() ?: JsonNull)
+        put("templates", templates?.fingerprintJson() ?: JsonNull)
+        put("attachments", attachments.fingerprintJson())
+        put("deferred", deferred.sorted().let { names ->
+            buildJsonArray { names.forEach { add(JsonPrimitive(it)) } }
+        })
+        put("promptDetails", promptDetails.fingerprintJson())
+        put("expectedDetails", expectedDetails.fingerprintJson())
+        put("hypothesisDetails", hypothesisDetails.fingerprintJson())
+        put("criteriaDetails", criteriaDetails.fingerprintJson())
+        put("executorDetails", executorDetails.fingerprintJson())
+        put("evaluatorDetails", evaluatorDetails.fingerprintJson())
+    }
+    return snapshot.toString().fingerprint()
+}
+
+private fun Map<String, String>.fingerprintJson(): JsonObject = buildJsonObject {
+    entries.sortedBy { it.key }.forEach { (key, value) -> put(key, value) }
+}
+
+private fun EngineProfile.fingerprintJson(): JsonObject = buildJsonObject {
+    put("engine", engine)
+    put("model", model)
+    put("effort", effort)
+    put("mode", mode)
+    put("options", options.fingerprintJson())
+}
+
+private fun PromptTemplates.fingerprintJson(): JsonObject = buildJsonObject {
+    put("hypotheses", hypotheses)
+    put("criteria", criteria)
+    put("execution", execution)
+    put("evaluation", evaluation)
+    put("hypothesesSystem", hypothesesSystem.orEmpty())
+    put("refinement", refinement.orEmpty())
+}
+
+private fun Experiment.Details.fingerprintJson(): JsonObject = buildJsonObject {
+    put("attachments", attachments.fingerprintJson())
+    put("deferred", deferred.sorted().let { names ->
+        buildJsonArray { names.forEach { add(JsonPrimitive(it)) } }
+    })
+}
+
+private fun String.fingerprint(): String {
+    var hash = FingerprintOffset
+    for (byte in encodeToByteArray()) {
+        hash = (hash xor byte.toUByte().toULong()) * FingerprintPrime
+    }
+    return hash.toString(FingerprintRadix)
+}

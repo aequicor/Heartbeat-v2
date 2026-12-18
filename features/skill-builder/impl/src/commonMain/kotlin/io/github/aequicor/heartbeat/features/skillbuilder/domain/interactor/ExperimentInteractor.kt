@@ -59,7 +59,11 @@ internal class ExperimentInteractor {
 
     private fun refined(previous: Hypothesis, proposal: Hypothesis): Hypothesis {
         val exchange = Hypothesis.Exchange(previous.draft.orEmpty(), proposal.description)
+        val description = proposal.description.ifBlank { previous.description }
         return proposal.copy(
+            name = proposal.name.ifBlank { previous.name },
+            description = description,
+            files = if (proposal.files.isEmpty()) previous.files else previous.files + proposal.files,
             id = previous.id,
             generatedByAgent = previous.generatedByAgent,
             throughRepeatLimit = previous.throughRepeatLimit,
@@ -74,14 +78,16 @@ internal class ExperimentInteractor {
     }
 
     fun generation(input: Experiment, refine: String?): Result<PromptMessage> = runCatching {
-        check(refine == null || input.hypotheses.any { it.id == refine })
-        check(refine != null || input.remainingGeneration > 0) { "Достигнут лимит генерации." }
-        val hypothesis = input.hypotheses.firstOrNull { it.id == refine }
-        check(refine == null || input.includes(PromptStage.Hypotheses, "refinement")) {
-            "Для доработки вставьте переменную «Данные для доработки» в промпт гипотез."
-        }
-        input.render(PromptStage.Hypotheses, PromptContext(refinement = hypothesis)).also {
-            check(it.body.isNotBlank()) { "Заполните промпт формирования гипотез." }
+        if (refine == null) {
+            check(input.remainingGeneration > 0) { "Достигнут лимит генерации." }
+            input.render(PromptStage.Hypotheses).also {
+                check(it.body.isNotBlank()) { "Заполните промпт формирования гипотез." }
+            }
+        } else {
+            val hypothesis = checkNotNull(input.hypotheses.firstOrNull { it.id == refine })
+            input.render(PromptStage.Refinement, PromptContext(refinement = hypothesis)).also {
+                check(it.body.isNotBlank()) { "Заполните промпт доработки гипотез." }
+            }
         }
     }.rethrowCancellation()
 }

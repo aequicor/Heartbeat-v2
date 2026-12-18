@@ -1,7 +1,6 @@
 package io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor
 
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource
-import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.TaskCheckDataSource
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Criterion
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptContext
@@ -17,7 +16,6 @@ import kotlinx.serialization.json.Json
 internal class CriteriaInteractor(
     agent: AgentDataSource,
     journal: GenerationJournal,
-    private val tasks: TaskCheckDataSource,
 ) {
 
     private val preparation = PreparationInteractor(agent, journal)
@@ -27,21 +25,21 @@ internal class CriteriaInteractor(
         input: Experiment,
         directory: String,
         append: Boolean = false,
-        checksOnly: Boolean = false,
     ): Result<CriteriaResponse.Plan> = runCatching {
         check(input.prompt.isNotBlank()) { "Укажите задачу." }
         check(!append || input.remainingCriteria > 0) { "Достигнут лимит критериев." }
         val context = PromptContext(
-            existingCriteria = if (append || checksOnly) input.rubric.criteria.map {
+            existingCriteria = if (append) input.rubric.criteria.map {
                 if (it.description.isBlank()) it.title else "${it.title} — ${it.description}"
             } else null,
         )
-        val rendered = input.render(PromptStage.Criteria, context)
-        val instruction = when {
-            checksOnly -> "\nКритерии утверждены. Верни пустой массив criteria, составь только checks и uncovered."
-            append -> "\nВерни в criteria только новые критерии, не более ${input.remainingCriteria}. " +
+        val planning = input.copy(hypotheses = listOf(), drafts = mapOf())
+        val rendered = planning.render(PromptStage.Criteria, context)
+        val instruction = if (append) {
+            "\nВерни в criteria только новые критерии, не более ${input.remainingCriteria}. " +
                 "Не повторяй и не переформулируй уже имеющиеся критерии."
-            else -> ""
+        } else {
+            ""
         }
         val message = rendered.copy(contract = rendered.contract + instruction)
         check(message.body.isNotBlank()) { "Заполните промпт формирования критериев." }
@@ -51,16 +49,8 @@ internal class CriteriaInteractor(
             generation = null,
             executorRules = "",
         )
-        val saved = if (checksOnly) input.taskChecks else emptyList()
-        val index = tasks.fixtures(directory)
-        val coverage = CheckCoverage(index.methods, saved, index.previews, input.prompt + "\n" + input.expected)
-        val request = message.copy(contract = message.contract + coverage.context())
-        val answer = preparation.ask(author, directory, "Критерии", request, guardWrites = true).getOrThrow()
-        val plan = CriteriaResponse.plan(answer)
-        coverage.review(plan, appendTo = if (append) input.taskChecks else emptyList()) { correction ->
-            val revision = message.copy(contract = message.contract + "\n\n" + correction)
-            preparation.ask(author, directory, "Критерии", revision, guardWrites = true).getOrThrow()
-        }
+        val answer = preparation.ask(author, directory, "Критерии", message, guardWrites = true).getOrThrow()
+        CriteriaResponse.plan(answer).copy(checks = emptyList())
     }.rethrowCancellation()
 }
 

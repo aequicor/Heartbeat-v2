@@ -21,6 +21,7 @@ internal fun startBlockReason(
     input: Experiment,
     prepareCriteria: Boolean = input.hasThroughHypotheses,
 ): String? = when {
+    state.busy != null -> "Дождитесь завершения текущей работы."
     state.projects.none { it.id == input.project && it.path.isNotBlank() } -> "Откройте папку проекта."
     state.blocked -> "Проверьте состояние рабочей папки."
     input.prompt.isBlank() -> "Заполните задачу во входных параметрах."

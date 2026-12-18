@@ -53,6 +53,7 @@ import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptStage
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.applyThroughSettings
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.inputsChangedSinceGeneration
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillAction
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState.Continuation
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState.Step
@@ -65,6 +66,7 @@ internal fun SkillInputs(
     input: Experiment,
     dispatchers: SkillDispatchers,
     onAction: (SkillAction) -> Unit,
+    busy: Boolean,
     promptLibrary: Map<PromptStage, Map<String, String>> = mapOf(),
     continuation: Continuation? = null,
     experiments: List<Experiment> = listOf(),
@@ -97,13 +99,17 @@ internal fun SkillInputs(
     }
     val ready = !prompt.reading && !expected.reading && editing.prompt.isNotBlank()
     val hasHypotheses = editing.hypotheses.isNotEmpty()
+    val action = when {
+        !hasHypotheses -> SkillAction.Generate()
+        editing.inputsChangedSinceGeneration -> SkillAction.Regenerate
+        else -> SkillAction.Navigate(Step.Hypotheses)
+    }
+    val canLaunch = ready && (action is SkillAction.Navigate || !busy)
     InputPage(
         scroll = scroll,
         actionLabel = if (hasHypotheses) "К гипотезам" else "Сформировать гипотезы",
-        onLaunch = {
-            onAction(if (hasHypotheses) SkillAction.Navigate(Step.Hypotheses) else SkillAction.Generate())
-        },
-        ready = ready,
+        onLaunch = { onAction(action) },
+        ready = canLaunch,
         continuation = continuation, onResume = onAction,
     ) { wide ->
         Box(Modifier.onSizeChanged { taskHeight = it.height }) {
@@ -115,9 +121,13 @@ internal fun SkillInputs(
                 Column(verticalArrangement = Arrangement.spacedBy(Layout.PaneGap)) {
                     RunSettings(editing, ::edit)
                     TransferSetting(editing, experiments, ::edit)
-                    SkillButton("Параметры агентов", { onAction(SkillAction.OpenSettings) })
+                    SkillButton(
+                        "Параметры агентов", { onAction(SkillAction.OpenSettings) }, enabled = !busy,
+                    )
                     if (hasHypotheses && editing.remainingGeneration > 0) {
-                        SkillButton("Дополнить гипотезы", { onAction(SkillAction.Generate()) }, enabled = ready)
+                        SkillButton(
+                            "Дополнить гипотезы", { onAction(SkillAction.Generate()) }, enabled = canLaunch && !busy,
+                        )
                     }
                 }
             }) {

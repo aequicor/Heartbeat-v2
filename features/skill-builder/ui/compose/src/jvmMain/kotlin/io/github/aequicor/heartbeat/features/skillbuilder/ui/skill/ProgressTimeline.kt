@@ -24,6 +24,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -47,6 +48,7 @@ import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
 import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as Tokens
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult.Activity
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Subagent
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
@@ -61,24 +63,28 @@ private const val PreviewLines = 2
 internal fun ProgressTimeline(
     feed: ProgressFeed,
     onRequests: () -> Unit,
+    stage: WorkStage?,
     modifier: Modifier = Modifier,
     onStop: (() -> Unit)? = null,
 ) {
-    val list = rememberLazyListState()
+    val events = feed.eventsFor(stage)
+    val list = key(stage) { rememberLazyListState() }
     val scope = rememberCoroutineScope()
     val threshold = with(LocalDensity.current) { Tokens.QueueRowHeight.roundToPx() }
     val atEnd by remember(list, threshold) { derivedStateOf { list.nearEnd(threshold) } }
     var follow by rememberSaveable { mutableStateOf(feed.live) }
     var selectedSubagent by remember { mutableStateOf<Subagent?>(null) }
-    // The first and last rows are reserved for the prompt and outcome. The final spacer is our scroll target.
-    val end = feed.events.size + 2
+    val end = events.size + when (stage) {
+        WorkStage.Assessment -> 1
+        WorkStage.Execution, null -> 2
+    }
     LaunchedEffect(list, threshold) {
         // Observe actual movement, not an increase in document height from the latest streaming message.
         snapshotFlow { list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset }.drop(1).collect {
             follow = list.nearEnd(threshold)
         }
     }
-    LaunchedEffect(feed.events, feed.result?.id) {
+    LaunchedEffect(feed.events, feed.result?.id, stage) {
         if (follow && !list.isScrollInProgress) list.scrollToItem(end)
     }
     Column(modifier) {
@@ -89,14 +95,17 @@ internal fun ProgressTimeline(
                 Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(Layout.ContentInset),
                 verticalArrangement = Arrangement.spacedBy(Layout.ContentInset),
             ) {
-                item(key = "task") { TaskPreview(feed.taskLabel, feed.task) { follow = false } }
-                itemsIndexed(
-                    feed.events, key = { _, event -> "event-${event.phase}-${event.id}" },
-                ) { index, event ->
-                    val previous = feed.events.getOrNull(index - 1)?.phase
-                    ProgressEvent(event, previous != event.phase) { follow = false }
+                if (stage != WorkStage.Assessment) {
+                    item(key = "task") { TaskPreview(feed.taskLabel, feed.task) { follow = false } }
                 }
-                item(key = "outcome") { ProgressOutcome(feed) }
+                itemsIndexed(
+                    events, key = { _, event -> "event-${event.phase}-${event.id}" },
+                ) { index, event ->
+                    val previous = events.take(index).lastOrNull { it.kind != "prompt" }?.phase
+                    val heading = stage == null && event.kind != "prompt" && previous != event.phase
+                    ProgressEvent(event, heading) { follow = false }
+                }
+                item(key = "outcome") { ProgressOutcome(feed, stage, events) }
                 item(key = "end") { Spacer(Modifier.height(Layout.Stroke)) }
             }
             if (feed.live && !atEnd) {
@@ -165,6 +174,7 @@ private fun LazyListState.nearEnd(threshold: Int): Boolean {
 
 @Composable
 private fun ProgressStatus(feed: ProgressFeed, onRequests: () -> Unit, onStop: (() -> Unit)?) {
+    if (feed.status.isBlank() && !feed.awaitingReply && onStop == null) return
     Row(
         Modifier.fillMaxWidth().heightIn(min = Tokens.QueueRowHeight).padding(horizontal = Layout.ContentInset),
         horizontalArrangement = Arrangement.spacedBy(Layout.Space),
@@ -181,7 +191,7 @@ private fun ProgressStatus(feed: ProgressFeed, onRequests: () -> Unit, onStop: (
 }
 
 @Composable
-private fun TaskPreview(label: String, task: String, onRead: () -> Unit) {
+internal fun TaskPreview(label: String, task: String, onRead: () -> Unit) {
     if (task.isBlank()) return
     var expanded by rememberSaveable { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(Layout.SmallGap)) {
@@ -219,21 +229,29 @@ private fun TaskPreview(label: String, task: String, onRead: () -> Unit) {
 }
 
 @Composable
-private fun ProgressOutcome(feed: ProgressFeed) {
+private fun ProgressOutcome(feed: ProgressFeed, stage: WorkStage?, events: List<Activity>) {
     val result = feed.result
     Column(verticalArrangement = Arrangement.spacedBy(Layout.ContentInset)) {
-        if (result == null) feed.failure?.let { SkillFailurePanel(it) }
-        if (result != null) {
-            val answered = feed.events.any { it.kind == "message" && it.phase == "Исполнение" }
-            if (!answered && result.executorResponse.isNotBlank()) {
-                SelectionContainer { SkillMarkdown(result.executorResponse) }
+        if (stage == WorkStage.Assessment) {
+            if (result != null) SelectionContainer { SkillExecutionReport(result, feed.criteria, feed.rubric) }
+            else {
+                feed.failure?.let { SkillFailurePanel(it) }
+                if (events.isEmpty() && feed.failure == null) {
+                    val hint = if (feed.live) "Ожидаем сообщения оценщика." else "События оценки не сохранены."
+                    SkillText(hint, size = CaptionSize, color = Tokens.FieldMuted)
+                }
             }
-            var showReport by rememberSaveable(result.id) { mutableStateOf(false) }
-            RuleDisclosure("Проверки и оценка", showReport) { showReport = !showReport }
-            if (showReport) SelectionContainer { SkillExecutionReport(result, feed.criteria, feed.rubric) }
-        } else if (feed.events.isEmpty() && feed.failure == null) {
-            val hint = if (feed.live) "Ожидаем первые сообщения и действия агента." else "События не сохранены."
-            SkillText(hint, size = CaptionSize, color = Tokens.FieldMuted)
+        } else {
+            if (result == null) feed.failure?.let { SkillFailurePanel(it) }
+            if (result != null) {
+                val answered = events.any { it.kind == "message" && it.phase == "Исполнение" }
+                if (!answered && result.executorResponse.isNotBlank()) {
+                    SelectionContainer { SkillMarkdown(result.executorResponse) }
+                }
+            } else if (events.isEmpty() && feed.failure == null) {
+                val hint = if (feed.live) "Ожидаем первые сообщения и действия агента." else "События не сохранены."
+                SkillText(hint, size = CaptionSize, color = Tokens.FieldMuted)
+            }
         }
     }
 }

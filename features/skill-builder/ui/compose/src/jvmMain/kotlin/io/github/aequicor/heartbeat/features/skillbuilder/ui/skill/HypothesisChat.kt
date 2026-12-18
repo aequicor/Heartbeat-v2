@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -23,6 +24,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -84,10 +86,17 @@ internal fun HypothesisChat(
             if (conversation.isEmpty() && !active && status == null) item {
                 SkillText("Обсудите с агентом, что изменить в гипотезе.", size = 14, color = Tokens.FieldMuted)
             }
-            items(conversation) { exchange ->
-                UserMessage(exchange.instruction)
-                if (exchange.response.isNotBlank()) {
-                    SelectionContainer(Modifier.padding(top = Layout.MessageGap)) { SkillMarkdown(exchange.response) }
+            itemsIndexed(conversation, key = { index, _ -> "exchange-$index-${conversation.size}" }) { _, exchange ->
+                Column(verticalArrangement = Arrangement.spacedBy(Layout.PaneGap)) {
+                    UserMessage(exchange.instruction)
+                    exchange.activity.forEach { event ->
+                        key(event.phase, event.id) { ProgressEvent(event, heading = false) {} }
+                    }
+                    if (exchange.response.isNotBlank()) {
+                        SelectionContainer(Modifier.padding(top = Layout.MessageGap)) {
+                            SkillMarkdown(exchange.response)
+                        }
+                    }
                 }
             }
             if (active && draft.draft != null) item { UserMessage(chat.instruction) }
