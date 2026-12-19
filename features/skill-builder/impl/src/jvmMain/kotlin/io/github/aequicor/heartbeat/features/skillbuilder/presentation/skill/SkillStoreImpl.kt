@@ -14,6 +14,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.Appl
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.CriteriaInteractor
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.ExecutionInteractor
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.ExperimentInteractor
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.ExperimentPreparationInteractor
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.GenerationJournal
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.HypothesisInteractor
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.RubricInteractor
@@ -120,6 +121,7 @@ internal class SkillStoreImpl(
     }, ::log, ::publish, { list -> mutable.update { it.copy(subagents = list) } })
     private val generationJournal = GenerationJournal(dao, workspace)
     private val criteria = CriteriaInteractor(agent, generationJournal)
+    private val experimentPreparation = ExperimentPreparationInteractor(agent, generationJournal, settingsSource)
     private val rubric = RubricInteractor()
     private val hypotheses = HypothesisInteractor(agent, workspace, domain, generationJournal)
     private val verification = VerificationInteractor(workspace, checks, checkCatalog, taskChecks, ::log)
@@ -136,6 +138,7 @@ internal class SkillStoreImpl(
     private val execution = Execution()
     private val profiles = Profiles()
     private val projectSettings = ProjectSettingsEditor()
+    private val preparation = PreparationEditor()
     private val discussions = Discussions()
 
     @Volatile
@@ -159,6 +162,12 @@ internal class SkillStoreImpl(
 
     override suspend fun dispatch(action: SkillAction) {
         observeFailure(stageFor(action)) {
+            if (state.value.preparation != null && action !is SkillAction.TogglePreparationPath &&
+                action != SkillAction.ConfirmPreparation && action != SkillAction.CancelPreparation
+            ) {
+                return@observeFailure
+            }
+            if (preparation.handle(action)) return@observeFailure
             if (projectSettings.handle(action)) return@observeFailure
             if (handleRunAction(action)) return@observeFailure
             when (action) {
@@ -363,6 +372,7 @@ internal class SkillStoreImpl(
             ).followSourcePrompt(current.prompt).applyThroughSettings(current)
             check(proposed.project == current.project && proposed.generation == current.generation &&
                 proposed.executionProfile == current.executionProfile &&
+                proposed.preparation == current.preparation &&
                 proposed.assessment == current.assessment &&
                 proposed.writeInProject == current.writeInProject
             ) { "Откройте параметры агентов, чтобы изменить настройки доступа." }
@@ -521,6 +531,7 @@ internal class SkillStoreImpl(
             val input = if (previous == null) fresh else fresh.withExecution(previous.executionProfile)
                 .withAssessment(previous.assessmentProfile)
                 .withCriteriaProfile(previous.criteriaProfile)
+                .withPreparation(previous.preparationProfile)
                 .copy(generation = previous.generationProfile)
             dao.save(input)
             mutable.update { it.copy(experiments = listOf(input) + it.experiments) }
@@ -558,7 +569,8 @@ internal class SkillStoreImpl(
                     subagents = listOf(),
                     before = mapOf(), writeEngine = null, deliveryUnknown = unknown, deliveryMessage = null,
                     requestReceipt = null, projectSettings = ProjectSettings(),
-                    projectSettingsOpen = false, projectSettingsSaving = false, projectSettingsError = null)
+                    projectSettingsOpen = false, projectSettingsSaving = false, projectSettingsError = null,
+                    preparation = null)
             }
             if (input.project == ":unbound:") {
                 mutable.update { it.copy(blocked = false) }
@@ -825,6 +837,7 @@ internal class SkillStoreImpl(
                 val stage = when (retry) {
                     is SkillAction.Generate -> Stage.Generation
                     is SkillAction.GenerateCriteria -> Stage.Criteria
+                    SkillAction.ConfirmPreparation -> Stage.Preparation
                     SkillAction.ResumeEvaluation -> Stage.Assessment
                     else -> Stage.Execution
                 }
@@ -946,6 +959,41 @@ internal class SkillStoreImpl(
         }
     }
 
+    private inner class PreparationEditor {
+
+        suspend fun handle(action: SkillAction): Boolean {
+            when (action) {
+                is SkillAction.TogglePreparationPath -> toggle(action.path)
+                SkillAction.ConfirmPreparation -> confirm()
+                SkillAction.CancelPreparation -> cancel()
+                else -> return false
+            }
+            return true
+        }
+
+        private suspend fun toggle(path: String) = lock.withLock {
+            mutable.update { state ->
+                val pending = state.preparation ?: return@update state
+                if (path !in pending.candidates) return@update state
+                val selected = if (path in pending.selected) pending.selected - path else pending.selected + path
+                state.copy(preparation = pending.copy(selected = selected))
+            }
+        }
+
+        private suspend fun cancel() = lock.withLock {
+            if (state.value.preparation != null) mutable.update { it.copy(preparation = null) }
+        }
+
+        private suspend fun confirm() {
+            val pending = state.value.preparation ?: return
+            if (!state.value.idle) return
+            check(pending.experiment == current.id) { "Эксперимент изменился. Запустите подготовку заново." }
+            runWork("Подготовка эксперимента", retry = SkillAction.ConfirmPreparation) {
+                execution.confirmPreparation(pending)
+            }
+        }
+    }
+
     private inner class Profiles {
 
         private var saved = mapOf<Stage, SkillState.Choices>()
@@ -1038,6 +1086,7 @@ internal class SkillStoreImpl(
             val next = current.withExecution(execution.profile)
                 .withAssessment(choices.getValue(Stage.Assessment).profile)
                 .withCriteriaProfile(choices.getValue(Stage.Criteria).profile)
+                .withPreparation(choices.getValue(Stage.Preparation).profile)
                 .copy(generation = choices.getValue(Stage.Generation).profile)
             mutable.update { it.copy(savingProfiles = true, profileSaveError = null) }
             try {
@@ -1070,6 +1119,7 @@ internal class SkillStoreImpl(
             val next = when (stage) {
                 Stage.Generation -> input.copy(generation = profile)
                 Stage.Criteria -> input.withCriteriaProfile(profile)
+                Stage.Preparation -> input.withPreparation(profile)
                 Stage.Execution -> input.withExecution(profile)
                 Stage.Assessment -> input.withAssessment(profile)
             }
@@ -1185,6 +1235,7 @@ internal class SkillStoreImpl(
         /** A new proposal must be reviewed before any criteria or execution requests. */
         suspend fun runExperiment() {
             check(!state.value.blocked) { "Сначала проверьте состояние рабочей папки." }
+            check(state.value.preparation == null) { "Подтвердите или отмените подготовку эксперимента." }
             check(current.prompt.isNotBlank()) { "Укажите задачу." }
             if (current.hypotheses.isEmpty()) {
                 mutable.update {
@@ -1208,7 +1259,37 @@ internal class SkillStoreImpl(
                 }
                 return
             }
-            mutable.update { it.copy(runningStage = Stage.Execution, busy = "Проверка окружения") }
+            mutable.update { it.copy(runningStage = Stage.Preparation, busy = "Подготовка эксперимента") }
+            atStage(ExecutionResult.Failure.Stage.Prepare) { profiles.prepare(Stage.Preparation) }
+            val input = current
+            val path = drafts.project(input).path
+            val proposed = atStage(ExecutionResult.Failure.Stage.Prepare) {
+                withContext(defaultDispatcher) {
+                    experimentPreparation.propose(input, path).getOrThrow()
+                }
+            }
+            check(current.sameInputs(input)) {
+                "Эксперимент изменён во время подготовки. Запустите подготовку заново."
+            }
+            if (proposed.isNotEmpty()) {
+                mutable.update {
+                    it.copy(preparation = SkillState.Preparation(input.id, proposed, proposed.toSet()))
+                }
+                return
+            }
+            execute()
+        }
+
+        suspend fun confirmPreparation(pending: SkillState.Preparation) {
+            check(pending.experiment == current.id) { "Эксперимент изменился. Запустите подготовку заново." }
+            val selected = pending.candidates.filter { it in pending.selected }
+            if (selected.isNotEmpty()) {
+                val path = drafts.project(current).path
+                atStage(ExecutionResult.Failure.Stage.Prepare) {
+                    withContext(defaultDispatcher) { settingsSource.extendExclusions(path, selected) }
+                }
+            }
+            mutable.update { if (it.preparation == pending) it.copy(preparation = null) else it }
             execute()
         }
 
@@ -1776,7 +1857,8 @@ internal class SkillStoreImpl(
 }
 
 private fun Experiment.hasAgentSettings(): Boolean =
-    generation != null || criteriaAgent != null || assessment != null || executionProfile != EngineProfile(engine)
+    generation != null || criteriaAgent != null || preparation != null || assessment != null ||
+        executionProfile != EngineProfile(engine)
 
 private val SkillState.idle: Boolean
     get() = busy == null && !settingsOpen && !projectSettingsOpen && loadingProfiles.isEmpty()
@@ -1835,6 +1917,7 @@ private fun stageFor(action: SkillAction?): ExecutionResult.Failure.Stage = when
     is SkillAction.Generate, SkillAction.Regenerate, is SkillAction.RefineResult ->
         ExecutionResult.Failure.Stage.Generation
     is SkillAction.GenerateCriteria -> ExecutionResult.Failure.Stage.Criteria
+    SkillAction.RunExperiment, SkillAction.ConfirmPreparation -> ExecutionResult.Failure.Stage.Prepare
     SkillAction.Start, SkillAction.ResumeRun -> ExecutionResult.Failure.Stage.Execute
     SkillAction.RestoreProject, SkillAction.ReleaseProjectLock -> ExecutionResult.Failure.Stage.Restore
     SkillAction.ResumeEvaluation -> ExecutionResult.Failure.Stage.Evaluate

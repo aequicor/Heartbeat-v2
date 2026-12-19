@@ -10,9 +10,10 @@ internal fun Experiment.freezeTransfer(experiments: List<Experiment>): Experimen
         "Для независимой проверки нужна другая задача с критериями."
     }
     return source.forOriginalTask().copy(
-        id = id, generation = null, criteriaAgent = null, assessment = assessmentProfile,
+        id = id, generation = null, criteriaAgent = null, preparation = null, assessment = assessmentProfile,
         hypotheses = listOf(), drafts = mapOf(), transferId = null, transferRevision = null,
         hypothesisDetails = Experiment.Details(), criteriaDetails = Experiment.Details(),
+        preparationDetails = Experiment.Details(),
         taskChecks = listOf(), templates = null, evaluatorRules = "", rules = "",
     ).withExecution(executionProfile)
 }

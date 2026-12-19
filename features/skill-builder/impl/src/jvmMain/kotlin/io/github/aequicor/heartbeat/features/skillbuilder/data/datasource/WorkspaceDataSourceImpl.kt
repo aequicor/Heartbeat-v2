@@ -1464,7 +1464,8 @@ internal class WorkspaceDataSourceImpl(
                 val old = text(before)
                 val new = text(after)
                 when {
-                    old == null || new == null -> excluded = true
+                    // Binary, non-text and oversized files are build/asset artifacts, not logic changes.
+                    old == null || new == null -> Unit
                     old == new && existed == exists -> Unit
                     files.size >= ConfigurationFileLimit -> excluded = true
                     files.add(name) -> {
@@ -1498,15 +1499,15 @@ internal class WorkspaceDataSourceImpl(
 
             fun missing(): List<String> = buildList {
                 if (changedFiles.isEmpty() && !omittedFiles) add("Агент не изменил текстовые файлы проекта.")
-                if (omittedFiles) add("Некоторые файлы исключены: приватные данные, двоичный формат или лимит размера.")
+                if (omittedFiles) add("Некоторые файлы исключены из отчёта.")
             }
         }
     }
 }
 
-private const val ArtifactFileLimit = 65_536
-private const val ArtifactDiffLimit = 131_072
-private const val ConfigurationFileLimit = 32
+private const val ArtifactFileLimit = 1_048_576
+private const val ArtifactDiffLimit = 4_194_304
+private const val ConfigurationFileLimit = 512
 private const val ConfigurationContentLimit = 1_048_576
 private const val SnapshotFileLimit = 16_777_216
 private const val SnapshotTotalLimit = 536_870_912L

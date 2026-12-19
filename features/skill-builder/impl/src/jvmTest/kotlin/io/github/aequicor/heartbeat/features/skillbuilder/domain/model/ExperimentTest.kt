@@ -164,6 +164,17 @@ class ExperimentTest {
         assertEquals("exec", input.executionProfile.engine)
     }
 
+    @Test
+    fun preparationRoleIsIndependentAndLegacyUsesGenerationProfile() {
+        val legacy = experiment()
+        assertEquals(legacy.generationProfile, legacy.preparationProfile)
+
+        val input = experiment().withPreparation(EngineProfile("prep", "prep-model", "high"))
+        assertEquals("prep", input.preparationProfile.engine)
+        assertEquals("exec", input.executionProfile.engine)
+        assertEquals("prep", input.forPreparation().executionProfile.engine)
+    }
+
     private fun experiment(write: Boolean = false): Experiment = Experiment(
         "project",
         engine = "exec",

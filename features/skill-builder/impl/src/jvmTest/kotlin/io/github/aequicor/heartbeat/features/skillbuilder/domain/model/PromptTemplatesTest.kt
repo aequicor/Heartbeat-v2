@@ -192,4 +192,21 @@ class PromptTemplatesTest {
         assertTrue("# Ограничения" in prompt)
         assertTrue("Поля объекта — title и description" in prompt)
     }
+
+    @Test
+    fun preparationPromptListsExistingExclusionsAndRequiresJsonPaths() {
+        val input = Experiment("project", prompt = "Build", expected = "Match")
+        val rendered = input.render(
+            PromptStage.Preparation,
+            PromptContext(existingExclusions = listOf("build", "tmp")),
+        )
+
+        assertTrue("<исходный_промпт>" in rendered.body)
+        assertTrue("<ожидаемый_результат>" in rendered.body)
+        assertTrue("<уже_исключено>\n- build\n- tmp\n</уже_исключено>" in rendered.body)
+        assertTrue("JSON-объект с полем paths" in rendered.contract)
+        assertTrue("AGENTS.md" in rendered.contract && "skills" in rendered.contract)
+        val legacy = input.copy(templates = PromptTemplates("Промпт", "Критерии", "", "Оценка"))
+        assertTrue("агент подготовки эксперимента" in legacy.prompts.preparation)
+    }
 }

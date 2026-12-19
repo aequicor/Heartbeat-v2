@@ -13,4 +13,6 @@ public data class PromptContext(
     val diagnostic: String? = null,
     /** Original one-based numbers for a targeted follow-up on the frozen rubric. */
     val assessmentIds: List<Int>? = null,
+    /** Paths already present in the project exclusion config during preparation. */
+    val existingExclusions: List<String>? = null,
 )

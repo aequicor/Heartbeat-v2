@@ -176,12 +176,8 @@ private fun canApplySkillResult(
 ): Boolean {
     if (snapshot == null || result == null || hypothesis?.files.isNullOrEmpty()) return false
     val current = state.run == snapshot && snapshot.inputs.sameInputs(state.current)
-    val verification = when (result.verification) {
-        ExecutionResult.Verification.CompileFailed, ExecutionResult.Verification.Unavailable -> false
-        else -> true
-    }
-    val available = !state.blocked && state.busy == null && verification
-    return current && available && snapshot.reviewedVariant(result) == hypothesis
+    val available = !state.blocked && state.busy == null
+    return current && available && snapshot.applicableVariant(result) == hypothesis
 }
 
 @Composable

@@ -3,6 +3,7 @@ package io.github.aequicor.heartbeat.features.skillbuilder.domain.model
 public enum class PromptStage(val label: String) {
     Hypotheses("Гипотезы"),
     Criteria("Критерии"),
+    Preparation("Подготовка"),
     Execution("Исполнение"),
     Evaluation("Оценка"),
     Refinement("Доработка");
@@ -26,6 +27,9 @@ public enum class PromptStage(val label: String) {
                 put("params.criteria_limit", "Лимит критериев")
                 put("params.remaining_criteria", "Осталось критериев")
                 put("criteria.existing", "Текущие критерии")
+            }
+            if (this@PromptStage == Preparation) {
+                put("exclusions.existing", "Текущие исключения")
             }
             if (this@PromptStage == Evaluation) {
                 put("execution.diff", "Изменения реализации")

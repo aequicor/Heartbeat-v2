@@ -2,6 +2,7 @@ package io.github.aequicor.heartbeat.features.skillbuilder.ui.skill
 
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -104,5 +105,34 @@ class RunVerificationScreenTest {
         setContent { HbTheme { SkillScreen(comparison, dispatchers) {} } }
         onNodeWithText("Ошибка сборки · 0%").performScrollTo().assertIsDisplayed()
         onNodeWithText("Применить").assertIsNotEnabled()
+    }
+
+    @Test
+    fun incompleteReportWarnsButStillAllowsApplyingSavedConfiguration() = runDesktopComposeUiTest(1240, 880) {
+        val artifacts = ExecutionResult.Artifacts(
+            changedFiles = listOf("source.kt"),
+            configurationBefore = mapOf("AGENTS.md" to "Guidance"),
+            omittedFiles = true,
+        )
+        val warned = interrupted.copy(
+            failure = null,
+            variant = variant,
+            restored = true,
+            gate = Gate.Failed,
+            scores = listOf(0.0),
+            levels = listOf(null),
+            weightedScore = 0.0,
+            evidence = listOf("Проверено частично"),
+            verification = ExecutionResult.Verification.Assessed,
+            artifacts = artifacts,
+        )
+        val comparison = state.copy(
+            step = SkillState.Step.Comparison,
+            failure = null,
+            run = run.copy(results = listOf(warned)),
+        )
+        setContent { HbTheme { SkillScreen(comparison, dispatchers) {} } }
+        onNodeWithText("В отчёт попала только часть изменений", substring = true).performScrollTo().assertIsDisplayed()
+        onNodeWithText("Применить").assertIsEnabled()
     }
 }

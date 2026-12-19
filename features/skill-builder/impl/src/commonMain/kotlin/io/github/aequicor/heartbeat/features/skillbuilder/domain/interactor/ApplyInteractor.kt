@@ -18,8 +18,8 @@ internal class ApplyInteractor(private val workspace: WorkspaceDataSource) {
         result: ExecutionResult,
     ): Result<Hypothesis> = runCatching {
         check(current.sameInputs(snapshot.inputs)) { "Эксперимент изменён после проверки" }
-        val variant = checkNotNull(snapshot.reviewedVariant(result)) {
-            "Нет проверенного результата или исходных настроек. Повторите проверку."
+        val variant = checkNotNull(snapshot.applicableVariant(result)) {
+            "Нет сохранённых настроек для применения. Повторите проверку."
         }
         workspace.validate(variant.files)
         variant
@@ -32,7 +32,9 @@ internal class ApplyInteractor(private val workspace: WorkspaceDataSource) {
         snapshot: ExecutionSnapshot,
         result: ExecutionResult,
     ): Result<Experiment> = runCatching {
-        val variant = checkNotNull(snapshot.reviewedVariant(result))
+        val variant = checkNotNull(snapshot.applicableVariant(result)) {
+            "Нет сохранённых настроек для применения. Повторите проверку."
+        }
         workspace.apply(
             folder, directory, snapshot.fingerprint, variant.files, result.artifacts?.configurationBefore.orEmpty(),
         )

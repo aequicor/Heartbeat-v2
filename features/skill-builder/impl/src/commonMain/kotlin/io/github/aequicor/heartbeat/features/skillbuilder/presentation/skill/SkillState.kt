@@ -65,6 +65,7 @@ public data class SkillState(
     val projectSettingsOpen: Boolean = false,
     val projectSettingsSaving: Boolean = false,
     val projectSettingsError: String? = null,
+    val preparation: Preparation? = null,
 ) {
 
     val configuring: Stage? get() = loadingProfiles.firstOrNull()
@@ -110,6 +111,13 @@ public data class SkillState(
         val error: String? = null,
     )
 
+    /** Candidate exclusions proposed by the preparation agent and awaiting operator confirmation. */
+    public data class Preparation(
+        val experiment: String,
+        val candidates: List<String>,
+        val selected: Set<String>,
+    )
+
     public val recommendation: SeriesRecommendation?
         get() = if (busy == null && !blocked) run?.recommendation() else null
 
@@ -150,12 +158,14 @@ public data class SkillState(
     public enum class Stage(val label: String) {
         Generation("Гипотезы"),
         Criteria("Критерии"),
+        Preparation("Подготовка"),
         Execution("Исполнение"),
         Assessment("Оценка");
 
         public fun profile(input: Experiment): EngineProfile = when (this) {
             Generation -> input.generationProfile
             Criteria -> input.criteriaProfile
+            Preparation -> input.preparationProfile
             Execution -> input.executionProfile
             Assessment -> input.assessmentProfile
         }
@@ -198,8 +208,12 @@ internal fun SkillState.autoStep(target: SkillState.Step): SkillState.Step = pin
 internal fun SkillState.acceptsDraftChat(experiment: String): Boolean =
     busy != null && !settingsOpen && !projectSettingsOpen && current?.id == experiment
 
-internal fun SkillState.accepts(action: SkillAction): Boolean {
-    if (seriesRunning) return when (action) {
+internal fun SkillState.accepts(action: SkillAction): Boolean = when {
+    preparation != null -> when (action) {
+        is SkillAction.TogglePreparationPath, SkillAction.ConfirmPreparation, SkillAction.CancelPreparation -> true
+        else -> false
+    }
+    seriesRunning -> when (action) {
         is SkillAction.Commit,
         is SkillAction.ApproveDraftProposal,
         is SkillAction.RejectDraftProposal -> true
@@ -208,9 +222,8 @@ internal fun SkillState.accepts(action: SkillAction): Boolean {
         is SkillAction.SaveAgentWorkLayout -> true
         else -> false
     }
-    val idle = busy == null && !settingsOpen && !projectSettingsOpen && loadingProfiles.isEmpty()
-    if (idle) return true
-    return when (action) {
+    busy == null && !settingsOpen && !projectSettingsOpen && loadingProfiles.isEmpty() -> true
+    else -> when (action) {
         is SkillAction.Navigate, is SkillAction.ViewImage, is SkillAction.LoadReportImages,
         is SkillAction.Edit, is SkillAction.Draft, is SkillAction.Commit,
         is SkillAction.ApproveDraftProposal, is SkillAction.RejectDraftProposal,

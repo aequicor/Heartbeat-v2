@@ -98,9 +98,10 @@ private fun SeriesRecommendation.rating(runs: Int): String = buildString {
 
 private fun SeriesRecommendation.advice(): String = when (verdict) {
     Verdict.Insufficient -> "Проверьте причины пропусков и повторите запуск."
-    Verdict.Unconfirmed -> "Что мешает применить гипотезу"
-    Verdict.Failed -> "Применять рано. Исправьте нарушения обязательных условий и повторите проверку."
-    Verdict.Regressions -> "Применять рано. Сначала устраните регрессии."
+    Verdict.Unconfirmed -> "Предупреждение: отчёт или проверка неполные. Проверьте изменения перед применением."
+    Verdict.Failed ->
+        "Предупреждение: нарушения обязательных условий. Проверьте результат перед применением."
+    Verdict.Regressions -> "Предупреждение: есть регрессии. Проверьте изменения перед применением."
     Verdict.Decline -> "Есть общий прирост, но часть показателей ухудшилась. Проверьте эти изменения."
     Verdict.AlreadyApplied -> "Настройки этой версии уже применены."
     Verdict.CheckBaseline -> "Проверьте исходное окружение, чтобы подтвердить прирост."

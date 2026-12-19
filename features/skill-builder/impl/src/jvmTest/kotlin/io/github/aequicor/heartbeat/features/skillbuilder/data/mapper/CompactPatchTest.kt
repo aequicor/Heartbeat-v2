@@ -73,35 +73,36 @@ class CompactPatchTest {
 
     @Test
     fun completeHunksAreStoredOnlyOnceWhenTheWholeFilePairsOverflow() = runBlocking {
-        val content = (1..5_000).joinToString("") { "line $it\n" }
-        val original = mapOf("a.txt" to content, "b.txt" to content)
+        val content = (1..40_000).joinToString("") { "line $it " + "x".repeat(10) + "\n" }
+        val original = mapOf("a.txt" to content, "b.txt" to content, "c.txt" to content)
         val artifacts = capture(original) { root ->
             original.keys.forEach { name ->
-                Files.writeString(root.resolve(name), content.replace("line 1234\n", "changed\n"))
+                Files.writeString(root.resolve(name), content.replace("line 1234 ", "changed 1234 "))
             }
         }
         assertNull(artifacts.compactDiff)
         assertEquals(original.keys.toList(), artifacts.changedFiles)
         assertFalse(artifacts.omittedFiles || artifacts.compactOmitted)
         assertTrue(artifacts.implementationDiff.length < 1_000)
-        assertEquals(2, artifacts.implementationDiff.lines().count { it == "+changed" })
+        assertEquals(3, artifacts.implementationDiff.lines().count { it.startsWith("+changed 1234 ") })
     }
 
     @Test
-    fun missingFinalNewlineCanMakeTheCompactOnlyVersionExceedItsBudget() = runBlocking {
-        val size = 65_503
-        val artifacts = capture(mapOf("a" to "a".repeat(size))) {
-            Files.writeString(it.resolve("a"), "b".repeat(size))
+    fun codeAboveThePreviousFileAndDiffLimitsIsCapturedCompletely() = runBlocking {
+        val content = (1..9_000).joinToString("") { "line $it\n" }
+        val updated = content.replace("line 4500", "changed 4500")
+        val artifacts = capture(mapOf("big.txt" to content)) {
+            Files.writeString(it.resolve("big.txt"), updated)
         }
-        assertEquals(listOf("a"), artifacts.changedFiles)
-        assertTrue(artifacts.implementationDiff.isNotEmpty())
+        assertEquals(listOf("big.txt"), artifacts.changedFiles)
+        assertTrue(artifacts.implementationDiff.length > 131_072)
+        assertNotNull(artifacts.compactDiff)
         assertFalse(artifacts.omittedFiles)
-        assertTrue(artifacts.compactOmitted)
-        assertEquals("", artifacts.compactDiff)
+        assertFalse(artifacts.compactOmitted)
     }
 
     @Test
-    fun rejectsUnsafePrivateBinaryAndOversizedContentInBothRepresentations() = runBlocking {
+    fun skipsPrivateBinaryAndOversizedContentInBothRepresentations() = runBlocking {
         val privateText = "password=" + "x".repeat(32)
         val files = mapOf("AGENTS.md" to "existing", "removed.txt" to "before", "empty.txt" to "")
         val artifacts = capture(files, config = mapOf("AGENTS.md" to "tested configuration")) { root ->
@@ -110,14 +111,13 @@ class CompactPatchTest {
             Files.createFile(root.resolve("added.txt"))
             Files.writeString(root.resolve("changed.txt"), "new data")
             Files.writeString(root.resolve("secret.txt"), privateText)
-            Files.writeString(root.resolve("big.txt"), "x".repeat(65_537))
+            Files.writeString(root.resolve("big.txt"), "x".repeat(1_048_577))
             Files.write(root.resolve("binary"), byteArrayOf(1, 0, 2))
             Files.write(root.resolve("invalid"), byteArrayOf(0xFF.toByte()))
         }
         assertEquals(mapOf("AGENTS.md" to "existing"), artifacts.configurationBefore)
         assertEquals(setOf("removed.txt", "empty.txt", "added.txt", "changed.txt"), artifacts.changedFiles.toSet())
-        assertTrue(artifacts.omittedFiles)
-        assertTrue(artifacts.missing.isNotEmpty())
+        assertFalse(artifacts.omittedFiles || artifacts.compactOmitted)
         val compact = assertNotNull(artifacts.compactDiff)
         assertTrue("--- /dev/null\n+++ b/added.txt" in compact)
         assertTrue("--- a/empty.txt\n+++ /dev/null" in compact)
@@ -128,13 +128,13 @@ class CompactPatchTest {
     }
 
     @Test
-    fun oversizedSectionsAreNeverCutAndLaterFilesCanStillFit() = runBlocking {
-        val artifacts = capture(mapOf("a" to "a".repeat(65_536))) {
-            Files.writeString(it.resolve("a"), "b".repeat(65_536))
+    fun oversizedFilesAreSkippedWithoutMarkingTheReportIncomplete() = runBlocking {
+        val artifacts = capture(mapOf("a" to "a".repeat(1_048_577))) {
+            Files.writeString(it.resolve("a"), "b".repeat(1_048_577))
             Files.writeString(it.resolve("z"), "ok\n")
         }
-        assertTrue(artifacts.omittedFiles)
-        assertNull(artifacts.compactDiff)
+        assertFalse(artifacts.omittedFiles || artifacts.compactOmitted)
+        assertNotNull(artifacts.compactDiff)
         assertEquals(listOf("z"), artifacts.changedFiles)
         assertFalse("--- a/a\n" in artifacts.implementationDiff)
         assertTrue("+ok\n" in artifacts.implementationDiff)
@@ -142,17 +142,22 @@ class CompactPatchTest {
 
     @Test
     fun manyFilesAreBoundedAndOnlyActualNoChangeGetsTheNoChangeNotice() = runBlocking {
-        val many = capture { root ->
+        val thirtyThree = capture { root ->
             repeat(33) { Files.writeString(root.resolve("$it.txt"), "value") }
         }
-        assertEquals(32, many.changedFiles.size)
+        assertEquals(33, thirtyThree.changedFiles.size)
+        assertFalse(thirtyThree.omittedFiles || thirtyThree.compactOmitted)
+        val many = capture { root ->
+            repeat(513) { Files.writeString(root.resolve("$it.txt"), "value") }
+        }
+        assertEquals(512, many.changedFiles.size)
         assertTrue(many.omittedFiles)
         val none = capture { }
         assertFalse(none.omittedFiles)
         assertTrue(none.missing.any { "не изменил" in it })
         val hidden = capture { root -> Files.write(root.resolve("binary"), byteArrayOf(0)) }
-        assertTrue(hidden.omittedFiles)
-        assertFalse(hidden.missing.any { "не изменил" in it })
+        assertFalse(hidden.omittedFiles)
+        assertTrue(hidden.missing.any { "не изменил" in it })
     }
 
     private suspend fun capture(

@@ -344,6 +344,7 @@ class WorkspaceDataSourceImplTest {
             val forbidden = listOf(
                 "AGENTS.md",
                 "skills/demo",
+                ".heartbeat",
                 "../outside",
                 project.resolve("cache").toString(),
             )

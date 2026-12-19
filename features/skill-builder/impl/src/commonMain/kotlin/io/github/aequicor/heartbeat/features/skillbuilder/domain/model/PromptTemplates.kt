@@ -10,11 +10,13 @@ public data class PromptTemplates(
     val evaluation: String,
     val hypothesesSystem: String? = null,
     val refinement: String? = null,
+    val preparation: String = "",
 ) {
 
     public operator fun get(stage: PromptStage): String = when (stage) {
         PromptStage.Hypotheses -> compose(hypothesesSystem, hypotheses)
         PromptStage.Criteria -> criteria
+        PromptStage.Preparation -> preparation
         PromptStage.Execution -> execution
         PromptStage.Evaluation -> evaluation
         PromptStage.Refinement -> compose(hypothesesSystem, refinement)
@@ -23,6 +25,7 @@ public data class PromptTemplates(
     public fun with(stage: PromptStage, text: String): PromptTemplates = when (stage) {
         PromptStage.Hypotheses -> copy(hypotheses = text)
         PromptStage.Criteria -> copy(criteria = text)
+        PromptStage.Preparation -> copy(preparation = text)
         PromptStage.Execution -> copy(execution = text)
         PromptStage.Evaluation -> copy(evaluation = text)
         PromptStage.Refinement -> copy(refinement = text)
@@ -36,6 +39,7 @@ public data class PromptTemplates(
         public fun defaults(input: Experiment): PromptTemplates = PromptTemplates(
             hypotheses = generationDefault(),
             criteria = input.initial(PromptStage.Criteria, criteriaDefault()),
+            preparation = input.initial(PromptStage.Preparation, preparationDefault()),
             // Retained solely for decoding previously saved instruction sets.
             execution = "",
             evaluation = input.initial(
@@ -64,6 +68,7 @@ public data class PromptTemplates(
             if (rules.isNotEmpty()) add("\${rules}")
             val legacy = when (stage) {
                 PromptStage.Hypotheses -> ""
+                PromptStage.Preparation -> ""
                 PromptStage.Execution -> ""
                 PromptStage.Refinement -> ""
                 PromptStage.Criteria, PromptStage.Evaluation -> evaluatorRules
@@ -127,6 +132,24 @@ private fun criteriaDefault(): String =
         "<ожидаемый_результат>\n\${params.expected}\n</ожидаемый_результат>\n\n" +
         "# Ограничения\n" +
         "НЕ выполняй задачу и не редактируй файлы. Ответ — JSON по контракту в конце."
+
+private fun preparationDefault(): String =
+    "Ты — агент подготовки эксперимента: определяешь, какие папки и файлы проекта не относятся " +
+        "к логике задачи и должны быть исключены из снимка восстановления и отчёта об изменениях.\n\n" +
+        "# Глоссарий\n" +
+        "- Исходный промпт — текст задачи, который получит агент исполнения.\n" +
+        "- Исключение — относительный путь проекта, который не попадает в снимок и отчёт мастера.\n\n" +
+        "Изучи проект доступными инструментами чтения и поиска. Предложи только существующие папки " +
+        "или файлы, которые создаются сборкой, кэшами, инструментами или временными процессами " +
+        "либо являются крупными бинарными артефактами и не влияют на логику задачи. Не предлагай " +
+        "исходный код, AGENTS.md, skills, служебную папку .heartbeat, пути вне проекта и уже " +
+        "исключённые пути. Список должен быть коротким: только действительно необходимые исключения.\n\n" +
+        "<исходный_промпт>\n\${params.prompt}\n</исходный_промпт>\n\n" +
+        "<ожидаемый_результат>\n\${params.expected}\n</ожидаемый_результат>\n\n" +
+        "<уже_исключено>\n\${exclusions.existing}\n</уже_исключено>\n\n" +
+        "# Ограничения\n" +
+        "НЕ выполняй задачу, не создавай и не изменяй файлы проекта. Не запускай команды, изменяющие проект. " +
+        "Ответ — JSON по контракту в конце."
 
 private fun generationDefault(): String =
     "Предложи разные настройки харнесса, закрывающие разрыв между исходным промптом и " +

@@ -45,7 +45,12 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptTem
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.hypothesis
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.withHypothesis
 
-private val InstructionStages = listOf(PromptStage.Hypotheses, PromptStage.Criteria, PromptStage.Evaluation)
+private val InstructionStages = listOf(
+    PromptStage.Hypotheses,
+    PromptStage.Criteria,
+    PromptStage.Evaluation,
+    PromptStage.Preparation,
+)
 private const val PresetSeparator = "\u001F"
 
 @Composable

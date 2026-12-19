@@ -51,6 +51,8 @@ public data class Experiment(
     val criteriaLimit: Int = 12,
     // The criteria agent is independent. Legacy experiments reuse the hypotheses profile.
     val criteriaAgent: EngineProfile? = null,
+    // The preparation agent is independent. Legacy experiments reuse the hypotheses profile.
+    val preparation: EngineProfile? = null,
     val hypotheses: List<Hypothesis> = listOf(),
     val drafts: Map<String, Hypothesis> = mapOf(),
     val proposals: Map<String, Hypothesis> = emptyMap(),
@@ -63,6 +65,7 @@ public data class Experiment(
     val templates: PromptTemplates? = null,
     val hypothesisDetails: Details = Details(),
     val criteriaDetails: Details = Details(),
+    val preparationDetails: Details = Details(),
     val promptDetails: Details = Details(attachments, deferred),
     val expectedDetails: Details = Details(),
     val verificationPlan: VerificationPlan = VerificationPlan(),
@@ -99,6 +102,9 @@ public data class Experiment(
     /** A dedicated criteria agent. Legacy experiments compose criteria with the hypotheses profile. */
     val criteriaProfile: EngineProfile get() = criteriaAgent ?: generationProfile
 
+    /** A dedicated preparation agent. Legacy experiments prepare with the hypotheses profile. */
+    val preparationProfile: EngineProfile get() = preparation ?: generationProfile
+
     val remainingCriteria: Int
         get() = (criteriaLimit - rubric.criteria.size).coerceAtLeast(0)
 
@@ -119,14 +125,20 @@ public data class Experiment(
 
     public fun withCriteriaProfile(profile: EngineProfile): Experiment = copy(criteriaAgent = profile)
 
+    public fun withPreparation(profile: EngineProfile): Experiment = copy(preparation = profile)
+
     internal fun forGeneration(): Experiment = withExecution(generationProfile)
 
     /** Authoring sessions read the execution profile, so the criteria role is applied for one call. */
     internal fun forCriteria(): Experiment = withExecution(criteriaProfile)
 
+    /** Preparation sessions read the execution profile, so the preparation role is applied for one call. */
+    internal fun forPreparation(): Experiment = withExecution(preparationProfile)
+
     public fun detailsFor(stage: PromptStage): Details = when (stage) {
         PromptStage.Hypotheses, PromptStage.Refinement -> hypothesisDetails
         PromptStage.Criteria -> criteriaDetails
+        PromptStage.Preparation -> preparationDetails
         PromptStage.Execution -> executorDetails
         PromptStage.Evaluation -> evaluatorDetails
     }
@@ -137,6 +149,7 @@ public data class Experiment(
         return when (stage) {
             PromptStage.Hypotheses, PromptStage.Refinement -> copy(hypothesisDetails = details, templates = visible)
             PromptStage.Criteria -> copy(criteriaDetails = details, templates = visible)
+            PromptStage.Preparation -> copy(preparationDetails = details, templates = visible)
             PromptStage.Execution -> copy(executorDetails = details, templates = visible)
             PromptStage.Evaluation -> copy(evaluatorDetails = details, templates = visible)
         }
@@ -168,6 +181,7 @@ public data class Experiment(
             evaluatorDetails = Details(),
             hypothesisDetails = Details(),
             criteriaDetails = Details(),
+            preparationDetails = Details(),
             promptDetails = Details(),
             expectedDetails = Details(),
         )
@@ -226,6 +240,7 @@ public data class Experiment(
                 else current.evaluation,
                 hypothesesSystem = current.hypothesesSystem ?: defaults.hypothesesSystem,
                 refinement = current.refinement ?: defaults.refinement,
+                preparation = if (current.preparation.isBlank()) defaults.preparation else current.preparation,
             )
         }
 
@@ -324,6 +339,7 @@ internal fun Experiment.inputFingerprint(): String {
         put("writeInProject", writeInProject)
         put("generation", generation?.fingerprintJson() ?: JsonNull)
         put("criteriaAgent", criteriaAgent?.fingerprintJson() ?: JsonNull)
+        put("preparation", preparation?.fingerprintJson() ?: JsonNull)
         put("assessment", assessment?.fingerprintJson() ?: JsonNull)
         put("templates", templates?.fingerprintJson() ?: JsonNull)
         put("attachments", attachments.fingerprintJson())
@@ -334,6 +350,7 @@ internal fun Experiment.inputFingerprint(): String {
         put("expectedDetails", expectedDetails.fingerprintJson())
         put("hypothesisDetails", hypothesisDetails.fingerprintJson())
         put("criteriaDetails", criteriaDetails.fingerprintJson())
+        put("preparationDetails", preparationDetails.fingerprintJson())
         put("executorDetails", executorDetails.fingerprintJson())
         put("evaluatorDetails", evaluatorDetails.fingerprintJson())
     }
@@ -359,6 +376,7 @@ private fun PromptTemplates.fingerprintJson(): JsonObject = buildJsonObject {
     put("evaluation", evaluation)
     put("hypothesesSystem", hypothesesSystem.orEmpty())
     put("refinement", refinement.orEmpty())
+    put("preparation", preparation)
 }
 
 private fun Experiment.Details.fingerprintJson(): JsonObject = buildJsonObject {

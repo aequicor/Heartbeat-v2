@@ -106,6 +106,11 @@ private fun PromptStage.example(): String = when (this) {
           "criteria": ["Обе роли доступны из шапки.", "Шапка помещается в узком окне."]
         }
     """.trimIndent()
+    PromptStage.Preparation -> """
+        {
+          "paths": ["build", ".gradle", "tmp"]
+        }
+    """.trimIndent()
     PromptStage.Execution -> ""
     PromptStage.Evaluation -> """
         {

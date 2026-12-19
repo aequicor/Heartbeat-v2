@@ -28,6 +28,10 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experimen
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Gate
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.inputsChangedSinceGeneration
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptMessage
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ProjectSettings
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ProjectSettings.SnapshotExclusion
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ProjectSettings.SnapshotScope
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.PreparationPhase
 import java.lang.reflect.Proxy
 import java.nio.file.Files
 import java.nio.file.Path
@@ -90,6 +94,80 @@ class AutomaticExperimentTest {
             assertEquals(1, agent.assessments)
             assertTrue(checkNotNull(state.run).inputs.taskChecks.isEmpty())
             assertTrue(checkNotNull(state.run).results.single().finalOutcomes.isEmpty())
+        } finally {
+            connection.driver.close()
+            temp.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun preparationAgentSavesOnlyConfirmedNewExclusionsAndSharesTheConfig() = runBlocking {
+        val temp = Files.createTempDirectory("skill-preparation-").toRealPath()
+        val connection = object : DatabaseConnection {
+            override val driver = JvmSqlDriverFactory(temp.toString())
+                .create("preparation.db", HeartbeatDatabase.Schema)
+        }
+        try {
+            val project = Files.createDirectory(temp.resolve("project"))
+            Files.createDirectories(project.resolve("build"))
+            Files.createDirectories(project.resolve("tmp"))
+            Files.createDirectories(project.resolve("cache"))
+            Files.writeString(project.resolve("package.json"), """{"scripts":{"test":"test"}}""")
+            Files.writeString(project.resolve("panel.kt"), "initial")
+            val settings = ProjectSettingsDataSourceImpl(io)
+            settings.saveSettings(
+                project.toString(),
+                ProjectSettings(listOf(SnapshotExclusion("cache", SnapshotScope.Private))),
+            )
+            val catalog = SkillBuilderProjectCatalogImpl(connection, io)
+            catalog.open(project.toString()).getOrThrow()
+            val dao = ExperimentDao(connection, io, ReportImageMapper::capture, { it })
+            val agent = RecordedAgent(dao, rewrite = false)
+            agent.preparationReply =
+                """{"paths":["build","tmp","cache","build","../outside","AGENTS.md","missing"]}"""
+            val store = store(connection, dao, agent)
+            store.dispatch(SkillAction.Load)
+            val input = assertNotNull(store.state.value.current)
+            store.dispatch(SkillAction.Edit(input.copy(
+                prompt = original, expected = "Сохрани действие", examples = example, limit = 1,
+                hypotheses = listOf(Hypothesis("A", original, files = emptyMap())),
+                rubric = Rubric(listOf(Criterion(title = "one"))),
+                skipBaseline = true, taskChecks = emptyList(),
+            )))
+            store.dispatch(SkillAction.RunExperiment)
+            val awaiting = store.state.value
+            assertNull(awaiting.failure)
+            assertNull(awaiting.busy)
+            val pending = assertNotNull(awaiting.preparation)
+            assertEquals(listOf("build", "tmp"), pending.candidates)
+            assertEquals(setOf("build", "tmp"), pending.selected)
+            assertEquals(
+                listOf(SnapshotExclusion("cache", SnapshotScope.Private)),
+                settings.settings(project.toString()).exclusions,
+            )
+
+            store.dispatch(SkillAction.TogglePreparationPath("build"))
+            assertEquals(setOf("tmp"), assertNotNull(store.state.value.preparation).selected)
+            store.dispatch(SkillAction.ConfirmPreparation)
+            val done = store.state.value
+            assertNull(done.failure, done.failure?.message)
+            assertNull(done.preparation)
+            assertNull(done.busy)
+            assertEquals(1, agent.workers)
+            assertEquals(
+                listOf(
+                    SnapshotExclusion("cache", SnapshotScope.Private),
+                    SnapshotExclusion("tmp", SnapshotScope.Public),
+                ),
+                settings.settings(project.toString()).exclusions,
+            )
+            assertTrue("tmp" in Files.readString(project.resolve(".heartbeat/pub/skill-builder.json")))
+            assertFalse("tmp" in Files.readString(project.resolve(".heartbeat/private/skill-builder.json")))
+
+            val shared = WorkspaceDataSourceImpl(io, settings)
+            val fingerprint = shared.fingerprint(project.toString())
+            Files.writeString(project.resolve("tmp/generated.txt"), "later")
+            assertEquals(fingerprint, shared.fingerprint(project.toString()))
         } finally {
             connection.driver.close()
             temp.toFile().deleteRecursively()
@@ -570,6 +648,7 @@ class AutomaticExperimentTest {
 
         var detached = false
         var draftReply = ""
+        var preparationReply = """{"paths":[]}"""
         var lastDraftPrompt = ""
 
         override suspend fun verifyRelease(snapshot: String) {
@@ -627,6 +706,11 @@ class AutomaticExperimentTest {
                     Reply("""{"criteria":[{"title":"one","levels":["bad","partial","good"],"gate":3}],
                         "checks":[{"title":"one","path":"panel.kt","text":"message","count":1},
                         {"title":"keep","path":"panel.kt","text":"action","count":1,"counterexample":true}]}""")
+                }
+                PreparationPhase -> {
+                    assertTrue("Текущие исключения" in prompt.contract || "Текущие исключения" in prompt.text ||
+                        "уже_исключено" in prompt.text)
+                    Reply(preparationReply)
                 }
                 "Исполнение" -> {
                     prompts += prompt.text

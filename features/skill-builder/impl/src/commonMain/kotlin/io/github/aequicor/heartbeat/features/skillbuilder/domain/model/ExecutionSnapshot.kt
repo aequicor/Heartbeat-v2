@@ -132,9 +132,15 @@ public data class ExecutionSnapshot(
             result.evidence.take(count).none(String::isBlank)
         val usable = eligible && verified && complete && verifiedChecks(result)
         if (!usable || result !in results) return null
-        val before = result.artifacts?.configurationBefore.orEmpty()
+        return applicableVariant(result)
+    }
+
+    /** Apply is never blocked by assessment warnings: only saved configuration and a restored result are required. */
+    public fun applicableVariant(result: ExecutionResult): Hypothesis? {
+        if (!result.restored || result !in results) return null
+        val before = result.artifacts?.configurationBefore ?: return null
         return variantFor(result)?.takeIf { candidate ->
-            candidate.id !in applied && candidate.files.keys.all { it in before }
+            candidate.id !in applied && candidate.files.isNotEmpty() && candidate.files.keys.all { it in before }
         }
     }
 }

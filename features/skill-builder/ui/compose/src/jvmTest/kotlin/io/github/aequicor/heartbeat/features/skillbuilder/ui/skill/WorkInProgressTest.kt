@@ -288,4 +288,22 @@ class WorkInProgressTest {
         onNodeWithText("Закрыть").assertExists()
         onNodeWithText("Сохранить").assertIsNotEnabled()
     }
+
+    @Test
+    fun preparationDialogListsCandidatePathsAndForwardsConfirmation() = runDesktopComposeUiTest(1240, 900) {
+        val actions = mutableListOf<SkillAction>()
+        val awaiting = state.copy(
+            preparation = SkillState.Preparation(input.id, listOf("build", "tmp"), setOf("build", "tmp")),
+        )
+        setContent { HbTheme { SkillScreen(awaiting, dispatchers) { actions += it } } }
+
+        onNodeWithText("Подготовка эксперимента").assertExists()
+        onNodeWithText("build").assertExists()
+        onNodeWithText("tmp").performClick()
+        assertEquals(SkillAction.TogglePreparationPath("tmp"), actions.last())
+        onNodeWithText("Запустить эксперимент").performClick()
+        assertEquals(SkillAction.ConfirmPreparation, actions.last())
+        onNodeWithText("Отмена").performClick()
+        assertEquals(SkillAction.CancelPreparation, actions.last())
+    }
 }

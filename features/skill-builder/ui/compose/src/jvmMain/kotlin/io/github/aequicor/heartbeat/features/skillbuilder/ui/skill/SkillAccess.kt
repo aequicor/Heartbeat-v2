@@ -166,6 +166,8 @@ private fun ProfileFields(state: SkillState, input: Experiment, onAction: (Skill
             AgentSeparator()
             EngineSelectors(state, input, Stage.Criteria, onAction)
             AgentSeparator()
+            EngineSelectors(state, input, Stage.Preparation, onAction)
+            AgentSeparator()
             EngineSelectors(state, input, Stage.Execution, onAction)
             AgentSeparator()
             EngineSelectors(state, input, Stage.Assessment, onAction)

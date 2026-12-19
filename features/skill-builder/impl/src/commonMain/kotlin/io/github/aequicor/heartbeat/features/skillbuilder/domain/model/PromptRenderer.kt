@@ -164,6 +164,9 @@ private class PromptValues(
         "criteria.existing" -> context.existingCriteria
             ?.mapIndexed { index, text -> "${index + 1}. $text" }
             ?.joinToString("\n")
+        "exclusions.existing" -> context.existingExclusions?.let { paths ->
+            if (paths.isEmpty()) "-" else paths.joinToString("\n") { "- $it" }
+        }
         PromptAttachments.Prompt, PromptAttachments.Expected, PromptAttachments.Stage ->
             rendered.getOrPut(name) { attachmentData(name) }
         else -> runData(name)
@@ -250,6 +253,13 @@ private fun PromptStage.outputContract(limit: Int, count: Int?, ids: List<Int>?)
             "Поля объекта — title и description (строки), levels (массив из 3–6 непустых строк " +
             "от «не выполнен» к «выполнен»), weight (число от 0.25 до 4 с шагом 0.25), " +
             "gate (необязательное целое от 2 до числа уровней)."
+    PromptStage.Preparation ->
+        "Верни JSON в ответе и не создавай файлы. Формат ответа — JSON-объект с полем paths: " +
+            "массив относительных путей проекта для исключения (не более 16). Предлагай только " +
+            "существующие папки или файлы, которые не относятся к логике задачи: результаты сборки, " +
+            "кэши, временные файлы и крупные бинарные артефакты. Не включай исходный код, AGENTS.md, " +
+            "skills, .heartbeat, пути вне проекта и уже исключённые пути. Если добавлять нечего, " +
+            "верни {\"paths\":[]}."
     PromptStage.Evaluation -> {
         val length = count?.let { "ровно $it" } ?: "по числу критериев"
         val scope = if (ids == null) "Оцени каждый критерий." else

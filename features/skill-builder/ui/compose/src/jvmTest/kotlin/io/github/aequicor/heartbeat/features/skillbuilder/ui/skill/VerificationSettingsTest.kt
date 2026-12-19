@@ -68,7 +68,8 @@ class VerificationSettingsTest {
         onNodeWithText("Лимит гипотез").assertDoesNotExist()
         onNodeWithText("Расширенные настройки").performScrollTo().performClick()
         onNodeWithText("Лимит гипотез").assertExists()
-        for ((number, label) in listOf("01" to "Гипотезы", "02" to "Критерии", "03" to "Оценка")) {
+        val stages = listOf("01" to "Гипотезы", "02" to "Критерии", "03" to "Оценка", "04" to "Подготовка")
+        for ((number, label) in stages) {
             onNode(hasText(number) and hasText(label) and hasClickAction()).performScrollTo().performClick()
             if (label == "Гипотезы") {
                 for (part in listOf("Системный промпт", "Промпт генерации", "Промпт сквозной доработки")) {

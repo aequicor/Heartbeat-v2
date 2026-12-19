@@ -299,6 +299,7 @@ private fun HeaderProfile(
     modifier: Modifier = Modifier,
 ) {
     val stage = when {
+        state.preparation != null -> Stage.Preparation
         state.phase == SkillState.Phase.Evaluate -> Stage.Assessment
         state.runningStage == Stage.Assessment && state.busy != null -> Stage.Assessment
         else -> when (state.step) {
@@ -405,12 +406,14 @@ internal fun AgentStageIcon(stage: Stage) {
             val tint = when (stage) {
                 Stage.Generation -> Tokens.HeaderGeneration
                 Stage.Criteria -> Tokens.HeaderCriteria
+                Stage.Preparation -> Tokens.HeaderCriteria
                 Stage.Execution -> Tokens.HeaderExecution
                 Stage.Assessment -> Tokens.HeaderAssessment
             }
             val path = when (stage) {
                 Stage.Generation -> Bulb
                 Stage.Criteria -> Criteria
+                Stage.Preparation -> Criteria
                 Stage.Execution -> Play
                 Stage.Assessment -> Check
             }

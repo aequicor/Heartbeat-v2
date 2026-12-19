@@ -92,6 +92,7 @@ private fun SkillWorkspace(
             key(input.id) { AgentSettingsDialog(state, input, onAction) }
         }
         ProjectSettingsDialog(state, onAction)
+        if (state.busy == null) PreparationDialog(state, onAction)
         if (failureDialog) {
             val failure = state.failureForDetails()
             if (failure != null) {

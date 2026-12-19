@@ -31,6 +31,38 @@ internal class ProjectSettingsDataSourceImpl(
         files.write(canonical(root), settings)
     }
 
+    override suspend fun validateExclusions(root: String, paths: Collection<String>): List<String> =
+        withContext(ioDispatcher) {
+            val directory = canonical(root)
+            paths.mapNotNull { files.candidatePath(directory, it) }.distinct().sorted()
+        }
+
+    override suspend fun extendExclusions(
+        root: String,
+        paths: Collection<String>,
+        scope: SnapshotScope,
+    ): ProjectSettings = withContext(ioDispatcher) {
+        val directory = canonical(root)
+        val before = files.read(directory)
+        val existing = before.exclusions.mapTo(mutableSetOf()) { it.path }
+        val additions = paths.mapNotNull { files.candidatePath(directory, it) }
+            .filterNot { path ->
+                existing.any { old -> path == old || path.startsWith("$old/") || old.startsWith("$path/") }
+            }
+            .distinct()
+            .sorted()
+            .map { SnapshotExclusion(it, scope) }
+        if (additions.isEmpty()) return@withContext before
+        val merged = ProjectSettings(
+            (before.exclusions + additions).distinctBy { it.path }.sortedBy { it.path },
+        )
+        check(merged.exclusions.size <= SnapshotExclusionLimit) { "Слишком много исключений снимка." }
+        files.write(directory, merged)
+        val saved = files.read(directory)
+        check(saved == merged) { "Не удалось проверить сохранённый конфиг исключений." }
+        saved
+    }
+
     private fun canonical(root: String): Path {
         val directory = Path.of(root).toRealPath()
         check(Files.isDirectory(directory, NOFOLLOW_LINKS)) { "Папка проекта недоступна." }
@@ -187,6 +219,21 @@ internal class ProjectSettingsDataSourceImpl(
             check(portable != "AGENTS.md" && portable != "skills" && !portable.startsWith("skills/")) {
                 "Нельзя исключить AGENTS.md или skills из снимка мастера."
             }
+            check(portable != ".heartbeat" && !portable.startsWith(".heartbeat/")) {
+                "Нельзя исключить служебную папку .heartbeat из снимка мастера."
+            }
+            return portable
+        }
+
+        fun candidatePath(root: Path, raw: String): String? {
+            val portable = runCatching { relativePath(raw) }.getOrNull() ?: return null
+            var path = root
+            for (part in Path.of(portable)) {
+                path = path.resolve(part)
+                if (Files.isSymbolicLink(path)) return null
+            }
+            if (!Files.exists(path, NOFOLLOW_LINKS)) return null
+            if (!Files.isDirectory(path, NOFOLLOW_LINKS) && !Files.isRegularFile(path, NOFOLLOW_LINKS)) return null
             return portable
         }
     }

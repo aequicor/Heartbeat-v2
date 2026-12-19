@@ -72,6 +72,9 @@ public sealed interface SkillAction {
 
     public data object Start : SkillAction
     public data object RunExperiment : SkillAction
+    public data class TogglePreparationPath(val path: String) : SkillAction
+    public data object ConfirmPreparation : SkillAction
+    public data object CancelPreparation : SkillAction
     public data object Stop : SkillAction
     public data object Check : SkillAction
     public data object RestoreProject : SkillAction

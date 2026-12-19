@@ -34,11 +34,13 @@ class ExperimentInputsTest {
             base.copy(executionOptions = mapOf("sandbox" to "off")),
             base.copy(generation = EngineProfile("other")),
             base.copy(criteriaAgent = EngineProfile("other")),
+            base.copy(preparation = EngineProfile("other")),
             base.copy(assessment = EngineProfile("other")),
             base.copy(templates = PromptTemplates("Гипотезы", "Критерии", "Исполнение", "Оценка")),
             base.copy(promptDetails = Experiment.Details(attachments = mapOf("task.txt" to "Текст"))),
             base.copy(expectedDetails = Experiment.Details(attachments = mapOf("expected.txt" to "Текст"))),
             base.copy(hypothesisDetails = Experiment.Details(attachments = mapOf("note.txt" to "Текст"))),
+            base.copy(preparationDetails = Experiment.Details(attachments = mapOf("paths.txt" to "build"))),
         )
         changes.forEach { assertTrue(it.inputsChangedSinceGeneration, it.toString()) }
     }

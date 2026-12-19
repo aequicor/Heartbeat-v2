@@ -64,4 +64,28 @@ class CandidateArchiveTest {
             .experiment.verificationPlan)
         assertFalse(FrozenInputsEntity.decodeExperiment("""{"project":"p"}""").verificationPlan.active)
     }
+
+    @Test
+    fun warnedResultWithSavedConfigurationRemainsApplicable() {
+        val saved = mapOf("AGENTS.md" to "Исходные правила")
+        val variant = original.copy(files = saved)
+        val warned = result(1, 1.0, 1.0).copy(
+            gate = Gate.Failed,
+            variant = variant,
+            evidence = listOf("Проверено частично"),
+            artifacts = ExecutionResult.Artifacts(
+                configurationBefore = saved,
+                omittedFiles = true,
+            ),
+        )
+        val snapshot = ExecutionSnapshot(
+            input.copy(hypotheses = listOf(original)),
+            "hash",
+            rubric = rubric,
+            results = listOf(warned),
+        )
+
+        assertTrue(snapshot.reviewedVariant(warned) == null)
+        assertEquals(variant, snapshot.applicableVariant(warned))
+    }
 }
