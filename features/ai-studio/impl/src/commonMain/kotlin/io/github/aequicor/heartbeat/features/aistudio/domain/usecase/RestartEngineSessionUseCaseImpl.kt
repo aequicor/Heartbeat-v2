@@ -62,6 +62,6 @@ internal class RestartEngineSessionUseCaseImpl(
             } catch (_: Exception) {
             }
         }
-        engines.resume(sessionId, configuration.engineId, opened.sessionId, directory)
+        engines.resume(sessionId, configuration.engineId, opened.sessionId, directory, applyEngineSettings = true)
     }.rethrowCancellation()
 }

@@ -23,6 +23,13 @@ public interface AiEngineFacade {
     public fun getEngine(key: AiEngineKey): AiEngine
 
     /**
+     * Returns the current engine runtime for [key]'s ID. If the provider configuration changed, waits
+     * for active turns of the old runtime to finish and creates the next runtime with the latest
+     * provider.
+     */
+    public suspend fun acquireEngine(key: AiEngineKey): AiEngine = getEngine(key)
+
+    /**
      * Closes the facade and releases all engine runtimes. Call before ending the owning scope.
      * If cleanup fails, call again to release the remaining runtimes.
      */

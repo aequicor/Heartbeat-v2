@@ -33,7 +33,8 @@ selectEngineNames:
 SELECT id, name FROM chat_engine;
 
 selectEngineCatalog:
-SELECT e.id, e.name, c.name AS connection_name
+SELECT e.id, e.name, c.name AS connection_name, c.command, c.argument_text, c.argument_separator,
+       c.environment_json
 FROM chat_engine e JOIN acp_connection c ON c.id = e.connection_id
 ORDER BY e.name COLLATE NOCASE, e.id;
 

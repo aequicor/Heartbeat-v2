@@ -32,7 +32,9 @@ internal class ApplyChatConfigurationUseCaseImpl(
         val needsSave = previous.copy(securityMode = configuration.securityMode) != configuration
 
         val directory = chatDirectory(sessionId, sessions, projects)
-        val conversation = engines.resume(sessionId, previous.engineId, engineSessionId, directory)
+        val conversation = engines.resume(
+            sessionId, previous.engineId, engineSessionId, directory, applyEngineSettings = true,
+        )
         conversation.settingsPreparation?.readFailure?.let { throw it }
         withContext(NonCancellable) {
             val settings = conversation.settings

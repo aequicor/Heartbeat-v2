@@ -35,7 +35,9 @@ internal class PrepareChatContextUseCaseImpl(
         val directory = chatDirectory(sessionId, sessions, projects)
         val engineSessionId = chat.engineSessionId
             ?: return@runCatching openEngineSession(sessionId, configuration, directory)
-        val conversation = engines.resume(sessionId, configuration.engineId, engineSessionId, directory)
+        val conversation = engines.resume(
+            sessionId, configuration.engineId, engineSessionId, directory, applyEngineSettings = true,
+        )
         if (conversation.settingsPreparation?.readFailure != null) return@runCatching conversation
         val settings = conversation.settings
         val previous = ChatConfiguration(configuration.engineId, settings.model?.current, settings.reasoning?.current)

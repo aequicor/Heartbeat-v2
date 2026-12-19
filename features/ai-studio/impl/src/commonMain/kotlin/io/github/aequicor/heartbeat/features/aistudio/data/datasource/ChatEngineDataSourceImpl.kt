@@ -136,14 +136,20 @@ internal class ChatEngineDataSourceImpl(
             override val settingsUpdates = session.state.map { it.settings }.distinctUntilChanged().map { it.toDomain() }
 
             override suspend fun trackContextUsage(chatSessionId: String) =
-                observeUsage(chatSessionId, session, prepared = report.value, preferences = preferences)
+                observeUsage(
+                    chatSessionId,
+                    session,
+                    prepared = report.value,
+                    preferences = readPreferences(engineId).getOrDefault(mapOf()),
+                )
 
             override suspend fun select(selector: String, value: String): ChatEngineOptions = selectionLock.withLock {
                 val before = settingsPreparation
                 if (before.manages(selector)) throw ChatTurnException("Настройка задана в движке")
                 val after = session.selectSetting(selector, value)
-                if (before.settings != after && preferences.isNotEmpty()) {
-                    report.value = preparation.prepareNew(session, preferences)
+                val current = readPreferences(engineId).getOrDefault(mapOf())
+                if (before.settings != after && current.isNotEmpty()) {
+                    report.value = preparation.prepareNew(session, current)
                 }
                 settings
             }
@@ -173,7 +179,11 @@ internal class ChatEngineDataSourceImpl(
     }
 
     override suspend fun resume(
-        chatSessionId: String, engineId: String, sessionId: String, directory: String?,
+        chatSessionId: String,
+        engineId: String,
+        sessionId: String,
+        directory: String?,
+        applyEngineSettings: Boolean,
     ): ChatEngineConversationDataSource {
         val engine = connect(engineId)
         val key = SessionKey(engine.key, sessionId, workingDirectory = directory)
@@ -185,11 +195,17 @@ internal class ChatEngineDataSourceImpl(
         val readFailure = read.exceptionOrNull()?.let {
             it as? AcpSessionPreferencesReadException ?: AcpSessionPreferencesReadException(it)
         }
-        val prepared = observerLock.withLock {
-            observers[chatSessionId]?.takeIf { it.session === session }?.prepared
-                ?.takeIf { readFailure == null && it.preferences == preferences }
-        }
         observeUsage(chatSessionId, session, preferences = preferences, preferencesUnreadable = readFailure != null)
+        val prepared = if (readFailure == null && applyEngineSettings) {
+            preparation.prepareExisting(session, preferences).also { updated ->
+                observeUsage(chatSessionId, session, prepared = updated, preferences = preferences)
+            }
+        } else {
+            observerLock.withLock {
+                observers[chatSessionId]?.takeIf { it.session === session }?.prepared
+                    ?.takeIf { readFailure == null && it.preferences == preferences }
+            }
+        }
         return ChatEngineConversationDataSourceImpl(
             session, attachments, validateSecurityMode = { validateSecurityMode(chatSessionId, session) },
             inspectSettings = {
@@ -428,7 +444,7 @@ internal class ChatEngineDataSourceImpl(
 
     private suspend fun connect(engineId: String): AiEngine {
         val key = facade.availableEngines.value.first { it.id == engineId }
-        val engine = facade.getEngine(key)
+        val engine = facade.acquireEngine(key)
         if (engine.state.value != AiEngineState.Ready) {
             engine.dispatch(AiEngineEvent.Connect)
             val state = withTimeoutOrNull(20.seconds) {

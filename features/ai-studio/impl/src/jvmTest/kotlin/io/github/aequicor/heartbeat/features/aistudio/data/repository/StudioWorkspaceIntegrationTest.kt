@@ -911,9 +911,12 @@ class StudioWorkspaceIntegrationTest {
                 var closed = 0
 
                 override suspend fun resume(
-                    chatSessionId: String, engineId: String, sessionId: String, directory: String?,
-                ) =
-                    bound.also { assertEquals("bound", sessionId) }
+                    chatSessionId: String,
+                    engineId: String,
+                    sessionId: String,
+                    directory: String?,
+                    applyEngineSettings: Boolean,
+                ) = bound.also { assertEquals("bound", sessionId) }
 
                 override suspend fun open(
                     projectId: ProjectId, engineId: String, directory: String?,

@@ -22,7 +22,18 @@ import kotlin.coroutines.cancellation.CancellationException
 internal class ChatSessionPreparationImpl : ChatSessionPreparation {
 
     @Throwable(CancellationException::class)
-    override suspend fun prepareNew(session: Session, preferences: AcpPreferences): SessionSettingsPreparation {
+    override suspend fun prepareNew(session: Session, preferences: AcpPreferences): SessionSettingsPreparation =
+        prepare(session, preferences, UnconfirmedReason.ChangedAfterApply)
+
+    @Throwable(CancellationException::class)
+    override suspend fun prepareExisting(session: Session, preferences: AcpPreferences): SessionSettingsPreparation =
+        prepare(session, preferences, UnconfirmedReason.DifferentOnResume)
+
+    private suspend fun prepare(
+        session: Session,
+        preferences: AcpPreferences,
+        mismatch: UnconfirmedReason,
+    ): SessionSettingsPreparation {
         val desired = fixedValues(preferences)
         val attempted = mutableMapOf<AcpSettingKey, UnconfirmedReason>()
         val names = mutableMapOf<AcpSettingKey, String>()
@@ -36,7 +47,7 @@ internal class ChatSessionPreparationImpl : ChatSessionPreparation {
                 (option to expected).takeIf {
                     option.key !in attempted && option.unavailable(expected) == null && !option.confirms(expected)
                 }
-            } ?: return inspect(settings, preferences, attempted, names, UnconfirmedReason.ChangedAfterApply)
+            } ?: return inspect(settings, preferences, attempted, names, mismatch)
             attempted[option.key] = try {
                 val response = session.selectSetting(option.id, expected)
                 if (availableOptions(response).firstOrNull { it.key == option.key }?.confirms(expected) == true) {

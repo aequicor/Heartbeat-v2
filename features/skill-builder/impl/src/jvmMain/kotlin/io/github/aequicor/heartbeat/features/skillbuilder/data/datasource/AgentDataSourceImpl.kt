@@ -92,7 +92,7 @@ internal class AgentDataSourceImpl(
         facade.availableEngines.map { engines -> engines.associate { it.id to it.name } }
 
     private suspend fun connect(key: AiEngineKey): AiEngine {
-        val engine = facade.getEngine(key)
+        val engine = facade.acquireEngine(key)
         val initial = engine.state.value
         if (initial == AiEngineState.Ready) return engine
         if (initial != AiEngineState.Connecting) engine.dispatch(AiEngineEvent.Connect)

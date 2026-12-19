@@ -2,8 +2,12 @@ package io.github.aequicor.heartbeat.features.aienginefacade.di
 
 import io.github.aequicor.heartbeat.di.AppCoroutineScope
 import io.github.aequicor.heartbeat.features.aiengine.api.AiEngineState
+import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionKey
+import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionStatus
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -13,7 +17,9 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNotSame
+import kotlin.test.assertFalse
 import kotlin.test.assertSame
+import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class DefaultAiEngineFacadeTest {
@@ -109,6 +115,56 @@ class DefaultAiEngineFacadeTest {
         assertEquals(2, firstEngine.disposals)
         assertEquals(1, secondEngine.disposals)
         assertEquals(setOf(AiEngineState.NotInitialized), facade.engines.value.values.toSet())
+    }
+
+    @Test
+    fun configurationChangeRecreatesRuntimeOnlyAfterActiveTurnsFinish() = runTest {
+        val provider = TestEngineProvider(TestEngineKey("test"), configurationVersion = "one")
+        val catalog = MutableStateFlow(listOf(provider))
+        val facade = DefaultAiEngineFacade(setOf(), AppCoroutineScope(backgroundScope), setOf(catalog))
+        runCurrent()
+        val original = facade.acquireEngine(provider.key)
+        val runtime = assertNotNull(provider.latestRuntime)
+        val session = SessionKey(provider.key, "session")
+        runtime.sessions.value = mapOf(session to SessionStatus.Running)
+
+        val updated = TestEngineProvider(provider.key, configurationVersion = "two")
+        catalog.value = listOf(updated)
+        runCurrent()
+        assertEquals(0, runtime.disposals)
+        val acquired = async { facade.acquireEngine(provider.key) }
+        runCurrent()
+        assertFalse(acquired.isCompleted)
+
+        val finished = runtime.sessions.value + (session to SessionStatus.Idle)
+        runtime.sessions.value = finished
+        val replacement = acquired.await()
+        assertNotSame(original, replacement)
+        assertTrue(runtime.disposals >= 1)
+        assertEquals(1, provider.creations)
+        assertEquals(1, updated.creations)
+        facade.dispose()
+    }
+
+    @Test
+    fun configurationChangeWithoutActiveTurnsReplacesRuntimeImmediately() = runTest {
+        val provider = TestEngineProvider(TestEngineKey("test"), configurationVersion = "one")
+        val catalog = MutableStateFlow(listOf(provider))
+        val facade = DefaultAiEngineFacade(setOf(), AppCoroutineScope(backgroundScope), setOf(catalog))
+        runCurrent()
+        val original = facade.acquireEngine(provider.key)
+        val runtime = assertNotNull(provider.latestRuntime)
+
+        val updated = TestEngineProvider(provider.key, configurationVersion = "two")
+        catalog.value = listOf(updated)
+        runCurrent()
+        assertEquals(1, runtime.disposals)
+
+        val replacement = facade.acquireEngine(provider.key)
+        assertNotSame(original, replacement)
+        assertEquals(1, provider.creations)
+        assertEquals(1, updated.creations)
+        facade.dispose()
     }
 
     private companion object {
