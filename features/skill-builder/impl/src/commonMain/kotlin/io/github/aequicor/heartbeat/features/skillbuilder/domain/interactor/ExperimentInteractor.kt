@@ -11,7 +11,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.rethrowCan
 import kotlin.uuid.Uuid
 import kotlinx.serialization.json.Json
 
-private const val MaxVariants = 10
+private const val MaxGenerationSize = 10
 private const val MaxRepeats = 10
 
 internal class ExperimentInteractor {
@@ -20,7 +20,7 @@ internal class ExperimentInteractor {
         path == "AGENTS.md" || path.matches(Regex("skills/[a-zA-Z0-9_-]+/SKILL[.]md"))
 
     fun validate(input: Experiment): Result<Experiment> = runCatching {
-        require(input.limit in 1..MaxVariants && input.repeats in 1..MaxRepeats)
+        require(input.limit in 1..MaxGenerationSize && input.repeats in 1..MaxRepeats)
         require(input.hypotheses.map { it.id }.distinct().size == input.hypotheses.size)
         require(input.hypotheses.all { it.files.keys.all(::allowedFile) }) { "Недопустимый файл настроек" }
         val limits = (input.hypotheses + input.drafts.values).mapNotNull { it.throughRepeatLimit }
@@ -42,12 +42,14 @@ internal class ExperimentInteractor {
 
     fun proposals(input: Experiment, response: String, refine: String?): Result<List<Hypothesis>> = runCatching {
         val variants = Json.decodeFromString<List<Hypothesis>>(response.jsonBody())
-        require(variants.size in 1..if (refine == null) input.remainingGeneration else 1)
+        val maximum = if (refine == null) input.limit else 1
+        require(variants.size in 1..maximum)
         require(variants.all { it.name.isNotBlank() && it.prompt.isNotBlank() && it.files.keys.all(::allowedFile) })
         if (refine == null) {
             variants.map {
                 it.copy(id = Uuid.random().toString(), selected = true, draft = null,
-                    conversation = listOf(), attachments = mapOf(), images = mapOf(), generatedByAgent = true,
+                    conversation = listOf(), attachments = mapOf(), images = mapOf(), fileAttachments = listOf(),
+                    generatedByAgent = true,
                     throughRepeatLimit = input.defaultThroughRepeatLimit, version = 1, parentVersion = null)
             }
         } else {
@@ -73,13 +75,14 @@ internal class ExperimentInteractor {
             draft = null,
             attachments = previous.attachments,
             images = previous.images,
+            fileAttachments = previous.fileAttachments,
             conversation = previous.conversation + exchange,
         )
     }
 
     fun generation(input: Experiment, refine: String?): Result<PromptMessage> = runCatching {
         if (refine == null) {
-            check(input.remainingGeneration > 0) { "Достигнут лимит генерации." }
+            require(input.limit in 1..MaxGenerationSize) { "За раз можно создать от 1 до $MaxGenerationSize гипотез." }
             input.render(PromptStage.Hypotheses).also {
                 check(it.body.isNotBlank()) { "Заполните промпт формирования гипотез." }
             }

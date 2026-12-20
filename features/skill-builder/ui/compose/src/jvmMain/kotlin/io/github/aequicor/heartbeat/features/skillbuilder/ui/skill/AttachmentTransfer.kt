@@ -10,18 +10,23 @@ import androidx.compose.ui.draganddrop.DragAndDropTarget
 import androidx.compose.ui.draganddrop.DragAndDropTransferAction
 import androidx.compose.ui.draganddrop.awtTransferable
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import java.awt.Toolkit
 import java.awt.datatransfer.DataFlavor
 import java.awt.datatransfer.Transferable
-import java.awt.datatransfer.UnsupportedFlavorException
 import java.io.File
-import java.io.IOException
+import java.net.URI
+import java.nio.file.Path
+
+private val macOs = System.getProperty("os.name").startsWith("Mac", ignoreCase = true)
 
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
@@ -30,45 +35,67 @@ internal fun rememberAttachmentTransfer(editor: AttachmentInput.Editor): Modifie
         object : DragAndDropTarget {
 
             override fun onDrop(event: DragAndDropEvent): Boolean {
-                val received = editor.receive { event.awtTransferable }
-                // Reporting a successful MOVE can cause the source to delete the original.
-                return received && event.action != DragAndDropTransferAction.Move
+                val references = runCatching { event.awtTransferable.fileReferences() }
+                    .onFailure { editor.rejectTransfer() }
+                    .getOrNull()
+                if (references.isNullOrEmpty()) return false
+                editor.importReferences(references)
+                // Reporting a successful MOVE can cause the source to delete the originals.
+                return event.action != DragAndDropTransferAction.Move
             }
         }
     }
     return Modifier.dragAndDropTarget(
         shouldStartDragAndDrop = {
-            !editor.reading && it.awtTransferable.isDataFlavorSupported(DataFlavor.javaFileListFlavor)
+            !editor.reading && it.awtTransferable.hasFileReferences()
         },
         target = target,
     ).onPreviewKeyEvent { event ->
-        val paste = event.key == Key.V && (event.isMetaPressed || event.isCtrlPressed)
-        paste && event.type == KeyEventType.KeyDown && editor.receive {
+        if (!event.isPasteShortcut()) return@onPreviewKeyEvent false
+        val clipboard = try {
             Toolkit.getDefaultToolkit().systemClipboard.getContents(null)
+        } catch (_: Exception) {
+            editor.rejectTransfer()
+            return@onPreviewKeyEvent false
+        }
+        editor.paste(clipboard)
+    }
+}
+
+internal fun KeyEvent.isPasteShortcut(): Boolean =
+    type == KeyEventType.KeyDown && key == Key.V && !isAltPressed && !isShiftPressed &&
+        if (macOs) isMetaPressed && !isCtrlPressed else isCtrlPressed && !isMetaPressed
+
+internal fun Transferable.hasFileReferences(): Boolean =
+    isDataFlavorSupported(DataFlavor.javaFileListFlavor) || fileUriFlavor() != null
+
+internal fun Transferable.fileReferences(): List<String> {
+    val listed = if (isDataFlavorSupported(DataFlavor.javaFileListFlavor)) {
+        (getTransferData(DataFlavor.javaFileListFlavor) as? List<*>).orEmpty()
+            .filterIsInstance<File>().map(File::getAbsolutePath)
+    } else {
+        listOf()
+    }
+    val flavor = fileUriFlavor()
+    return when {
+        listed.isNotEmpty() -> listed
+        flavor == null -> listOf()
+        else -> flavor.getReaderForText(this).buffered().useLines { lines ->
+            lines.mapNotNull { line ->
+                try {
+                    val uri = URI(line)
+                    if (uri.scheme.equals("file", ignoreCase = true)) Path.of(uri).toString() else null
+                } catch (_: IllegalArgumentException) {
+                    null
+                } catch (_: java.net.URISyntaxException) {
+                    null
+                }
+            }.toList()
         }
     }
 }
 
-private fun AttachmentInput.Editor.receive(source: () -> Transferable?): Boolean {
-    val file = try {
-        val data = source()
-        if (onImage != null && data?.isDataFlavorSupported(DataFlavor.imageFlavor) == true) {
-            val image = data.getTransferData(DataFlavor.imageFlavor) as? java.awt.Image ?: return false
-            openImage("Снимок.png") { encodeChatImage(image) }
-            return true
-        }
-        if (data?.isDataFlavorSupported(DataFlavor.javaFileListFlavor) != true) return false
-        val items = data.getTransferData(DataFlavor.javaFileListFlavor) as? List<*>
-        items?.singleOrNull() as? File
-    } catch (_: IOException) {
-        null
-    } catch (_: UnsupportedFlavorException) {
-        null
-    } catch (_: IllegalStateException) {
-        null
-    } catch (_: SecurityException) {
-        null
+private fun Transferable.fileUriFlavor(): DataFlavor? =
+    transferDataFlavors.firstOrNull {
+        it.isMimeTypeEqual("text/uri-list") || it.isMimeTypeEqual("x-special/gnome-copied-files")
     }
-    if (file != null) open(file) else rejectTransfer()
-    return true
-}

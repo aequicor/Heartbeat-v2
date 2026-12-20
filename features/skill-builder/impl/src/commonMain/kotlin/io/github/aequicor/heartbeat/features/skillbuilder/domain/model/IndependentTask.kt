@@ -11,6 +11,7 @@ internal fun Experiment.freezeTransfer(experiments: List<Experiment>): Experimen
     }
     return source.forOriginalTask().copy(
         id = id, generation = null, criteriaAgent = null, preparation = null, assessment = assessmentProfile,
+        assistant = null,
         hypotheses = listOf(), drafts = mapOf(), transferId = null, transferRevision = null,
         hypothesisDetails = Experiment.Details(), criteriaDetails = Experiment.Details(),
         preparationDetails = Experiment.Details(),

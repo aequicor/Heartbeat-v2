@@ -5,14 +5,16 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.put
 
-internal fun Hypothesis.promptDetails(refining: Boolean): String = buildJsonObject {
+internal fun Hypothesis.promptDetails(refining: Boolean, originalPrompt: String? = null): String = buildJsonObject {
     put("name", name)
     put("prompt", prompt)
     put("description", description)
     put("files", Json.encodeToJsonElement(files))
     if (refining) {
+        if (!originalPrompt.isNullOrBlank() && originalPrompt != prompt) put("originalPrompt", originalPrompt)
         put("conversation", Json.encodeToJsonElement(conversation))
         put("attachments", Json.encodeToJsonElement(attachments))
+        put("fileAttachments", Json.encodeToJsonElement(fileAttachments.map { it.metadataJson() }))
     }
 }.toString()
 
@@ -22,11 +24,13 @@ internal fun Experiment.hypothesisChatPrompt(draft: Hypothesis, instruction: Str
     return system.copy(
         body = buildString {
             append(system.body)
-            append("\n\n<гипотеза>\n")
-            append(draft.promptDetails(refining = true))
-            append("\n</гипотеза>\n\n<запрос>\n")
+            append("\n\n<hypothesis>\n")
+            append(draft.promptDetails(refining = true, originalPrompt = prompt))
+            append("\n</hypothesis>\n\n<request>\n")
             append(instruction)
-            append("\n</запрос>")
+            append("\n</request>")
         },
+        contract = hypothesesContract(limit = 1, discussion = true),
+        attachedFiles = (system.attachedFiles + draft.fileAttachments).distinctBy { it.id },
     )
 }

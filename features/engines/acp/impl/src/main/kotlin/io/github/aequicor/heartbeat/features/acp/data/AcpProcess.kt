@@ -6,22 +6,20 @@ import java.nio.file.Path
 import kotlin.Throws as Throwable
 
 @Throwable(IOException::class, IllegalArgumentException::class, SecurityException::class)
-internal fun startAcpProcess(
+internal fun acpProcessBuilder(
     command: List<String>,
     environment: Map<String, String>,
     stderr: ProcessBuilder.Redirect,
-): Process {
+): ProcessBuilder {
     val builder = ProcessBuilder(command).redirectError(stderr)
-    if (System.getProperty("os.name").startsWith("Windows", ignoreCase = true)) {
+    val windows = System.getProperty("os.name").startsWith("Windows", ignoreCase = true)
+    val inherited = builder.environment()
+    if (windows) {
         require(environment.keys.toSortedSet(String.CASE_INSENSITIVE_ORDER).size == environment.size) {
             "В Windows имена переменных среды должны быть уникальны без учёта регистра"
         }
-        val inherited = builder.environment()
-        for ((key, value) in environment) {
-            val existing = inherited.keys.firstOrNull { it.equals(key, ignoreCase = true) }
-            inherited[existing ?: key] = value
-        }
-        val executable = windowsExecutable(command.first(), builder.environment())
+        val executable = windowsExecutable(command.first(), mergeAcpEnvironment(inherited, environment, true))
+        prepareWindowsAcpEnvironment(executable, inherited, environment)
         val extension = executable.substringAfterLast('.', "").lowercase()
         if (extension == "cmd" || extension == "bat") {
             builder.command(batchCommand(executable, command.drop(1)))
@@ -29,9 +27,30 @@ internal fun startAcpProcess(
             builder.command(nativeWindowsCommand(executable, command.drop(1)))
         }
     } else {
-        builder.environment().putAll(environment)
+        inherited.putAll(environment)
     }
-    return builder.start()
+    return builder
+}
+
+private val CodexDesktopBindings = setOf("CODEX_WINDOWS_REGISTERED_CORE", "CODEX_WINDOWS_SANDBOX_PACKAGE_FAMILY")
+
+internal fun prepareWindowsAcpEnvironment(
+    command: String,
+    inherited: MutableMap<String, String>,
+    overrides: Map<String, String>,
+) {
+    // The CLI bundled with codex-acp is a separate installation. A Desktop registration belongs
+    // to the parent app only. Leave the CLI's own sandbox policy and explicit connection settings intact.
+    val executable = command.replace('\\', '/').substringAfterLast('/').lowercase()
+    val codex = executable in setOf("codex-acp", "codex-acp.cmd", "codex-acp.bat", "codex-acp.exe", "codex-acp.com")
+    if (codex) {
+        inherited.keys.removeAll { it.uppercase() in CodexDesktopBindings }
+    }
+    for ((key, value) in overrides) {
+        val existing = inherited.keys.firstOrNull { it.equals(key, ignoreCase = true) }
+        inherited[existing ?: key] = value
+    }
+    if (codex) configureCodexTools(command, inherited, overrides)
 }
 
 private fun nativeWindowsCommand(executable: String, arguments: List<String>): List<String> {

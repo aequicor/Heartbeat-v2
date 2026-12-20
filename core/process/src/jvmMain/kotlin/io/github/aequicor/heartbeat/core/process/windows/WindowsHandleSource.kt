@@ -9,7 +9,6 @@ import com.sun.jna.platform.win32.WinBase.WAIT_OBJECT_0
 import com.sun.jna.platform.win32.WinDef.DWORD
 import com.sun.jna.platform.win32.WinNT.HANDLE
 import com.sun.jna.platform.win32.WinNT.HANDLEByReference
-import java.nio.file.Path
 import kotlin.Throws as Throwable
 
 /** The suspended helper owns the only inheritable copies of the pipe handles. */
@@ -52,12 +51,7 @@ internal class WindowsHandleSource private constructor(
 
         @Throwable(WindowsIsolationException::class)
         fun create(api: WindowsProcessApi, kernel: Kernel32): WindowsHandleSource {
-            val systemDirectory = CharArray(260)
-            val length = api.GetSystemDirectoryW(systemDirectory, systemDirectory.size)
-            if (length <= 0 || length >= systemDirectory.size) {
-                throw WindowsIsolationException("GetSystemDirectoryW", Native.getLastError())
-            }
-            val directory = Path.of(systemDirectory.concatToString(0, length))
+            val directory = api.systemDirectory()
             val executable = directory.resolve("sort.exe")
             val job = WindowsJobObject.createHandleSource()
             try {

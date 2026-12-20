@@ -1,6 +1,8 @@
 package io.github.aequicor.heartbeat.features.aienginefacade.di
 
 import io.github.aequicor.heartbeat.di.AppCoroutineScope
+import io.github.aequicor.heartbeat.features.aiengine.api.AiEngineConnection
+import io.github.aequicor.heartbeat.features.aiengine.api.AiEngineKey
 import io.github.aequicor.heartbeat.features.aiengine.api.AiEngineState
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionKey
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionStatus
@@ -17,12 +19,97 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNotSame
+import kotlin.test.assertNull
 import kotlin.test.assertFalse
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class DefaultAiEngineFacadeTest {
+
+    private val acp = object : AiEngineKey by TestEngineKey("acp") {
+        override val connection = AiEngineConnection.ACP
+    }
+
+    @Test
+    fun isolatedRuntimesAreCallerOwnedAndDoNotPublishOrDisposeSharedSessions() = runTest {
+        val provider = TestEngineProvider(acp)
+        val facade = DefaultAiEngineFacade(setOf(provider), AppCoroutineScope(backgroundScope))
+        val shared = facade.getEngine(acp)
+        val original = assertNotNull(provider.latestRuntime)
+        val session = SessionKey(acp, "unrelated")
+        original.sessions.value = mapOf(session to SessionStatus.Running)
+        original.state.value = AiEngineState.Ready
+
+        val first = assertNotNull(facade.createIsolatedEngine(acp))
+        val privateRuntime = assertNotNull(provider.latestRuntime)
+        val second = assertNotNull(facade.createIsolatedEngine(acp))
+        val anotherRuntime = assertNotNull(provider.latestRuntime)
+        assertNotSame(original, privateRuntime)
+        assertNotSame(privateRuntime, anotherRuntime)
+        privateRuntime.state.value = AiEngineState.Failed("Temporary session")
+        runCurrent()
+        advanceTimeBy(STATE_WINDOW)
+        runCurrent()
+        assertEquals(AiEngineState.Ready, facade.engines.value[acp])
+
+        first.dispose()
+        assertEquals(1, privateRuntime.disposals)
+        assertSame(shared, facade.acquireEngine(acp))
+        assertEquals(SessionStatus.Running, shared.sessions.value[session])
+        assertEquals(0, original.disposals)
+        facade.dispose()
+        assertEquals(1, original.disposals)
+        assertEquals(0, anotherRuntime.disposals)
+        assertFailsWith<IllegalStateException> { facade.createIsolatedEngine(acp) }
+        assertEquals(3, provider.creations)
+        second.dispose()
+        assertEquals(1, anotherRuntime.disposals)
+    }
+
+    @Test
+    fun isolatedEngineUsesLatestProviderWhileOldConfigurationHasAnActiveTurn() = runTest {
+        val first = TestEngineProvider(acp, configurationVersion = "old")
+        val catalog = MutableStateFlow(listOf(first))
+        val facade = DefaultAiEngineFacade(setOf(), AppCoroutineScope(backgroundScope), setOf(catalog))
+        runCurrent()
+        val shared = facade.getEngine(acp)
+        val active = assertNotNull(first.latestRuntime)
+        active.sessions.value = mapOf(SessionKey(acp, "busy") to SessionStatus.Running)
+        val latest = TestEngineProvider(acp, configurationVersion = "new")
+        catalog.value = listOf(latest)
+        runCurrent()
+
+        val isolated = assertNotNull(facade.createIsolatedEngine(acp))
+        assertTrue(latest.latestRuntime === isolated)
+        assertSame(shared, facade.getEngine(acp))
+        isolated.dispose()
+        assertEquals(0, active.disposals)
+        assertEquals(1, latest.latestRuntime?.disposals)
+        facade.dispose()
+    }
+
+    @Test
+    fun isolationSkipsEmbeddedEnginesAndRejectsUnknownIds() = runTest {
+        val embedded = TestEngineProvider(TestEngineKey("embedded"))
+        val facade = DefaultAiEngineFacade(setOf(embedded), AppCoroutineScope(backgroundScope))
+        assertNull(facade.createIsolatedEngine(embedded.key))
+        assertEquals(0, embedded.creations)
+        assertFailsWith<IllegalArgumentException> { facade.createIsolatedEngine(acp) }
+        facade.dispose()
+    }
+
+    @Test
+    fun refusesToHandOutAnActiveSingletonAsCallerOwned() = runTest {
+        val singleton = TestEngine(acp)
+        val provider = TestEngineProvider(acp) { singleton }
+        val facade = DefaultAiEngineFacade(setOf(provider), AppCoroutineScope(backgroundScope))
+        val shared = facade.getEngine(acp)
+        assertFailsWith<IllegalStateException> { facade.createIsolatedEngine(acp) }
+        assertSame(shared, facade.getEngine(acp))
+        assertEquals(0, singleton.disposals)
+        facade.dispose()
+    }
 
     @Test
     fun catalogIsLazyAndUsesEngineIds() = runTest {

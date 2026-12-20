@@ -64,7 +64,7 @@ class HeartbeatDatabaseTest {
         )
         val database = HeartbeatDatabase(second)
 
-        assertEquals(27L, HeartbeatDatabase.Schema.version)
+        assertEquals(28L, HeartbeatDatabase.Schema.version)
         assertEquals("Before restart", database.noteQueries.selectById("n1").executeAsOneOrNull()?.title)
         assertNull(database.noteQueries.selectById("missing").executeAsOneOrNull())
         second.close()
@@ -172,6 +172,32 @@ class HeartbeatDatabaseTest {
     }
 
     @Test
+    fun assistantMigrationKeepsExistingExperimentsAndPublishedResults() {
+        JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).use { driver ->
+            driver.execute(null, "PRAGMA foreign_keys = ON", 0)
+            HeartbeatDatabase.Schema.migrate(driver, 1, 27)
+            val skills = HeartbeatDatabase(driver).skillQueries
+            skills.createExperiment("e", "p", "Original", 4, "{}")
+            skills.freeze("previous", "e", 4, "{}", "fingerprint", 1)
+            skills.startRepeat("result", "previous", "baseline", 1)
+            skills.saveEvidence("saved", "report", "result")
+            skills.verifyRepeat("result")
+
+            HeartbeatDatabase.Schema.migrate(driver, 27, 28)
+            assertNull(skills.assistantPayload("e").executeAsOneOrNull())
+            skills.writeAssistant("e", "draft")
+            skills.freeze("candidate", "e", 4, "{}", "fingerprint", 1)
+            skills.markTrial("candidate", "folder", "previous")
+            skills.pruneSnapshots()
+
+            assertEquals("draft", skills.assistantPayload("e").executeAsOne())
+            assertEquals("previous", skills.activeSnapshot("e").executeAsOne().id)
+            assertEquals("report", skills.results("previous").executeAsOne().evidence)
+            assertEquals("Original", skills.experiment("e").executeAsOne().name)
+        }
+    }
+
+    @Test
     fun aggregateSchemaListsEveryComposedTable() {
         val tables = HeartbeatDatabase.allTableNames()
 
@@ -181,6 +207,8 @@ class HeartbeatDatabaseTest {
         assertTrue("studio_session" in tables)
         assertTrue("studio_workspace" in tables)
         assertTrue("preference" in tables)
+        assertTrue("skill_assistant" in tables)
+        assertTrue("skill_trial" in tables)
     }
 }
 

@@ -5,6 +5,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Execution
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionSnapshot
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesis
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.forEditing
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.rethrowCancellation
 import kotlin.Throws as Throwable
 import kotlin.coroutines.cancellation.CancellationException
@@ -38,6 +39,6 @@ internal class ApplyInteractor(private val workspace: WorkspaceDataSource) {
         workspace.apply(
             folder, directory, snapshot.fingerprint, variant.files, result.artifacts?.configurationBefore.orEmpty(),
         )
-        snapshot.inputs
+        snapshot.inputs.forEditing()
     }.rethrowCancellation()
 }

@@ -90,8 +90,12 @@ internal class TransferInteractor(
     private fun Experiment.withEvaluationMaterials(): Experiment {
         val source = buildString {
             append(prompts.evaluation)
-            if (promptDetails.attachments.isNotEmpty()) append("\n\nМатериалы задачи\n\${params.prompt_attachments}")
-            if (expectedDetails.attachments.isNotEmpty()) append("\n\nЭталон\n\${params.expected_attachments}")
+            if (promptDetails.attachments.isNotEmpty() || promptDetails.files.isNotEmpty()) {
+                append("\n\nTask materials\n\${params.prompt_attachments}")
+            }
+            if (expectedDetails.attachments.isNotEmpty() || expectedDetails.files.isNotEmpty()) {
+                append("\n\nReference material\n\${params.expected_attachments}")
+            }
         }
         return copy(templates = prompts.with(PromptStage.Evaluation, source))
     }

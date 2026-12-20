@@ -3,18 +3,25 @@ package io.github.aequicor.heartbeat.features.skillbuilder.ui.skill
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Criterion
@@ -22,6 +29,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Execution
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionSnapshot
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesis
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptAttachment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptStage
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Rubric
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.VerificationPlan
@@ -65,9 +73,9 @@ class VerificationSettingsTest {
         onNodeWithText("04").assertDoesNotExist()
 
         onNodeWithText("Инструкции агентам").assertDoesNotExist()
-        onNodeWithText("Лимит гипотез").assertDoesNotExist()
+        onNodeWithText("Гипотез за раз").assertDoesNotExist()
         onNodeWithText("Расширенные настройки").performScrollTo().performClick()
-        onNodeWithText("Лимит гипотез").assertExists()
+        onNodeWithText("Гипотез за раз").assertExists()
         val stages = listOf("01" to "Гипотезы", "02" to "Критерии", "03" to "Оценка", "04" to "Подготовка")
         for ((number, label) in stages) {
             onNode(hasText(number) and hasText(label) and hasClickAction()).performScrollTo().performClick()
@@ -127,6 +135,75 @@ class VerificationSettingsTest {
         onNodeWithText("Повторов").assertExists()
         onNodeWithText("Расширенные настройки").performScrollTo().performClick()
         onNodeWithText("Повторов").assertDoesNotExist()
+    }
+
+    @Test
+    fun fullGenerationBatchStillAllowsAppendingAndReopeningHypotheses() = runDesktopComposeUiTest(1000, 840) {
+        val actions = mutableListOf<SkillAction>()
+        val first = variant.copy(generatedByAgent = true)
+        val generated = input.copy(limit = 1).withGeneratedHypotheses(listOf(first))
+        val current = mutableStateOf(generated)
+        val busy = mutableStateOf(false)
+        setContent { HbTheme { SkillInputs(current.value, dispatchers, { actions += it }, busy = busy.value) } }
+
+        onNodeWithText("Расширенные настройки").performScrollTo().performClick()
+        waitForIdle()
+        onNodeWithContentDescription("Гипотез за раз").assertTextEquals("1")
+        val append = onNode(hasText("Дополнить гипотезы") and hasClickAction())
+        // Bring the control clear of the fixed footer before clicking in shorter windows.
+        onAllNodes(hasScrollAction()).onFirst().performTouchInput { swipeUp() }
+        waitForIdle()
+        append.performScrollTo()
+        waitForIdle()
+        append.assertIsDisplayed().assertIsEnabled().performClick()
+        runOnIdle {
+            assertEquals(listOf<SkillAction>(SkillAction.Generate()), actions.toList())
+            busy.value = true
+        }
+        append.assertIsNotEnabled()
+        runOnIdle {
+            val second = Hypothesis("Вторая", input.prompt, generatedByAgent = true)
+            current.value = generated.copy(revision = 1).withGeneratedHypotheses(listOf(first, second))
+            busy.value = false
+        }
+        append.assertIsEnabled()
+        onNodeWithText("К гипотезам").performClick()
+        waitForIdle()
+        assertEquals(listOf(SkillAction.Generate(), SkillAction.Navigate(SkillState.Step.Hypotheses)), actions)
+    }
+
+    @Test
+    fun hypothesesButtonRegeneratesAfterAssistantChangesExpectedTextOrPng() = runDesktopComposeUiTest(1000, 840) {
+        val actions = mutableListOf<SkillAction>()
+        val generated = input.withGeneratedHypotheses(listOf(variant.copy(generatedByAgent = true)))
+        val current = mutableStateOf(generated)
+        setContent { HbTheme { SkillInputs(current.value, dispatchers, { actions += it }, busy = false) } }
+        val next = onNodeWithText("К гипотезам")
+        val navigate = SkillAction.Navigate(SkillState.Step.Hypotheses)
+        val saved = generated.copy(revision = 1, expected = "Сумма строк совпадает с итогом")
+        runOnIdle { current.value = saved }
+        onNodeWithContentDescription("Как проверить, что задача выполнена?").assertTextEquals(saved.expected)
+        next.performClick()
+        runOnIdle { assertEquals(listOf<SkillAction>(SkillAction.Regenerate), actions) }
+
+        val byTotal = Hypothesis("Суммы", saved.prompt, generatedByAgent = true)
+        val refreshed = saved.copy(revision = 2).withGeneratedHypotheses(listOf(byTotal))
+        runOnIdle { current.value = refreshed }
+        next.performClick()
+        runOnIdle { assertEquals(navigate, actions.last()) }
+
+        val image = PromptAttachment(
+            name = "эталон.png", mimeType = "image/png", managedPath = "skill-builder/gold.png",
+        )
+        val withImage = refreshed.copy(revision = 3, expectedDetails = Experiment.Details(files = listOf(image)))
+        runOnIdle { current.value = withImage }
+        onNodeWithContentDescription("Изменить вложение эталон.png").assertExists()
+        next.performClick()
+        val byImage = Hypothesis("Эталон", input.prompt, generatedByAgent = true)
+        runOnIdle { current.value = withImage.copy(revision = 4).withGeneratedHypotheses(listOf(byImage)) }
+        next.performClick()
+        waitForIdle()
+        assertEquals(listOf<SkillAction>(SkillAction.Regenerate, navigate, SkillAction.Regenerate, navigate), actions)
     }
 
     @Test

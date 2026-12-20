@@ -59,7 +59,8 @@ internal fun EngineSelectors(
     val choices = state.choices[stage]
     val profile = choices?.profile ?: stage.profile(input)
     val loading = stage in state.loadingProfiles
-    val enabled = !loading && !state.savingProfiles && !state.settingsReadOnly && state.busy == null
+    val readOnly = state.settingsReadOnly || state.busy != null || state.assistant.running
+    val enabled = !loading && !state.savingProfiles && !readOnly
     val role = stage.label
     fun change(next: EngineProfile) {
         if (next != profile) onAction(SkillAction.Configure(stage, next))

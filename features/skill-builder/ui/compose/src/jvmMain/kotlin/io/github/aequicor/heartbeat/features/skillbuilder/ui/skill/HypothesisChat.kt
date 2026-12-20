@@ -140,12 +140,20 @@ private fun ChatComposer(
 ) {
     var preview by remember { mutableStateOf<String?>(null) }
     var picture by remember { mutableStateOf<String?>(null) }
-    val files = rememberAttachmentEditor(dispatchers, draft.id, draft.attachments + draft.images) { name, text, _ ->
-        onChange(draft.copy(attachments = draft.attachments + (name to text)))
-    }
-    files.onImage = { name, png -> onChange(draft.copy(images = draft.images + (name to png))) }
+    val files = rememberAttachmentEditor(
+        dispatchers, draft.id, allowDeferred = true,
+        onAdd = { file -> onChange(draft.copy(fileAttachments = draft.fileAttachments + file)) },
+        onUpdate = { file ->
+            onChange(draft.copy(fileAttachments = draft.fileAttachments.map {
+                if (it.id == file.id) file else it
+            }))
+        },
+    )
+    val store = LocalSkillAttachmentFiles.current
     val text = if (active) "" else draft.draft.orEmpty()
-    val canSend = !active && !files.reading && text.isNotBlank()
+    val hasAttachments = draft.attachments.isNotEmpty() || draft.images.isNotEmpty() ||
+        draft.fileAttachments.isNotEmpty()
+    val canSend = !active && !files.reading && (text.isNotBlank() || hasAttachments)
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
     val transfer = if (active) Modifier else rememberAttachmentTransfer(files)
@@ -163,6 +171,13 @@ private fun ChatComposer(
             AttachmentChips(draft.images, { picture = it }) { name ->
                 onChange(draft.copy(images = draft.images - name))
             }
+            FileAttachmentChips(
+                draft.fileAttachments, store, dispatchers,
+                onEdit = { files.edit(it) },
+                onRemove = { file ->
+                    onChange(draft.copy(fileAttachments = draft.fileAttachments.filterNot { it.id == file.id }))
+                },
+            )
         }
         BasicTextField(
             value = text,
@@ -215,7 +230,7 @@ private fun ChatComposer(
             }
         }
     }
-    AttachmentDialog(files)
+    AttachmentDialog(files, dispatchers)
     preview?.let { MarkdownPreview(it) { preview = null } }
     picture?.let { SkillImageDialog(it, dispatchers, "Вложение чата") { picture = null } }
 }

@@ -24,9 +24,9 @@ import kotlinx.coroutines.withTimeoutOrNull
 private val BackoffSeconds = listOf(1, 2, 4, 8, 15, 30)
 private const val MillisPerSecond = 1_000L
 private const val ReasonLimit = 240
-private const val ContinueTask = "Связь прервалась. Продолжи предыдущую задачу с места остановки. " +
-    "Сначала проверь текущее состояние. Не повторяй уже выполненные действия. " +
-    "Верни полный итоговый ответ в исходном формате."
+private const val ContinueTask = "Connection lost. Resume the previous task from the last confirmed step. " +
+    "Check the current state first. Do not repeat completed actions. " +
+    "Return the complete final answer in the original format."
 private val TemporaryFailure = Regex(
     """(?i)\b(408|429|500|502|503|504|ECONNRESET|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN|ENETUNREACH)\b|""" +
         """timed? ?out|temporar(il)?y|network (error|unreachable)|fetch failed|rate limit|too many requests|""" +

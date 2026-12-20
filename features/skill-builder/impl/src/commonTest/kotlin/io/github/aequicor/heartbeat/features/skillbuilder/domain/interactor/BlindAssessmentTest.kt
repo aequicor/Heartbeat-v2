@@ -29,7 +29,7 @@ class BlindAssessmentTest {
         executorDetails = Experiment.Details(mapOf("executor.txt" to "LEAK_executor_attachment")),
     )
     private val frozen = Rubric(listOf(Criterion(title = "CHECK", description = "FULL_DETAIL",
-        levels = listOf("LOW", "MID", "TOP"), weight = 2.0, gate = 3)))
+        levels = listOf("LOW", "MID", "TOP"), weight = 2.75, gate = 3)))
     private val context = PromptContext(
         variant = second, repeatNumber = 974, response = "LEAK_answer ![LEAK_path](secret.png)",
         diff = "IMPLEMENTATION", diagnostic = "LEAK_diagnostic", criteria = listOf("LEAK_context"),
@@ -56,7 +56,7 @@ class BlindAssessmentTest {
         assertEquals(base, through)
         assertFalse("LEAK" in through.text)
         assertFalse("974" in through.text)
-        listOf("TASK", "REFERENCE", "CHECK", "FULL_DETAIL", "TOP", "Вес 2", "3/3", "IMPLEMENTATION").forEach {
+        listOf("TASK", "REFERENCE", "CHECK", "FULL_DETAIL", "TOP", "2.75", "3/3", "IMPLEMENTATION").forEach {
             assertTrue(it in through.body, it)
         }
     }
@@ -110,8 +110,9 @@ class BlindAssessmentTest {
         val request = run.copy(inputs = custom).evaluationPrompt(
             context, incomplete = true, checks = listOf("GOOD_TEST", "api_key=abcdefghijklmnopqrstuv"),
         )
-        listOf("TASK", "REFERENCE", "EXPECTED_FILE", "FULL_DETAIL", "IMPLEMENTATION", "GOOD_TEST", "часть файлов")
+        listOf("TASK", "REFERENCE", "EXPECTED_FILE", "FULL_DETAIL", "IMPLEMENTATION", "GOOD_TEST", "incomplete")
             .forEach { assertTrue(it in request.body, it) }
+        assertFalse("incomplete" in run.copy(inputs = custom).evaluationPrompt(context).body)
         assertFalse("LEAK" in request.text)
         assertFalse("abcdefghijkl" in request.body)
         assertTrue(request.files.isEmpty())
@@ -173,7 +174,12 @@ class BlindAssessmentTest {
     fun refinementOfBetterEarlierParentReceivesBothVersionsAndChecks() {
         val latest = next.copy(restored = true, evidence = listOf("latest evidence"), checks = listOf("latest check"))
         val feedback = run.copy(results = listOf(old, latest)).refinementFeedback(first)
-        listOf("Основа доработки — версия 1", "LEAK_evidence", "LEAK_check", "latest evidence", "latest check",
-            "с версии 1 до версии 2").forEach { assertTrue(it in feedback, it) }
+        assertTrue(feedback.startsWith("Revise version 1"))
+        val selected = feedback.substringAfter("Selected version, run #1").substringBefore("Changes from version 1")
+        val newest = feedback.substringAfter("Latest run #2")
+        assertTrue("LEAK_evidence" in selected && "LEAK_check" in selected && "LEAK_regression" in selected)
+        assertTrue("Changes from version 1 to version 2" in feedback)
+        assertTrue("latest evidence" in newest && "latest check" in newest)
+        assertFalse("LEAK_evidence" in newest || "latest evidence" in selected)
     }
 }

@@ -76,6 +76,14 @@ internal class WindowsProcessAttributes private constructor(
         }
 
         @Throws(WindowsIsolationException::class)
+        fun forCommand(job: HANDLE, source: HANDLE, input: HANDLE, output: HANDLE): WindowsProcessAttributes =
+            create(WindowsProcessAttributeApi.load(), 3) {
+                addHandles(jobList, job)
+                addHandles(parentProcess, source)
+                addHandles(handleList, input, output)
+            }
+
+        @Throws(WindowsIsolationException::class)
         fun createHandleSource(job: HANDLE, api: WindowsProcessAttributeApi = WindowsProcessAttributeApi.load()):
             WindowsProcessAttributes = create(api, 1) { addHandles(jobList, job) }
 

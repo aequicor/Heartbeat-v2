@@ -30,6 +30,7 @@ public data class Experiment(
     val evaluatorRules: String = "",
     val prompt: String = "",
     val expected: String = "",
+    /** Maximum number of variants returned by one generation, independent of the saved cards. */
     val limit: Int = 2,
     // Persist even the default. Older records omit this field when there were two repeats.
     @EncodeDefault
@@ -78,12 +79,17 @@ public data class Experiment(
     // Only a confirmation during this specific run may advance the editable revision without invalidating resume.
     internal val resumeSnapshotId: String? = null,
     val generationInputs: String? = null,
+    /** Only populated by publication on a frozen report. Its actual run still excludes these cards. */
+    internal val restoreSelection: Set<String> = setOf(),
+    /** Side chat only. Experiments saved before this role existed used the hypotheses agent. */
+    val assistant: EngineProfile? = null,
 ) {
 
     @Serializable
     public data class Details(
         val attachments: Map<String, String> = mapOf(),
         val deferred: Set<String> = setOf(),
+        val files: List<PromptAttachment> = listOf(),
     )
 
     val executionProfile: EngineProfile
@@ -95,6 +101,8 @@ public data class Experiment(
 
     // Legacy generation inherits model choices but never execution permissions.
     val generationProfile: EngineProfile get() = generation ?: EngineProfile(engine, model, effort)
+
+    val assistantProfile: EngineProfile get() = assistant ?: generationProfile
 
     /** A dedicated evaluation agent. Legacy experiments evaluate with the execution profile. */
     val assessmentProfile: EngineProfile get() = assessment ?: executionProfile
@@ -127,7 +135,21 @@ public data class Experiment(
 
     public fun withPreparation(profile: EngineProfile): Experiment = copy(preparation = profile)
 
+    public fun withAssistantProfile(profile: EngineProfile): Experiment = copy(assistant = profile)
+
     internal fun forGeneration(): Experiment = withExecution(generationProfile)
+
+    /** Record the inputs used to produce this batch before any subsequent edits to the proposal. */
+    public fun withGeneratedHypotheses(
+        variants: List<Hypothesis>,
+        profile: EngineProfile = generationProfile,
+    ): Experiment {
+        val source = if (profile == generationProfile) this else copy(generation = profile)
+        return copy(
+            hypotheses = variants,
+            generationInputs = if (variants.isEmpty()) null else source.inputFingerprint(),
+        )
+    }
 
     /** Authoring sessions read the execution profile, so the criteria role is applied for one call. */
     internal fun forCriteria(): Experiment = withExecution(criteriaProfile)
@@ -145,7 +167,11 @@ public data class Experiment(
 
     public fun withDetails(stage: PromptStage, details: Details): Experiment {
         // Freeze the visible source before adding files so legacy defaults cannot insert an attachment token.
-        val visible = if (templates == null && details.attachments.isNotEmpty()) prompts else templates
+        val visible = if (templates == null && (details.attachments.isNotEmpty() || details.files.isNotEmpty())) {
+            prompts
+        } else {
+            templates
+        }
         return when (stage) {
             PromptStage.Hypotheses, PromptStage.Refinement -> copy(hypothesisDetails = details, templates = visible)
             PromptStage.Criteria -> copy(criteriaDetails = details, templates = visible)
@@ -189,8 +215,9 @@ public data class Experiment(
 
     val selected: List<Hypothesis> get() = hypotheses.filter { it.selected }
 
-    /** Unconfirmed conversations never invalidate a repeat or become part of its execution settings. */
-    public fun sameInputs(other: Experiment?): Boolean = other != null && forSnapshot() == other.forSnapshot()
+    /** The profile of the side chat does not participate in execution, evaluation or resumption. */
+    public fun sameInputs(other: Experiment?): Boolean =
+        other != null && forSnapshot().forEditing() == other.forSnapshot().forEditing().copy(assistant = assistant)
 
     /** Legacy cards may also contain an unsent message outside the drafts map. */
     internal fun forSnapshot(): Experiment {
@@ -211,8 +238,6 @@ public data class Experiment(
 
     val hasThroughHypotheses: Boolean get() = selected.any { it.throughRepeatLimit != null }
 
-    val remainingGeneration: Int get() = (limit - hypotheses.count { it.generatedByAgent }).coerceAtLeast(0)
-
     val executionVariants: List<Hypothesis?>
         get() = buildList {
             if (!skipBaseline) add(null)
@@ -232,7 +257,8 @@ public data class Experiment(
     // Resolve the editable source without rewriting stored templates or frozen snapshots.
     public val prompts: PromptTemplates
         get() {
-            val current = templates?.withCurrentHypothesesDefault() ?: return PromptTemplates.defaults(this)
+            val current = templates?.withCurrentHypothesesDefault()?.withUpdatedAgentInstructions(evaluatorRules)
+                ?: return PromptTemplates.defaults(this)
             val defaults = PromptTemplates.defaults(this)
             return current.copy(
                 criteria = if (current.criteria.isLegacyCriteriaDefault()) defaults.criteria else current.criteria,
@@ -272,7 +298,8 @@ internal const val ManualHypothesisName = "Ручная гипотеза"
 internal fun Experiment.isSeedDraft(value: Hypothesis): Boolean =
     value.name == ManualHypothesisName && value.prompt == prompt && value.description.isBlank() &&
         value.files.isEmpty() && value.conversation.isEmpty() && value.attachments.isEmpty() &&
-        value.images.isEmpty() && value.draft == null && !value.generatedByAgent
+        value.images.isEmpty() && value.fileAttachments.isEmpty() && value.draft == null &&
+        !value.generatedByAgent
 
 public fun Experiment.newHypothesis(name: String = ""): Hypothesis =
     Hypothesis(name, prompt, throughRepeatLimit = defaultThroughRepeatLimit)
@@ -313,6 +340,14 @@ internal fun Experiment.forOriginalTask(): Experiment = copy(
 public val Experiment.inputsChangedSinceGeneration: Boolean
     get() = hypotheses.isNotEmpty() && generationInputs != null &&
         generationInputs != inputFingerprint()
+
+/** Saving an edit keeps the inputs used to create the cards, including for legacy cards without a marker. */
+internal fun Experiment.generationInputsAfterEdit(previous: Experiment): String? = when {
+    hypotheses.isEmpty() -> null
+    generationInputs != null -> generationInputs
+    previous.hypotheses.isEmpty() -> null
+    else -> previous.generationInputs ?: previous.inputFingerprint()
+}
 
 internal fun Experiment.inputFingerprint(): String {
     val snapshot = buildJsonObject {
@@ -383,6 +418,19 @@ private fun Experiment.Details.fingerprintJson(): JsonObject = buildJsonObject {
     put("attachments", attachments.fingerprintJson())
     put("deferred", deferred.sorted().let { names ->
         buildJsonArray { names.forEach { add(JsonPrimitive(it)) } }
+    })
+    put("files", buildJsonArray {
+        files.forEach { file ->
+            add(buildJsonObject {
+                put("id", file.id)
+                put("name", file.name)
+                put("mimeType", file.mimeType?.let(::JsonPrimitive) ?: JsonNull)
+                put("sizeBytes", file.sizeBytes)
+                put("managedPath", file.managedPath)
+                put("description", file.description?.let(::JsonPrimitive) ?: JsonNull)
+                put("deferred", file.deferred)
+            })
+        }
     })
 }
 

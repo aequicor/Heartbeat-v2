@@ -31,4 +31,12 @@ internal class AcpAiEngineProvider(
             currentKey, launch, scope, projectDirectory, ungroupedDirectory,
             endpointFactory = endpointFactory, delegatedServers = delegatedServers,
         )
+
+    // This process is never shared with a worker. Do not attach project or delegated MCP servers.
+    override fun createForAnalysis(directory: String): AiEngine =
+        AcpAiEngine(
+            currentKey, { launch().forAnalysis(Path.of(directory)) }, scope,
+            projectDirectory = { null }, ungroupedDirectory = { Path.of(directory) },
+            analysisOnly = true,
+        )
 }

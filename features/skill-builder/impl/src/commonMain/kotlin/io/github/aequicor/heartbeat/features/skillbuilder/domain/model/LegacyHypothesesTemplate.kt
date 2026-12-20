@@ -108,6 +108,36 @@ internal const val PreviousRefinementDefault =
         "<исходный_промпт>\n\${params.prompt}\n</исходный_промпт>\n\n" +
         "<ожидаемый_результат>\n\${params.expected}\n</ожидаемый_результат>"
 
+internal object ReplacedHypothesesDefaults {
+
+    const val Generation =
+        "Предложи разные настройки харнесса, закрывающие разрыв между исходным промптом и " +
+            "ожидаемым результатом. Вариантов — до \${params.remaining}, общий лимит — " +
+            "\${params.hypothesis_limit}. В description опиши, на что опирается гипотеза, " +
+            "ожидаемый эффект, другой пример для проверки и случай, когда правило не применять. " +
+            "Исходный промпт — проверочный пример класса задач: формулируй AGENTS.md и навыки как " +
+            "переносимые правила для этого класса задач, а не только под конкретный пример или " +
+            "формулировку исходного промпта. Небольшая правка исходного промпта и другой пример той же " +
+            "области должны применять те же правила; конкретные требования ожидаемого результата и " +
+            "референс переноси в общие правила класса. Предусмотри в правилах самопроверку результата " +
+            "агентом исполнения до завершения работы доступными ему средствами, включая визуальную " +
+            "проверку для визуальных результатов, если это применимо.\n\n" +
+            "<исходный_промпт>\n\${params.prompt}\n</исходный_промпт>\n\n" +
+            "<ожидаемый_результат>\n\${params.expected}\n</ожидаемый_результат>"
+
+    const val Refinement =
+        "Доработай гипотезу целиком: сохрани исходные prompt, description и files, меняй только нужное " +
+            "по замечаниям и верни один вариант. В AGENTS.md верни полную итоговую добавку гипотезы, " +
+            "сохраняя её прежние правила, если замечания не просят их убрать. Сохраняй переносимость " +
+            "правил для класса задач: не привязывай их к конкретному примеру из исходного промпта, " +
+            "если замечания не требуют обратного, и сохраняй самопроверку результата агентом исполнения. " +
+            "Описание гипотезы обнови по сути, не заменяй его пересказом последнего замечания.\n\n" +
+            "<гипотеза>\n\${hypothesis}\n</гипотеза>\n\n" +
+            "<замечания>\n\${feedback}\n</замечания>\n\n" +
+            "<исходный_промпт>\n\${params.prompt}\n</исходный_промпт>\n\n" +
+            "<ожидаемый_результат>\n\${params.expected}\n</ожидаемый_результат>"
+}
+
 // Keep the old binding choices even if the experiment's current rules or attachments have since changed.
 private val currentDefaults by lazy {
     PromptTemplates.defaults(Experiment(project = "", id = ""))
@@ -126,10 +156,16 @@ internal fun PromptTemplates.withCurrentHypothesesDefault(): PromptTemplates {
         }
     }
     var next = this
-    if (hypotheses == PreviousHypothesesGenerationDefault) next = next.copy(hypotheses = currentDefaults.hypotheses)
+    if (hypotheses == PreviousHypothesesGenerationDefault ||
+        hypotheses == ReplacedHypothesesDefaults.Generation
+    ) {
+        next = next.copy(hypotheses = currentDefaults.hypotheses)
+    }
     if (hypothesesSystem == PreviousHypothesesSystemDefault) {
         next = next.copy(hypothesesSystem = currentDefaults.hypothesesSystem)
     }
-    if (refinement == PreviousRefinementDefault) next = next.copy(refinement = currentDefaults.refinement)
+    if (refinement == PreviousRefinementDefault || refinement == ReplacedHypothesesDefaults.Refinement) {
+        next = next.copy(refinement = currentDefaults.refinement)
+    }
     return next
 }

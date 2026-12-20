@@ -7,7 +7,10 @@ import io.github.aequicor.heartbeat.features.aiengine.api.session.ToolOutput
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult.Activity
 
 private const val ShortCommand = 86
+private val PowerShell = Regex("""(?i)^"?([a-z]:[\\/].*?[\\/])?(?:pwsh|powershell)(?:\.exe)?"?(?:\s|$)""")
+private val ListDirectory = Regex("""(?i)(?:^|\s)-(?:Command|c)\s+["']?Get-ChildItem(?:\s|$)""")
 private val Search = Regex("""^Search for '(.*)'(?: in .*)?$""")
+private val FileListing = Regex("""(?i)^rg(?:\.exe)?\s+--files(?:\s|$)""")
 private val ReadCommand = Regex("""^(?:cat|head|tail|sed|less|nl|bat)\s+""")
 private val FileArgument = Regex("""(?:^|/|\s)([\p{L}\p{N}_.-]+\.\w{1,12})(?=['"\s;|&]|$)""")
 private val SearchCommand = Regex("""^(?:rg|grep|ag)\s+(?:-[a-zA-Z-]+\s+)*(['"]?)([^'"|;&-][^'"|;&]*)\1""")
@@ -54,6 +57,7 @@ private fun ToolCall.caption(files: List<String>, command: String): String {
     return when {
         title == "mcp.cua_repl.js" -> action("Проверяет интерфейс", "Проверил интерфейс")
         kind in FileKinds || output.any { it is ToolOutput.Diff } -> editCaption(filename ?: "файл")
+        FileListing.containsMatchIn(command) -> action("Запускает", "Выполнил", "поиск файлов (rg)")
         kind == ToolCallKind.SEARCH || pattern != null -> searchCaption(pattern)
         title.startsWith("List files") -> action("Смотрит список файлов", "Посмотрел список файлов", filename)
         kind == ToolCallKind.READ || ReadCommand.containsMatchIn(command) ->
@@ -68,6 +72,11 @@ private fun ToolCall.readCaption(filename: String?, command: String): String =
 private fun ToolCall.otherCaption(command: String): String = when {
     kind == ToolCallKind.FETCH -> action("Загружает страницу", "Загрузил страницу")
     kind == ToolCallKind.SWITCH_MODE -> action("Меняет режим", "Изменил режим")
+    PowerShell.containsMatchIn(command) -> if (ListDirectory.containsMatchIn(command)) {
+        action("Смотрит список файлов", "Посмотрел список файлов")
+    } else {
+        action("Запускает", "Выполнил", "команду PowerShell")
+    }
     kind == ToolCallKind.EXECUTE || command.isNotEmpty() ->
         action("Запускает", "Выполнил", command.ifBlank { "команду" }.bounded(ShortCommand))
     else -> action("Вызывает", "Вызвал", title.activityTitle().ifBlank { "инструмент" })

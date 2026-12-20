@@ -16,7 +16,7 @@ public enum class PromptStage(val label: String) {
             if (this@PromptStage != Execution) put("params.examples", "Примеры пользователя")
             put(PromptAttachments.Prompt, "Вложения промпта")
             put(PromptAttachments.Expected, "Вложения ожидаемого результата")
-            put("params.hypothesis_limit", "Лимит гипотез")
+            put("params.hypothesis_limit", "Гипотез за раз")
             put("params.repeats", "Повторов")
             if (this@PromptStage == Execution || this@PromptStage == Evaluation) {
                 put("run.prompt", "Промпт варианта")
@@ -37,7 +37,7 @@ public enum class PromptStage(val label: String) {
                 put("diagnostic", "Диагностика компилятора")
             }
             put(PromptAttachments.Stage, "Вложения этапа")
-            put("params.remaining", "Осталось гипотез")
+            put("params.remaining", "Максимум гипотез в ответе")
             if (this@PromptStage == Refinement) {
                 put("hypothesis", "Гипотеза")
                 put("feedback", "Замечания")

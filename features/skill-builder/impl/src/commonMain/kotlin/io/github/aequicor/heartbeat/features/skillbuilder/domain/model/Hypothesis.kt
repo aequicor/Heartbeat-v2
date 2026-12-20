@@ -21,6 +21,7 @@ public data class Hypothesis(
     val version: Int = 1,
     val parentVersion: Int? = null,
     val images: Map<String, String> = emptyMap(),
+    val fileAttachments: List<PromptAttachment> = listOf(),
 ) {
 
     public companion object {

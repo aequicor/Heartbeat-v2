@@ -96,8 +96,9 @@ internal class WindowsSuspendedProcess private constructor(
             require(arguments.none { '\u0000' in it })
             val api = WindowsProcessApi.load()
             val kernel = Kernel32.INSTANCE
-            val command = (listOf(executable) + arguments).joinToString(" ", transform = ::quote) + '\u0000'
-            environmentBlock(environment).use { block ->
+            val command = (listOf(executable) + arguments)
+                .joinToString(" ", transform = WindowsCommand::quote) + '\u0000'
+            WindowsCommand.environmentBlock(environment).use { block ->
                 val pipes = WindowsStdioPipes.create(kernel)
                 var child: WindowsSuspendedProcess? = null
                 try {
@@ -157,35 +158,6 @@ internal class WindowsSuspendedProcess private constructor(
                     api, kernel, WindowsOwnedHandle(kernel, info.hProcess), WindowsOwnedHandle(kernel, info.hThread), pipes,
                 )
             }
-        }
-
-        private fun environmentBlock(environment: Map<String, String>): Memory {
-            require(environment.keys.all { it.isNotEmpty() && '=' !in it && '\u0000' !in it })
-            require(environment.values.none { '\u0000' in it })
-            val sorted = environment.toSortedMap(String.CASE_INSENSITIVE_ORDER)
-            require(sorted.size == environment.size)
-            val content = if (sorted.isEmpty()) "\u0000\u0000" else {
-                sorted.entries.joinToString(separator = "\u0000", postfix = "\u0000\u0000") { (key, value) -> "$key=$value" }
-            }
-            return Memory(content.length * 2L).apply {
-                content.forEachIndexed { index, character -> setShort(index * 2L, character.code.toShort()) }
-            }
-        }
-
-        private fun quote(argument: String): String = buildString {
-            append('"')
-            var backslashes = 0
-            for (character in argument) {
-                if (character == '\\') {
-                    backslashes++
-                } else {
-                    repeat(if (character == '"') backslashes * 2 + 1 else backslashes) { append('\\') }
-                    append(character)
-                    backslashes = 0
-                }
-            }
-            repeat(backslashes * 2) { append('\\') }
-            append('"')
         }
 
         private fun AutoCloseable.closeAfter(failure: Exception) {

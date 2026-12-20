@@ -20,8 +20,11 @@ private val Summary = Regex(
         """\S+\.(?:kt|kts|java|tsx?|jsx?):\d+.*(?:error|ошибка)|>\s+Task .* FAILED$)""",
 )
 private val Failure = Regex(
-    """(?i)\b(?:permission denied|no such file or directory|command not found|access denied|""" +
-        """operation not permitted|timed out|недостаточно прав|отказано в доступе|файл не найден)\b""",
+    """(?iu)(?<![\p{L}\p{N}_])(?:permission denied|no such file or directory|command not found|access denied|""" +
+        """operation not permitted|timed out|AccessDeniedException|CommandNotFoundException|""" +
+        """UnauthorizedAccessException|DirUnauthorizedAccessError|PermissionDenied|""" +
+        """Error loading java\.security file|app runtime provisioning service is unavailable|""" +
+        """не распознано как имя|недостаточно прав|отказано в доступе|файл не найден)""",
 )
 
 internal fun ToolCall.activityFiles(directory: String): List<String> = sequence {

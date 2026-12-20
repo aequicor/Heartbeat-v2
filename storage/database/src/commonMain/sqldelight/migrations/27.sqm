@@ -1,0 +1,10 @@
+CREATE TABLE skill_assistant (
+    experiment_id TEXT NOT NULL PRIMARY KEY REFERENCES skill_experiment(id) ON DELETE CASCADE,
+    payload TEXT NOT NULL
+);
+
+CREATE TABLE skill_trial (
+    snapshot_id TEXT NOT NULL PRIMARY KEY REFERENCES skill_snapshot(id) ON DELETE CASCADE,
+    canonical_path TEXT NOT NULL,
+    previous_snapshot_id TEXT
+);

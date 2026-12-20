@@ -83,7 +83,7 @@ internal fun AgentSettingsDialog(state: SkillState, input: Experiment, onAction:
                         .padding(horizontal = inset, vertical = Tokens.PageInset),
                     verticalArrangement = Arrangement.spacedBy(Tokens.PageInset),
                 ) {
-                    if (state.settingsReadOnly || state.busy != null) {
+                    if (state.settingsReadOnly || state.busy != null || state.assistant.running) {
                         SkillText(
                             "Идёт работа: параметры агентов доступны только для просмотра.",
                             size = ErrorSize, color = Tokens.FieldMuted,
@@ -115,10 +115,11 @@ private fun SettingsActions(state: SkillState, inset: Dp, onCancel: () -> Unit, 
             horizontalArrangement = Arrangement.spacedBy(Layout.ChromeInset),
         ) {
             DialogAction(
-                if (state.settingsReadOnly || state.busy != null) "Закрыть" else "Отмена",
+                if (state.settingsReadOnly || state.busy != null || state.assistant.running) "Закрыть" else "Отмена",
                 !state.savingProfiles, false, onCancel,
             )
-            DialogAction(if (state.savingProfiles) "Сохранение…" else "Сохранить", state.canSaveProfiles, true, onSave)
+            DialogAction(if (state.savingProfiles) "Сохранение…" else "Сохранить",
+                state.canSaveProfiles && !state.assistant.running, true, onSave)
         }
     }
 }
@@ -162,15 +163,11 @@ private fun ProfileFields(state: SkillState, input: Experiment, onAction: (Skill
         fontFamily = HbAuroraFont(),
     ) {
         HbAuroraSettingsTheme {
-            EngineSelectors(state, input, Stage.Generation, onAction)
-            AgentSeparator()
-            EngineSelectors(state, input, Stage.Criteria, onAction)
-            AgentSeparator()
-            EngineSelectors(state, input, Stage.Preparation, onAction)
-            AgentSeparator()
-            EngineSelectors(state, input, Stage.Execution, onAction)
-            AgentSeparator()
-            EngineSelectors(state, input, Stage.Assessment, onAction)
+            EngineSelectors(state, input, Stage.Assistant, onAction)
+            Stage.entries.filterNot { it == Stage.Assistant }.forEach { stage ->
+                AgentSeparator()
+                EngineSelectors(state, input, stage, onAction)
+            }
         }
     }
 }

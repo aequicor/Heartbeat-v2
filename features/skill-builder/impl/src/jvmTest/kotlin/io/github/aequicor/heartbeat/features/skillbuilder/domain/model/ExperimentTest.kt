@@ -34,9 +34,9 @@ class ExperimentTest {
 
         val prompts = Experiment("project", templates = legacy).prompts
 
-        assertTrue("изучи проект доступными инструментами чтения и поиска" in prompts.hypothesesSystem.orEmpty())
-        assertTrue("самопроверку" in prompts.hypotheses)
-        assertTrue("самопроверку" in prompts.refinement.orEmpty())
+        assertTrue("with read-only tools" in prompts.hypothesesSystem.orEmpty())
+        assertEquals(current.hypotheses, prompts.hypotheses)
+        assertEquals(current.refinement, prompts.refinement)
     }
 
     @Test
@@ -51,7 +51,114 @@ class ExperimentTest {
         val prompts = Experiment("project", templates = custom).prompts
 
         assertEquals("Мой системный промпт", prompts.hypothesesSystem)
-        assertTrue("самопроверку" in prompts.hypotheses)
+        assertEquals(current.hypotheses, prompts.hypotheses)
+    }
+
+    @Test
+    fun replacedHypothesisDefaultsUpgradeToStandardizedDescription() {
+        val current = PromptTemplates.defaults(Experiment("project"))
+        val replaced = current.copy(
+            hypotheses = ReplacedHypothesesDefaults.Generation,
+            refinement = ReplacedHypothesesDefaults.Refinement,
+        )
+
+        val prompts = Experiment("project", templates = replaced).prompts
+
+        assertEquals(current.hypotheses, prompts.hypotheses)
+        assertEquals(current.refinement, prompts.refinement)
+    }
+
+    @Test
+    fun upgradesThePreviouslyDuplicatedGuidanceWithoutOverwritingEdits() {
+        val old = LegacyAgentInstructions
+        val current = Experiment("project").prompts
+        val previous = current.copy(
+            hypotheses = old.GenerationWithRepeatedRules, refinement = old.RefinementWithRepeatedRules,
+        )
+        val restored = Json.decodeFromString<Experiment>(
+            Json.encodeToString(Experiment("project", templates = previous)),
+        )
+        assertEquals(current, restored.prompts)
+        assertEquals(previous, restored.templates)
+        val edited = previous.copy(hypotheses = previous.hypotheses + "!", refinement = previous.refinement + "!")
+        assertEquals(edited, restored.copy(templates = edited).prompts)
+    }
+
+    @Test
+    fun onlyUneditedDefaultsWithFixedRussianHeadingsUpgrade() {
+        val defaults = Experiment("project").prompts
+        val prior = defaults.copy(hypotheses = LegacyAgentInstructions.GenerationWithRussianLabels)
+        val custom = prior.copy(hypotheses = prior.hypotheses + "\nMy additional rule")
+        assertEquals(defaults, Experiment("project", templates = prior).prompts)
+        assertEquals(custom, Experiment("project", templates = custom).prompts)
+    }
+
+    @Test
+    fun previousEnglishDefaultsUpgradeWithoutChangingCustomTextOrBindings() {
+        val old = LegacyAgentInstructions
+        val defaults = Experiment("project").prompts
+        val bindings = "\n\n\${rules}\n\n\${attachments}"
+        val previous = defaults.copy(
+            hypotheses = old.GenerationWithLocalizedDescription,
+            criteria = old.EnglishCriteria + bindings,
+            evaluation = old.EnglishEvaluation + bindings,
+        )
+        val input = Experiment("project", templates = previous)
+        assertEquals(
+            defaults.copy(criteria = defaults.criteria + bindings, evaluation = defaults.evaluation + bindings),
+            input.prompts,
+        )
+        val edited = previous.copy(
+            hypotheses = previous.hypotheses + "!",
+            criteria = previous.criteria + "!",
+            evaluation = previous.evaluation + "!",
+        )
+        assertEquals(edited, input.copy(templates = edited).prompts)
+    }
+
+    @Test
+    fun russianDefaultsUpgradeWithoutRebindingInputsOrChangingStoredTemplates() {
+        val old = LegacyAgentInstructions
+        val bindings = "\n\n\${rules}\n\n\${attachments}"
+        val evaluator = "\n\n\${rules}\n\nЛитерал \$\${params.prompt}\n\n\${attachments}"
+        val prior = PromptTemplates(
+            hypotheses = old.Generation, hypothesesSystem = old.System + bindings, refinement = old.Refinement,
+            criteria = old.Criteria + evaluator, preparation = old.Preparation + bindings,
+            evaluation = old.Evaluation + evaluator, execution = "Старый текст исполнения",
+        )
+        val stored = Experiment("project", templates = prior, evaluatorRules = "Литерал \${params.prompt}")
+        val reopened = Json.decodeFromString<Experiment>(Json.encodeToString(stored))
+        val defaults = Experiment("project").prompts
+        val updated = defaults.copy(
+            hypothesesSystem = defaults.hypothesesSystem + bindings,
+            criteria = defaults.criteria + evaluator,
+            evaluation = defaults.evaluation + evaluator,
+            preparation = defaults.preparation + bindings,
+            execution = prior.execution,
+        )
+
+        assertEquals(updated, reopened.prompts)
+        assertEquals(prior, reopened.templates)
+        assertEquals(updated, reopened.copy(templates = updated).prompts)
+        assertTrue("Литерал \${params.prompt}" in reopened.render(PromptStage.Criteria).body)
+    }
+
+    @Test
+    fun eachCustomizedPartSurvivesWhileUntouchedDefaultsUpgrade() {
+        val old = LegacyAgentInstructions
+        val custom = PromptTemplates(
+            hypotheses = old.Generation + " ", hypothesesSystem = old.System + "!",
+            refinement = old.Refinement + "!", criteria = old.Criteria + "\n\nМои правила",
+            preparation = old.Preparation + " ", evaluation = old.Evaluation + "\n", execution = "",
+        )
+        val input = Experiment("project", templates = custom, rules = "Новые правила")
+        assertEquals(custom, input.prompts)
+        val mixed = custom.copy(criteria = old.Criteria, hypothesesSystem = old.System)
+        val unbound = Experiment("project").prompts
+        assertEquals(
+            custom.copy(criteria = unbound.criteria, hypothesesSystem = unbound.hypothesesSystem),
+            input.copy(templates = mixed).prompts,
+        )
     }
 
     @Test
@@ -139,7 +246,7 @@ class ExperimentTest {
     fun criteriaPromptInlinesTheSourceTask() {
         val prompt = experiment().copy(prompt = "Исходная задача").render(PromptStage.Criteria).text
 
-        assertTrue("Составь критерии оценки результата" in prompt)
+        assertTrue("independent rubric" in prompt)
         assertTrue("Исходная задача" in prompt)
     }
 

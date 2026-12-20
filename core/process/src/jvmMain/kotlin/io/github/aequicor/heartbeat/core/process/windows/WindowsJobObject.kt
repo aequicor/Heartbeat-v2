@@ -102,6 +102,9 @@ internal class WindowsJobObject private constructor(
             create(api, killOnExitLimits)
 
         @Throws(WindowsIsolationException::class)
+        fun createForCommand(): WindowsJobObject = create(WindowsJobApi.load(), Limits(killOnClose, 0, 0, 0, 0, 0))
+
+        @Throws(WindowsIsolationException::class)
         fun createHandleSource(): WindowsJobObject = create(
             WindowsJobApi.load(), Limits(activeProcessLimit or silentBreakaway or killOnClose, 1, 0, 0, 0, 0),
         )

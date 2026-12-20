@@ -29,6 +29,10 @@ private val LinkStyles = TextLinkStyles(
 )
 private const val InlineDepth = 48
 
+// EntityConverter prepares HTML. Compose displays plain text, so undo its last escaping pass once.
+private fun String.inlineText(): String = EntityConverter.replaceEntities(this, true, true)
+    .replace("&quot;", "\"").replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
+
 internal class MarkdownInline(private val source: String, private val links: LinkMap) {
 
     fun read(node: ASTNode, heading: Boolean = false): List<MarkdownBlock> {
@@ -85,7 +89,7 @@ internal class MarkdownInline(private val source: String, private val links: Lin
                     addLink(target, AnnotatedString(label, style))
                 }
                 Token.HARD_LINE_BREAK, Token.BLOCK_QUOTE -> Unit
-                else -> text.withStyle(style) { append(EntityConverter.replaceEntities(node.raw(), true, true)) }
+                else -> text.withStyle(style) { append(node.raw().inlineText()) }
             }
         }
 

@@ -8,8 +8,11 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Execution
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesis
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ProjectSettings
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptAttachment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptStage
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Subagent
+import kotlin.uuid.Uuid
+import kotlinx.serialization.Serializable
 
 public data class SkillState(
     val projects: List<Project> = listOf(),
@@ -66,9 +69,68 @@ public data class SkillState(
     val projectSettingsSaving: Boolean = false,
     val projectSettingsError: String? = null,
     val preparation: Preparation? = null,
+    val assistantOpen: Boolean = false,
+    val assistant: AssistantChat = AssistantChat(),
 ) {
 
     val configuring: Stage? get() = loadingProfiles.firstOrNull()
+
+    public data class AssistantChat(
+        val messages: List<AssistantMessage> = listOf(),
+        val proposal: AssistantProposal? = null,
+        val running: Boolean = false,
+        val activity: List<ExecutionResult.Activity> = listOf(),
+        val error: String? = null,
+        val status: String? = null,
+        val requests: List<AgentRequest> = listOf(),
+        val receipt: Pair<String, String>? = null,
+        val reports: Map<String, AssistantReport> = mapOf(),
+    )
+
+    /** Frozen source for a chat citation. Never resolves through the currently selected variant. */
+    @Serializable
+    public data class AssistantReport(
+        val executionId: String,
+        val label: String,
+        val number: Int,
+        val criteria: List<String>,
+        val evidence: List<String>,
+        val markdown: String,
+        val quality: Double?,
+    )
+
+    @Serializable
+    public data class AssistantMessage(
+        val id: String = Uuid.random().toString(),
+        val text: String,
+        val user: Boolean = false,
+        val files: List<PromptAttachment> = listOf(),
+        val options: List<String> = listOf(),
+        val rejected: Boolean = false,
+        val activity: List<ExecutionResult.Activity> = listOf(),
+        val reportId: String? = null,
+        val reportIds: List<String> = listOf(),
+    )
+
+    @Serializable
+    public data class AssistantProposal(
+        val id: String,
+        val changes: List<AssistantChange>,
+        val summary: String,
+        val evidence: String? = null,
+    )
+
+    @Serializable
+    public data class AssistantChange(
+        val id: String,
+        val title: String,
+        val before: String,
+        val after: String,
+        val reason: String = "",
+        val editable: Boolean = false,
+        val action: Boolean = false,
+        val editor: String = after,
+    )
 
     public val canDiscussRunHypotheses: Boolean
         get() = seriesRunning && !current?.hypotheses.isNullOrEmpty()
@@ -105,8 +167,8 @@ public data class SkillState(
         val experiment: String,
         val instruction: String,
         val running: Boolean = true,
-        val events: List<ExecutionResult.Activity> = emptyList(),
-        val requests: List<AgentRequest> = emptyList(),
+        val events: List<ExecutionResult.Activity> = listOf(),
+        val requests: List<AgentRequest> = listOf(),
         val receipt: Pair<String, String>? = null,
         val error: String? = null,
     )
@@ -160,7 +222,8 @@ public data class SkillState(
         Criteria("Критерии"),
         Preparation("Подготовка"),
         Execution("Исполнение"),
-        Assessment("Оценка");
+        Assessment("Оценка"),
+        Assistant("Агент эксперимента");
 
         public fun profile(input: Experiment): EngineProfile = when (this) {
             Generation -> input.generationProfile
@@ -168,6 +231,7 @@ public data class SkillState(
             Preparation -> input.preparationProfile
             Execution -> input.executionProfile
             Assessment -> input.assessmentProfile
+            Assistant -> input.assistantProfile
         }
     }
 

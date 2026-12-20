@@ -5,6 +5,7 @@ import dev.zacsweers.metro.SingleIn
 import io.github.aequicor.heartbeat.di.AppCoroutineScope
 import io.github.aequicor.heartbeat.di.AppScope
 import io.github.aequicor.heartbeat.features.aiengine.api.AiEngine
+import io.github.aequicor.heartbeat.features.aiengine.api.AiEngineConnection
 import io.github.aequicor.heartbeat.features.aiengine.api.AiEngineKey
 import io.github.aequicor.heartbeat.features.aiengine.api.AiEngineProvider
 import io.github.aequicor.heartbeat.features.aiengine.api.AiEngineState
@@ -122,6 +123,18 @@ class DefaultAiEngineFacade(
         val entry = active.getOrPut(id) { newActiveEngine(provider) }
         check(!entry.disposing) { "AI engine $id is pending disposal" }
         entry
+    }
+
+    override fun createIsolatedEngine(key: AiEngineKey, analysisDirectory: String?): AiEngine? = registryLock.withLock {
+        check(!closed) { "AI engine facade is closed" }
+        val provider = requireNotNull(providersById[key.id]) { "Unknown AI engine ID: ${key.id}" }
+        if (provider.key.connection != AiEngineConnection.ACP) return@withLock null
+        // A temporary directory must outlive its own process, without waiting for unrelated shared turns.
+        val runtime = if (analysisDirectory == null) provider.create() else provider.createForAnalysis(analysisDirectory)
+        check(active.values.none { it === runtime || it.runtime === runtime }) {
+            "The provider reused a shared AI engine for an isolated workspace"
+        }
+        runtime
     }
 
     override suspend fun acquireEngine(key: AiEngineKey): AiEngine {

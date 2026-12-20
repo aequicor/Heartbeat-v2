@@ -6,9 +6,27 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.EnginePro
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesis
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ProjectSettings
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptAttachment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptStage
 
 public sealed interface SkillAction {
+
+    public sealed interface Assistant : SkillAction {
+        public data object Toggle : Assistant
+        public data object Stop : Assistant
+        public data class Send(
+            val experiment: String,
+            val text: String,
+            val files: List<PromptAttachment> = listOf(),
+        ) : Assistant
+        public data class Approve(val id: String) : Assistant
+        public data class Reject(val id: String) : Assistant
+        public data class Edit(
+            val id: String,
+            val values: Map<String, String>,
+            val excluded: Set<String>,
+        ) : Assistant
+    }
 
     public data object IndexFiles : SkillAction
     public data object OpenSettings : SkillAction

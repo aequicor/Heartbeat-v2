@@ -39,6 +39,7 @@ private fun SkillState.requestSource(): String {
             ?: current?.hypotheses?.firstOrNull { it.id == environment }?.name
     }
     return when {
+        runningStage == SkillState.Stage.Assistant -> SkillState.Stage.Assistant.label
         name != null && activeRepeat > 0 -> "$name · повтор $activeRepeat"
         runningStage == SkillState.Stage.Generation -> "Генерация гипотез"
         runningStage == SkillState.Stage.Criteria -> "Составление критериев"

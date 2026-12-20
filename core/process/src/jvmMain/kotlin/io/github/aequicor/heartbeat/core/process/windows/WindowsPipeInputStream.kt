@@ -15,6 +15,15 @@ internal class WindowsPipeInputStream(
 ) : InputStream() {
 
     @Throwable(IOException::class)
+    override fun available(): Int = handle.withOpenHandle { pipe ->
+        val count = IntByReference()
+        if (kernel.PeekNamedPipe(pipe, null, 0, null, count, null)) return@withOpenHandle count.value
+        val error = Native.getLastError()
+        if (error == ERROR_BROKEN_PIPE) return@withOpenHandle 0
+        throw IOException("PeekNamedPipe failed with Windows error $error")
+    }
+
+    @Throwable(IOException::class)
     override fun read(): Int {
         val byte = ByteArray(1)
         return if (read(byte) < 0) -1 else byte[0].toInt() and 0xff

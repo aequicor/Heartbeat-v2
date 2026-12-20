@@ -25,11 +25,14 @@ import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.activi
 import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.activity.activityTitle
 import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.activity.isReasoningMarker
 import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.activity.toSubagent
+import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.draft.DraftEngineLease
 import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.evidence.CompilationEvidence
 import io.github.aequicor.heartbeat.features.skillbuilder.data.mapper.toArtifactMap
 import io.github.aequicor.heartbeat.features.skillbuilder.data.mapper.answerPictures
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource.Companion.AssistantPhase
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.DraftPhase
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.PromptAttachmentDataSource
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.AgentRequest as Request
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
@@ -72,6 +75,7 @@ internal class AgentDataSourceImpl(
     private val publishSubagents: (List<Subagent>) -> Unit,
     private val ioDispatcher: CoroutineDispatcher,
     private val isDraftCopy: suspend (String) -> Boolean = { false },
+    private val attachmentFiles: PromptAttachmentDataSource? = null,
 ) : AgentDataSource {
 
     @Volatile
@@ -81,9 +85,9 @@ internal class AgentDataSourceImpl(
 
     private companion object {
         const val InactivityMillis = 5 * 60 * 1000L
-        const val SummaryOnly = "Верни только краткий текстовый итог уже завершённого задания. " +
-            "Не выполняй задание заново, не вызывай инструменты и не изменяй файлы. " +
-            "Если результата нет, объясни причину."
+        const val SummaryOnly = "Return only a brief summary in the user's language. " +
+            "Do not repeat the task, call tools or modify files. " +
+            "If there is no result, explain why."
     }
 
     override val engines get() = facade.availableEngines.value.associate { it.id to it.name }
@@ -92,7 +96,7 @@ internal class AgentDataSourceImpl(
         facade.availableEngines.map { engines -> engines.associate { it.id to it.name } }
 
     private suspend fun connect(key: AiEngineKey): AiEngine {
-        val engine = facade.acquireEngine(key)
+        val engine = DraftEngineLease.engine(facade, key) ?: facade.acquireEngine(key)
         val initial = engine.state.value
         if (initial == AiEngineState.Ready) return engine
         if (initial != AiEngineState.Connecting) engine.dispatch(AiEngineEvent.Connect)
@@ -204,15 +208,16 @@ internal class AgentDataSourceImpl(
         val key = facade.availableEngines.value.firstOrNull { it.id == input.engine }
             ?: error("Выберите доступный движок")
         val write = input.writeInProject
+        val discussion = phase == DraftPhase || phase == AssistantPhase
+        if (phase == AssistantPhase) {
+            check(!write && DraftEngineLease.isAnalysis(directory)) {
+                "Для диалога требуется отдельная сессия без терминала."
+            }
+        }
         if (isolatedReview) check(snapshot != null && execution != null) {
             "Для изолированной проверки нужен запуск и повтор исполнения."
         }
-        if (write) {
-            check(input.project != ":unbound:") { "Для изменения файлов нужен выбранный проект." }
-            check(snapshot != null || phase == DraftPhase && isDraftCopy(directory)) {
-                "Для изменения файлов нужен журнал восстановления."
-            }
-        }
+        input.checkWriteAccess(directory, snapshot, discussion, isDraftCopy)
         val engine = connect(key)
         val session = engine.getOrCreateSession(SessionConfig(workingDirectory = directory))
         val token = "${key.id}:${session.key.id}"
@@ -257,10 +262,13 @@ internal class AgentDataSourceImpl(
                         ))
                     }
                     turn.staged.prepare(input, prompt.files)
-                    check(phase != DraftPhase || prompt.frames.isEmpty() || session.supportsImagePrompts) {
+                    check(!discussion || prompt.frames.isEmpty() || session.supportsImagePrompts) {
                         "Движок не поддерживает изображения. Выберите другой движок или уберите снимок."
                     }
-                    val files = prompt.taskFiles(input, directory, session.supportsEmbeddedResources) +
+                    val files = prompt.promptFiles(
+                        input, directory, session.supportsEmbeddedResources, session.supportsImagePrompts,
+                        attachmentFiles,
+                    ) +
                         prompt.assessmentImages(session.supportsImagePrompts)
                     val request = SessionEvent.SendPrompt(
                         message, turnId = id, promptFiles = files, validatedSettings = settings,
@@ -683,6 +691,20 @@ internal class AgentDataSourceImpl(
                 acknowledge(token)
             }
         }
+    }
+}
+
+/** A writer without a run journal may only work in the verified copy created for a discussion. */
+private suspend fun Experiment.checkWriteAccess(
+    directory: String,
+    snapshot: String?,
+    discussion: Boolean,
+    isDraftCopy: suspend (String) -> Boolean,
+) {
+    if (!writeInProject) return
+    check(project != ":unbound:") { "Для изменения файлов нужен выбранный проект." }
+    check(snapshot != null || discussion && isDraftCopy(directory)) {
+        "Для изменения файлов нужен журнал восстановления."
     }
 }
 

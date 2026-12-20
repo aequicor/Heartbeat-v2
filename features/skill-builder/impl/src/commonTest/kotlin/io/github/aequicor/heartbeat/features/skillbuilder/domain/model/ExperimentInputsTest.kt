@@ -41,6 +41,11 @@ class ExperimentInputsTest {
             base.copy(expectedDetails = Experiment.Details(attachments = mapOf("expected.txt" to "Текст"))),
             base.copy(hypothesisDetails = Experiment.Details(attachments = mapOf("note.txt" to "Текст"))),
             base.copy(preparationDetails = Experiment.Details(attachments = mapOf("paths.txt" to "build"))),
+            base.copy(promptDetails = Experiment.Details(
+                files = listOf(
+                    PromptAttachment("f", "reference.png", managedPath = "skill-builder/p/f/attachment.png"),
+                ),
+            )),
         )
         changes.forEach { assertTrue(it.inputsChangedSinceGeneration, it.toString()) }
     }
@@ -60,6 +65,16 @@ class ExperimentInputsTest {
         )
     }
 
+    @Test
+    fun hypothesesTrackTheProfileThatActuallyGeneratedThem() {
+        val profile = EngineProfile("local", model = "current")
+        val pending = Experiment("project", generation = profile.copy(model = "proposed"))
+        val saved = pending.withGeneratedHypotheses(listOf(Hypothesis("Вариант", "Задача")), profile)
+        assertTrue(saved.inputsChangedSinceGeneration)
+        assertFalse(saved.copy(generation = profile).inputsChangedSinceGeneration)
+        assertNull(saved.withGeneratedHypotheses(listOf()).generationInputs)
+    }
+
     private fun generated(experiment: Experiment): Experiment =
-        experiment.copy(generationInputs = experiment.inputFingerprint())
+        experiment.withGeneratedHypotheses(experiment.hypotheses)
 }

@@ -46,15 +46,14 @@ internal class CandidateArchive(snapshot: ExecutionSnapshot, environment: String
     /** Report only numeric evidence to the author. Never include the hidden cases or their answers. */
     fun feedback(): String = buildString {
         if (frontier.isEmpty()) return@buildString
-        appendLine("Кандидаты для доработки. В скобках — номера критериев с лучшим средним уровнем.")
+        appendLine("Each version lists the criteria where it achieved or tied for the highest mean score.")
         frontier.forEach { candidate ->
             val winners = candidate.means.indices.filter { index ->
                 candidate.means[index] == frontier.maxOf { it.means[index] }
             }
-            appendLine("Версия ${candidate.hypothesis.version} (${winners.joinToString { (it + 1).toString() }})")
+            appendLine("Version ${candidate.hypothesis.version} (${winners.joinToString { (it + 1).toString() }})")
         }
-        append("Сохрани сильные стороны выбранной основы. Исправь одну подтверждённую причину. " +
-            "Укажи проверяемый прогноз в description. Не расширяй инструкции без нового наблюдения.")
+        append("Use these scores to identify trade-offs. Preserve the selected version's strengths.")
     }
 
     private fun ExecutionSnapshot.comparable(row: ExecutionResult): Boolean {

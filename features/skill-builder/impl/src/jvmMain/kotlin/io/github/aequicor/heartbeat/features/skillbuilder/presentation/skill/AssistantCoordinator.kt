@@ -1,0 +1,359 @@
+package io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill
+
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource.Companion.AssistantPhase
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.ExperimentDataSource
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.WorkspaceDataSource
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.CriteriaInteractor
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.ExecutionInteractor
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.ExperimentInteractor
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.GenerationJournal
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.HypothesisInteractor
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.VerificationInteractor
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.WizardRun
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.AgentRequest
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.AssistantLanguage
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionSnapshot
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Subagent
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.applyThroughSettings
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.followSourcePrompt
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.generationInputsAfterEdit
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.isSeedDraft
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.redactSecrets
+import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillAction.Assistant
+import kotlin.coroutines.cancellation.CancellationException
+import kotlin.uuid.Uuid
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+
+private const val MaxAssistantEvents = 100
+private const val MaxAssistantError = 600
+
+/** One active turn per experiment. Only UI actions can enter approve(), never a model tool request. */
+@Suppress("LongParameterList", "TooManyFunctions")
+internal class AssistantCoordinator(
+    private val mutable: MutableStateFlow<SkillState>,
+    private val lock: Mutex,
+    private val scope: CoroutineScope,
+    private val dispatcher: CoroutineDispatcher,
+    private val dao: ExperimentDataSource,
+    private val workspace: WorkspaceDataSource,
+    private val verification: VerificationInteractor,
+    private val project: suspend (Experiment) -> String,
+    private val control: suspend (WizardRun, String?, String?) -> Unit,
+    private val refresh: suspend (Experiment) -> Unit,
+    factory: (
+        (List<AgentRequest>) -> Unit,
+        (String) -> Unit,
+        (ExecutionResult.Activity) -> Unit,
+        (List<Subagent>) -> Unit,
+    ) -> AgentDataSource,
+) {
+    private val state get() = mutable.value
+    private val chat get() = state.assistant
+    private var thread = AssistantThread()
+
+    @Volatile
+    private var turn: Job? = null
+
+    private val client by lazy {
+        factory({ requests ->
+            val receipt = requests.singleOrNull()?.takeIf { it.acknowledged }
+            update {
+                if (receipt == null) it.copy(requests = requests)
+                else it.copy(receipt = receipt.session to receipt.id)
+            }
+        }, {}, ::activity, {})
+    }
+    private val journal = GenerationJournal(dao, workspace)
+    private val hypotheses by lazy { HypothesisInteractor(client, workspace, ExperimentInteractor(), journal) }
+    private val trials by lazy {
+        val runner = ExecutionInteractor(
+            dao, client, workspace, verification, { listOf() }, { chat.activity }, {},
+            onMissing = { status("Дополнительная оценка критериев") },
+        ) { number -> status("Оценка · повтор $number") }
+        AssistantTrials(dao, workspace, client, runner, hypotheses, ::status)
+    }
+    private val tools by lazy {
+        AssistantTools(dao, workspace, client, hypotheses, CriteriaInteractor(client, journal),
+            trials, { state }, project, ::status)
+    }
+
+    private fun update(fn: (AssistantChat) -> AssistantChat) {
+        mutable.update { it.copy(assistant = fn(it.assistant)) }
+    }
+
+    private fun activity(event: ExecutionResult.Activity) {
+        if (!chat.running || event.kind == "prompt" || event.kind == "reasoning") return
+        if (event.kind == "message" && event.phase != AssistantPhase) return
+        val title = if (event.kind == "message") {
+            AssistantLanguage.display(event.title, streaming = event.status == "running")
+        } else AssistantLanguage.activity(event.title)
+        val safe = event.copy(title = title.redactSecrets(), detail = event.detail.redactSecrets())
+        update { view ->
+            view.copy(activity = (view.activity.filterNot { it.id == event.id } + safe).takeLast(MaxAssistantEvents))
+        }
+    }
+
+    private fun status(message: String) {
+        update { it.copy(status = message) }
+        activity(ExecutionResult.Activity(Uuid.random().toString(), "Мастер", "tool", message))
+    }
+
+    suspend fun load(input: Experiment, run: ExecutionSnapshot?): AssistantChat {
+        val saved = dao.readAssistant(input.id)
+        val original = if (saved == null) AssistantThread() else Json.decodeFromString<AssistantThread>(saved)
+        thread = original.restoreSources(input.id, run).restoreLanguage()
+        val plan = thread.pending
+        if (plan != null && committed(plan, input, run)) {
+            val published = run.takeIf { plan.reply.run == WizardRun.Publish }
+            val text = if (published == null) "Изменения применены." else "Изменения приняты. Отчёт сохранён."
+            thread = thread.complete(AssistantMessage(text = text), published)
+        }
+        if (thread != original) dao.saveAssistant(input.id, Json.encodeToString(thread))
+        return AssistantChat(messages = thread.messages, proposal = thread.pending?.view, reports = thread.reports)
+    }
+
+    private fun committed(plan: AssistantPlan, input: Experiment, run: ExecutionSnapshot?): Boolean {
+        val profileOnly = plan.base.assistant != plan.reply.draft.assistant &&
+            plan.base.sameInputs(plan.reply.draft) && plan.reply.run == WizardRun.None
+        val updated = if (profileOnly) {
+            input.revision == plan.base.revision && input.assistant == plan.reply.draft.assistant
+        } else input.revision == plan.base.revision + 1
+        val sameVersion = when (plan.reply.run) {
+            WizardRun.None -> plan.runId == run?.id &&
+                input.sameInputs(plan.reply.draft.copy(revision = input.revision))
+            WizardRun.Publish -> run != null && run.id == plan.trialId
+            else -> false
+        }
+        val applied = plan.reply.applyResult
+        val installed = applied == null || run != null && applied in run.appliedResults
+        return updated && sameVersion && installed
+    }
+
+    private suspend fun save(id: String, value: AssistantThread) {
+        check(state.current?.id == id) { "Эксперимент изменился." }
+        withContext(NonCancellable) {
+            dao.saveAssistant(id, Json.encodeToString(value))
+            thread = value
+            update { it.copy(messages = value.messages, proposal = value.pending?.view, reports = value.reports) }
+        }
+    }
+
+    suspend fun answer(action: SkillAction.Answer) {
+        if (action.request in chat.requests) client.answer(action.request, action.option, action.values)
+    }
+
+    suspend fun handles(action: SkillAction): Boolean = when {
+        action is Assistant -> {
+            if (state.preparation == null || action == Assistant.Toggle || action == Assistant.Stop) dispatch(action)
+            else update { it.copy(error = "Подтвердите или отмените подготовку эксперимента.") }
+            true
+        }
+        action is SkillAction.Answer && action.request in chat.requests -> {
+            answer(action)
+            true
+        }
+        action is SkillAction.Answer || action is SkillAction.Navigate || action == SkillAction.Stop -> false
+        action is SkillAction.LoadReportImages || action is SkillAction.ViewImage -> false
+        else -> chat.running
+    }
+
+    private suspend fun dispatch(action: Assistant) {
+        when (action) {
+            Assistant.Toggle -> mutable.update { it.copy(assistantOpen = !it.assistantOpen) }
+            Assistant.Stop -> turn?.cancel()
+            else -> work(action)
+        }
+    }
+
+    private fun canStart(action: Assistant, input: Experiment): Boolean {
+        val settings = state.settingsOpen || state.projectSettingsOpen || state.loadingProfiles.isNotEmpty()
+        val occupied = (state.busy != null || state.blocked) && !state.seriesRunning
+        val blocked = occupied && action !is Assistant.Reject
+        val invalid = if (action is Assistant.Send) {
+            input.id != action.experiment || action.text.isBlank() && action.files.isEmpty()
+        } else false
+        val ready = !chat.running && !settings
+        return ready && !blocked && !invalid
+    }
+
+    private suspend fun work(action: Assistant) = coroutineScope {
+        val job = lock.withLock {
+            val input = state.current ?: return@coroutineScope
+            if (!canStart(action, input)) return@coroutineScope
+            update { it.copy(running = true, error = null, status = "Готовлю ответ…", activity = listOf()) }
+            launch(dispatcher, start = CoroutineStart.LAZY) {
+                runCatching { handle(input, action) }.onFailure { cause ->
+                    if (cause !is Exception) throw cause
+                    val text = if (cause is CancellationException) "Работа агента остановлена."
+                    else cause.message?.redactSecrets()?.take(MaxAssistantError) ?: "Не удалось выполнить действие."
+                    update { it.copy(error = text) }
+                }
+            }.also { turn = it }
+        }
+        val lifetime = scope.coroutineContext.job.invokeOnCompletion { job.cancel() }
+        try {
+            job.start()
+            job.join()
+        } finally {
+            lifetime.dispose()
+            withContext(NonCancellable) {
+                job.join()
+                turn = null
+                update { it.copy(running = false, requests = listOf(), activity = listOf(), status = null) }
+            }
+        }
+    }
+
+    private suspend fun handle(input: Experiment, action: Assistant) {
+        if (action !is Assistant.Reject) thread = thread.withCurrentProfile(input)
+        val pending = thread.pending
+        if (action is Assistant.Reject) {
+            if (pending?.view?.id != action.id) return
+            save(input.id, thread.reject(pending))
+            if (pending.trialId != null) dao.discardTrial(pending.trialId)
+            return
+        }
+        if (pending != null) {
+            check(input.sameInputs(pending.base) && state.run?.id == pending.runId) {
+                "Эксперимент изменился. Отклоните устаревшее предложение и повторите запрос."
+            }
+        }
+        try {
+            when (action) {
+                is Assistant.Send -> send(input, action)
+                is Assistant.Approve -> if (pending?.view?.id == action.id) approve(input, pending)
+                is Assistant.Edit -> if (pending?.view?.id == action.id) edit(input, pending, action)
+                else -> Unit
+            }
+        } finally {
+            withContext(NonCancellable) { checkRecovery(input) }
+        }
+    }
+
+    private suspend fun checkRecovery(input: Experiment) {
+        if (input.project != ":unbound:" && !state.seriesRunning && state.current?.id == input.id) {
+            val path = state.projects.firstOrNull { it.id == input.project }?.path
+            if (path != null && dao.guardFor(path) != null) {
+                mutable.update { it.copy(blocked = true, retry = SkillAction.Check) }
+                update { it.copy(error = "Восстановление не подтверждено. Проверьте рабочую папку.") }
+            }
+        }
+    }
+
+    private suspend fun edit(input: Experiment, pending: AssistantPlan, action: Assistant.Edit) {
+        val edited = AssistantDiff.edit(pending, action)
+        val previous = pending.trialId?.let { dao.trial(it) }
+        val files = thread.context.flatMap { it.files }
+        val next = tools.plan(input, edited, previous, pending.firstMessage, files)
+        save(input.id, thread.copy(pending = next))
+        if (next.trialId == null && previous != null) dao.discardTrial(previous.id)
+    }
+
+    private suspend fun send(input: Experiment, action: Assistant.Send) {
+        val request = AssistantMessage(text = action.text.trim(), user = true, files = action.files)
+        save(input.id, thread.copy(messages = thread.messages + request))
+        val outcome = tools.respond(input, thread, request)
+        currentCoroutineContext().ensureActive()
+        check(state.current?.sameInputs(input) == true) { "Настройки изменились во время ответа." }
+        val events = chat.activity.filterNot { it.kind == "message" || it.kind == "connection" }
+        val answer = outcome.answer.copy(activity = events)
+        val prior = thread.pending?.trialId ?: thread.discussion?.trialId
+        val next = thread.copy(
+            messages = thread.messages + answer, pending = outcome.plan, discussion = outcome.discussion,
+            reports = thread.reports + outcome.reports,
+        )
+        save(input.id, next)
+        val retained = outcome.plan?.trialId ?: outcome.discussion?.trialId
+        if (prior != null && prior != retained) dao.discardTrial(prior)
+    }
+
+    private suspend fun approve(base: Experiment, plan: AssistantPlan) {
+        status("Проверяю подтверждённые изменения")
+        val reply = plan.reply
+        val original = dao.list().single { it.id == base.id }
+        check(original == base && dao.currentRun(base.id)?.id == plan.runId) {
+            "Эксперимент изменился. Обновите предложение."
+        }
+        val changed = base.followSourcePromptForDraft(reply.draft)
+        check(changed.hypotheses.map { it.id }.containsAll(
+            base.hypotheses.filter { it.id in base.drafts || it.id in base.proposals }.map { it.id },
+        )) { "Сначала завершите открытые черновики." }
+        when (reply.run) {
+            WizardRun.Start, WizardRun.Publish -> acceptSeries(changed, plan)
+            WizardRun.None -> {
+                if (reply.applyResult != null) {
+                    control(reply.run, plan.runId, reply.applyResult)
+                } else if (changed.sameInputs(base)) {
+                    check(changed.assistant != base.assistant) { "Предложение не содержит изменений." }
+                    withContext(NonCancellable) { dao.saveAssistantProfile(base, checkNotNull(changed.assistant)) }
+                } else {
+                    withContext(NonCancellable) { dao.save(changed.copy(revision = base.revision + 1)) }
+                }
+            }
+            else -> control(reply.run, plan.runId, null)
+        }
+        withContext(NonCancellable) {
+            val latest = dao.list().single { it.id == base.id }
+            refresh(latest)
+            val text = when (reply.run) {
+                WizardRun.Start, WizardRun.Publish -> "Изменения приняты. Отчёт сохранён."
+                WizardRun.Stop -> "Серия остановлена."
+                else -> "Изменения применены."
+            }
+            val published = state.run.takeIf { reply.run == WizardRun.Start || reply.run == WizardRun.Publish }
+            val confirmation = AssistantMessage(text = text, activity = chat.activity)
+            save(base.id, thread.complete(confirmation, published))
+        }
+    }
+
+    private fun Experiment.followSourcePromptForDraft(candidate: Experiment): Experiment {
+        val retained = candidate.copy(drafts = drafts, proposals = proposals)
+            .followSourcePrompt(prompt).applyThroughSettings(this)
+        return candidate.copy(
+            drafts = retained.drafts.filterValues { !retained.isSeedDraft(it) || candidate.hypotheses.isEmpty() },
+            proposals = retained.proposals,
+            generationInputs = candidate.generationInputsAfterEdit(this),
+        )
+    }
+
+    private suspend fun acceptSeries(changed: Experiment, plan: AssistantPlan) {
+        val path = project(changed)
+        check(workspace.fingerprint(path) == plan.fingerprint) {
+            "Файлы проекта изменились после просмотра. Подготовьте предложение заново."
+        }
+        val trial = if (plan.reply.run == WizardRun.Publish) {
+            checkNotNull(plan.trialId?.let { dao.trial(it) }) { "Проба устарела. Повторите проверку." }
+        } else {
+            val completed = tools.run(changed, plan.skipped)
+            // A publication error must not cause a second charged execution on retry.
+            val ready = plan.reply.copy(run = WizardRun.Publish)
+            val updated = plan.copy(
+                trialId = completed.id, reply = ready,
+                view = AssistantDiff.review(plan.base, ready, plan.skipped, completed),
+            )
+            save(changed.id, thread.copy(pending = updated))
+            completed
+        }
+        status("Сохраняю проверенные результаты")
+        currentCoroutineContext().ensureActive()
+        trials.publish(changed, path, trial, plan.reply.applyResult)
+    }
+}

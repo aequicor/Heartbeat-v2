@@ -13,10 +13,23 @@ kotlin {
         implementation(project(":core:database"))
         implementation(libs.kotlinx.serialization.json)
     }
+    sourceSets.jvmTest.dependencies {
+        val os = when {
+            System.getProperty("os.name").startsWith("Windows") -> "windows"
+            System.getProperty("os.name").startsWith("Mac") -> "macos"
+            else -> "linux"
+        }
+        val arch = if (System.getProperty("os.arch") in listOf("aarch64", "arm64")) "arm64" else "x64"
+        runtimeOnly("org.jetbrains.skiko:skiko-awt-runtime-$os-$arch:${libs.versions.skiko.get()}")
+    }
     sourceSets.jvmMain.dependencies {
         implementation(project(":core:preferences:api"))
+        implementation(project(":core:process"))
         implementation(project(":features:ai-engine-facade:api"))
         implementation(project(":di:api"))
+        implementation(libs.jna)
+        implementation(libs.windows.jna)
+        implementation(libs.snakeyaml)
         implementation(libs.jetbrains.markdown)
         implementation(libs.skiko.awt)
     }

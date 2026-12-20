@@ -41,7 +41,7 @@ internal class AssessmentProgress(rubric: Rubric, saved: ExecutionResult? = null
         regressions = (regressions + response.regressions).distinct()
         if (response.reportMarkdown.isNotBlank()) {
             report = if (report.isBlank()) response.reportMarkdown
-            else "$report\n\n### Дооценка критериев\n\n${response.reportMarkdown}"
+            else "$report\n\n---\n\n${response.reportMarkdown}"
         }
         return response
     }

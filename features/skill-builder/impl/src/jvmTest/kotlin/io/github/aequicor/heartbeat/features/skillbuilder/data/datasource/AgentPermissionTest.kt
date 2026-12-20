@@ -1,5 +1,8 @@
 package io.github.aequicor.heartbeat.features.skillbuilder.data.datasource
 
+import com.sun.jna.platform.win32.Kernel32
+import com.sun.jna.platform.win32.WinBase
+import com.sun.jna.platform.win32.WinNT
 import io.github.aequicor.heartbeat.core.database.DatabaseConnection
 import io.github.aequicor.heartbeat.core.database.JvmSqlDriverFactory
 import io.github.aequicor.heartbeat.features.aiengine.api.AiEngine
@@ -29,6 +32,7 @@ import io.github.aequicor.heartbeat.features.aienginefacade.api.AiEngineFacade
 import io.github.aequicor.heartbeat.features.skillbuilder.data.dao.ExperimentDao
 import io.github.aequicor.heartbeat.features.skillbuilder.db.HeartbeatDatabase
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.DraftPhase
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.AgentRequest
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.EngineProfile
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
@@ -36,21 +40,180 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Execution
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptMessage
 import java.nio.file.Files
+import java.nio.file.Path
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 
 class AgentPermissionTest {
+
+    @Test
+    fun chatCannotFallBackToTheSharedEngineOrUseAnOrdinaryDraft() = runBlocking {
+        val folder = Files.createTempDirectory("private-chat-").toRealPath()
+        val connection = object : DatabaseConnection {
+            override val driver = JvmSqlDriverFactory(folder.toString()).create("test.db", HeartbeatDatabase.Schema)
+        }
+        try {
+            val shared = TestEngine(scripted = true)
+            val privateEngine = TestEngine(scripted = true)
+            val io = Dispatchers.IO
+            val dao = ExperimentDao(connection, io, { _, _, _ -> mapOf() }, { it })
+            val workspace = WorkspaceDataSourceImpl(io, ProjectSettingsDataSourceImpl(io), folder.resolve("tmp"))
+            val created = mutableListOf<String?>()
+            val facade = object : AiEngineFacade by shared {
+                override fun createIsolatedEngine(key: AiEngineKey, analysisDirectory: String?): AiEngine? {
+                    created += analysisDirectory
+                    return privateEngine.takeIf { created.size > 1 }
+                }
+            }
+            val agent = AgentDataSourceImpl(facade, dao, {}, {}, {}, {}, io)
+            val input = Experiment("project", engine = shared.key.id)
+            dao.save(input)
+            suspend fun ask(directory: String) =
+                agent.ask(input, directory, AgentDataSource.AssistantPhase, PromptMessage("Analyse", ""))
+            assertFailsWith<IllegalStateException> { ask(folder.toString()) }
+            assertFailsWith<IllegalStateException> {
+                workspace.isolated(null, copyProject = false, forDraft = true) { agent.discover(input, it) }
+            }
+            withTimeout(10_000L) {
+                workspace.isolated(null, copyProject = false, forDraft = true) { directory ->
+                    agent.discover(input, directory)
+                    assertEquals(directory, created.last())
+                    coroutineScope {
+                        val reply = async { ask(directory) }
+                        privateEngine.complete(privateEngine.sent.receive())
+                        assertEquals("done", reply.await().text)
+                    }
+                }
+            }
+            assertEquals(2, created.size)
+            assertTrue(created.all { it != null && Files.notExists(Path.of(it)) })
+            assertEquals(1, privateEngine.disposed)
+            assertEquals(2, privateEngine.closed)
+            assertEquals(0, shared.closed)
+            assertTrue(shared.prompts.isEmpty())
+        } finally {
+            connection.driver.close()
+            folder.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun windowsDraftSharesOnePrivateAcpRuntimeUntilDisposalBeforeDirectoryCleanup() {
+        if (!System.getProperty("os.name").startsWith("Windows", ignoreCase = true)) return
+        runBlocking {
+            val folder = Files.createTempDirectory("draft-acp-").toRealPath()
+            val connection = object : DatabaseConnection {
+                override val driver = JvmSqlDriverFactory(folder.toString())
+                    .create("test.db", HeartbeatDatabase.Schema)
+            }
+            val created = mutableListOf<DirectoryHoldingEngine>()
+            try {
+                val project = Files.createDirectory(folder.resolve("project"))
+                Files.writeString(project.resolve("source.txt"), "original")
+                val shared = TestEngine(scripted = true)
+                val live = shared.getOrCreateSession(SessionConfig(workingDirectory = project.toString()))
+                shared.sessions.value = mapOf(live.key to SessionStatus.Idle)
+                val facade = object : AiEngineFacade by shared {
+                    override fun createIsolatedEngine(key: AiEngineKey, analysisDirectory: String?): AiEngine {
+                        assertNull(analysisDirectory)
+                        assertEquals(shared.key, key)
+                        return DirectoryHoldingEngine().also { created += it }
+                    }
+                }
+                val io = Dispatchers.IO
+                val dao = ExperimentDao(connection, io, { _, _, _ -> mapOf() }, { it })
+                val workspace = WorkspaceDataSourceImpl(io, ProjectSettingsDataSourceImpl(io), folder.resolve("tmp"))
+                val agent = AgentDataSourceImpl(facade, dao, {}, {}, {}, {}, io, workspace::isDraftCopy)
+                val input = Experiment("project", engine = shared.key.id)
+                dao.save(input)
+                val scratch = withTimeout(10_000L) {
+                    workspace.isolated(project.toString(), copyProject = true, forDraft = true) { directory ->
+                        agent.discover(input, directory)
+                        val runtime = created.single()
+                        assertEquals(0, runtime.engine.disposed)
+                        assertEquals(1, runtime.engine.closed)
+                        coroutineScope {
+                            val answer = async {
+                                agent.ask(input, directory, DraftPhase, PromptMessage("Check", ""))
+                            }
+                            runtime.engine.complete(runtime.engine.sent.receive())
+                            assertEquals("done", answer.await().text)
+                        }
+                        assertEquals(listOf(true, false), runtime.opened.map { it.preview })
+                        assertTrue(runtime.opened.all { it.workingDirectory == directory })
+                        assertEquals(2, runtime.engine.closed)
+                        assertEquals(0, runtime.engine.disposed)
+                        Path.of(directory)
+                    }
+                }
+                val runtime = created.single()
+                assertEquals(1, runtime.engine.disposed)
+                assertEquals("original", runtime.sourceAtDispose)
+                assertTrue(Files.notExists(scratch))
+                assertEquals("original", Files.readString(project.resolve("source.txt")))
+                assertEquals(0, shared.disposed)
+                assertEquals(0, shared.closed)
+                assertTrue(shared.prompts.isEmpty())
+                assertEquals(SessionStatus.Idle, shared.sessions.value[live.key])
+            } finally {
+                created.forEach { it.releaseHandle() }
+                connection.driver.close()
+                folder.toFile().deleteRecursively()
+            }
+        }
+    }
+
+    /** Simulate a helper retaining its cwd after both session/close calls, until its own runtime exits. */
+    private class DirectoryHoldingEngine(val engine: TestEngine = TestEngine(scripted = true)) : AiEngine by engine {
+        val opened = mutableListOf<SessionConfig>()
+        private var directoryHandle: WinNT.HANDLE? = null
+        var sourceAtDispose: String? = null
+
+        override suspend fun getOrCreateSession(config: SessionConfig, existing: SessionKey?): Session {
+            if (directoryHandle == null) {
+                val handle = Kernel32.INSTANCE.CreateFile(
+                    checkNotNull(config.workingDirectory), WinNT.GENERIC_READ,
+                    WinNT.FILE_SHARE_READ or WinNT.FILE_SHARE_WRITE, null, WinNT.OPEN_EXISTING,
+                    WinNT.FILE_FLAG_BACKUP_SEMANTICS, null,
+                )
+                check(handle != null && handle != WinBase.INVALID_HANDLE_VALUE) {
+                    "CreateFile failed with ${Kernel32.INSTANCE.GetLastError()}"
+                }
+                directoryHandle = handle
+            }
+            opened += config
+            return engine.getOrCreateSession(config, existing)
+        }
+
+        override suspend fun dispose() {
+            try {
+                val root = Path.of(checkNotNull(opened.first().workingDirectory))
+                sourceAtDispose = Files.readString(root.resolve("source.txt"))
+                engine.dispose()
+            } finally {
+                releaseHandle()
+            }
+        }
+
+        fun releaseHandle() {
+            val handle = directoryHandle ?: return
+            check(Kernel32.INSTANCE.CloseHandle(handle))
+            directoryHandle = null
+        }
+    }
 
     @Test
     fun eachRequestRequiresItsOwnAnswerDespiteReplaysAndDelayedRemoval() = runBlocking {
@@ -218,7 +381,7 @@ class AgentPermissionTest {
             SessionTimelineItem.AgentMessage("empty", listOf(SessionContent.Text("   "))),
         ))
         assertEquals("", run.await().text)
-        assertEquals(listOf("task"), engine.prompts)
+        assertEquals(listOf("ORIGINAL_USER_PROMPT"), engine.prompts)
         assertEquals(1, engine.closed)
     }
 
@@ -230,7 +393,7 @@ class AgentPermissionTest {
         val summary = engine.sent.receive()
         assertTrue(summary.turnId != task.turnId)
         assertFalse(task.text in summary.text)
-        assertTrue("только краткий текстовый итог" in summary.text)
+        assertTrue("only a brief summary" in summary.text)
         assertTrue(summary.promptFiles.isEmpty())
         assertEquals(task.validatedSettings, summary.validatedSettings)
         assertEquals(0, engine.closed)
@@ -301,7 +464,7 @@ class AgentPermissionTest {
         assertEquals(listOf("mode:read-only", "model:selected"), engine.restoredSettings)
         assertEquals(turn.validatedSettings, continuation.validatedSettings)
         assertEquals(0, engine.closed)
-        assertTrue(continuation.text.contains("Продолжи"))
+        assertTrue(continuation.text.contains("Resume the previous task"))
         assertFalse(continuation.text.contains(turn.text))
         assertTrue(continuation.turnId != turn.turnId)
         engine.complete(continuation)
@@ -319,7 +482,7 @@ class AgentPermissionTest {
         assertTrue(turn.turnId != retry.turnId)
         engine.interrupt(SessionStatus.Failed("ECONNRESET"), SessionTurn.Status.Failed)
         val continuation = engine.sent.receive()
-        assertTrue(continuation.text.contains("Продолжи"))
+        assertTrue(continuation.text.contains("Resume the previous task"))
         engine.complete(continuation)
         assertEquals("done", run.await().text)
         assertEquals(0, engine.reopened)
@@ -388,7 +551,7 @@ class AgentPermissionTest {
             dao.save(input)
             withTimeout(10_000) {
                 block(engine) {
-                    agent.ask(input, folder.toString(), "Исполнение", PromptMessage("task", ""),
+                    agent.ask(input, folder.toString(), "Исполнение", PromptMessage("ORIGINAL_USER_PROMPT", ""),
                         hasExecutionChanges = hasChanges)
                 }
             }
@@ -432,6 +595,7 @@ class AgentPermissionTest {
         var dropHistory = false
         var reopened = 0
         var closed = 0
+        var disposed = 0
 
         fun interrupt(status: SessionStatus, outcome: SessionTurn.Status) {
             val current = active.state.value
@@ -457,7 +621,8 @@ class AgentPermissionTest {
         override suspend fun getOrCreateSession(config: SessionConfig, existing: SessionKey?): Session {
             if (existing == null) {
                 check(!scripted || prompts.isEmpty())
-                val created = SessionKey(key, prompts.size.toString(), workingDirectory = config.workingDirectory)
+                val id = if (config.preview) "preview-$closed" else prompts.size.toString()
+                val created = SessionKey(key, id, workingDirectory = config.workingDirectory)
                 active = TestSession(created)
             } else {
                 check(existing == active.key && existing.workingDirectory == config.workingDirectory)
@@ -475,7 +640,9 @@ class AgentPermissionTest {
             closed++
         }
 
-        override suspend fun dispose() = Unit
+        override suspend fun dispose() {
+            disposed++
+        }
 
         private fun settings(reset: Boolean): SessionSettings {
             fun selector(id: String, selected: String, fallback: String) = SessionSettings.Selector(

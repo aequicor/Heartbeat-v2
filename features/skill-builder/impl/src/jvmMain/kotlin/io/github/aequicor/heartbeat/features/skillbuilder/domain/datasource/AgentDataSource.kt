@@ -76,6 +76,11 @@ internal interface AgentDataSource {
         // Execution can produce a verified patch without a final chat message.
         hasExecutionChanges: (suspend () -> Boolean)? = null,
     ): Reply
+
+    companion object {
+
+        const val AssistantPhase = "Агент эксперимента"
+    }
 }
 
 internal fun SessionSettings.additionalOptions(): List<SessionSettings.Option> {

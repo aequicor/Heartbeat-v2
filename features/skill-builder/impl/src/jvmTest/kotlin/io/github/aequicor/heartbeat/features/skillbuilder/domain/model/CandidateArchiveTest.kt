@@ -66,6 +66,18 @@ class CandidateArchiveTest {
     }
 
     @Test
+    fun candidateFeedbackListsTradeOffsWithoutDuplicatingTheHypothesisFormat() {
+        val rows = listOf(result(1, 1.0, 0.5), result(2, 0.5, 1.0), result(3, 0.5, 0.5))
+        val snapshot = ExecutionSnapshot(input, "hash", rubric = rubric, results = rows)
+
+        val feedback = CandidateArchive(snapshot, original.id).feedback()
+
+        assertTrue("Version 1 (1)" in feedback && "Version 2 (2)" in feedback)
+        assertFalse("Version 3" in feedback)
+        assertFalse(PromptTemplates.DescriptionRules in feedback)
+    }
+
+    @Test
     fun warnedResultWithSavedConfigurationRemainsApplicable() {
         val saved = mapOf("AGENTS.md" to "Исходные правила")
         val variant = original.copy(files = saved)

@@ -1,0 +1,173 @@
+package io.github.aequicor.heartbeat.features.skillbuilder.ui.skill
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import io.github.aequicor.heartbeat.designsystem.components.HbTooltip
+import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
+import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
+import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as Tokens
+import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
+import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillAction
+import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillAction.Assistant
+import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState
+import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState.Stage
+
+@Composable
+internal fun AssistantTrigger(state: SkillState, onClick: () -> Unit) {
+    val source = remember { MutableInteractionSource() }
+    val hover by source.collectIsHoveredAsState()
+    val focus by source.collectIsFocusedAsState()
+    val chat = state.assistant
+    val status = when {
+        chat.requests.isNotEmpty() -> "Требуется ответ"
+        chat.running -> "Агент работает"
+        chat.proposal != null -> "Есть предложение"
+        state.assistantOpen -> "Открыт"
+        else -> "Закрыт"
+    }
+    val fill = when {
+        state.assistantOpen -> Tokens.SelectionSurface
+        hover -> Tokens.ControlSurface
+        else -> Tokens.Canvas
+    }
+    HbTooltip(Stage.Assistant.label) {
+        Box(
+            Modifier.size(Tokens.HeaderActionWidth).clip(SkillUi.shape).background(fill)
+                .then(if (focus) Modifier.border(Layout.FrameStroke, Tokens.Ink, SkillUi.shape) else Modifier)
+                .semantics {
+                    contentDescription = Stage.Assistant.label
+                    stateDescription = status
+                }
+                .clickable(source, null, role = Role.Button, onClick = onClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            WorkingRobot(active = chat.running, ink = Tokens.Ink)
+            if (!state.assistantOpen && (chat.proposal != null || chat.requests.isNotEmpty())) {
+                Box(Modifier.align(Alignment.TopEnd).size(Tokens.StatusDot).background(Tokens.Ink, CircleShape))
+            }
+        }
+    }
+}
+
+@Composable
+internal fun AssistantLayout(
+    state: SkillState,
+    dispatchers: SkillDispatchers,
+    onAction: (SkillAction) -> Unit,
+    onRequests: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    val id = state.current?.id
+    val draft = remember(id) { AssistantDraft() }
+    val edit = remember(id, state.assistant.proposal?.id) { AssistantDraft.Review() }
+    val toggle = { onAction(Assistant.Toggle) }
+    val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val visible = state.assistantOpen && id != null
+        val width = minOf(Tokens.RequestPanelWidth * scale, maxWidth)
+        val docked = visible && maxWidth - width >= Tokens.QueueFooterBreakpoint * scale
+        Box(Modifier.fillMaxSize().then(if (docked) Modifier.padding(end = width) else Modifier)) {
+            content()
+        }
+        if (visible) {
+            if (!docked && maxWidth > width) {
+                Box(Modifier.width(maxWidth - width).fillMaxHeight().background(Tokens.RequestsScrim).clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClickLabel = "Закрыть чат",
+                    onClick = toggle,
+                ))
+            }
+            key(id) {
+                // A click in a gap of the overlay must never trigger a wizard button behind the panel.
+                val shield = if (docked) Modifier else Modifier.pointerInput(Unit) { detectTapGestures {} }
+                Row(Modifier.align(Alignment.CenterEnd).width(width).fillMaxHeight()
+                    .background(Tokens.Canvas).then(shield)) {
+                    Spacer(Modifier.fillMaxHeight().width(Layout.Stroke).background(Tokens.Outline))
+                    Column(Modifier.weight(1f).fillMaxHeight().onPreviewKeyEvent { event ->
+                        if (event.key != Key.Escape || event.type != KeyEventType.KeyDown) false
+                        else {
+                            if (edit.editing) edit.clear() else toggle()
+                            true
+                        }
+                    }) {
+                        AssistantHeader(state, toggle)
+                        AssistantTimeline(state, dispatchers, edit, onAction, onRequests, Modifier.weight(1f))
+                        AssistantComposer(state, dispatchers, draft, edit.editing, onAction)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AssistantHeader(state: SkillState, onClose: () -> Unit) {
+    val profile = state.current?.assistantProfile ?: return
+    val choices = state.choices[Stage.Assistant]?.takeIf { it.profile.engine == profile.engine }
+    val engine = (state.engines[profile.engine] ?: profile.engine).removePrefix("ChatGPT / ")
+    val model = choices?.models?.get(profile.model) ?: profile.model.modelLabel()
+    val effort = choices?.efforts?.get(profile.effort) ?: profile.effort.ifBlank { "Авто" }.effortLabel()
+    val caption = model.ifBlank { engine }.ifBlank { "Авто" }
+    val label = listOf(engine, model, effort).filter { it.isNotBlank() }.joinToString(" · ")
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = Layout.ContentInset, vertical = Layout.Space),
+            horizontalArrangement = Arrangement.spacedBy(Layout.Space),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val showRole = !state.assistant.running && !state.settingsOpen
+            SkillText(if (showRole) Stage.Assistant.label else "Чат", bold = true)
+            HbTooltip(label, Modifier.weight(1f)) {
+                BasicText(
+                    caption, Modifier.fillMaxWidth(), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    style = HbTypography.Label.copy(
+                        color = Tokens.FieldMuted, fontSize = Tokens.DetailSize, textAlign = TextAlign.End,
+                    ),
+                )
+            }
+            SkillIcon(HbIconGlyph.Close, "Закрыть чат", onClose)
+        }
+        Spacer(Modifier.fillMaxWidth().height(Layout.Stroke).background(Tokens.Outline))
+    }
+}

@@ -1,0 +1,88 @@
+package io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill
+
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.AssistantLanguage
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionSnapshot
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
+import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState.AssistantReport
+import kotlinx.serialization.Serializable
+
+@Serializable
+internal data class AssistantThread(
+    val messages: List<AssistantMessage> = listOf(),
+    val pending: AssistantPlan? = null,
+    val discussion: Discussion? = null,
+    val reports: Map<String, AssistantReport> = mapOf(),
+) {
+
+    /** A strategy question pauses the same branch, including work already performed before it. */
+    @Serializable
+    data class Discussion(
+        val firstMessage: Int,
+        val draft: Experiment,
+        val trialId: String?,
+        val skipped: Boolean,
+        val reasons: Map<String, String>,
+    )
+
+    val context: List<AssistantMessage> get() = messages.filterNot { it.rejected }
+
+    /** A chat profile may be changed in Settings while an unrelated proposal is being reviewed. */
+    fun withCurrentProfile(input: Experiment): AssistantThread {
+        val plan = pending
+        val updated = if (plan != null && plan.base.assistant != input.assistant) {
+            check(plan.base.assistant == plan.reply.draft.assistant) {
+                "Профиль агента эксперимента изменился. Отклоните старое предложение и повторите запрос."
+            }
+            plan.copy(
+                base = plan.base.copy(assistant = input.assistant),
+                reply = plan.reply.copy(draft = plan.reply.draft.copy(assistant = input.assistant)),
+            )
+        } else plan
+        val paused = discussion?.let { it.copy(draft = it.draft.copy(assistant = input.assistant)) }
+        return copy(pending = updated, discussion = paused)
+    }
+
+    fun reject(plan: AssistantPlan): AssistantThread {
+        val history = messages.mapIndexed { index, item ->
+            if (index <= plan.firstMessage) item else item.copy(rejected = true, options = listOf())
+        }
+        val archive = plan.view.changes.joinToString("\n\n") {
+            it.title + "\n" + it.before + " → " + it.after
+        }
+        val result = listOfNotNull(archive, plan.view.evidence).joinToString("\n\n")
+        return AssistantThread(history + AssistantMessage(text = result, rejected = true), reports = reports)
+    }
+
+    fun complete(message: AssistantMessage, run: ExecutionSnapshot? = null): AssistantThread {
+        val owner = pending?.base?.id
+        if (run == null || owner == null) return AssistantThread(messages + message, reports = reports)
+        val sources = AssistantSources(owner)
+        sources.capture(run)
+        return AssistantThread(messages + sources.cite(message), reports = reports + sources.reports)
+    }
+}
+
+/** Only prose is translated. Never rewrite a user's text, report evidence, or executable edits. */
+internal fun AssistantThread.restoreLanguage(): AssistantThread {
+    val view = pending?.view
+    val visible = messages.map { message ->
+        if (message.user || message.rejected) message else message.copy(
+            text = AssistantLanguage.display(message.text, pending = message.text == view?.summary),
+            options = message.options.map { AssistantLanguage.display(it) },
+            activity = message.activity.map { event ->
+                if (event.kind == "tool") event.copy(title = AssistantLanguage.activity(event.title)) else event
+            },
+        )
+    }
+    val updated = if (pending == null || view == null) null else pending.copy(
+        view = view.copy(
+            summary = AssistantLanguage.display(view.summary, pending = true),
+            changes = view.changes.map { it.copy(reason = AssistantLanguage.display(it.reason, pending = true)) },
+        ),
+        reply = pending.reply.copy(
+            message = AssistantLanguage.display(pending.reply.message, pending = true),
+            reasons = pending.reply.reasons.mapValues { AssistantLanguage.display(it.value, pending = true) },
+        ),
+    )
+    return copy(messages = visible, pending = updated)
+}

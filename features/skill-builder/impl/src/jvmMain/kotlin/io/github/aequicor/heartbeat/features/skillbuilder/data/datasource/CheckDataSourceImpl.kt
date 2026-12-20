@@ -1,12 +1,16 @@
 package io.github.aequicor.heartbeat.features.skillbuilder.data.datasource
 
+import io.github.aequicor.heartbeat.core.process.windows.WindowsCommand
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.CheckDataSource
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.CheckDataSource.Outcome
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.compilerDiagnostic
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.diagnosticExcerpt
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.redactSecrets
+import java.io.File
 import java.io.IOException
 import java.io.InputStream
+import java.nio.file.Files
+import java.nio.file.InvalidPathException
 import java.nio.file.Path
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -62,30 +66,51 @@ internal class CheckDataSourceImpl(
 
     private suspend fun execute(path: Path, arguments: List<String>): Outcome {
         val real = path.toRealPath()
+        val output = OutputTail(path, real)
         val builder = ProcessBuilder(arguments).directory(real.toFile()).redirectErrorStream(true)
         builder.environment().keys.removeIf { it.uppercase() !in CheckEnvironment }
+        if (File.separatorChar == '\\') {
+            val environment = builder.environment()
+            val script = batchScript(arguments.first(), real, environment)
+            if (script != null) {
+                return WindowsCommand.runBatch(script, arguments.drop(1), real, environment) { input, exit ->
+                    output.collect(input, exit)
+                }
+            }
+            val strict = System.getProperty("jdk.lang.Process.allowAmbiguousCommands")
+                .equals("false", ignoreCase = true)
+            // Strict ProcessBuilder treats matching outer quotes as syntax, even after tokenization.
+            if (strict && arguments.drop(1).any { it.length >= 2 && it.first() == '"' && it.last() == '"' }) {
+                return WindowsCommand.run(arguments, real, environment) { input, exitCode ->
+                    output.collect(input, exitCode)
+                }
+            }
+            builder.command(arguments.processArguments(strict))
+        }
         val process = builder.start()
         try {
             process.outputStream.close()
-            val output = OutputTail(path, real)
-            val exit = withTimeoutOrNull(timeoutMillis) {
-                // Drain both streams without a blocking read that would prevent cancellation.
-                while (true) {
-                    currentCoroutineContext().ensureActive()
-                    val running = process.isAlive
-                    if (output.readAvailable(process.inputStream)) yield()
-                    else if (running) delay(PollMillis)
-                    else break
-                }
-                process.exitValue()
-            }
-            val suffix = if (exit == null) "\nПревышено время проверки." else ""
-            val text = output.diagnostic(DiagnosticLimit - suffix.length)
-            return Outcome(exit, (text + suffix).trim())
+            return output.collect(process.inputStream) { if (process.isAlive) null else process.exitValue() }
         } finally {
             if (process.isAlive) withContext(NonCancellable) { process.terminateTree() }
             process.inputStream.close()
         }
+    }
+
+    private suspend fun OutputTail.collect(input: InputStream, exitCode: () -> Int?): Outcome {
+        val exit = withTimeoutOrNull(timeoutMillis) {
+            var status: Int?
+            do {
+                currentCoroutineContext().ensureActive()
+                status = exitCode()
+                val read = readAvailable(input)
+                if (read) yield() else if (status == null) delay(PollMillis)
+            } while (read || status == null)
+            status
+        }
+        val suffix = if (exit == null) "\nПревышено время проверки." else ""
+        val text = diagnostic(DiagnosticLimit - suffix.length)
+        return Outcome(exit, (text + suffix).trim())
     }
 
     private suspend fun Process.terminateTree() {
@@ -158,7 +183,44 @@ internal class CheckDataSourceImpl(
     }
 }
 
-/** Split explicit arguments only. No variable expansion, globbing, redirects or implicit shell. */
+/** Only catalog package managers may resolve to a batch file without an explicit script extension. */
+internal fun batchScript(command: String, directory: Path, environment: Map<String, String>): Path? {
+    val explicit = command.endsWith(".bat", ignoreCase = true) || command.endsWith(".cmd", ignoreCase = true)
+    if (explicit) {
+        val program = Path.of(command)
+        val local = directory.resolve(program).normalize()
+        if (Files.isRegularFile(local)) return local
+        if (program.parent != null || program.root != null) throw IOException("Batch file not found")
+    } else if (command.lowercase() !in PackageManagers) {
+        return null
+    }
+
+    fun variable(key: String) = environment.entries.firstOrNull { it.key.equals(key, ignoreCase = true) }?.value
+    val folders = variable("PATH").orEmpty().split(';').mapNotNull { entry ->
+        try {
+            Path.of(entry.trim().trim('"')).takeIf(Path::isAbsolute)
+        } catch (_: InvalidPathException) {
+            null
+        }
+    }
+    if (explicit) {
+        return folders.map { it.resolve(command) }.firstOrNull { Files.isRegularFile(it) }
+            ?: throw IOException("Batch file not found")
+    }
+    // Leave native executables to ProcessBuilder, even if a wrapper occurs earlier in PATH.
+    if (folders.any { Files.isRegularFile(it.resolve("$command.exe")) }) return null
+    val extensions = variable("PATHEXT").orEmpty().ifBlank { ".BAT;.CMD" }.lowercase()
+        .split(';').filter { it == ".bat" || it == ".cmd" }
+    for (folder in folders) {
+        for (extension in extensions) {
+            val file = folder.resolve(command + extension)
+            if (Files.isRegularFile(file)) return file
+        }
+    }
+    return null
+}
+
+/** Split explicit arguments only. No expansion or redirection. */
 private fun String.arguments(): List<String> {
     val result = mutableListOf<String>()
     var index = 0
@@ -191,4 +253,16 @@ private fun escaped(next: Char?, quote: Char?): Boolean = when (quote) {
     '\'' -> false
     '"' -> next == '"'
     else -> next == '"' || next == '\'' || next?.isWhitespace() == true
+}
+
+// Windows flattens argv to one command line. The Java launcher also expands unquoted wildcards.
+private fun List<String>.processArguments(strict: Boolean): List<String> = mapIndexed { index, argument ->
+    when {
+        index == 0 -> argument
+        strict && '"' in argument -> argument
+        argument.none { it == '*' || it == '?' || it == '"' } -> argument
+        // Strict mode doubles trailing backslashes in prequoted values itself.
+        strict -> "\"$argument\""
+        else -> WindowsCommand.quote(argument)
+    }
 }

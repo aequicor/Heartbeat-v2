@@ -12,6 +12,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.AgentD
 import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.CheckDataSourceImpl
 import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.ProjectCheckCatalogImpl
 import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.ProjectSettingsDataSourceImpl
+import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.PromptAttachmentDataSourceImpl
 import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.TaskCheckDataSourceImpl
 import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.WorkspaceDataSourceImpl
 import io.github.aequicor.heartbeat.features.skillbuilder.data.mapper.ReportImageMapper
@@ -32,15 +33,18 @@ public class DefaultSkillStoreFactory(
     @Named("io") private val ioDispatcher: CoroutineDispatcher,
     private val catalog: SkillBuilderProjectCatalog,
     preferencesFactory: PreferencesStoreFactory,
+    dataDirectory: String,
 ) : SkillStoreFactory {
 
     private val preferences = preferencesFactory.forNamespace("skill-builder")
     private val library = PromptLibrary(preferences, ioDispatcher)
     private val layout = AgentWorkLayoutStore(preferences, ioDispatcher)
+    private val attachmentFiles = PromptAttachmentDataSourceImpl(dataDirectory, ioDispatcher)
 
     override fun create(scope: CoroutineScope): SkillStore {
         val dao = ExperimentDao(
             connection, ioDispatcher, ReportImageMapper::capture, String::toReportIllustration,
+            ReportImageMapper::recoverScreenshots,
         )
         val settings = ProjectSettingsDataSourceImpl(ioDispatcher)
         val workspace = WorkspaceDataSourceImpl(ioDispatcher, settings)
@@ -49,6 +53,7 @@ public class DefaultSkillStoreFactory(
             { requests, log, progress, subagents ->
                 AgentDataSourceImpl(
                     facade, dao, requests, log, progress, subagents, ioDispatcher, workspace::isDraftCopy,
+                    attachmentFiles,
                 )
             },
             scope,

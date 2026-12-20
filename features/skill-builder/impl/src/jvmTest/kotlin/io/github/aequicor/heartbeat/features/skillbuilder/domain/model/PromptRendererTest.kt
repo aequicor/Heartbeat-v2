@@ -26,7 +26,7 @@ class PromptRendererTest {
 
         assertTrue("Лимит 12, осталось 10." in rendered.body)
         assertTrue("1. A" in rendered.body)
-        assertTrue("массив до 10 объектов" in rendered.contract)
+        assertTrue("up to 10 items" in rendered.contract)
     }
 
     @Test
@@ -36,9 +36,38 @@ class PromptRendererTest {
         assertTrue("Старая инструкция" in message.body)
         assertTrue(legacy.prompt in message.body)
         assertTrue(legacy.expected in message.body)
-        assertTrue("JSON-объект" in message.contract)
+        assertTrue("JSON object" in message.contract)
         assertTrue("checks" !in message.contract)
         assertEquals(legacy.prompt, legacy.render(PromptStage.Execution).text)
+    }
+
+    @Test
+    fun criteriaAndEvaluationUseTheOriginalTaskEvenWithForeignExamplesAndPartialResults() {
+        val task = "Résume les demandes de mars."
+        val input = experiment().copy(prompt = task, expected = "Сводка за март", examples = "An English example")
+        val rubric = Rubric(listOf(Criterion(title = "First"), Criterion(title = "Second")))
+        val context = PromptContext(
+            rubric = rubric, variant = Hypothesis("Alternative", "Summarize the requests"),
+            diff = "Изменения отчёта", existingCriteria = listOf("First"),
+        )
+        for (source in listOf(input, input.copy(templates = PromptTemplates("", "Дополнить", "", "Оценить")))) {
+            val criteria = source.render(PromptStage.Criteria, context)
+            assertTrue("<task>\n$task\n</task>" in criteria.body)
+            assertTrue("1. First" in criteria.body)
+            assertTrue("title, description and all levels in the language of the original prompt" in criteria.contract)
+            for (ids in listOf(null, listOf(2))) {
+                val review = source.render(PromptStage.Evaluation, context.copy(assessmentIds = ids))
+                assertTrue("Limit searches to the current project" in review.contract)
+                assertTrue("Get-ChildItem and Select-String" in review.contract)
+                assertTrue("<task>\n$task\n</task>" in review.body)
+                assertTrue("Summarize the requests" !in review.body)
+                assertTrue("all evaluator prose in the language of the original prompt" in review.contract)
+                assertTrue("reportMarkdown and its headings" in review.contract)
+                assertTrue("rows[].evidence, checks and regressions" in review.contract)
+                assertEquals(ids == null, "1. First" in review.body)
+                assertTrue("2. Second" in review.body)
+            }
+        }
     }
 
     @Test
@@ -58,12 +87,12 @@ class PromptRendererTest {
         val rendered = experiment().render(PromptStage.Evaluation, PromptContext(rubric = rubric))
 
         assertTrue("1. Регрессии — Нет регрессий" in rendered.body)
-        assertTrue("Вес 4, допуск не ниже 4/4" in rendered.body)
+        assertTrue("Weight 4, minimum required level 4/4" in rendered.body)
         assertTrue("4/4 · 1 — Выполнен: d" in rendered.body)
-        assertTrue("<задача>" in rendered.body && "</задача>" in rendered.body)
-        assertTrue("<критерии>" in rendered.body && "</критерии>" in rendered.body)
+        assertTrue("<task>" in rendered.body && "</task>" in rendered.body)
+        assertTrue("<criteria>" in rendered.body && "</criteria>" in rendered.body)
         assertTrue("level" in rendered.contract)
-        assertTrue("1–2 предложениях" in rendered.contract)
+        assertTrue("1–2 sentences" in rendered.contract)
     }
 
     @Test
@@ -73,14 +102,17 @@ class PromptRendererTest {
         val rendered = legacy.render(PromptStage.Hypotheses)
 
         assertTrue("Старый шаблон гипотез" in rendered.body)
-        assertTrue("Агент исполнения получит prompt дословно" in rendered.contract)
-        assertTrue("пустой объект files" in rendered.contract)
-        assertTrue("только переносимые инструкции" in rendered.contract)
-        assertTrue("Изучи проект доступными инструментами чтения и поиска" in rendered.contract)
-        assertTrue("Не ссылайся на них" in rendered.contract)
-        assertTrue("проверочный пример класса задач" in rendered.contract)
-        assertTrue("тот же навык должен применяться к другому примеру той же области" in rendered.contract)
-        assertTrue("AGENTS.md верни только добавку" in rendered.contract)
+        assertTrue("sent verbatim to the execution agent" in rendered.contract)
+        assertTrue("Use {} for a prompt-only change" in rendered.contract)
+        assertTrue("Write rules that transfer" in rendered.contract)
+        assertTrue("Inspect the available project with read-only tools" in rendered.contract)
+        assertTrue("attachment names" in rendered.contract)
+        assertTrue("one example, failure or personal preference" in rendered.contract)
+        assertTrue("another task in the same class" in rendered.contract)
+        assertTrue("AGENTS.md gets only the proposed addition" in rendered.contract)
+        assertTrue("**Problem:**" in rendered.contract)
+        assertTrue("**Scope:**" in rendered.contract)
+        assertTrue("at most 100 words" in rendered.contract)
     }
 
     @Test

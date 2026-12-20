@@ -97,20 +97,23 @@ internal fun SkillRoleComposer(
         onEdit(input.copy(templates = templates))
     }
     val editor = rememberAttachmentEditor(
-        dispatchers, input.id, details.attachments, allowDeferred = true,
-    ) { name, content, defer ->
-        onEdit(input.withDetails(uiStage, details.copy(
-            attachments = details.attachments + (name to content),
-            deferred = if (defer) details.deferred + name else details.deferred - name,
-        )))
-    }
+        dispatchers, input.id, allowDeferred = true,
+        onAdd = { file ->
+            onEdit(input.withDetails(uiStage, details.copy(files = details.files + file)))
+        },
+        onUpdate = { file ->
+            onEdit(input.withDetails(uiStage, details.copy(
+                files = details.files.map { if (it.id == file.id) file else it },
+            )))
+        },
+    )
     PromptSurface(wide, label, { wide = false }) {
         PromptFrame(
             preview, wide, message?.text?.length ?: value.length, editor,
             { target = PromptChips(uiStage, value).expand(field.selection) to it },
             onTogglePreview, { wide = !wide },
             attachments = {
-                InstructionFiles(input, uiStage, editor, { source = it }, onEdit)
+                InstructionFiles(input, uiStage, editor, dispatchers, { source = it }, onEdit)
             },
         ) { modifier ->
             if (message != null) PromptPreview(message, uiStage, wide, modifier)
@@ -135,7 +138,7 @@ internal fun SkillRoleComposer(
             focus.requestFocus()
             refocus = false
         }
-        AttachmentDialog(editor, label)
+        AttachmentDialog(editor, dispatchers, label)
         val text = source
         if (text != null) MarkdownPreview(text) { source = null }
     }
@@ -146,18 +149,32 @@ private fun InstructionFiles(
     input: Experiment,
     stage: PromptStage,
     editor: AttachmentInput.Editor,
+    dispatchers: SkillDispatchers,
     onPreview: (String) -> Unit,
     onEdit: (Experiment) -> Unit,
 ) {
+    val store = LocalSkillAttachmentFiles.current
     val details = input.detailsFor(stage)
-    if (details.attachments.isEmpty() && !editor.reading && editor.error.isEmpty()) return
+    val hasAttachments = details.attachments.isNotEmpty() || details.files.isNotEmpty()
+    if (!hasAttachments && !editor.reading && editor.error.isEmpty()) return
     Column(Modifier.fillMaxWidth().padding(horizontal = Layout.ChromeInset, vertical = Layout.SmallGap)) {
         AttachmentStatus(editor)
-        AttachmentChips(details.attachments, onPreview) { name ->
-            onEdit(input.withDetails(stage, details.copy(
-                attachments = details.attachments - name,
-                deferred = details.deferred - name,
-            )))
+        Column(verticalArrangement = Arrangement.spacedBy(Layout.SmallGap)) {
+            AttachmentChips(details.attachments, onPreview) { name ->
+                onEdit(input.withDetails(stage, details.copy(
+                    attachments = details.attachments - name,
+                    deferred = details.deferred - name,
+                )))
+            }
+            FileAttachmentChips(
+                details.files, store, dispatchers,
+                onEdit = { editor.edit(it) },
+                onRemove = { file ->
+                    onEdit(input.withDetails(stage, details.copy(
+                        files = details.files.filterNot { it.id == file.id },
+                    )))
+                },
+            )
         }
     }
 }
@@ -209,7 +226,7 @@ private fun PromptFrame(
             .padding(start = Layout.Space, end = Layout.ChromeInset),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            PromptTool("Прикрепить", { editor.select(true) }) { AttachmentGlyph(it) }
+            PromptTool("Прикрепить", { editor.select() }) { AttachmentGlyph(it) }
             Spacer(Modifier.weight(1f))
             val estimate = (length + CharsPerToken - 1) / CharsPerToken
             SkillText("≈ $estimate ток.", size = 12, color = Tokens.PromptMutedText)

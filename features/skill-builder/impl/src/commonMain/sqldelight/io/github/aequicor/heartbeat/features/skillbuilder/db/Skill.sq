@@ -36,6 +36,17 @@ CREATE TABLE skill_snapshot (
 );
 CREATE INDEX skill_series ON skill_snapshot(experiment_id);
 
+CREATE TABLE skill_assistant (
+    experiment_id TEXT NOT NULL PRIMARY KEY REFERENCES skill_experiment(id) ON DELETE CASCADE,
+    payload TEXT NOT NULL
+);
+
+CREATE TABLE skill_trial (
+    snapshot_id TEXT NOT NULL PRIMARY KEY REFERENCES skill_snapshot(id) ON DELETE CASCADE,
+    canonical_path TEXT NOT NULL,
+    previous_snapshot_id TEXT
+);
+
 CREATE TABLE skill_result (
     execution_id TEXT NOT NULL PRIMARY KEY,
     snapshot_id TEXT NOT NULL REFERENCES skill_snapshot(id) ON DELETE CASCADE,
@@ -107,12 +118,42 @@ DELETE FROM skill_hypothesis WHERE experiment_id = ?;
 addVariant:
 INSERT INTO skill_hypothesis VALUES (?, ?, ?, ?);
 
+assistantPayload:
+SELECT payload FROM skill_assistant WHERE experiment_id = ?;
+
+writeAssistant:
+INSERT OR REPLACE INTO skill_assistant(experiment_id, payload) VALUES (?, ?);
+
 freeze:
 INSERT INTO skill_snapshot VALUES (?, ?, ?, ?, ?, ?);
+
+markTrial:
+INSERT INTO skill_trial(snapshot_id, canonical_path, previous_snapshot_id) VALUES (?, ?, ?);
+
+trialInfo:
+SELECT * FROM skill_trial WHERE snapshot_id = ?;
+
+unmarkTrial:
+DELETE FROM skill_trial WHERE snapshot_id = ?;
+
+publishSnapshot:
+UPDATE skill_snapshot SET revision = ?, frozen = ? WHERE id = ?;
+
+-- Removing a proposal can never remove an already published series or an active recovery journal.
+deleteTrial:
+DELETE FROM skill_snapshot WHERE id = ?
+    AND id IN (SELECT snapshot_id FROM skill_trial)
+    AND id NOT IN (SELECT snapshot_id FROM skill_workspace_guard);
+
+deleteInactiveTrials:
+DELETE FROM skill_snapshot WHERE experiment_id = ?
+    AND id IN (SELECT snapshot_id FROM skill_trial)
+    AND id NOT IN (SELECT snapshot_id FROM skill_workspace_guard);
 
 -- A legacy run with an outstanding journal must remain reachable until recovery releases its guard.
 activeSnapshot:
 SELECT * FROM skill_snapshot WHERE experiment_id = ?
+    AND id NOT IN (SELECT snapshot_id FROM skill_trial)
 ORDER BY id IN (SELECT snapshot_id FROM skill_workspace_guard) DESC, rowid DESC
 LIMIT 1;
 
@@ -133,13 +174,16 @@ DELETE FROM skill_snapshot
 WHERE rowid NOT IN (
     SELECT MAX(rowid) FROM skill_snapshot
     WHERE id NOT IN (SELECT snapshot_id FROM skill_workspace_guard WHERE operation = 'generate')
+      AND id NOT IN (SELECT snapshot_id FROM skill_trial)
     GROUP BY experiment_id
 )
+  AND id NOT IN (SELECT snapshot_id FROM skill_trial)
   AND id NOT IN (SELECT snapshot_id FROM skill_workspace_guard);
 
 replacePreviousRun:
 DELETE FROM skill_snapshot
 WHERE experiment_id = :experiment AND id <> :currentId
+  AND id NOT IN (SELECT snapshot_id FROM skill_trial)
   AND id NOT IN (SELECT snapshot_id FROM skill_workspace_guard);
 
 acquire:
@@ -232,13 +276,17 @@ WHERE result.execution_id = ? AND result.phase = 'running' AND owner.phase = 'О
 ORDER BY owner.rowid DESC LIMIT 1;
 
 readReportImages:
-SELECT event.payload FROM skill_event AS event
+SELECT event.session_key, event.kind, event.payload FROM skill_event AS event
 JOIN skill_session AS owner ON event.session_key = owner.session_key
 JOIN skill_result AS result ON result.execution_id = owner.execution_id AND result.snapshot_id = owner.snapshot_id
 JOIN skill_snapshot AS snapshot ON snapshot.id = result.snapshot_id AND snapshot.experiment_id = owner.experiment_id
 WHERE owner.experiment_id = ? AND owner.execution_id = ? AND owner.phase = 'Оценка'
     AND event.event_id = 'report:images' AND result.phase = 'saved'
 ORDER BY owner.rowid DESC LIMIT 1;
+
+recoverReportImages:
+UPDATE skill_event SET payload = :updated, kind = 'report_images_v2'
+WHERE session_key = :session AND event_id = 'report:images' AND payload = :original;
 
 -- A resumed evaluation can have more than one session. Attach only to the final evaluator.
 reportIllustrationOwner:
@@ -251,7 +299,8 @@ JOIN skill_session AS owner ON owner.execution_id = result.execution_id
     AND owner.experiment_id = input.id AND owner.snapshot_id = snapshot.id
 WHERE input.id = ? AND result.execution_id = ? AND result.phase = 'saved' AND result.restored = 1
     AND owner.phase = 'Оценка'
-    AND snapshot.rowid = (SELECT MAX(rowid) FROM skill_snapshot WHERE experiment_id = input.id)
+    AND snapshot.rowid = (SELECT MAX(rowid) FROM skill_snapshot WHERE experiment_id = input.id
+        AND id NOT IN (SELECT snapshot_id FROM skill_trial))
 ORDER BY owner.rowid DESC LIMIT 1;
 
 reportIllustrationsForSession:

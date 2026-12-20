@@ -6,6 +6,7 @@ import java.nio.file.Path
 import java.nio.file.attribute.PosixFilePermission
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -176,6 +177,70 @@ class WorkspaceRepairCopyTest {
             assertNull(trial.repairCopy(copy, mapOf(source to baseline), mapOf(source to corrected)))
             assertNull(trial.repairCopy(copy, mapOf(source to worker), mapOf(source to corrected)))
             assertEquals(worker, Files.readString(target))
+        }
+        assertEquals(worker, Files.readString(project.resolve(source)))
+    }
+
+    @Test
+    fun replacementDirectoryWithIdenticalContentsCannotReuseTheLease() = exercise { trial, _ ->
+        workspace.isolated(trial.directory, copyProject = true) { first ->
+            val expected = assertNotNull(trial.repairSources(first, setOf(source)))
+            workspace.isolated(trial.directory, copyProject = true) { second ->
+                val leased = Path.of(first)
+                val replacement = Path.of(second)
+                val parked = leased.resolveSibling("${leased.fileName}-parked")
+                Files.move(leased, parked)
+                try {
+                    Files.move(replacement, leased)
+                    try {
+                        assertFailsWith<IllegalStateException> { trial.compareCopy(first) }
+                        assertNull(trial.repairCopy(first, expected, mapOf(source to corrected)))
+                        assertEquals(worker, Files.readString(leased.resolve(source)))
+                    } finally {
+                        Files.move(leased, replacement)
+                    }
+                } finally {
+                    Files.move(parked, leased)
+                }
+                assertEquals(worker, Files.readString(leased.resolve(source)))
+            }
+        }
+    }
+
+    @Test
+    fun cleanupLeavesTheReplacementAtTheOriginalPathIntact() = runBlocking {
+        val sandbox = Files.createTempDirectory("heartbeat-copy-identity-").toRealPath()
+        try {
+            val root = Files.createDirectory(sandbox.resolve("project"))
+            val isolated = WorkspaceDataSourceImpl(io, ProjectSettingsDataSourceImpl(io), sandbox)
+            val marker = isolated.isolated(root.toString(), copyProject = true, forDraft = true) { directory ->
+                val copy = Path.of(directory)
+                assertTrue(isolated.isDraftCopy(directory))
+                assertEquals(sandbox, copy.parent)
+                Files.move(copy, sandbox.resolve("original"))
+                val replacement = Files.createDirectory(copy)
+                assertFalse(isolated.isDraftCopy(directory))
+                Files.writeString(replacement.resolve("marker"), "keep")
+            }
+            assertEquals("keep", Files.readString(marker))
+        } finally {
+            sandbox.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun repairLimitCountsUtf8BytesAndDoesNotTruncateTheReport() = exercise { trial, project ->
+        val atLimit = "я".repeat(32_768)
+        workspace.isolated(trial.directory, copyProject = true) { copy ->
+            val expected = assertNotNull(trial.repairSources(copy, setOf(source)))
+            val report = assertNotNull(trial.repairCopy(copy, expected, mapOf(source to atLimit)))
+            assertEquals(atLimit, Files.readString(Path.of(copy, source)))
+            assertTrue(atLimit in report.implementationDiff)
+        }
+        workspace.isolated(trial.directory, copyProject = true) { copy ->
+            val expected = assertNotNull(trial.repairSources(copy, setOf(source)))
+            assertNull(trial.repairCopy(copy, expected, mapOf(source to atLimit + "x")))
+            assertEquals(worker, Files.readString(Path.of(copy, source)))
         }
         assertEquals(worker, Files.readString(project.resolve(source)))
     }

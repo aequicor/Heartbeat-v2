@@ -1,6 +1,9 @@
 package io.github.aequicor.heartbeat.features.skillbuilder.domain.model
 
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment.Details
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 internal object PromptAttachments {
 
@@ -26,7 +29,11 @@ internal fun Experiment.stageAttachments(stage: PromptStage): Map<String, Detail
 private fun Experiment.includeLegacy(instruction: Details): Details {
     fun key(name: String) = if (name in instruction.attachments) "legacy/$name" else name
     val previous = attachments.mapKeys { key(it.key) }
-    return Details(previous + instruction.attachments, deferred.map(::key).toSet() + instruction.deferred)
+    return Details(
+        previous + instruction.attachments,
+        deferred.map(::key).toSet() + instruction.deferred,
+        instruction.files,
+    )
 }
 
 // A slash is not allowed in attachment names. This ID is a map key, never the staged file's path.
@@ -46,4 +53,12 @@ internal fun Map<String, Details>.transport(): Details {
         }
     }
     return Details(values, files)
+}
+
+internal fun PromptAttachment.metadataJson(): JsonObject = buildJsonObject {
+    put("name", name)
+    mimeType?.takeIf(String::isNotBlank)?.let { put("mimeType", it) }
+    put("sizeBytes", sizeBytes)
+    description?.takeIf(String::isNotBlank)?.let { put("description", it) }
+    if (deferred) put("deferred", true)
 }

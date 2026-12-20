@@ -60,6 +60,7 @@ internal class AcpAiEngine(
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val endpointFactory: McpProjectEndpointFactory? = null,
     private val delegatedServers: McpDelegatedServerSource? = null,
+    private val analysisOnly: Boolean = false,
 ) : AiEngine {
     private val scope = CoroutineScope(parentScope.coroutineContext + SupervisorJob(parentScope.coroutineContext[Job]))
     private val lifecycle = Mutex()
@@ -298,6 +299,7 @@ internal class AcpAiEngine(
             imagePrompts = active.agent.agentCapabilities.promptCapabilities.image,
             embeddedContext = active.agent.agentCapabilities.promptCapabilities.embeddedContext,
             projectId = projectId,
+            analysisOnly = analysisOnly,
             mcpEndpoint = endpoint,
             mcpServers = delegated.map {
                 SessionMcpServer(it.id, it.name, SessionMcpConnectionState.Connected)
@@ -346,11 +348,9 @@ private suspend fun startAgent(
     collector: AcpAgentDiagnostics,
 ): AcpConnection = withContext(ioDispatcher) {
     val settings = launch()
-    val processEnvironment = mergeAcpEnvironment(
-        System.getenv(), settings.environment,
-        System.getProperty("os.name").startsWith("Windows", ignoreCase = true),
-    )
-    val process = startAcpProcess(settings.command, settings.environment, ProcessBuilder.Redirect.PIPE)
+    val builder = acpProcessBuilder(settings.command, settings.environment, ProcessBuilder.Redirect.PIPE)
+    val processEnvironment = builder.environment().toMap()
+    val process = builder.start()
     collector.attach(process)
     try {
         AcpConnection(process, scope, ioDispatcher, processEnvironment)

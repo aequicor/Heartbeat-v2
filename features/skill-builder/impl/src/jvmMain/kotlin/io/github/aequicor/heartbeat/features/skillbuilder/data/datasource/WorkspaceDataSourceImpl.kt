@@ -1,6 +1,9 @@
 package io.github.aequicor.heartbeat.features.skillbuilder.data.datasource
 
 import io.github.aequicor.heartbeat.features.skillbuilder.data.entity.WorkspaceJournalEntity
+import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.draft.DeferredDirectoryRemoval
+import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.draft.DraftEngineLease
+import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.draft.afterCleanup
 import io.github.aequicor.heartbeat.features.skillbuilder.data.mapper.toCompactPatch
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.ProjectSettingsDataSource
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.WorkspaceDataSource
@@ -14,6 +17,7 @@ import java.nio.charset.CodingErrorAction
 import java.nio.file.FileVisitResult
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
+import java.nio.file.NoSuchFileException
 import java.nio.file.Path
 import java.nio.file.SimpleFileVisitor
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
@@ -34,6 +38,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
@@ -53,12 +58,14 @@ internal class WorkspaceDataSourceImpl(
         const val UnconfirmedFileLimit = 10
         const val RepairSourceLimit = 32
         const val RepairFileLimit = 3
+        // Repair writes have a separate budget from the size of files captured for the report.
+        const val RepairReplacementBytes = 64 * 1024
     }
 
     // The transfer judge must never be able to request an arbitrary directory by path.
     private class CopyLease(
         val source: Path,
-        val key: Any?,
+        val key: Any,
         val omitted: Set<String>,
         val excluded: Set<String>,
         val forDraft: Boolean = false,
@@ -94,8 +101,15 @@ internal class WorkspaceDataSourceImpl(
     internal suspend fun isDraftCopy(directory: String): Boolean = withContext(ioDispatcher) {
         val copy = Path.of(directory)
         val lease = copies[copy]?.takeIf { it.forDraft } ?: return@withContext false
-        val attributes = Files.readAttributes(copy, BasicFileAttributes::class.java, NOFOLLOW_LINKS)
-        attributes.isDirectory && attributes.fileKey() == lease.key && copy.toRealPath() == copy
+        copy.directoryKey() == lease.key
+    }
+
+    private fun Path.directoryKey(): Any? = try {
+        val attributes = Files.readAttributes(this, BasicFileAttributes::class.java, NOFOLLOW_LINKS)
+        if (!attributes.isDirectory || toRealPath() != this) null
+        else attributes.fileKey() ?: if (fileSystem.separator == "\\") WindowsDirectoryKey.read(this) else null
+    } catch (_: NoSuchFileException) {
+        null
     }
 
     override suspend fun project(
@@ -130,31 +144,44 @@ internal class WorkspaceDataSourceImpl(
     }
 
     override suspend fun <T> isolated(
-        root: String,
+        root: String?,
         copyProject: Boolean,
         forDraft: Boolean,
         action: suspend (directory: String) -> T,
     ): T = withContext(ioDispatcher) {
-        val source = Path.of(root)
+        require(!copyProject || root != null)
         val scratch = Files.createTempDirectory(paths.temporaryBase(root), "heartbeat-check-")
-        try {
+        val key = checkNotNull(scratch.directoryKey()) { "Не удалось подтвердить идентичность проверочной папки." }
+        val windows = scratch.fileSystem.separator == "\\"
+        val result = runCatching {
             io.protect(scratch, true)
-            if (forDraft) {
-                require(copyProject)
-                copies[scratch] = draftCopyLock.withLock { draftCopy(source, scratch) }
-            } else if (copyProject) {
-                val excluded = settingsSource.exclusions(root)
-                val key = Files.readAttributes(scratch, BasicFileAttributes::class.java, NOFOLLOW_LINKS).fileKey()
-                copies[scratch] = CopyLease(source, key, snapshots.backup(source, scratch, excluded), excluded)
+            if (copyProject) {
+                val source = Path.of(requireNotNull(root))
+                copies[scratch] = if (forDraft) draftCopyLock.withLock { draftCopy(source, scratch, key) } else {
+                    val excluded = settingsSource.exclusions(root)
+                    CopyLease(source, key, snapshots.backup(source, scratch, excluded), excluded)
+                }
             }
-            action(scratch.toString())
-        } finally {
-            copies.remove(scratch)
-            io.removeTree(scratch)
+            val directory = scratch.toString()
+            when {
+                forDraft && !copyProject -> DraftEngineLease.use(analysisDirectory = directory) { action(directory) }
+                windows && forDraft -> DraftEngineLease.use { action(directory) }
+                else -> action(directory)
+            }
         }
+        val cleanup = runCatching {
+            copies.remove(scratch)
+            if (windows) {
+                val removal = DeferredDirectoryRemoval(scratch, ioDispatcher.asExecutor()) {
+                    scratch.directoryKey() == key
+                }
+                removal.remove { io.removeTree(scratch) }
+            } else if (scratch.directoryKey() == key) io.removeTree(scratch)
+        }
+        result.afterCleanup(cleanup)
     }
 
-    private suspend fun draftCopy(root: Path, scratch: Path): CopyLease {
+    private suspend fun draftCopy(root: Path, scratch: Path, key: Any): CopyLease {
         val owner = draftBaselines[root]
         val baseline = owner?.resolve("baseline") ?: root
         check(Files.isDirectory(baseline, NOFOLLOW_LINKS) && baseline.toRealPath() == baseline)
@@ -163,7 +190,6 @@ internal class WorkspaceDataSourceImpl(
             check(journal.root == root.toString() && journal.operation in setOf("trial", "run"))
             journal.excluded.toSet()
         }
-        val key = Files.readAttributes(scratch, BasicFileAttributes::class.java, NOFOLLOW_LINKS).fileKey()
         val omitted = snapshots.backup(baseline, scratch, excluded)
         return CopyLease(baseline, key, omitted, excluded, forDraft = true)
     }
@@ -185,8 +211,12 @@ internal class WorkspaceDataSourceImpl(
             }
             checkNotNull(lease) { "Мастер уже работает с этой папкой. Дождитесь завершения." }.use {
                 if (operation != null) {
-                    paths.writeJournal(target, paths.journal(target).copy(
-                        root = root, fingerprint = fingerprint, operation = operation,
+                    val journal = paths.journal(target)
+                    val excluded = if (operation == "apply") {
+                        settingsSource.exclusions(root).toList()
+                    } else journal.excluded
+                    paths.writeJournal(target, journal.copy(
+                        root = root, fingerprint = fingerprint, operation = operation, excluded = excluded,
                     ))
                 }
                 action()
@@ -793,8 +823,7 @@ internal class WorkspaceDataSourceImpl(
             val lease = checkNotNull(copies[copy]) { "Проверочная копия больше недоступна." }
             val value = paths.journal(owner)
             check(lease.source == root && value.root == this@ProjectTrial.directory && value.operation == "trial")
-            val attributes = Files.readAttributes(copy, BasicFileAttributes::class.java, NOFOLLOW_LINKS)
-            check(attributes.isDirectory && attributes.fileKey() == lease.key && copy.toRealPath() == copy)
+            check(copy.directoryKey() == lease.key)
             check(snapshots.tree(copy, lease.excluded).all {
                 Files.isRegularFile(it, NOFOLLOW_LINKS) || Files.isDirectory(it, NOFOLLOW_LINKS)
             }) { "В проверочной копии обнаружены недопустимые файлы." }
@@ -870,9 +899,9 @@ internal class WorkspaceDataSourceImpl(
             return replacements.mapValues { (path, text) ->
                 val original = receipt.sources.getValue(path)
                 check(original == expected[path] && original != text)
-                check(text.length <= ArtifactFileLimit && text.isNotBlank() && '\u0000' !in text)
+                check(text.length <= RepairReplacementBytes && text.isNotBlank() && '\u0000' !in text)
                 check(!containsSecrets(text) && baseline.checkText(path) != text)
-                text.encodeToByteArray(throwOnInvalidSequence = true).also { check(it.size <= ArtifactFileLimit) }
+                text.encodeToByteArray(throwOnInvalidSequence = true).also { check(it.size <= RepairReplacementBytes) }
             }
         }
 
@@ -897,9 +926,7 @@ internal class WorkspaceDataSourceImpl(
 
         private fun checkedLease(copy: Path): CopyLease {
             val lease = checkNotNull(copies[copy])
-            check(lease.source == root && root.toRealPath() == root && copy.toRealPath() == copy)
-            val attributes = Files.readAttributes(copy, BasicFileAttributes::class.java, NOFOLLOW_LINKS)
-            check(attributes.isDirectory && lease.key != null && attributes.fileKey() == lease.key)
+            check(lease.source == root && root.toRealPath() == root && copy.directoryKey() == lease.key)
             return lease
         }
 

@@ -1,47 +1,89 @@
 package io.github.aequicor.heartbeat.features.skillbuilder.domain.model
 
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 class PromptTemplatesTest {
+
+    @Test
+    fun englishInstructionsKeepTheTaskLiteralAndTheReferenceOutOfExecution() {
+        val task = "Сверь факты в отчёте \${params.expected}"
+        val expected = "Каждое число подтверждено источником"
+        val input = Experiment("project", prompt = task, expected = expected, examples = "Пример из отчёта")
+        val draft = Hypothesis("Проверка", task, draft = "Проверь также даты")
+        for (stage in PromptStage.entries - PromptStage.Execution) {
+            val request = input.render(stage, PromptContext(refinement = draft))
+            assertTrue(request.body.startsWith("You are "), stage.name)
+            assertTrue("<task>\n$task\n</task>" in request.body, stage.name)
+            assertTrue("<expected_result>\n$expected\n</expected_result>" in request.body, stage.name)
+            assertTrue("<user_examples>\n${input.examples}\n</user_examples>" in request.body, stage.name)
+            assertTrue(request.substitutions.none { it.kind == PromptMessage.Kind.Unknown })
+        }
+        assertEquals(PromptMessage(task, ""), input.render(PromptStage.Execution))
+    }
+
+    @Test
+    fun editingAndDiscussingReceiveTheSameSkillWritingRulesWithoutLeakingGenerationInstructions() {
+        val draft = Hypothesis("Проверка", "Задача", draft = "Уточни границы")
+        val input = Experiment("project", hypotheses = listOf(draft))
+        val chat = input.hypothesisChatPrompt(draft, "Почему?")
+        val generation = input.render(PromptStage.Hypotheses)
+        val revision = input.render(PromptStage.Refinement, PromptContext(refinement = draft))
+        for (request in listOf(chat, generation, revision)) {
+            assertTrue("skill metadata in English" in request.contract)
+            assertTrue("skills/<name>/SKILL.md" in request.contract)
+            assertTrue("AGENTS.md gets only the proposed addition" in request.contract)
+            assertTrue("References to skills in AGENTS.md are optional" in request.contract)
+            assertFalse("When <specific task>" in request.contract)
+            assertFalse("6 nonblank lines" in request.contract)
+            assertFalse("600 characters" in request.contract)
+        }
+        assertFalse("<feedback>" in chat.body)
+        assertFalse("<task>" in chat.body)
+        assertFalse("<hypothesis>" in generation.body)
+        assertFalse("\"reply\"" in generation.contract)
+    }
 
     @Test
     fun hypothesesPromptForbidsExecutingTheTask() {
         val prompt = Experiment("project", prompt = "Build a sandbox").render(PromptStage.Hypotheses).text
 
-        assertTrue(prompt.startsWith("Ты — агент гипотез"))
-        assertTrue("# Ограничения" in prompt)
-        assertTrue("НЕ выполняй задачу за исполнителя" in prompt)
-        assertTrue("изучи проект доступными инструментами чтения и поиска" in prompt)
-        assertTrue("не создавай и не изменяй файлы проекта" in prompt)
-        assertTrue("<исходный_промпт>" in prompt)
-        assertTrue("<ожидаемый_результат>" in prompt)
-        assertTrue("разные настройки харнесса" in prompt)
-        assertTrue("КРИТИЧЕСКИ ВАЖНО" in prompt)
-        assertTrue("Первый символ ответа" in prompt)
+        assertTrue(prompt.startsWith("You are the hypothesis agent"))
+        assertTrue("# Constraints" in prompt)
+        assertTrue("Do not perform the task" in prompt)
+        assertTrue("with read-only tools" in prompt)
+        assertTrue("edit files or run mutating commands" in prompt)
+        assertTrue("<task>" in prompt)
+        assertTrue("<expected_result>" in prompt)
+        assertTrue("distinct hypotheses" in prompt)
+        assertTrue("Return only a nonempty JSON array" in prompt)
+        assertTrue("Start with [ and end with ]" in prompt)
     }
 
     @Test
     fun hypothesesPromptBuildsPortableRulesForTheTaskClass() {
         val prompt = Experiment("project", prompt = "Реализуй dropdown menu").render(PromptStage.Hypotheses)
 
-        assertTrue("Класс задач" in prompt.body)
-        assertTrue("проверочный пример" in prompt.body)
-        assertTrue("переносимые правила для этого класса задач" in prompt.body)
-        assertTrue("другому примеру той же области" in prompt.contract)
-        assertTrue("не завязывай имя навыка, description и текст инструкции на конкретный пример" in prompt.contract)
+        assertTrue("class of work" in prompt.body)
+        assertTrue("test case" in prompt.body)
+        assertTrue("different task in the same class" in prompt.body)
+        assertTrue("another task in the same class" in prompt.contract)
+        assertTrue("Do not copy example-specific answers" in prompt.contract)
     }
 
     @Test
     fun hypothesesPromptRequiresExecutorSelfVerificationWithoutProgrammingOnlyWording() {
         val prompt = Experiment("project", prompt = "Напиши научный обзор").render(PromptStage.Hypotheses)
 
-        assertTrue("самопроверку результата" in prompt.body)
-        assertTrue("включая визуальную проверку для визуальных результатов" in prompt.body)
-        assertTrue("самопроверку результата" in prompt.contract)
-        assertTrue("включая визуальную проверку для визуальных результатов" in prompt.contract)
-        assertFalse("компонент" in prompt.body || "компонент" in prompt.contract)
+        assertEquals(1, prompt.text.split("self-check").size - 1)
+        assertTrue("self-check" in prompt.contract)
+        assertTrue("visual inspection for visual results" in prompt.contract)
+        assertFalse("component" in prompt.body || "component" in prompt.contract)
     }
 
     @Test
@@ -49,10 +91,11 @@ class PromptTemplatesTest {
         val draft = Hypothesis("Черновик", "Старый промпт", description = "Описание", draft = "Исправь")
         val input = Experiment("project", hypotheses = listOf(draft))
 
-        val prompt = input.render(PromptStage.Refinement, PromptContext(refinement = draft)).body
+        val prompt = input.render(PromptStage.Refinement, PromptContext(refinement = draft))
 
-        assertTrue("Сохраняй переносимость правил для класса задач" in prompt)
-        assertTrue("сохраняй самопроверку результата агентом исполнения" in prompt)
+        assertTrue("another task in the same class" in prompt.contract)
+        assertTrue("retain working behavior" in prompt.body.lowercase())
+        assertTrue("<feedback>\n${draft.draft}\n</feedback>" in prompt.body)
     }
 
     @Test
@@ -60,9 +103,9 @@ class PromptTemplatesTest {
         val body = Experiment("project", prompt = "Build", expected = "Match")
             .render(PromptStage.Hypotheses).body
 
-        val source = body.indexOf("<исходный_промпт>")
-        val expected = body.indexOf("<ожидаемый_результат>")
-        val constraints = body.indexOf("# Ограничения")
+        val source = body.indexOf("<task>")
+        val expected = body.indexOf("<expected_result>")
+        val constraints = body.indexOf("# Constraints")
         assertTrue(constraints in 0..<source && source < expected)
     }
 
@@ -74,39 +117,96 @@ class PromptTemplatesTest {
             expected = "Match https://example.dev/menu",
         ).render(PromptStage.Hypotheses).body
 
-        assertTrue("закрывающие разрыв между исходным промптом и ожидаемым результатом" in prompt)
+        assertTrue("gap between the original prompt and the expected result" in prompt)
         assertTrue("Match https://example.dev/menu" in prompt)
-        assertTrue("другой пример для проверки" in prompt)
-        assertTrue("случай, когда правило не применять" in prompt)
-        assertFalse("впиши конкретные требования" in prompt)
+        assertTrue("nearby case where it should stay inactive" in prompt)
+        assertFalse("https://example.dev/menu" in prompt.substringBefore("<task>"))
+    }
+
+    @Test
+    fun hypothesisDescriptionUsesFourQuestionTemplateWithinLimits() {
+        val rendered = Experiment("project", prompt = "Build", expected = "Match").render(PromptStage.Hypotheses)
+        val expected = listOf(
+            "**Problem:**", "**Change:**", "**Expected effect:**", "**Scope:**",
+            "1–2 sentences per item", "at most 100 words",
+        )
+
+        expected.forEach { fragment ->
+            assertFalse(fragment in rendered.body, "Duplicated in user template: $fragment")
+            assertTrue(fragment in rendered.contract, "contract: $fragment")
+        }
+        assertTrue("10–15 seconds" in rendered.contract)
+        assertTrue("success criteria" in rendered.contract)
+        assertTrue("test scenarios, file lists and implementation plans" in rendered.contract)
+    }
+
+    @Test
+    fun descriptionLanguageFollowsTheOriginalPromptAcrossRewritesAndFeedback() {
+        val task = "Résumé des ventes de mars\n\${params.expected}"
+        val draft = Hypothesis("Продажи", "Summarize March sales", draft = "Обнови описание")
+        val input = Experiment("project", prompt = task, expected = "PRIVATE_REFERENCE", hypotheses = listOf(draft))
+        val generation = input.render(PromptStage.Hypotheses)
+        val refinement = input.render(PromptStage.Refinement, PromptContext(refinement = draft))
+        val chat = input.hypothesisChatPrompt(draft, "Обнови описание")
+        for (request in listOf(generation, refinement, chat)) {
+            assertTrue("hypothesis name and the entire description" in request.contract)
+            assertTrue("including all four headings" in request.contract)
+            assertTrue("skill metadata in English" in request.contract)
+        }
+        assertTrue("<task>\n$task\n</task>" in generation.body)
+        assertTrue("<task>\n$task\n</task>" in refinement.body)
+        assertTrue("language of originalPrompt" in chat.contract)
+        val state = chat.body.substringAfter("<hypothesis>").substringBefore("</hypothesis>")
+        val fields = Json.parseToJsonElement(state).jsonObject
+        assertEquals(task, fields.getValue("originalPrompt").jsonPrimitive.content)
+        assertEquals(draft.prompt, fields.getValue("prompt").jsonPrimitive.content)
+        assertFalse("PRIVATE_REFERENCE" in chat.text)
+        val unchanged = input.hypothesisChatPrompt(draft.copy(prompt = task), "Обнови описание")
+        assertFalse("\"originalPrompt\"" in unchanged.body)
+    }
+
+    @Test
+    fun refinementAndChatPreserveStandardizedDescription() {
+        val draft = Hypothesis("Черновик", "Старый промпт", description = "Описание", draft = "Исправь")
+        val input = Experiment("project", prompt = "Build", expected = "Match", hypotheses = listOf(draft))
+
+        val refinement = input.render(PromptStage.Refinement, PromptContext(refinement = draft))
+        val chat = input.hypothesisChatPrompt(draft, "Исправь")
+        val custom = input.copy(templates = input.prompts.copy(hypotheses = "My workflow"))
+        for (request in listOf(refinement, chat, custom.render(PromptStage.Hypotheses))) {
+            assertEquals(1, request.text.split(PromptTemplates.DescriptionRules).size - 1)
+            assertEquals(1, request.text.split("self-check").size - 1)
+            assertTrue(request.contract.endsWith(PromptTemplates.DescriptionRules))
+        }
+        assertTrue("My workflow" in custom.render(PromptStage.Hypotheses).body)
     }
 
     @Test
     fun hypothesesPromptDefinesTheHarnessAndInterpolationGoal() {
         val prompt = Experiment("project").render(PromptStage.Hypotheses).body
 
-        assertTrue("Харнесс ИИ-агента" in prompt)
-        assertTrue("Агент исполнения — ИИ-агент, который выполняет исходный промпт" in prompt)
-        assertTrue("Изменяемая часть харнесса — исходный промпт и файлы инструкций" in prompt)
-        assertTrue("Ожидаемый результат — требуемый результат выполнения исходного промпта" in prompt)
+        assertTrue("The harness includes" in prompt)
+        assertTrue("The execution agent carries out the original prompt" in prompt)
+        assertTrue("propose changes only to the prompt, AGENTS.md and skills/" in prompt)
+        assertTrue("The expected result describes what the user needs" in prompt)
         assertTrue("AGENTS.md" in prompt)
-        assertTrue("скилы" in prompt)
-        assertTrue("хуки" in prompt)
-        assertTrue("ожидаемо приводит исходный промпт к ожидаемому результату" in prompt)
-        assertTrue("интерполяция" in prompt)
+        assertTrue("skills" in prompt)
+        assertTrue("hooks" in prompt)
+        assertTrue("helps the execution agent reach the expected result" in prompt)
+        assertTrue("interpolation" in prompt)
     }
 
     @Test
     fun hypothesesPromptSplitsSystemGenerationAndThroughRefinement() {
         val prompts = Experiment("project", prompt = "Build", expected = "Match").prompts
 
-        assertTrue(prompts.hypothesis(HypothesisPromptPart.System).contains("Ты — агент гипотез"))
-        assertTrue(prompts.hypothesis(HypothesisPromptPart.System).contains("# Ограничения"))
-        assertFalse("Предложи разные настройки харнесса" in prompts.hypothesis(HypothesisPromptPart.System))
-        assertTrue(prompts.hypothesis(HypothesisPromptPart.Generation).contains("разные настройки харнесса"))
-        assertFalse("# Ограничения" in prompts.hypothesis(HypothesisPromptPart.Generation))
-        assertTrue(prompts.hypothesis(HypothesisPromptPart.Refinement).contains("Доработай гипотезу"))
-        assertFalse("# Ограничения" in prompts.hypothesis(HypothesisPromptPart.Refinement))
+        assertTrue(prompts.hypothesis(HypothesisPromptPart.System).contains("You are the hypothesis agent"))
+        assertTrue(prompts.hypothesis(HypothesisPromptPart.System).contains("# Constraints"))
+        assertFalse("Propose distinct hypotheses" in prompts.hypothesis(HypothesisPromptPart.System))
+        assertTrue(prompts.hypothesis(HypothesisPromptPart.Generation).contains("distinct hypotheses"))
+        assertFalse("# Constraints" in prompts.hypothesis(HypothesisPromptPart.Generation))
+        assertTrue(prompts.hypothesis(HypothesisPromptPart.Refinement).contains("Refine the supplied hypothesis"))
+        assertFalse("# Constraints" in prompts.hypothesis(HypothesisPromptPart.Refinement))
     }
 
     @Test
@@ -116,11 +216,13 @@ class PromptTemplatesTest {
 
         val prompt = input.hypothesisChatPrompt(draft, "Исправь \${params.prompt}")
 
-        assertTrue("Ты — агент гипотез" in prompt.body)
-        assertTrue("<гипотеза>" in prompt.body)
+        assertTrue("You are the hypothesis agent" in prompt.body)
+        assertTrue("<hypothesis>" in prompt.body)
         assertTrue("Черновик" in prompt.body)
-        assertTrue("<запрос>\nИсправь \${params.prompt}\n</запрос>" in prompt.body)
-        assertTrue("JSON-массив до 1 объектов" in prompt.contract)
+        assertTrue("<request>\nИсправь \${params.prompt}\n</request>" in prompt.body)
+        assertTrue("{\"reply\":\"...\"}" in prompt.contract)
+        assertTrue("one complete proposed hypothesis" in prompt.contract)
+        assertFalse("Return only a nonempty JSON array" in prompt.contract)
     }
 
     @Test
@@ -130,21 +232,22 @@ class PromptTemplatesTest {
 
         val rendered = input.render(PromptStage.Refinement, PromptContext(refinement = draft))
 
-        assertTrue("# Глоссарий" in rendered.body)
-        assertTrue("<гипотеза>" in rendered.body)
+        assertTrue("# Glossary" in rendered.body)
+        assertTrue("<hypothesis>" in rendered.body)
         assertTrue("Черновик" in rendered.body)
-        assertTrue("<замечания>" in rendered.body)
+        assertTrue("<feedback>" in rendered.body)
         assertTrue("Исправь отступы" in rendered.body)
-        assertTrue("<исходный_промпт>" in rendered.body)
-        assertTrue("<ожидаемый_результат>" in rendered.body)
-        assertTrue("JSON-массив до 1 объектов" in rendered.contract)
+        assertTrue("<task>" in rendered.body)
+        assertTrue("<expected_result>" in rendered.body)
+        assertTrue("exactly one hypothesis" in rendered.contract)
+        assertFalse("\"reply\"" in rendered.contract)
     }
 
     @Test
     fun savedTemplatesWithoutRefinementReceiveDefault() {
         val input = Experiment("project", templates = PromptTemplates("Промпт", "Критерии", "", "Оценка"))
 
-        assertTrue("Доработай гипотезу" in input.prompts.refinement.orEmpty())
+        assertTrue("Refine the supplied hypothesis" in input.prompts.refinement.orEmpty())
     }
 
     @Test
@@ -153,15 +256,15 @@ class PromptTemplatesTest {
         val rubric = Rubric(listOf(Criterion(title = "C")))
         val text = input.render(PromptStage.Evaluation, PromptContext(rubric = rubric)).text
 
-        assertTrue("<задача>\nBuild\n</задача>" in text)
-        assertTrue("<ожидаемый_результат>\nMatch\n</ожидаемый_результат>" in text)
-        assertTrue("<критерии>" in text && "</критерии>" in text)
-        assertTrue("<изменения_реализации>" in text && "</изменения_реализации>" in text)
+        assertTrue("<task>\nBuild\n</task>" in text)
+        assertTrue("<expected_result>\nMatch\n</expected_result>" in text)
+        assertTrue("<criteria>" in text && "</criteria>" in text)
+        assertTrue("<implementation_diff>" in text && "</implementation_diff>" in text)
 
         val legacy = input.copy(templates = input.prompts.copy(evaluation = ArchivedEvaluationDefaults.first()))
         val migrated = legacy.prompts.evaluation
-        assertTrue("<задача>\n\${params.prompt}\n</задача>" in migrated)
-        assertTrue("<ожидаемый_результат>\n\${params.expected}\n</ожидаемый_результат>" in migrated)
+        assertTrue("<task>\n\${params.prompt}\n</task>" in migrated)
+        assertTrue("<expected_result>\n\${params.expected}\n</expected_result>" in migrated)
     }
 
     @Test
@@ -185,12 +288,12 @@ class PromptTemplatesTest {
         assertFalse("Reuse the shared module" in prompt)
         assertFalse("Keep the common implementation shared." in prompt)
         assertFalse("AGENTS.md" in prompt)
-        assertFalse("# Гипотезы" in prompt)
-        assertTrue("# Глоссарий" in prompt)
-        assertTrue("<исходный_промпт>" in prompt)
-        assertTrue("<ожидаемый_результат>" in prompt)
-        assertTrue("# Ограничения" in prompt)
-        assertTrue("Поля объекта — title и description" in prompt)
+        assertFalse("# Hypotheses" in prompt)
+        assertTrue("# Glossary" in prompt)
+        assertTrue("<task>" in prompt)
+        assertTrue("<expected_result>" in prompt)
+        assertTrue("# Constraints" in prompt)
+        assertTrue("unique nonblank title and a description" in prompt)
     }
 
     @Test
@@ -201,12 +304,12 @@ class PromptTemplatesTest {
             PromptContext(existingExclusions = listOf("build", "tmp")),
         )
 
-        assertTrue("<исходный_промпт>" in rendered.body)
-        assertTrue("<ожидаемый_результат>" in rendered.body)
-        assertTrue("<уже_исключено>\n- build\n- tmp\n</уже_исключено>" in rendered.body)
-        assertTrue("JSON-объект с полем paths" in rendered.contract)
+        assertTrue("<task>" in rendered.body)
+        assertTrue("<expected_result>" in rendered.body)
+        assertTrue("<existing_exclusions>\n- build\n- tmp\n</existing_exclusions>" in rendered.body)
+        assertTrue("JSON object with paths" in rendered.contract)
         assertTrue("AGENTS.md" in rendered.contract && "skills" in rendered.contract)
         val legacy = input.copy(templates = PromptTemplates("Промпт", "Критерии", "", "Оценка"))
-        assertTrue("агент подготовки эксперимента" in legacy.prompts.preparation)
+        assertTrue("experiment preparation agent" in legacy.prompts.preparation)
     }
 }

@@ -36,8 +36,8 @@ internal class CriteriaInteractor(
         val planning = input.copy(hypotheses = listOf(), drafts = mapOf())
         val rendered = planning.render(PromptStage.Criteria, context)
         val instruction = if (append) {
-            "\nВерни в criteria только новые критерии, не более ${input.remainingCriteria}. " +
-                "Не повторяй и не переформулируй уже имеющиеся критерии."
+            "\nReturn only new criteria in the criteria array, at most ${input.remainingCriteria}. " +
+                "Do not repeat or rephrase existing criteria."
         } else {
             ""
         }

@@ -14,6 +14,15 @@ class MarkdownMediaTest {
     )
 
     @Test
+    fun savedLinkOpensWithoutAccessToOriginal() = runBlocking {
+        val target = "C:/Users/test/arbitrary/output/missing.png"
+        val media = MarkdownMedia(null, SkillDispatchers(Dispatchers.IO, Dispatchers.Default))
+            .forReport(mapOf(target to Base64.getEncoder().encodeToString(pixel)))
+        assertNotNull(media.image(target))
+        Unit
+    }
+
+    @Test
     fun legacyEmptySavedImageFallsBackToExistingQwenScreenshot() {
         runBlocking {
             val original = System.getProperty("user.home")

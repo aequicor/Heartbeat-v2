@@ -51,6 +51,7 @@ import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
 import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as Tokens
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptAttachment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptStage
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.applyThroughSettings
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.inputsChangedSinceGeneration
@@ -82,15 +83,15 @@ internal fun SkillInputs(
         onAction(SkillAction.Edit(saved))
     }
     val prompt = rememberAttachmentEditor(
-        dispatchers, input.id, editing.promptDetails.attachments, allowDeferred = true,
-    ) { name, content, deferred ->
-        edit(editing.withPromptDetails(editing.promptDetails.add(name, content, deferred)))
-    }
+        dispatchers, input.id, allowDeferred = true,
+        onAdd = { file -> edit(editing.withPromptDetails(editing.promptDetails.addFile(file))) },
+        onUpdate = { file -> edit(editing.withPromptDetails(editing.promptDetails.updateFile(file))) },
+    )
     val expected = rememberAttachmentEditor(
-        dispatchers, input.id, editing.expectedDetails.attachments, allowDeferred = true,
-    ) { name, content, deferred ->
-        edit(editing.copy(expectedDetails = editing.expectedDetails.add(name, content, deferred)))
-    }
+        dispatchers, input.id, allowDeferred = true,
+        onAdd = { file -> edit(editing.copy(expectedDetails = editing.expectedDetails.addFile(file))) },
+        onUpdate = { file -> edit(editing.copy(expectedDetails = editing.expectedDetails.updateFile(file))) },
+    )
     var advanced by rememberSaveable(input.id) { mutableStateOf(false) }
     val scroll = rememberScrollState()
     var taskHeight by remember(input.id) { mutableIntStateOf(0) }
@@ -113,7 +114,7 @@ internal fun SkillInputs(
         continuation = continuation, onResume = onAction,
     ) { wide ->
         Box(Modifier.onSizeChanged { taskHeight = it.height }) {
-            TaskInputs(editing, prompt, expected, { preview = it }, ::edit)
+            TaskInputs(editing, prompt, expected, dispatchers, { preview = it }, ::edit)
         }
         RuleDisclosure("Расширенные настройки", advanced) { advanced = !advanced }
         if (advanced) {
@@ -124,7 +125,7 @@ internal fun SkillInputs(
                     SkillButton(
                         "Параметры агентов", { onAction(SkillAction.OpenSettings) }, enabled = !busy,
                     )
-                    if (hasHypotheses && editing.remainingGeneration > 0) {
+                    if (hasHypotheses) {
                         SkillButton(
                             "Дополнить гипотезы", { onAction(SkillAction.Generate()) }, enabled = canLaunch && !busy,
                         )
@@ -137,8 +138,8 @@ internal fun SkillInputs(
             }
         }
     }
-    AttachmentDialog(prompt, "Исходный промпт")
-    AttachmentDialog(expected, "Ожидаемый результат")
+    AttachmentDialog(prompt, dispatchers, "Исходный промпт")
+    AttachmentDialog(expected, dispatchers, "Ожидаемый результат")
     val text = preview
     if (text != null) MarkdownPreview(text) { preview = null }
 }
@@ -212,6 +213,7 @@ private fun TaskInputs(
     input: Experiment,
     prompt: AttachmentInput.Editor,
     expected: AttachmentInput.Editor,
+    dispatchers: SkillDispatchers,
     onPreview: (String) -> Unit,
     onEdit: (Experiment) -> Unit,
 ) {
@@ -232,12 +234,16 @@ private fun TaskInputs(
                 "Исходный промпт", "Что должен сделать агент?", input.prompt,
                 Tokens.InputsPromptHeight, prompt, input.promptDetails, onPreview,
                 { name -> onEdit(input.withPromptDetails(input.promptDetails.remove(name))) },
+                dispatchers,
+                { file -> onEdit(input.withPromptDetails(input.promptDetails.removeFile(file.id))) },
                 { onEdit(input.copy(prompt = it)) },
             )
             TaskField(
                 "Ожидаемый результат", "Как проверить, что задача выполнена?", input.expected,
                 Tokens.InputsExpectedHeight, expected, input.expectedDetails, onPreview,
                 { name -> onEdit(input.copy(expectedDetails = input.expectedDetails.remove(name))) },
+                dispatchers,
+                { file -> onEdit(input.copy(expectedDetails = input.expectedDetails.removeFile(file.id))) },
                 { onEdit(input.copy(expected = it)) },
             )
             Column(verticalArrangement = Arrangement.spacedBy(Tokens.HeaderGap)) {
@@ -265,17 +271,29 @@ private fun TaskField(
     details: Experiment.Details,
     onPreview: (String) -> Unit,
     onRemove: (String) -> Unit,
+    dispatchers: SkillDispatchers,
+    onRemoveFile: (PromptAttachment) -> Unit,
     onChange: (String) -> Unit,
 ) {
+    val store = LocalSkillAttachmentFiles.current
     Column(
         rememberAttachmentTransfer(editor).fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(Tokens.HeaderGap),
     ) {
         InputLabel(title)
         SkillComposer(title, hint, value, height, editor.reading, onChange, { editor.select() }, { onPreview(value) }) {
-            if (details.attachments.isNotEmpty()) {
+            if (details.attachments.isNotEmpty() || details.files.isNotEmpty()) {
                 Box(Modifier.fillMaxWidth().padding(horizontal = Layout.ChromeInset, vertical = Layout.SmallGap)) {
-                    AttachmentChips(details.attachments, onPreview, onRemove)
+                    Column(verticalArrangement = Arrangement.spacedBy(Layout.SmallGap)) {
+                        if (details.attachments.isNotEmpty()) {
+                            AttachmentChips(details.attachments, onPreview, onRemove)
+                        }
+                        FileAttachmentChips(
+                            details.files, store, dispatchers,
+                            onEdit = { editor.edit(it) },
+                            onRemove = onRemoveFile,
+                        )
+                    }
                 }
             }
             AttachmentStatus(editor)
@@ -283,8 +301,14 @@ private fun TaskField(
     }
 }
 
-private fun Experiment.Details.add(name: String, content: String, defer: Boolean): Experiment.Details =
-    copy(attachments = attachments + (name to content), deferred = if (defer) deferred + name else deferred - name)
+private fun Experiment.Details.addFile(file: PromptAttachment): Experiment.Details =
+    copy(files = files + file)
+
+private fun Experiment.Details.updateFile(file: PromptAttachment): Experiment.Details =
+    copy(files = files.map { if (it.id == file.id) file else it })
+
+private fun Experiment.Details.removeFile(id: String): Experiment.Details =
+    copy(files = files.filterNot { it.id == id })
 
 private fun Experiment.Details.remove(name: String): Experiment.Details =
     copy(attachments = attachments - name, deferred = deferred - name)

@@ -1,0 +1,147 @@
+package io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor
+
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.AssistantLanguage
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionSnapshot
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptAttachment
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptMessage
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.containsSecrets
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.rethrowCancellation
+import kotlinx.serialization.json.JsonObject
+
+/** Only reads, trial work, and draft construction are model-callable. There is no approval command. */
+internal object WizardAgentProtocol {
+
+    @Suppress("LongParameterList")
+    fun prompt(
+        input: Experiment,
+        run: ExecutionSnapshot?,
+        instruction: String,
+        history: String = "",
+        observations: String = "",
+        trial: ExecutionSnapshot? = null,
+        engines: Map<String, String> = mapOf(),
+        files: List<PromptAttachment> = listOf(),
+        transfers: List<Experiment> = listOf(),
+    ): PromptMessage {
+        val context = WizardContext(input, run, trial)
+        return PromptMessage(
+            body = context.message(instruction, history, observations, engines, files, transfers),
+            contract = WizardInstructions.contract,
+            attachedFiles = files.distinctBy { it.id },
+        )
+    }
+
+    fun read(
+        reply: WizardReply,
+        input: Experiment,
+        run: ExecutionSnapshot?,
+        trial: ExecutionSnapshot? = null,
+    ): String {
+        require(reply.kind == WizardKind.Read)
+        return WizardContext(input, run, trial).read(requireNotNull(reply.target))
+    }
+
+    fun validate(
+        base: Experiment,
+        draft: Experiment,
+        files: List<PromptAttachment> = listOf(),
+        transfers: List<Experiment> = listOf(),
+    ): Result<Experiment> = runCatching {
+        WizardDraftValidator.validate(base, draft, files, transfers)
+    }.rethrowCancellation()
+
+    fun parse(
+        text: String,
+        input: Experiment,
+        files: List<PromptAttachment> = listOf(),
+        transfers: List<Experiment> = listOf(),
+        report: ExecutionSnapshot? = null,
+    ): Result<WizardReply> = runCatching {
+        val response = WizardJson.decode(text)
+        val kind = requireNotNull(response.choice<WizardKind>("kind")) { "Не указан тип ответа." }
+        response.checkShape(kind)
+        val message = response.textField("message").orEmpty().trim()
+        require(message.isNotEmpty()) { "Агент не объяснил своё предложение." }
+        require(!containsSecrets(response.toString())) { "Ответ содержит секретные данные." }
+        val append = response.booleanField("append") ?: false
+        val draft = response.child("changes")?.let {
+            val addingHypotheses = kind == WizardKind.GenerateHypotheses && append
+            val next = WizardDraft(input, files, transfers, addingHypotheses).edit(it)
+            validate(input, next, files, transfers).getOrThrow()
+        } ?: input
+        val reasons = response.child("reasons").orEmpty().mapValues { it.value.wizardString() }
+        require(reasons.all { (field, reason) -> field.isNotBlank() && reason.isNotBlank() }) {
+            "Отсутствует обоснование правки."
+        }
+        val pending = kind == WizardKind.Proposal
+        WizardReply(
+            kind = kind, message = AssistantLanguage.display(message, pending), draft = draft,
+            reasons = fieldReasons(reasons.mapValues { AssistantLanguage.display(it.value, pending) }),
+            options = response.strings("options").orEmpty().map { AssistantLanguage.display(it, pending) },
+            run = response.choice<WizardRun>("run") ?: WizardRun.None,
+            applyResult = response.textField("applyResult"),
+            skipPromptOnly = response.booleanField("skipPromptOnly") ?: false,
+            target = response.textField("target"),
+            append = append,
+        ).checked(input, report)
+    }.rethrowCancellation()
+
+    private fun fieldReasons(reasons: Map<String, String>): Map<String, String> = buildMap {
+        val profiles = listOf(
+            "engine", "model", "effort", "executionMode", "executionOptions", "writeInProject",
+            "assistant", "generation", "assessment", "criteriaAgent", "preparation",
+        )
+        val attachments = listOf(
+            "promptDetails", "expectedDetails", "hypothesisDetails", "criteriaDetails",
+            "preparationDetails", "evaluatorDetails",
+        )
+        reasons["profiles"]?.let { reason -> profiles.forEach { put(it, reason) } }
+        reasons["attachments"]?.let { reason -> attachments.forEach { put(it, reason) } }
+        putAll(reasons)
+        remove("hypothesesPerGeneration")?.let { put("limit", it) }
+    }
+
+    private fun JsonObject.checkShape(kind: WizardKind) {
+        when (kind) {
+            WizardKind.Answer -> allowOnly("kind", "message")
+            WizardKind.Question -> allowOnly("kind", "message", "options")
+            WizardKind.Read -> allowOnly("kind", "message", "target")
+            WizardKind.GenerateHypotheses, WizardKind.GenerateCriteria ->
+                allowOnly("kind", "message", "append", "changes", "reasons")
+            WizardKind.Trial -> allowOnly("kind", "message", "changes", "reasons", "skipPromptOnly")
+            WizardKind.Proposal -> allowOnly(
+                "kind", "message", "changes", "reasons", "run", "applyResult", "skipPromptOnly",
+            )
+        }
+    }
+
+    private fun WizardReply.checked(input: Experiment, report: ExecutionSnapshot?): WizardReply {
+        if (kind == WizardKind.Read) require(!target.isNullOrBlank()) { "Не указан источник данных." }
+        if (kind == WizardKind.Question) {
+            require(options.none(String::isBlank) && options.distinct().size == options.size) {
+                "Варианты ответа не должны быть пустыми или повторяться."
+            }
+        }
+        if (applyResult != null) {
+            require(applyResult.isNotBlank() && (run == WizardRun.Publish || run == WizardRun.None)) {
+                "Для записи настроек нужен конкретный проверенный результат."
+            }
+            if (run == WizardRun.None) {
+                require(draft == input && report != null && report.inputs.sameInputs(input)) {
+                    "Применить вариант основного отчёта можно только без изменения условий проверки."
+                }
+                val result = report.results.singleOrNull { it.id == applyResult }
+                require(result != null && report.applicableVariant(result) != null) {
+                    "В основном отчёте нет доступных для применения настроек этого повтора."
+                }
+            }
+        }
+        if (skipPromptOnly) {
+            require(kind == WizardKind.Trial || run == WizardRun.Start || run == WizardRun.Publish) {
+                "Пропуск гипотез относится только к запрашиваемой серии."
+            }
+        }
+        return this
+    }
+}

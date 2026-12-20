@@ -57,6 +57,15 @@ internal object ReportImageMapper {
         }
     }
 
+    // Older reports recorded empty values for paths outside the allowed folders. Never replace captured evidence.
+    fun recoverScreenshots(images: Map<String, String>): Map<String, String> = images.mapValues { (target, png) ->
+        png.ifEmpty {
+            safely {
+                read(target, "")
+            }.orEmpty()
+        }
+    }
+
     private fun fromSession(encoded: String): String {
         require(encoded.length <= MaxEncoded)
         return Base64.getDecoder().decode(encoded).toReportPng()
@@ -115,8 +124,6 @@ internal object ReportImageMapper {
         return picture || name.substringAfterLast('.', "").lowercase() in ImageExtensions
     }
 
-    private fun resolve(target: String, directory: String): Path? = resolveReportImage(target, directory)
-
     private fun localPath(target: String): Path? = reportImageLocalPath(target)
 
     private val FileDestination = Regex(
@@ -148,23 +155,11 @@ internal object ReportImageMapper {
 
 internal fun resolveReportImage(target: String, directory: String): Path? {
     val path = reportImageLocalPath(target) ?: return null
-    val project = Path.of(directory)
-    val roots = buildList {
-        if (project.isAbsolute) add(project.normalize())
-        if (path.isAbsolute) {
-            add(Path.of(System.getProperty("java.io.tmpdir")))
-            System.getProperty("user.home")?.takeIf { it.isNotBlank() }?.let { home ->
-                Path.of(home).takeIf { it.isAbsolute }?.let { add(it.resolve(".qwen").resolve("tmp")) }
-            }
-            if (File.separatorChar == '/') addAll(listOf(Path.of("/tmp"), Path.of("/private/tmp")))
-        }
+    val candidate = if (path.isAbsolute) path else {
+        val project = Path.of(directory).takeIf { it.isAbsolute } ?: return null
+        project.resolve(path)
     }
-    return roots.firstNotNullOfOrNull { root ->
-        val candidate = root.resolve(path)
-        if (!candidate.startsWith(root)) return@firstNotNullOfOrNull null
-        val actual = candidate.toRealPath()
-        actual.takeIf { it.startsWith(root.toRealPath()) && Files.isRegularFile(it, LinkOption.NOFOLLOW_LINKS) }
-    }
+    return candidate.toRealPath().takeIf { Files.isRegularFile(it, LinkOption.NOFOLLOW_LINKS) }
 }
 
 private fun reportImageLocalPath(target: String): Path? {
@@ -176,12 +171,12 @@ private fun reportImageLocalPath(target: String): Path? {
         require(uri.rawAuthority == null)
         requireNotNull(uri.path).removePrefixForWindowsInReport()
     } else {
-        URLDecoder.decode(raw.replace("+", "%2B"), Charsets.UTF_8)
+        URLDecoder.decode(raw.replace("+", "%2B"), Charsets.UTF_8).removePrefixForWindowsInReport()
     }
     require(decoded.isNotBlank() && decoded.none(Char::isISOControl))
     require(!decoded.replace('\\', '/').startsWith("//"))
     val local = Path.of(decoded)
-    require(local.none { ':' in it.toString() || it.toString() == ".." })
+    require(local.none { ':' in it.toString() })
     require(local.isAbsolute || (!fileUri && local.root == null))
     return local.normalize().takeIf { it.fileName?.toString()?.isNotBlank() == true }
 }

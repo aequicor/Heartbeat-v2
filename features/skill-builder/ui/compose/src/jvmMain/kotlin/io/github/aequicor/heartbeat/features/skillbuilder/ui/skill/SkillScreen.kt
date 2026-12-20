@@ -59,9 +59,11 @@ private fun SkillWorkspace(
         onAction(action)
     }
     BoxWithConstraints(Modifier.fillMaxSize().background(SkillTokens.Canvas)) {
-        val draftRequests = state.chats.values.filter { it.experiment == state.current?.id }.flatMap { it.requests }
+        val draftRequests = state.chats.values.filter { it.experiment == state.current?.id }
+            .flatMap { it.requests } + state.assistant.requests
         val requests = if (draftRequests.isEmpty()) state else state.copy(requests = state.requests + draftRequests)
-        val narrow = maxWidth < SkillTokens.SidebarBreakpoint
+        val narrow = maxWidth < SkillTokens.SidebarBreakpoint || state.assistantOpen &&
+            maxWidth < Layout.SidebarWithGap + SkillTokens.RequestPanelWidth + SkillTokens.QueueFooterBreakpoint
         val backdrop = if (state.settingsOpen) Modifier.blur(SkillTokens.AgentDialogBlur) else Modifier
         Row(Modifier.fillMaxSize().then(backdrop)) {
             if (!narrow) SkillSidebar(state, openFolder, onAction)
@@ -73,10 +75,12 @@ private fun SkillWorkspace(
                         onLog = { panel = "Работа агента" },
                     )
                 }
-                ScreenBody(
-                    state, dispatchers, onAction, { panel = it }, { failureDialog = true },
-                    { unlockDialog = true },
-                )
+                AssistantLayout(state, dispatchers, onAction, { panel = "Запросы" }) {
+                    ScreenBody(
+                        state, dispatchers, onAction, { panel = it }, { failureDialog = true },
+                        { unlockDialog = true },
+                    )
+                }
             }
         }
         if (sidebar && narrow) {
@@ -174,7 +178,7 @@ private fun ScreenStep(
 ) {
     when (state.step) {
         Step.Inputs -> SkillInputs(
-            input, dispatchers, onAction, busy = state.busy != null,
+            input, dispatchers, onAction, busy = state.busy != null || state.assistant.running,
             promptLibrary = state.promptLibrary, continuation = state.continuation, experiments = state.experiments,
         )
         Step.Hypotheses -> Hypotheses(state, input, dispatchers, onAction)

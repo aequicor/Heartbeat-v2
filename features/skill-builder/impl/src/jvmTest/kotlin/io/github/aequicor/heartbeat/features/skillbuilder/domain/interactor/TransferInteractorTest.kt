@@ -196,6 +196,8 @@ class TransferInteractorTest {
             }
             assertEquals("judge", input.engine)
             assertTrue("holdout example" in prompt.text)
+            assertTrue("<task>\nother task\n</task>" in prompt.body)
+            assertTrue("all evaluator prose in the language of the original prompt" in prompt.contract)
             assertTrue(Files.list(path).use { it.count() == 0L })
             for (text in listOf("other task", "fixed", "independent expectation", "holdout answer", "distinct check")) {
                 assertTrue(text in prompt.text, text)
@@ -203,7 +205,7 @@ class TransferInteractorTest {
             for (text in listOf("main-question", "main-expected", "private-worker-response", "private-candidate")) {
                 assertFalse(text in prompt.text, text)
             }
-            val extra = "Дооцени только пропущенные критерии" in prompt.text
+            val extra = "Assess only the missing criteria" in prompt.text
             return Reply(if (extra) supplement ?: response else response, charge = Charge(0.2, "USD"))
         }
     }

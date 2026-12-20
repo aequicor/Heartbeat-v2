@@ -35,7 +35,7 @@ internal fun RunSettings(input: Experiment, onEdit: (Experiment) -> Unit) {
             horizontalArrangement = Arrangement.spacedBy(Layout.ContentInset),
             verticalAlignment = Alignment.Bottom,
         ) {
-            SkillCount("Лимит гипотез", input.limit, { onEdit(input.copy(limit = it)) }, Modifier.weight(1f))
+            SkillCount("Гипотез за раз", input.limit, { onEdit(input.copy(limit = it)) }, Modifier.weight(1f))
             SkillCount(
                 "Лимит критериев", input.criteriaLimit, { onEdit(input.copy(criteriaLimit = it)) },
                 Modifier.weight(1f), maxCount = Experiment.MaxCriteria,

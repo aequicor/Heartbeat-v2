@@ -43,24 +43,14 @@ internal class HypothesisInteractor(
         val context = preparedInput(input.copy(hypotheses = listOf(draft), drafts = mapOf()), draft.id, directory)
         val prepared = context.hypotheses.first { it.id == draft.id }
         val prompt = context.hypothesisChatPrompt(prepared, hypothesisChatRequest(instruction, draft.draft))
-        val request = prompt.copy(
-            frames = draft.images.values.toList(),
-            contract = prompt.contract + "\nВ обсуждении сохраняй исходную гипотезу целиком: не меняй prompt, " +
-                "description и files, которых не касается последняя просьба, и сохраняй ранее добавленные файлы. " +
-                "Для AGENTS.md верни полную итоговую добавку гипотезы, сохраняя её прежние правила, " +
-                "если пользователь не просит их убрать. " +
-                "description — полное описание итоговой гипотезы: сохрани прежние важные пункты и уточни их, " +
-                "не заменяй описание пересказом последнего сообщения. " +
-                "Если пользователь только задаёт вопрос или нужно уточнение, вместо массива " +
-                "верни объект {\"reply\":\"ответ пользователю\"} без изменений гипотезы.",
-        )
+        val request = prompt.copy(frames = draft.images.values.toList())
         val reply = agent.ask(context.forGeneration().forStage(PromptStage.Refinement), directory, DraftPhase, request)
         val text = reply.text.trim()
         val answer = discussionAnswer(text)
         val next = if (answer != null) draft else prepareResponse(context, directory, text, draft.id).single()
         val message = answer ?: next.description.ifBlank { "Подготовил изменения. Проверьте их перед сохранением." }
         next.copy(
-            draft = null, images = draft.images,
+            draft = null, images = draft.images, fileAttachments = draft.fileAttachments,
             conversation = draft.conversation + Hypothesis.Exchange(instruction, message),
         )
     }.rethrowCancellation()
@@ -86,7 +76,7 @@ internal class HypothesisInteractor(
         val parent = archive.parent ?: previous
         val feedback = snapshot.reviewRequest(previous, parent)
         onDraft(parent, feedback)
-        val request = feedback + "\n\n" + snapshot.refinementFeedback(parent) + "\n" + archive.feedback()
+        val request = snapshot.refinementFeedback(parent) + "\n" + archive.feedback()
         val draft = parent.copy(draft = request)
         val input = snapshot.inputs.copy(hypotheses = listOf(draft))
         val trial = workspace.variant(folder, mapOf())
@@ -108,6 +98,7 @@ internal class HypothesisInteractor(
         // Keep a short exchange, never a recursive copy of the whole evaluation history.
         next.copy(
             conversation = parent.conversation + Hypothesis.Exchange(feedback, next.description),
+            fileAttachments = parent.fileAttachments,
             version = previous.version + 1,
             parentVersion = parent.version,
         )
@@ -144,7 +135,7 @@ internal class HypothesisInteractor(
         if (generated.isEmpty()) return@runCatching
         val project = checkedProject(directory, generated)
         val available = project.files.toSet()
-        val harness = GeneratedHarness(input)
+        val harness = GeneratedHarness(input, ::validateGeneratedSkill)
         generated.forEach { harness.checkSaved(it, project.before, available) }
     }.rethrowCancellation()
 
@@ -168,7 +159,8 @@ internal class HypothesisInteractor(
         return if (directory != null && draft != null && "AGENTS.md" in draft.files) {
             val original = workspace.project(directory, index = false, reviewed = setOf("AGENTS.md")).before
             check("AGENTS.md" in original) { "Не удалось безопасно прочитать AGENTS.md." }
-            val changes = GeneratedHarness(input).forRefinement(draft, original["AGENTS.md"].orEmpty())
+            val harness = GeneratedHarness(input, ::validateGeneratedSkill)
+            val changes = harness.forRefinement(draft, original["AGENTS.md"].orEmpty())
             input.copy(hypotheses = listOf(changes))
         } else input
     }
@@ -177,7 +169,7 @@ internal class HypothesisInteractor(
         directory: String,
         proposals: List<Hypothesis>,
     ): WorkspaceDataSource.Project {
-        val paths = proposals.flatMap { it.files.keys }.toSet()
+        val paths = proposals.flatMapTo(mutableSetOf()) { it.files.keys }
         val project = workspace.project(directory, index = true, reviewed = paths)
         check(project.before.keys.containsAll(paths)) { "Не удалось безопасно прочитать настройки проекта." }
         return project
@@ -197,18 +189,11 @@ internal class HypothesisInteractor(
         val project = directory?.let { checkedProject(it, generated) }
         val before = project?.before.orEmpty()
         val available = project?.files.orEmpty().toSet()
-        val harness = GeneratedHarness(input)
+        val harness = GeneratedHarness(input, ::validateGeneratedSkill)
         return proposals.map { proposal ->
             if (refine != null && proposal.id != refine) return@map proposal
             val prepared = harness.prepare(proposal, before, available)
             workspace.validate(prepared.files)
-            val added = prepared.files.keys - proposal.files.keys
-            if (directory != null && added.isNotEmpty()) {
-                val checked = workspace.project(directory, index = false, reviewed = added).before
-                check(added.all { it in checked && checked[it] == null }) {
-                    "Не удалось безопасно добавить навык. Повторите генерацию."
-                }
-            }
             prepared
         }
     }

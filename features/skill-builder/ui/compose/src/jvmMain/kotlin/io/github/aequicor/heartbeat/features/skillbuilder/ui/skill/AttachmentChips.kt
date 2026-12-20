@@ -8,12 +8,15 @@ import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
@@ -37,6 +40,7 @@ import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
 import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as Tokens
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptAttachment
 
 @Composable
 internal fun AttachmentChips(
@@ -97,4 +101,101 @@ private fun Modifier.chipAction(label: String, onClick: () -> Unit): Modifier {
         .pointerHoverIcon(PointerIcon.Hand)
         .semantics { contentDescription = label }
         .clickable(source, null, role = Role.Button, onClick = onClick)
+}
+
+@Composable
+internal fun FileAttachmentChips(
+    files: List<PromptAttachment>,
+    store: SkillAttachmentFiles?,
+    dispatchers: SkillDispatchers,
+    onEdit: (PromptAttachment) -> Unit,
+    onRemove: (PromptAttachment) -> Unit,
+) {
+    if (files.isEmpty()) return
+    FlowRow(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(Layout.SmallGap),
+        verticalArrangement = Arrangement.spacedBy(Layout.SmallGap),
+    ) {
+        files.forEach { file ->
+            key(file.id) {
+                FileAttachmentChip(file, store, dispatchers, { onEdit(file) }, { onRemove(file) })
+            }
+        }
+    }
+}
+
+@Composable
+@Suppress("LongMethod") // One tile renders the preview, metadata and remove action together.
+private fun FileAttachmentChip(
+    file: PromptAttachment,
+    store: SkillAttachmentFiles?,
+    dispatchers: SkillDispatchers,
+    onEdit: () -> Unit,
+    onRemove: () -> Unit,
+) {
+    val image = rememberAttachmentImage(file, store, dispatchers)
+    val shape = RoundedCornerShape(Tokens.RequestControlRadius)
+    val width = if (file.isImage()) Layout.DraftAttachmentImageWidth else Layout.DraftAttachmentFileWidth
+    Row(
+        Modifier.width(width).heightIn(min = Layout.DraftAttachmentHeight)
+            .background(Tokens.PromptTabFill, shape),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            Modifier.weight(1f).heightIn(min = Layout.DraftAttachmentHeight).chipAction(
+                "Изменить вложение ${file.name}", onEdit,
+            ).padding(
+                start = if (file.isImage()) Layout.ControlGap else Layout.DraftAttachmentFileInset,
+                end = Layout.SmallGap,
+            ),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Layout.Space),
+        ) {
+            val tile = if (file.isImage()) Layout.DraftAttachmentImageTile else Layout.FileTile
+            Box(
+                Modifier.size(tile).background(Tokens.Canvas, shape),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (image != null) {
+                    AttachmentPicture(image, file.name, dispatchers, Modifier.fillMaxSize(), thumbnail = true)
+                } else {
+                    HbIcon(
+                        HbIconGlyph.Document,
+                        tint = Tokens.InputsMuted,
+                        size = if (file.isImage()) Layout.Glyph else Layout.LargeGlyph,
+                    )
+                }
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Layout.SmallGap)) {
+                BasicText(
+                    file.name,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = HbTypography.Label.copy(
+                        color = Tokens.InputsInk,
+                        fontSize = Tokens.DetailSize,
+                        fontWeight = FontWeight.Medium,
+                        lineHeight = Tokens.ComparisonDetailLine,
+                    ),
+                )
+                BasicText(
+                    file.typeAndSize(),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = HbTypography.Label.copy(
+                        color = Tokens.InputsMuted,
+                        fontSize = Tokens.DetailSize,
+                        lineHeight = Tokens.ComparisonDetailLine,
+                    ),
+                )
+            }
+        }
+        Box(
+            Modifier.chipAction("Удалить вложение ${file.name}", onRemove).size(Tokens.RequestControlSize),
+            contentAlignment = Alignment.Center,
+        ) {
+            HbIcon(HbIconGlyph.Close, tint = Tokens.InputsMuted, size = Layout.SmallGlyph)
+        }
+    }
 }

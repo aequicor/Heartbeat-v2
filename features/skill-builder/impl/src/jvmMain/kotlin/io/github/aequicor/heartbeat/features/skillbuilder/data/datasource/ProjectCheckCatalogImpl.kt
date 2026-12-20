@@ -44,7 +44,7 @@ private val JvmPlugin = Regex(
 )
 private val Plugins = Regex("""\bplugins\s*\{([^}]*)}""")
 private val NotApplied = Regex("""\bapply\s+false\b""")
-private val PackageManagers = listOf("npm", "pnpm", "yarn")
+internal val PackageManagers = listOf("npm", "pnpm", "yarn")
 private val Scripts = mapOf("test" to "Тесты", "build" to "Сборка", "lint" to "Проверка кода")
 
 /** Read manifests only. Project-defined script bodies and dynamically computed Gradle paths never become arguments. */

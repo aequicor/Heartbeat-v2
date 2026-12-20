@@ -1,5 +1,6 @@
 package io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource
 
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.EngineProfile
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionSnapshot
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
@@ -15,11 +16,30 @@ internal interface ExperimentDataSource {
 
     suspend fun saveDrafts(value: Experiment)
 
+    /** Changing the side chat profile leaves the experiment revision and trial evidence intact. */
+    suspend fun saveAssistantProfile(base: Experiment, profile: EngineProfile)
+
+    suspend fun readAssistant(experiment: String): String? = null
+
+    suspend fun saveAssistant(experiment: String, payload: String) = Unit
+
     suspend fun currentRun(id: String): ExecutionSnapshot?
 
     suspend fun snapshot(id: String): ExecutionSnapshot?
 
     suspend fun begin(snapshot: ExecutionSnapshot, path: String, folder: String, generation: Boolean = false)
+
+    /** A trial uses the same recovery journal as a run, without replacing the published series. */
+    suspend fun beginTrial(snapshot: ExecutionSnapshot, path: String, folder: String)
+
+    suspend fun trial(id: String): ExecutionSnapshot?
+
+    suspend fun discardTrial(id: String)
+
+    suspend fun acquireTrialApplication(path: String, snapshot: ExecutionSnapshot, variant: String, folder: String)
+
+    /** A non-null result identifies the files already installed under the application's workspace guard. */
+    suspend fun publishTrial(value: Experiment, snapshot: ExecutionSnapshot, result: ExecutionResult? = null)
 
     suspend fun reacquire(snapshot: ExecutionSnapshot, path: String, folder: String)
 

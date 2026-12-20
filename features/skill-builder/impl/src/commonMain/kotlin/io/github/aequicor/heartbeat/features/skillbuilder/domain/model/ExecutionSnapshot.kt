@@ -155,6 +155,66 @@ private fun ExecutionSnapshot.verifiedChecks(result: ExecutionResult): Boolean {
     return checks.all { it.passed == true } && checks.map { it.label }.containsAll(required)
 }
 
+/** Restore the editable selection without altering which variants were actually evaluated. */
+internal fun Experiment.forEditing(): Experiment = if (restoreSelection.isEmpty()) this else copy(
+    hypotheses = hypotheses.map { if (it.id in restoreSelection) it.copy(selected = true) else it },
+    restoreSelection = setOf(),
+)
+
+/** Published trials must contain every planned repeat in order, including all through-hypothesis rounds. */
+internal fun ExecutionSnapshot.completeTrial(): Boolean {
+    val finished = results.all { it.restored && it.failure == null && !it.assessmentReady }
+    if (inputs.repeats < 1 || results.isEmpty() || !finished) return false
+    var index = 0
+    val ordered = inputs.executionVariants.all { variant ->
+        val environment = variant?.id ?: "baseline"
+        val end = index + plannedRepeats(environment)
+        val matches = end <= results.size && validTrialRows(variant, environment, results.subList(index, end))
+        index = end
+        matches
+    }
+    return ordered && index == results.size && results.all { it.completeAssessment(rubric) }
+}
+
+private fun ExecutionSnapshot.validTrialRows(
+    original: Hypothesis?,
+    environment: String,
+    rows: List<ExecutionResult>,
+): Boolean {
+    val consecutive = rows.indices.all { rows[it].environment == environment && rows[it].number == it + 1 }
+    if (original?.throughRepeatLimit == null) return consecutive
+    return consecutive && rows.indices.all { index ->
+        val previous = rows.getOrNull(index - 1)?.variant ?: original
+        val actual = variantFor(rows[index])
+        val boundary = index > 0 && index % inputs.repeats == 0
+        val refined = boundary && actual?.version == previous.version + 1
+        actual == previous || refined
+    }
+}
+
+/** A failed threshold is still a result when all criteria have evidence. */
+private fun ExecutionResult.completeAssessment(rubric: Rubric): Boolean {
+    val count = rubric.criteria.size
+    if (count == 0) return true
+    val documented = evidence.size == count && evidence.none(String::isBlank)
+    val matched = scores.size == count && !hasUnmatchedFeedback
+    return documented && matched && when (verification) {
+        // A compiler failure supplies a zero and a diagnostic for each criterion without inventing levels.
+        ExecutionResult.Verification.CompileFailed -> gate == Gate.Failed && scores.all { it == 0.0 }
+        ExecutionResult.Verification.Assessed -> graded(rubric)
+        else -> false
+    }
+}
+
+private fun ExecutionResult.graded(rubric: Rubric): Boolean {
+    val decided = gate == Gate.Passed || gate == Gate.Failed
+    return decided && levels.size == rubric.criteria.size && rubric.criteria.indices.all { index ->
+        val level = levels[index] ?: 0
+        val score = scores[index] ?: Double.NaN
+        level in 1..rubric.criteria[index].levels.size && score in 0.0..1.0
+    }
+}
+
 /** Project the plan after a successful restore without marking the actual result as verified. */
 internal fun ExecutionSnapshot.hasMoreAfter(result: ExecutionResult): Boolean {
     val next = copy(results = results + result.copy(restored = true))

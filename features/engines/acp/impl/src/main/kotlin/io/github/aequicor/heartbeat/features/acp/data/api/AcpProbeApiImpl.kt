@@ -11,7 +11,7 @@ import io.github.aequicor.heartbeat.features.acp.api.AcpProbeException.Stage
 import io.github.aequicor.heartbeat.features.acp.api.AcpProbeResult
 import io.github.aequicor.heartbeat.features.acp.api.ProbeCleanup
 import io.github.aequicor.heartbeat.features.acp.data.AcpConnection
-import io.github.aequicor.heartbeat.features.acp.data.startAcpProcess
+import io.github.aequicor.heartbeat.features.acp.data.acpProcessBuilder
 import io.github.aequicor.heartbeat.features.acp.data.terminateTree
 import io.github.aequicor.heartbeat.features.acp.data.withinRequestTimeout
 import java.nio.file.Files
@@ -92,7 +92,7 @@ public class AcpProbeApiImpl(@Named("io") private val ioDispatcher: CoroutineDis
             }
         }
         val process = try {
-            startAcpProcess(listOf(command) + arguments, environment, ProcessBuilder.Redirect.PIPE)
+            acpProcessBuilder(listOf(command) + arguments, environment, ProcessBuilder.Redirect.PIPE).start()
         } catch (failure: Exception) {
             throw AcpProbeException(Stage.Launch, "Не удалось запустить программу ACP", failure)
         }

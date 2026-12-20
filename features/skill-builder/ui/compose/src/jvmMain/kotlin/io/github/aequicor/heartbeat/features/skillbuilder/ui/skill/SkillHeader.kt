@@ -39,6 +39,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -100,11 +102,6 @@ internal fun SkillHeader(
         val compact = maxWidth <= Tokens.HeaderNarrowAt * scale
         val inset = if (compact) Tokens.HeaderRowGap else Tokens.HeaderInset
         val profileLimit = minOf(maxWidth * ProfileFraction, Tokens.HeaderProfileMaxWidth * scale)
-        val requests: @Composable () -> Unit = {
-            HbTooltip("Запросы агентов", enabled = compact) {
-                RequestsTrigger(state.requests.size, compact, onRequests)
-            }
-        }
         Spacer(Modifier.fillMaxWidth().height(Layout.Stroke).background(Tokens.Outline))
         Column(
             Modifier.fillMaxWidth().padding(start = inset, end = inset, top = Tokens.HeaderRowGap),
@@ -131,13 +128,13 @@ internal fun SkillHeader(
                     Box(Modifier.weight(1f)) {
                         HeaderProfile(state, input, { onAction(SkillAction.OpenSettings) })
                     }
-                    requests()
+                    AgentControls(state, compact, onRequests, onAction)
                 }
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 val tabs = if (stacked) Modifier else Modifier.widthIn(max = Tokens.HeaderTabsWidth * scale)
                 Box(Modifier.weight(1f)) { HeaderSteps(state, input, onAction, tabs) }
-                if (!stacked) requests()
+                if (!stacked) AgentControls(state, compact, onRequests, onAction)
             }
             val busy = state.busy
             if (busy != null && state.failure == null && state.step != Step.Criteria && state.step != Step.Queue) {
@@ -152,6 +149,24 @@ internal fun SkillHeader(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun AgentControls(
+    state: SkillState,
+    compact: Boolean,
+    onRequests: () -> Unit,
+    onAction: (SkillAction) -> Unit,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Tokens.CompactGap),
+    ) {
+        HbTooltip("Запросы агентов", enabled = compact) {
+            RequestsTrigger(state.requests.size, compact, onRequests)
+        }
+        AssistantTrigger(state) { onAction(SkillAction.Assistant.Toggle) }
     }
 }
 
@@ -291,6 +306,20 @@ private fun ExperimentNameInput(
     )
 }
 
+private val SkillState.headerStage: Stage
+    get() = when {
+        assistant.running -> Stage.Assistant
+        preparation != null -> Stage.Preparation
+        phase == SkillState.Phase.Evaluate -> Stage.Assessment
+        runningStage == Stage.Assessment && busy != null -> Stage.Assessment
+        else -> when (step) {
+            Step.Inputs, Step.Hypotheses -> Stage.Generation
+            Step.Criteria -> Stage.Criteria
+            Step.Queue -> Stage.Execution
+            Step.Comparison -> Stage.Assessment
+        }
+    }
+
 @Composable
 private fun HeaderProfile(
     state: SkillState,
@@ -298,17 +327,7 @@ private fun HeaderProfile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val stage = when {
-        state.preparation != null -> Stage.Preparation
-        state.phase == SkillState.Phase.Evaluate -> Stage.Assessment
-        state.runningStage == Stage.Assessment && state.busy != null -> Stage.Assessment
-        else -> when (state.step) {
-            Step.Inputs, Step.Hypotheses -> Stage.Generation
-            Step.Criteria -> Stage.Criteria
-            Step.Queue -> Stage.Execution
-            Step.Comparison -> Stage.Assessment
-        }
-    }
+    val stage = state.headerStage
     val role = stage.label
     val profile = stage.profile(input)
     val choices = state.choices[stage]?.takeIf { it.profile.engine == profile.engine }
@@ -319,9 +338,11 @@ private fun HeaderProfile(
     val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
     HbTooltip(label, modifier) {
         BoxWithConstraints {
-            val compact = maxWidth <= Tokens.HeaderProfileWrapAt * scale
+            val wrapAt = if (stage == Stage.Assistant) Tokens.HeaderProfileWrapAt + Tokens.HeaderEffortCompact
+            else Tokens.HeaderProfileWrapAt
+            val compact = maxWidth <= wrapAt * scale
             val button = Modifier.semantics { contentDescription = label }
-                .headerButton(!state.savingProfiles, profile = true, onClick = onClick)
+                .headerButton(!state.savingProfiles && !state.assistant.running, profile = true, onClick = onClick)
                 .heightIn(min = Tokens.HeaderProfileHeight)
                 .padding(start = Layout.ControlGap, end = Layout.ContentInset,
                     top = Layout.SmallGap, bottom = Layout.SmallGap)
@@ -401,22 +422,19 @@ private fun ProfileLabel(text: String, modifier: Modifier = Modifier) {
 
 @Composable
 internal fun AgentStageIcon(stage: Stage) {
+    when (stage) {
+        Stage.Assistant -> WorkingRobot(active = false, ink = Tokens.Ink)
+        Stage.Generation -> StageGlyph(Bulb, Tokens.HeaderGeneration)
+        Stage.Criteria, Stage.Preparation -> StageGlyph(Criteria, Tokens.HeaderCriteria)
+        Stage.Execution -> StageGlyph(Play, Tokens.HeaderExecution)
+        Stage.Assessment -> StageGlyph(Check, Tokens.HeaderAssessment)
+    }
+}
+
+@Composable
+private fun StageGlyph(path: Path, tint: Color) {
     Canvas(Modifier.size(Tokens.HeaderIcon)) {
         scale(size.width / IconViewport, pivot = Offset.Zero) {
-            val tint = when (stage) {
-                Stage.Generation -> Tokens.HeaderGeneration
-                Stage.Criteria -> Tokens.HeaderCriteria
-                Stage.Preparation -> Tokens.HeaderCriteria
-                Stage.Execution -> Tokens.HeaderExecution
-                Stage.Assessment -> Tokens.HeaderAssessment
-            }
-            val path = when (stage) {
-                Stage.Generation -> Bulb
-                Stage.Criteria -> Criteria
-                Stage.Preparation -> Criteria
-                Stage.Execution -> Play
-                Stage.Assessment -> Check
-            }
             drawPath(path, tint, style = IconStroke)
         }
     }

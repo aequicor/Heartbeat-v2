@@ -5,13 +5,19 @@ import io.github.aequicor.heartbeat.features.skillbuilder.data.entity.FrozenInpu
 import io.github.aequicor.heartbeat.features.skillbuilder.db.SkillQueries
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.ExperimentDataSource
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.ExperimentDataSource.Guard
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.EngineProfile
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionSnapshot
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesis
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.completeTrial
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.jsonObject
 
 private const val IllustrationPrefix = "report:illustration:"
 private const val MaxIllustrations = 6
@@ -24,6 +30,7 @@ internal class ExperimentDao(
     private val ioDispatcher: CoroutineDispatcher,
     private val captureImages: (String, String, Map<String, String>) -> Map<String, String>,
     private val readIllustration: (String) -> String,
+    private val recoverScreenshots: (Map<String, String>) -> Map<String, String> = { it },
 ) : ExperimentDataSource {
 
     suspend fun <T> access(block: SkillQueries.() -> T): T = withContext(ioDispatcher) {
@@ -41,6 +48,12 @@ internal class ExperimentDao(
     }
 
     override suspend fun save(value: Experiment, receipt: Pair<ExecutionSnapshot, ExecutionResult>?): Unit = access {
+        persistExperiment(value, receipt)
+        deleteInactiveTrials(value.id)
+    }
+
+    private fun SkillQueries.persistExperiment(value: Experiment, receipt: Pair<ExecutionSnapshot, ExecutionResult>?) {
+        require(value.restoreSelection.isEmpty()) { "Восстановление выбора доступно только в отчёте." }
         val old = experiment(value.id).executeAsOneOrNull()
         val inputs = Json.encodeToString(value.copy(hypotheses = listOf()))
         if (old == null) {
@@ -54,7 +67,8 @@ internal class ExperimentDao(
         value.hypotheses.forEachIndexed { index, variant ->
             addVariant(variant.id, value.id, index.toLong(), Json.encodeToString(variant))
         }
-        receipt?.let { (snapshot, result) ->
+        if (receipt != null) {
+            val (snapshot, result) = receipt
             recordApplication(result.id, snapshot.id, result.environment, snapshot.fingerprint)
         }
     }
@@ -67,6 +81,27 @@ internal class ExperimentDao(
         editExperiment(row.name, row.revision, inputs, value.id)
     }
 
+    override suspend fun saveAssistantProfile(base: Experiment, profile: EngineProfile): Unit = access {
+        val row = experiment(base.id).executeAsOne()
+        check(row.project_id == base.project && row.revision == base.revision) {
+            "Эксперимент изменён. Откройте его заново."
+        }
+        // A profile-only edit does not advance the revision. Compare the previous override as well.
+        val inputs = Json.parseToJsonElement(row.inputs).jsonObject
+        val previous = inputs["assistant"]?.let { Json.decodeFromJsonElement<EngineProfile?>(it) }
+        check(previous == base.assistant) { "Профиль агента эксперимента изменён. Откройте настройки заново." }
+        val updated = JsonObject(inputs + ("assistant" to Json.encodeToJsonElement(profile)))
+        editExperiment(row.name, row.revision, updated.toString(), base.id)
+    }
+
+    override suspend fun readAssistant(experiment: String): String? = access {
+        assistantPayload(experiment).executeAsOneOrNull()
+    }
+
+    override suspend fun saveAssistant(experiment: String, payload: String): Unit = access {
+        writeAssistant(experiment, payload)
+    }
+
     override suspend fun currentRun(id: String): ExecutionSnapshot? = access {
         activeSnapshot(id).executeAsOneOrNull()?.let { row ->
             FrozenInputsEntity.decode(row.frozen).toDomain(row.fingerprint, row.id).copy(
@@ -77,7 +112,13 @@ internal class ExperimentDao(
         }
     }
 
-    override suspend fun snapshot(id: String): ExecutionSnapshot? = access {
+    override suspend fun snapshot(id: String): ExecutionSnapshot? = access { readSnapshot(id) }
+
+    override suspend fun trial(id: String): ExecutionSnapshot? = access {
+        trialInfo(id).executeAsOneOrNull()?.let { readSnapshot(id) }
+    }
+
+    private fun SkillQueries.readSnapshot(id: String): ExecutionSnapshot? =
         snapshotById(id).executeAsOneOrNull()?.let { row ->
             FrozenInputsEntity.decode(row.frozen).toDomain(row.fingerprint, row.id).copy(
                 results = readRows(row.id),
@@ -85,7 +126,6 @@ internal class ExperimentDao(
                 appliedResults = appliedResults(row.id).executeAsList(),
             )
         }
-    }
 
     private fun SkillQueries.readRows(snapshot: String): List<ExecutionResult> =
         results(snapshot).executeAsList().map { row ->
@@ -108,15 +148,98 @@ internal class ExperimentDao(
         folder: String,
         generation: Boolean,
     ): Unit = access {
+        reserve(snapshot, path, folder, generation)
+        if (!generation) replacePreviousRun(snapshot.inputs.id, snapshot.id)
+    }
+
+    override suspend fun beginTrial(snapshot: ExecutionSnapshot, path: String, folder: String): Unit = access {
+        val previous = activeSnapshot(snapshot.inputs.id).executeAsOneOrNull()?.id
+        reserve(snapshot, path, folder, generation = false)
+        deleteInactiveTrials(snapshot.inputs.id)
+        markTrial(snapshot.id, path, previous)
+    }
+
+    private fun SkillQueries.reserve(
+        snapshot: ExecutionSnapshot,
+        path: String,
+        folder: String,
+        generation: Boolean,
+    ) {
         val input = snapshot.inputs
+        require(input.restoreSelection.isEmpty()) { "Используйте редактируемые настройки эксперимента." }
         check(guard(path).executeAsOneOrNull() == null) { "Папка занята или требуется проверка окружения." }
         check(!guardedExperiment(input.id).executeAsOne()) { "Эксперимент занят или требует восстановления." }
-        check(experiment(input.id).executeAsOne().revision == input.revision)
+        val owner = experiment(input.id).executeAsOne()
+        check(owner.revision == input.revision && owner.project_id == input.project) {
+            "Эксперимент изменён. Откройте его заново."
+        }
         val frozen = FrozenInputsEntity.from(snapshot)
         freeze(snapshot.id, input.id, input.revision, Json.encodeToString(frozen), snapshot.fingerprint,
             input.repeats.toLong())
         acquire(path, snapshot.id, if (generation) "generate" else "run", "pending", folder)
-        if (!generation) replacePreviousRun(input.id, snapshot.id)
+    }
+
+    override suspend fun discardTrial(id: String): Unit = access {
+        if (trialInfo(id).executeAsOneOrNull() == null) return@access
+        check(deleteTrial(id).value == 1L) { "Сначала завершите восстановление папки пробного запуска." }
+    }
+
+    override suspend fun acquireTrialApplication(
+        path: String,
+        snapshot: ExecutionSnapshot,
+        variant: String,
+        folder: String,
+    ): Unit = access {
+        check(checkedTrialPath(snapshot) == path) { "Изменилась папка пробного запуска." }
+        check(guard(path).executeAsOneOrNull() == null && !guardedExperiment(snapshot.inputs.id).executeAsOne()) {
+            "Папка занята или требуется восстановление."
+        }
+        check(snapshot.results.any { it.environment == variant && snapshot.applicableVariant(it) != null }) {
+            "Настройки для применения отсутствуют в пробном запуске."
+        }
+        acquire(path, snapshot.id, "apply:$variant", "pending", folder)
+    }
+
+    override suspend fun publishTrial(
+        value: Experiment,
+        snapshot: ExecutionSnapshot,
+        result: ExecutionResult?,
+    ): Unit = access {
+        val path = checkedTrialPath(snapshot)
+        check(snapshot.matchesPublication(value)) {
+            "Предложение изменилось после проверки. Повторите пробный запуск."
+        }
+        val lock = guard(path).executeAsOneOrNull()
+        if (result == null) {
+            check(lock == null && !guardedExperiment(value.id).executeAsOne()) { "Папка занята." }
+        } else {
+            check(lock?.snapshot_id == snapshot.id && lock.operation == "apply:${result.environment}") {
+                "Применение настроек не подтверждено."
+            }
+            check(snapshot.applicableVariant(result) != null) { "Результат не подходит для применения." }
+        }
+        // One commit is the recovery decision for the file journal. Preserve the tested selection and report IDs.
+        persistExperiment(value, result?.let { snapshot to it })
+        val skipped = value.selected.map { it.id }.toSet() - snapshot.inputs.selected.map { it.id }.toSet()
+        val publishedInputs = snapshot.inputs.copy(revision = value.revision, restoreSelection = skipped)
+        val promoted = snapshot.copy(inputs = publishedInputs)
+        val frozen = Json.encodeToString(FrozenInputsEntity.from(promoted))
+        check(publishSnapshot(value.revision, frozen, snapshot.id).value == 1L)
+        check(unmarkTrial(snapshot.id).value == 1L)
+        replacePreviousRun(value.id, snapshot.id)
+    }
+
+    private fun SkillQueries.checkedTrialPath(snapshot: ExecutionSnapshot): String {
+        val trial = checkNotNull(trialInfo(snapshot.id).executeAsOneOrNull()) { "Пробный запуск больше недоступен." }
+        val input = snapshot.inputs
+        val owner = experiment(input.id).executeAsOne()
+        check(owner.project_id == input.project && owner.revision == input.revision &&
+            activeSnapshot(input.id).executeAsOneOrNull()?.id == trial.previous_snapshot_id
+        ) { "Эксперимент или его основная серия изменились. Повторите пробный запуск." }
+        check(snapshot == readSnapshot(snapshot.id)) { "Результат пробного запуска изменился." }
+        check(snapshot.completeTrial()) { "Пробный запуск не завершён." }
+        check(unconfirmedSessions(snapshot.id).executeAsList().isEmpty()) { "Закройте предыдущие сессии." }
+        return trial.canonical_path
     }
 
     override suspend fun reacquire(snapshot: ExecutionSnapshot, path: String, folder: String): Unit = access {
@@ -197,7 +320,7 @@ internal class ExperimentDao(
         access {
             if (owner != null && images != null) {
                 check(reportImageOwner(result.id).executeAsOne() == owner)
-                val saved = addEvent("report:images", "report_images", null, images, owner.session_key)
+                val saved = addEvent("report:images", "report_images_v2", null, images, owner.session_key)
                 check(saved.value == 1L)
                 acknowledge(owner.session_key)
             }
@@ -205,9 +328,23 @@ internal class ExperimentDao(
         }
     }
 
-    override suspend fun reportImages(experiment: String, execution: String): Map<String, String>? = access {
-        readReportImages(experiment, execution).executeAsOneOrNull()?.let { Json.decodeFromString(it) }
-    }
+    override suspend fun reportImages(experiment: String, execution: String): Map<String, String>? =
+        withContext(ioDispatcher) {
+            val row = access { readReportImages(experiment, execution).executeAsOneOrNull() }
+                ?: return@withContext null
+            val images = Json.decodeFromString<Map<String, String>>(row.payload)
+            // Only recover links rejected by the old directory restrictions. A newer run may reuse a missing path.
+            if (row.kind != "report_images" || images.values.none { it.isEmpty() }) return@withContext images
+            val recovered = recoverScreenshots(images)
+            if (recovered == images) return@withContext images
+            val updated = Json.encodeToString(recovered)
+            access {
+                if (recoverReportImages(updated, row.session_key, row.payload).value == 1L) recovered
+                else readReportImages(experiment, execution).executeAsOneOrNull()?.let {
+                    Json.decodeFromString<Map<String, String>>(it.payload)
+                }
+            }
+        }
 
     override suspend fun reportIllustrations(experiment: String, execution: String): Map<String, String> = access {
         val owner = reportIllustrationOwner(experiment, execution).executeAsOneOrNull() ?: return@access mapOf()
@@ -238,7 +375,7 @@ internal class ExperimentDao(
             access {
                 check(editableOwner(experiment, execution) == owner) { "Отчёт изменился. Откройте его заново." }
                 val original = readReportImages(experiment, execution).executeAsOneOrNull()
-                    ?.let { Json.decodeFromString<Map<String, String>>(it) }.orEmpty()
+                    ?.let { Json.decodeFromString<Map<String, String>>(it.payload) }.orEmpty()
                 val entries = reportIllustrationSizes(owner).executeAsList()
                 check(entries.none { it.event_id.equals(event, ignoreCase = true) } &&
                     original.keys.none { it.imageName().equals(name, ignoreCase = true) }
@@ -275,6 +412,15 @@ internal class ExperimentDao(
     override suspend fun verified(id: String): Unit = access {
         check(verifyRepeat(id).value == 1L) { "Нет сохранённого результата для подтверждения." }
     }
+}
+
+/** Cards skipped for this run only can be re-enabled in the editable experiment without rewriting its evidence. */
+private fun ExecutionSnapshot.matchesPublication(value: Experiment): Boolean {
+    if (value.revision != inputs.revision + 1 || value.hypotheses.size != inputs.hypotheses.size) return false
+    val tested = value.hypotheses.mapIndexed { index, variant ->
+        if (inputs.hypotheses[index].selected) variant else variant.copy(selected = false)
+    }
+    return inputs.sameInputs(value.copy(revision = inputs.revision, hypotheses = tested))
 }
 
 private fun String.imageName(): String = substringBefore('?').substringBefore('#')

@@ -10,6 +10,8 @@ public data class PromptMessage(
     val taskAttachments: Map<String, String> = mapOf(),
     /** Verified frames for the evaluator or user-supplied images for a draft conversation. */
     val frames: List<String> = listOf(),
+    /** Imported file attachments that the agent receives as embedded resources or resource links. */
+    val attachedFiles: List<PromptAttachment> = listOf(),
 ) {
 
     public enum class Kind { Value, Pending, Unknown, Empty }

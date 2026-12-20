@@ -4,10 +4,10 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Execution
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult.Activity
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionSnapshot
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptStage
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertTrue
 
 class ProgressFeedTest {
 
@@ -39,6 +39,6 @@ class ProgressFeedTest {
         val feed = state.currentFeed()
 
         assertEquals("Промпт · Гипотезы", feed.taskLabel)
-        assertTrue(feed.task.contains("НЕ выполняй задачу"))
+        assertEquals(checkNotNull(state.current).render(PromptStage.Hypotheses).text, feed.task)
     }
 }

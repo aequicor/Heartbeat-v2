@@ -1,5 +1,6 @@
 package io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.activity
 
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource.Companion.AssistantPhase
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.containsSecrets
 
 private const val TitleLength = 120
@@ -16,14 +17,20 @@ private val Sensitive = Regex(
 )
 private val Home = Regex("""(?:/Users/|/home/|[A-Za-z]:[/\\]Users[/\\])[^/\\\s]+""")
 private val Shell = Regex("""^(?:\S*/)?(?:ba|z|fi)?sh\s+-[a-z]*c\s+""")
+// Drop complete PowerShell environment assignments only. Never display their values, even for JVM flags.
+private val BuildEnvironment = Regex(
+    """(?i)^\s*\x24env:(?:JAVA_HOME|JDK_HOME|GRADLE_USER_HOME|ANDROID_HOME|ANDROID_USER_HOME|""" +
+        """ANDROID_SDK_ROOT|JAVA_TOOL_OPTIONS|JDK_JAVA_OPTIONS|GRADLE_OPTS|PATH)\s*=\s*""" +
+        """(?:'[^'\r\n]*'|"[^"\x60\x24\r\n]*"|[\p{L}\p{N}_.:/\\-]+)\s*;\s*""",
+)
 private val Payload = Regex("""(?:^|[;&|]\s*)(?:echo|printf|eval|(?:python\w*|node|ruby|perl)\s+-[ce])\s+""")
 private val Structured = Regex("""(?m)(?:\{|\[|^\s*[`~])""")
 
 internal fun String.activityMessage(phase: String, reasoning: Boolean): String {
-    val visible = if (phase == "Исполнение" || phase == "Оценка" || reasoning) {
-        this
-    } else {
-        take(Structured.find(this)?.range?.first ?: length)
+    val visible = when {
+        phase == AssistantPhase -> if (reasoning) "" else assistantMessagePreview()
+        phase == "Исполнение" || phase == "Оценка" || reasoning -> this
+        else -> take(Structured.find(this)?.range?.first ?: length)
     }
     if (visible.contains("-----BEGIN") || containsSecrets(visible)) return Hidden
     return visible.lineSequence().map { it.safeLine() }.joinToString("\n").trim()
@@ -32,8 +39,13 @@ internal fun String.activityMessage(phase: String, reasoning: Boolean): String {
 internal fun String.activityTitle(): String = lineSequence().first().safeLine().bounded(TitleLength)
 
 internal fun String.activityCommand(directory: String): String {
-    val text = trim().replace(Shell, "").removeSurrounding("'").removeSurrounding("\"")
-        .lineSequence().first().substringBefore("<<").trim()
+    var command = trim().replace(Shell, "").removeSurrounding("'").removeSurrounding("\"")
+    while (true) {
+        val assignment = BuildEnvironment.find(command) ?: break
+        command = command.substring(assignment.range.last + 1)
+    }
+    if (command.isBlank() && isNotBlank()) return "Настройка окружения"
+    val text = command.lineSequence().first().substringBefore("<<").trim()
     val preview = Payload.find(text)?.let { text.take(it.range.last + 1) + "…" } ?: text
     return preview.replace("$directory/", "").safeLine().bounded(CommandLength)
 }

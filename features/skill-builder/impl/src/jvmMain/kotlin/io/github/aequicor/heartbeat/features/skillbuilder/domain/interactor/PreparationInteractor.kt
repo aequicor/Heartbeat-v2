@@ -27,7 +27,7 @@ internal class PreparationInteractor(
             val request = prompt.copy(
                 contract = listOf(
                     prompt.contract,
-                    "Работай в папке проекта. Верни JSON в ответе и не создавай JSON-файлы.",
+                    "Work in the project directory. Return JSON in the response without creating files.",
                 ).filter(String::isNotBlank).joinToString("\n\n"),
             )
             if (input.writeInProject) {

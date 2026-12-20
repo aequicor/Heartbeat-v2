@@ -128,12 +128,7 @@ private fun RequestContent(
                 if (current == null) RequestText("Нет ожидающих запросов", size = Tokens.RequestEmpty)
                 else key(current.session, current.id) {
                     RequestSelection(entries, current, { drafts.selected = it.session to it.id })
-                    val owner = state.chats.entries.firstOrNull { current in it.value.requests }
-                    val context = if (owner == null) state else state.copy(
-                        step = SkillState.Step.Hypotheses,
-                        busy = "Доработка · " + state.current?.drafts?.get(owner.key)?.name.orEmpty(),
-                        activeEnvironment = null, runningStage = null,
-                    )
+                    val context = state.requestContext(current)
                     RequestContext(context)
                     RequestEntry(context, current, drafts, onClose) { action ->
                         if (action is SkillAction.Answer) response = action
@@ -142,6 +137,22 @@ private fun RequestContent(
                 }
             }
         }
+    }
+}
+
+private fun SkillState.requestContext(request: AgentRequest): SkillState {
+    val owner = chats.entries.firstOrNull { request in it.value.requests }
+    return when {
+        request in assistant.requests -> copy(
+            busy = SkillState.Stage.Assistant.label,
+            activeEnvironment = null, runningStage = SkillState.Stage.Assistant,
+        )
+        owner != null -> copy(
+            step = SkillState.Step.Hypotheses,
+            busy = "Доработка · " + current?.drafts?.get(owner.key)?.name.orEmpty(),
+            activeEnvironment = null, runningStage = null,
+        )
+        else -> this
     }
 }
 
@@ -164,7 +175,8 @@ private fun RequestFinished(
     val attempted = response?.request == previous.copy(sending = false)
     val declined = response?.option == "decline"
     val key = previous.session to previous.id
-    val accepted = state.requestReceipt == key || state.chats.values.any { it.receipt == key }
+    val accepted = state.requestReceipt == key || state.assistant.receipt == key ||
+        state.chats.values.any { it.receipt == key }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Tokens.RequestGap)) {
         when {
             attempted && declined -> {

@@ -2,9 +2,9 @@ package io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor
 
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesis
-import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptTemplates
 
 private const val ProjectRules = "AGENTS.md"
+private const val MaxReferencePreview = 64
 private val TemporaryMaterial = Regex(
     """(?:\b(?:https?://|file:|data:image/)|\.attachment-|(?:^|[\s(\x60])(?:/|[a-z]:[\\/])\S)""",
     RegexOption.IGNORE_CASE,
@@ -19,11 +19,13 @@ private val ExampleMedia = Regex(
     RegexOption.IGNORE_CASE,
 )
 private val MarkdownDestination = Regex("""\]\(\s*<?([^ )>\r\n]+)""")
-private val SkillName = Regex("[a-z0-9]+(?:-[a-z0-9]+)*")
-private const val MaxSkillName = 64
+private val CodeFence = Regex("""[ \t]*(?:(?:[-+*]|\d+[.)])[ \t]+)?(\x60{3,}|~{3,})(.*)""")
 
-/** Applies only to machine-authored changes. The original project text is never part of the budget. */
-internal class GeneratedHarness(input: Experiment) {
+/** Checks machine-authored additions while preserving the project's existing instructions. */
+internal class GeneratedHarness(
+    input: Experiment,
+    private val validateSkill: (path: String, content: String) -> Unit,
+) {
 
     private val originalPrompt = input.prompt
     private val attachments = buildSet {
@@ -33,14 +35,21 @@ internal class GeneratedHarness(input: Experiment) {
         addAll(ExampleMedia.findAll(input.examples).map { it.value })
         addAll(input.attachments.keys)
         addAll(input.promptDetails.attachments.keys)
+        addAll(input.promptDetails.files.map { it.name })
         addAll(input.expectedDetails.attachments.keys)
+        addAll(input.expectedDetails.files.map { it.name })
         addAll(input.hypothesisDetails.attachments.keys)
+        addAll(input.hypothesisDetails.files.map { it.name })
         addAll(input.criteriaDetails.attachments.keys)
+        addAll(input.criteriaDetails.files.map { it.name })
         addAll(input.executorDetails.attachments.keys)
+        addAll(input.executorDetails.files.map { it.name })
         addAll(input.evaluatorDetails.attachments.keys)
+        addAll(input.evaluatorDetails.files.map { it.name })
         input.hypotheses.forEach {
             addAll(it.attachments.keys)
             addAll(it.images.keys)
+            addAll(it.fileAttachments.map { attachment -> attachment.name })
             addAll(ExampleMedia.findAll(it.draft.orEmpty()).map { match -> match.value })
         }
     }.filter(String::isNotBlank)
@@ -55,23 +64,19 @@ internal class GeneratedHarness(input: Experiment) {
         require(variant.files.isNotEmpty() || variant.prompt.isNotBlank() && variant.prompt != originalPrompt) {
             "Агент не изменил ни промпт, ни инструкции. Повторите генерацию."
         }
-        val proposedFiles = splitLongRule(variant.files, before, available)
-        val files = proposedFiles.mapValues { (path, proposed) ->
+        val files = variant.files.mapValues { (path, proposed) ->
             require(!proposed.isNullOrBlank()) { "Агент предложил удалить или очистить $path. Доработайте гипотезу." }
             val original = before[path].orEmpty()
             val delta = proposed.afterOriginal(original)
             val addition = (delta ?: proposed).trim()
             require(addition.isNotBlank()) { "В $path нет нового правила. Доработайте гипотезу." }
-            when {
-                path == ProjectRules -> checkSize(addition)
-                original.isBlank() -> checkSkill(path, proposed)
-                else -> require(delta != null) {
-                    "Агент предложил перезаписать $path. Сохраните прежние инструкции или выберите новое имя навыка."
-                }
+            require(path == ProjectRules || original.isBlank() || delta != null) {
+                "Агент предложил перезаписать $path. Сохраните прежние инструкции или выберите новое имя навыка."
             }
-            checkMaterials(path, addition, available, proposedFiles.keys)
+            checkMaterials(path, addition, available, variant.files.keys)
             if (path == ProjectRules || original.isNotBlank()) appendRules(original, addition) else proposed
         }
+        checkSkills(files, before)
         return variant.copy(files = files)
     }
 
@@ -82,41 +87,14 @@ internal class GeneratedHarness(input: Experiment) {
             if (content == null || content == before[path]) return@forEach
             val addition = (content.afterOriginal(before[path].orEmpty()) ?: content).trim()
             checkMaterials(path, addition, available, bundled)
-            if (path == ProjectRules) checkSize(addition)
         }
+        checkSkills(variant.files, before)
     }
 
-    /** Keep the complete generated procedure in the proposal. Never split saved or user-authored files. */
-    private fun splitLongRule(
-        files: Map<String, String?>,
-        before: Map<String, String?>,
-        available: Set<String>,
-    ): Map<String, String?> {
-        val rules = files[ProjectRules].orEmpty()
-        val addition = (rules.afterOriginal(before[ProjectRules].orEmpty()) ?: rules).trim()
-        if (fits(addition)) return files
-        checkMaterials(ProjectRules, addition, available, files.keys)
-        val occupied = (available.asSequence() + files.keys + before.keys)
-            .filter { it.startsWith("skills/", ignoreCase = true) }
-            .mapTo(mutableSetOf()) { it.substringAfter('/').substringBefore('/').lowercase() }
-        val name = generateSequence(1) { it + 1 }.map { if (it == 1) "agent-guidance" else "agent-guidance-$it" }
-            .first { it !in occupied }
-        val path = "skills/$name/SKILL.md"
-        val skill = "---\nname: $name\ndescription: Правила проекта для выполнения задач агента\n---\n\n$addition"
-        return files + mapOf(
-            ProjectRules to "Перед работой прочитай [правила проекта]($path). Пути в них указаны от корня проекта.",
-            path to skill,
-        )
-    }
-
-    private fun fits(addition: String): Boolean =
-        addition.length <= PromptTemplates.MaxAgentCharacters &&
-            addition.lineSequence().count(String::isNotBlank) <= PromptTemplates.MaxAgentLines
-
-    private fun checkSize(addition: String) {
-        require(fits(addition)) {
-            "Сократите добавку в AGENTS.md до ${PromptTemplates.MaxAgentLines} непустых строк " +
-                "и ${PromptTemplates.MaxAgentCharacters} символов. Подробную процедуру вынесите в SKILL.md."
+    private fun checkSkills(files: Map<String, String?>, before: Map<String, String?>) {
+        for ((path, text) in files) {
+            if (path == ProjectRules || text == null || text == before[path]) continue
+            validateSkill(path, text)
         }
     }
 
@@ -127,19 +105,6 @@ internal class GeneratedHarness(input: Experiment) {
         if (prefix.isEmpty() || !text.startsWith(prefix)) return null
         val rest = text.drop(prefix.length).trimStart(' ', '\t')
         return rest.takeIf { it.isBlank() || it.startsWith('\n') || it.startsWith('\r') }
-    }
-
-    private fun checkSkill(path: String, proposed: String) {
-        val name = path.substringAfter('/').substringBefore('/')
-        require(name.length <= MaxSkillName && SkillName.matches(name)) {
-            "Имя нового навыка должно состоять из строчных букв, цифр и одиночных дефисов."
-        }
-        val lines = proposed.lines()
-        val metadata = lines.drop(1).takeWhile { it.trimEnd() != "---" }
-        val fields = metadata.associate { it.substringBefore(':') to it.substringAfter(':', "").trim().trim('"', '\'') }
-        require(lines.first().trimEnd() == "---" && lines.drop(metadata.size + 2).any(String::isNotBlank) &&
-            fields["name"] == name && !fields["description"].isNullOrBlank()
-        ) { "В $path нужны YAML-заголовок с name по имени каталога, description и текст инструкции." }
     }
 
     private fun checkMaterials(path: String, text: String, available: Set<String>, bundled: Set<String>) {
@@ -154,7 +119,7 @@ internal class GeneratedHarness(input: Experiment) {
             require(file.isBlank() || file in bundled || file in available ||
                 relative in bundled || relative in available
             ) {
-                "В $path есть недоступная ссылка «${file.take(MaxSkillName)}». " +
+                "В $path есть недоступная ссылка «${file.take(MaxReferencePreview)}». " +
                     "Используйте файлы проекта или добавьте навык в гипотезу."
             }
         }
@@ -180,5 +145,20 @@ internal class GeneratedHarness(input: Experiment) {
             else -> newline + newline
         }
         return original + separator + addition.lines().joinToString(newline)
+    }
+}
+
+/** Ignore fenced examples when checking for unfinished instructions. */
+internal fun Sequence<String>.outsideCodeFences(): Sequence<String> = sequence {
+    var fence: String? = null
+    for (line in this@outsideCodeFences) {
+        val match = CodeFence.matchEntire(line)
+        if (match != null) {
+            val (marker, rest) = match.destructured
+            if (fence == null) fence = marker
+            else if (marker.startsWith(fence) && rest.isBlank()) fence = null
+        } else if (fence == null) {
+            yield(line)
+        }
     }
 }

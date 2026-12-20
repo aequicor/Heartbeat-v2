@@ -113,8 +113,8 @@ class VerificationWorkflowTest {
         assertEquals(1, checks)
         assertEquals(listOf("Исполнение", "Оценка", "Оценка"), promptLog.map { it.first })
         val request = promptLog.last().second
-        assertTrue("исходными id 2, 3" in request)
-        assertTrue("ровно 2" in request)
+        assertTrue("original ids 2, 3" in request)
+        assertTrue("exactly 2" in request)
         assertTrue("2. second criterion" in request && "3. third criterion" in request)
         assertFalse("first criterion" in request || "original reason" in request)
         assertTrue("main-task" in request && "task.txt" in request)
@@ -125,7 +125,8 @@ class VerificationWorkflowTest {
         assertEquals(3, result.charges.size)
         assertEquals(listOf("first regression", "next regression"), result.regressions)
         assertEquals(listOf("first check", "second check"), result.checks)
-        assertTrue("first report" in result.reportMarkdown && "second report" in result.reportMarkdown)
+        assertTrue("first report\n\n---\n\nsecond report" in result.reportMarkdown)
+        assertTrue("heading for the follow-up in the language of the original prompt" in request)
         assertTrue(records.all { it.id == result.id && it.artifacts == result.artifacts })
     }
 
@@ -144,7 +145,7 @@ class VerificationWorkflowTest {
         assertEquals(62.5, result.quality)
         assertEquals(2, promptLog.size)
         assertFalse("item-1" in promptLog.last().second)
-        assertTrue("исходными id 2, 3, 4" in promptLog.last().second)
+        assertTrue("original ids 2, 3, 4" in promptLog.last().second)
     }
 
     @Test
