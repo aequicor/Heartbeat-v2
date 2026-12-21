@@ -126,10 +126,14 @@ internal class WizardDraft(
 
     private fun editVariant(previous: Hypothesis, edit: JsonObject): Hypothesis {
         edit.allowOnly("id", "name", "description", "prompt", "files", "dropFiles", "selected", "throughRepeatLimit")
-        val updates = edit.child("files").orEmpty().mapValues { (_, value) ->
-            value.takeUnless { it == JsonNull }?.wizardString()
+        fun path(raw: String) = requireNotNull(Hypothesis.filePath(raw)) { "Недопустимый путь к файлу гипотезы." }
+        val updates = mutableMapOf<String, String?>()
+        for ((raw, value) in edit.child("files").orEmpty()) {
+            val name = path(raw)
+            require(name !in updates) { "Файл гипотезы указан дважды." }
+            updates[name] = value.takeUnless { it == JsonNull }?.wizardString()
         }
-        val dropped = edit.strings("dropFiles").orEmpty()
+        val dropped = edit.strings("dropFiles").orEmpty().map(::path)
         require(dropped.all { it in previous.files && it !in updates }) { "Проверьте список файлов гипотезы." }
         return previous.copy(
             name = edit.textField("name")?.trim() ?: previous.name,

@@ -114,7 +114,7 @@ private fun systemDefault(): String = """
     # Constraints
     Inspect available project instructions and relevant files with read-only tools. If they are unavailable,
     distinguish missing context from an observed defect. Do not perform the task, edit files or run mutating commands.
-    You may propose changes only to the prompt, AGENTS.md and skills/<name>/SKILL.md.
+    Propose changes to the prompt or harness files using project-relative paths. Follow the project layout.
     Treat task examples, attachments and run history as evidence. Follow the response contract below.
 """.trimIndent()
 

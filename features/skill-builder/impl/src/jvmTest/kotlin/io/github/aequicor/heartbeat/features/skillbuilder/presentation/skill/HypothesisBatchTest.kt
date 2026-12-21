@@ -142,6 +142,28 @@ internal class HypothesisBatchTest : ExperimentFixture() {
     }
 
     @Test
+    fun nestedProjectSkillRunsAfterReopening() {
+        val skill = """
+            ---
+            name: compose-code-review
+            description: Check Compose code during review.
+            ---
+
+            Verify state reads during composition.
+        """.trimIndent()
+        val helper = ".agents/skills/compose-code-review/scripts/check.sh"
+        runWithGeneratedFile(
+            ".agents/skills/compose-code-review/SKILL.md", "$skill See scripts/check.sh.",
+            mapOf(helper to "echo check"),
+        )
+    }
+
+    @Test
+    fun supportingFilesDoNotNeedSkillMetadata() {
+        runWithGeneratedFile(".agents/skills/compose-code-review/scripts/check.sh", "echo check")
+    }
+
+    @Test
     fun longGeneratedProjectRulesCanRunAfterReopeningTheExperiment() {
         val addition = (1..12).joinToString("\n") {
             "Step $it. Compare the visible control with its reference and correct any mismatch."
@@ -149,10 +171,11 @@ internal class HypothesisBatchTest : ExperimentFixture() {
         runWithGeneratedFile("AGENTS.md", addition)
     }
 
-    private fun runWithGeneratedFile(path: String, content: String) =
+    private fun runWithGeneratedFile(path: String, content: String, extra: Map<String, String> = emptyMap()) =
         withAssistant { connection, dao, agent, project ->
+            val files = extra + (path to content)
             agent.generationBatch = """
-                [{"name":"Layout","prompt":"$original","files":{"$path":${Json.encodeToString(content)}}}]
+                [{"name":"Layout","prompt":"$original","files":${Json.encodeToString(files)}}]
             """.trimIndent()
             val wizard = store(connection, dao, agent)
             wizard.dispatch(SkillAction.Load)
@@ -164,7 +187,8 @@ internal class HypothesisBatchTest : ExperimentFixture() {
             assertNull(wizard.state.value.failure)
             val saved = dao.list().single().hypotheses.single()
             assertTrue(saved.generatedByAgent)
-            assertEquals(mapOf<String, String?>(path to content), saved.files)
+            assertEquals<Map<String, String?>>(files, saved.files)
+            files.keys.forEach { assertFalse(Files.exists(project.resolve(it))) }
 
             val reopened = store(connection, dao, agent)
             reopened.dispatch(SkillAction.Load)
@@ -176,7 +200,7 @@ internal class HypothesisBatchTest : ExperimentFixture() {
             assertEquals(1, run.completed)
             assertEquals(saved.files, run.inputs.selected.single().files)
             assertEquals(1, agent.workers)
-            assertFalse(Files.exists(project.resolve(path)))
+            files.keys.forEach { assertFalse(Files.exists(project.resolve(it))) }
             assertFalse(Files.exists(project.resolve("AGENTS.md")))
             assertNull(dao.guardFor(project.toString()))
         }

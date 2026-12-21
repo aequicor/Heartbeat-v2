@@ -102,8 +102,9 @@ internal object WizardInstructions {
           list of file ids for that field. Use only supplied ids. Preserve unrelated files. Never invent paths.
         - hypotheses is an array of edits. Include an existing id to update, omit id to create, or send just
           {"id":"...","remove":true} to delete. Editable fields are name, description, prompt, selected,
-          throughRepeatLimit (null turns off), files and dropFiles. Files maps AGENTS.md or skills/<name>/SKILL.md
-          to complete file content, or null for a requested file deletion. Preserve existing instructions.
+          throughRepeatLimit (null turns off), files and dropFiles. Files maps project-relative paths
+          (for example .agents/skills/<name>/SKILL.md) to complete content, or null for a requested deletion.
+          Preserve existing instructions.
           New skills do not require edits to AGENTS.md. Optional references can use the project's own style.
           Use dropFiles (list of paths) to remove proposed edits without deleting project files. For file-only
           variants keep the original prompt verbatim. Write new reusable instructions in English by default.

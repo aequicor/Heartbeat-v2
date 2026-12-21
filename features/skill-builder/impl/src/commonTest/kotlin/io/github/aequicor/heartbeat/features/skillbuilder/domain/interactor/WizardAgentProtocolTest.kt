@@ -114,6 +114,20 @@ class WizardAgentProtocolTest {
     }
 
     @Test
+    fun assistantEditsNestedFilesWithPortablePaths() {
+        val reply = protocol.parse(
+            """
+            {"kind":"Proposal","message":"Добавлю проверку","changes":{"hypotheses":[
+                {"id":"b","files":{".agents\\skills\\sales\\scripts\\check.py":"print(1)"}}
+            ]}}
+            """, original,
+        ).getOrThrow()
+        val files = reply.draft.hypotheses[1].files
+        assertEquals("print(1)", files[".agents/skills/sales/scripts/check.py"])
+        assertEquals("Count rows", files[file])
+    }
+
+    @Test
     fun choosingAnExecutionProfilePreservesOtherInheritedAgents() {
         val reply = protocol.parse(
             """

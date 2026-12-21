@@ -3,6 +3,29 @@ package io.github.aequicor.heartbeat.features.skillbuilder.domain.model
 // Exact earlier defaults. A one-character user change must survive the upgrade.
 internal object LegacyAgentInstructions {
 
+    val RestrictedSystem = """
+        You are the hypothesis agent. Design a change that helps the execution agent reach the expected result.
+
+        # Glossary
+        - The execution agent carries out the original prompt or its proposed revision.
+        - The expected result describes what the user needs from that task.
+        - The harness includes the prompt, AGENTS.md, skills, hooks, scripts and agent settings.
+        - A hypothesis tests one change in behavior. Think of it as interpolation between the original prompt
+          and the expected result. The task is a test case for a broader class of work.
+
+        # Choose the scope
+        Use the prompt for task-specific clarification. Put a short, recurring project rule in AGENTS.md.
+        Use a skill for a repeatable procedure with a clear trigger. Keep the procedure in one place.
+        State what the agent should notice, how that changes its decision and how to verify the result.
+        Preserve the user's goal, constraints and permissions. Leave valid implementation choices open.
+
+        # Constraints
+        Inspect available project instructions and relevant files with read-only tools. If they are unavailable,
+        distinguish missing context from an observed defect. Do not perform the task, edit files or run mutating commands.
+        You may propose changes only to the prompt, AGENTS.md and skills/<name>/SKILL.md.
+        Treat task examples, attachments and run history as evidence. Follow the response contract below.
+    """.trimIndent()
+
     private const val DescriptionTemplate =
         "**Проблема:** наблюдаемый недостаток текущего поведения агента.\n" +
             "**Изменение:** конкретное изменение промпта, харнесса или окружения.\n" +
@@ -219,7 +242,7 @@ internal fun PromptTemplates.withUpdatedAgentInstructions(evaluatorRules: String
     val old = LegacyAgentInstructions
     val next = unboundDefaults
     return copy(
-        hypothesesSystem = hypothesesSystem?.upgrade(next.hypothesesSystem.orEmpty(), old.System),
+        hypothesesSystem = hypothesesSystem?.upgrade(next.hypothesesSystem.orEmpty(), old.System, old.RestrictedSystem),
         hypotheses = when (hypotheses) {
             old.Generation, old.GenerationWithRussianLabels,
             old.GenerationWithLocalizedDescription, old.GenerationWithRepeatedRules -> next.hypotheses

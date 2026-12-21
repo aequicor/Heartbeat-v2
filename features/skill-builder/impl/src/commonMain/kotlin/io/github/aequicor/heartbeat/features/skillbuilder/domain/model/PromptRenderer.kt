@@ -348,13 +348,16 @@ internal fun hypothesesContract(limit: Int, discussion: Boolean = false): String
         attachment names, run history or external links into files. Reference only available project resources
         or skills in this proposal, and only where needed.
 
-        Allowed paths and contents
+        Files and contents
+        - Use project-relative paths, including nested folders such as .agents/skills/<name>/SKILL.md.
+          Follow the existing layout for skills, scripts, hooks and other harness files. Use / as the separator.
         - AGENTS.md gets only the proposed addition. On revision return the entire revised addition.
         - References to skills in AGENTS.md are optional. If useful, describe when to use them in the
           project's preferred style. Keep the procedure in SKILL.md.
-        - Start skills/<name>/SKILL.md with YAML between lines of ---. Match name to the directory
+        - Start each skill file (SKILL.md) with YAML between lines of ---. Match name to the directory
           (lowercase ASCII letters, digits and single hyphens, under 64 characters). Quote description as a
           short string stating the capability and its trigger. Follow with a self-contained Markdown body.
           For an existing skill, retain the original text and append on a new line.
+        - For other files, provide the complete proposed contents.
     """.trimIndent() + "\n\n" + PromptTemplates.DescriptionRules
 }

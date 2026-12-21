@@ -3,6 +3,16 @@ package io.github.aequicor.heartbeat.features.skillbuilder.domain.model
 import kotlin.uuid.Uuid
 import kotlinx.serialization.Serializable
 
+internal fun sensitiveName(name: String): Boolean = name.lowercase().let {
+    it == ".env" || it.startsWith(".env.") || it in setOf(
+        ".ssh", ".aws", ".azure", ".codex", ".npmrc", ".pypirc", ".netrc", ".git-credentials",
+        "credentials", "credentials.json", "id_rsa", "id_ed25519", "id_ecdsa",
+    ) ||
+        it.endsWith(".pem") || it.endsWith(".key") || it.endsWith(".p12") || it.endsWith(".keystore")
+}
+
+private val DeviceName = Regex("con|prn|aux|nul|com[1-9]|lpt[1-9]", RegexOption.IGNORE_CASE)
+
 @Serializable
 public data class Hypothesis(
     val name: String,
@@ -28,6 +38,20 @@ public data class Hypothesis(
 
         public const val DefaultThroughRepeatLimit: Int = 2
         public const val MaxThroughRepeatLimit: Int = 10
+
+        /** Store one portable, project-relative spelling for proposals, drafts and recovery. */
+        public fun filePath(raw: String): String? {
+            val path = raw.replace('\\', '/').removePrefix("./")
+            return path.takeIf {
+                it.split('/').all { part ->
+                    part.isNotBlank() && !part.endsWith('.') && !part.endsWith(' ') &&
+                        part.none { char -> char.isISOControl() || char in ":*?\"<>|" } &&
+                        !DeviceName.matches(part.substringBefore('.').trimEnd()) &&
+                        !part.equals(".git", true) && !part.equals(".heartbeat", true) &&
+                        !part.startsWith(".heartbeat-", true) && !sensitiveName(part)
+                }
+            }
+        }
 
         /** Same line matching for the on-screen comparison and the assessor's compact evidence. */
         public fun diff(before: String, after: String): List<Pair<Char, String>> = hypothesisDiff(before, after)

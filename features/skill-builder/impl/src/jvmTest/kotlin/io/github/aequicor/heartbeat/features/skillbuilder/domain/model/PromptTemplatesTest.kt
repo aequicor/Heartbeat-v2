@@ -182,12 +182,21 @@ class PromptTemplatesTest {
     }
 
     @Test
+    fun oldDefaultUpdatesWithoutChangingUserInstructions() {
+        val input = Experiment("project")
+        val old = input.prompts.copy(hypothesesSystem = LegacyAgentInstructions.RestrictedSystem)
+        assertEquals(input.prompts, input.copy(templates = old).prompts)
+        val custom = old.copy(hypothesesSystem = old.hypothesesSystem + " Keep my rule.")
+        assertEquals(custom, input.copy(templates = custom).prompts)
+    }
+
+    @Test
     fun hypothesesPromptDefinesTheHarnessAndInterpolationGoal() {
         val prompt = Experiment("project").render(PromptStage.Hypotheses).body
 
         assertTrue("The harness includes" in prompt)
         assertTrue("The execution agent carries out the original prompt" in prompt)
-        assertTrue("propose changes only to the prompt, AGENTS.md and skills/" in prompt)
+        assertTrue("harness files using project-relative paths" in prompt)
         assertTrue("The expected result describes what the user needs" in prompt)
         assertTrue("AGENTS.md" in prompt)
         assertTrue("skills" in prompt)

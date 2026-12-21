@@ -74,6 +74,9 @@ class WorkspaceDataSourceImplTest {
 
             assertEquals(before, workspace.fingerprint(project.toString()))
             assertTrue(indexed.files.none { it.startsWith("out/") })
+            assertFailsWith<IllegalStateException> {
+                workspace.project(project.toString(), index = false, reviewed = setOf("out/cache/later.txt"))
+            }
         }
     }
 
@@ -193,6 +196,59 @@ class WorkspaceDataSourceImplTest {
                 assertEquals("changed after recovery", Files.readString(file))
             } finally {
                 source.clean(folder)
+            }
+        }
+    }
+
+    @Test
+    fun nestedFilesAreReviewedAppliedAndRestoredWithTheirDirectories() = runBlocking {
+        withDirectory("heartbeat-workspace-") { parent ->
+            val project = Files.createDirectory(parent.resolve("project"))
+            val root = project.toString()
+            val guide = ".agents/skills/compose-code-review/SKILL.md"
+            val helper = ".agents/skills/compose-code-review/scripts/check.sh"
+            val existing = "review/settings.json"
+            Files.createDirectory(project.resolve("review"))
+            Files.writeString(project.resolve(existing), "{}")
+            val changes = mapOf(guide to "Guide", helper to "echo check", existing to "[]")
+            val workspace = workspace(parent.resolve("tmp"))
+            val original = workspace.project(root, index = false, reviewed = changes.keys).before
+            assertEquals(mapOf(guide to null, helper to null, existing to "{}"), original)
+            val before = workspace.fingerprint(root)
+            val folder = workspace.temporary(root)
+            try {
+                workspace.prepare(folder, root, before, transactional = true)
+                val trial = workspace.variant(folder, changes)
+                changes.forEach { (path, text) -> assertEquals(text, Files.readString(project.resolve(path))) }
+                assertEquals(original, trial.capture().configurationBefore)
+                workspace.recover(folder, root, before, applied = false)
+                assertFalse(Files.exists(project.resolve(".agents")))
+                assertEquals("{}", Files.readString(project.resolve(existing)))
+                assertEquals(before, workspace.fingerprint(root))
+            } finally {
+                workspace.clean(folder)
+            }
+
+            val application = workspace.temporary(root)
+            try {
+                workspace.exclusive(application, root, before, "apply") {
+                    workspace.apply(application, root, before, changes, original)
+                    workspace.recover(application, root, before, applied = true)
+                }
+                changes.forEach { (path, text) -> assertEquals(text, Files.readString(project.resolve(path))) }
+            } finally {
+                workspace.clean(application)
+            }
+        }
+    }
+
+    @Test
+    fun unsafeConfigurationPathsAreRejectedBeforeWriting() = runBlocking {
+        withDirectory("heartbeat-workspace-") { parent ->
+            val workspace = workspace(parent.resolve("tmp"))
+            for (path in listOf("../outside", "/root", "C:/root", "a/../b", ".git/config", ".heartbeat/private/x",
+                "a/.env", "a/file:stream", "a/CON.txt", "a//b", "a/./b", "a/.. /b", "a\\..\\b")) {
+                assertFailsWith<IllegalStateException>(path) { workspace.validate(mapOf(path to "bad")) }
             }
         }
     }

@@ -66,6 +66,10 @@ internal class GeneratedHarness(
         }
         val files = variant.files.mapValues { (path, proposed) ->
             require(!proposed.isNullOrBlank()) { "Агент предложил удалить или очистить $path. Доработайте гипотезу." }
+            if (path != ProjectRules && !path.endsWith("/SKILL.md")) {
+                checkMaterials(path, proposed, available, variant.files.keys)
+                return@mapValues proposed
+            }
             val original = before[path].orEmpty()
             val delta = proposed.afterOriginal(original)
             val addition = (delta ?: proposed).trim()
@@ -93,7 +97,7 @@ internal class GeneratedHarness(
 
     private fun checkSkills(files: Map<String, String?>, before: Map<String, String?>) {
         for ((path, text) in files) {
-            if (path == ProjectRules || text == null || text == before[path]) continue
+            if (!path.endsWith("/SKILL.md") || text == null || text == before[path]) continue
             validateSkill(path, text)
         }
     }

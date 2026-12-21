@@ -17,7 +17,7 @@ internal fun validateGeneratedSkill(path: String, content: String) {
     val end = lines.indices.firstOrNull { it > 0 && lines[it].trimEnd() == "---" }
     require(lines.first() == "---" && end != null) { "В $path нужен YAML-заголовок между строками ---." }
     val fields = parseSkillHeader(path, lines.subList(1, end).joinToString("\n"))
-    val name = path.substringAfter('/').substringBefore('/')
+    val name = path.substringBeforeLast('/').substringAfterLast('/')
     require(name.length <= MaxSkillName && SkillName.matches(name) && fields["name"] == name) {
         "В $path поле name должно совпадать с именем каталога из строчных латинских букв, цифр и одиночных дефисов."
     }

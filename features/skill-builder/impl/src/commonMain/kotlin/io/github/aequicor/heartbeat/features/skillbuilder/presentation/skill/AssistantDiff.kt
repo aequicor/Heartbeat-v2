@@ -100,8 +100,11 @@ internal object AssistantDiff {
 
     private fun describeFields(item: JsonObject): String =
         item.entries.joinToString("\n") { (name, field) ->
-            val value = if (field == JsonNull && (name == "AGENTS.md" || name.endsWith("/SKILL.md"))) {
-                "Удалить файл"
+            val value = if (name == "files" && field is JsonObject) {
+                field.entries.joinToString("\n") { (path, content) ->
+                    val text = if (content == JsonNull) "Удалить файл" else describe(content)
+                    path + (if ('\n' in text) "\n" else " · ") + text
+                }
             } else describe(field)
             (captions[name] ?: name) + (if ('\n' in value) "\n" else " · ") + value.ifBlank { "—" }
         }

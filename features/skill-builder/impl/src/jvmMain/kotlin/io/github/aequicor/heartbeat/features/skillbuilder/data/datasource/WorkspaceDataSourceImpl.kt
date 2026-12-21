@@ -9,6 +9,8 @@ import io.github.aequicor.heartbeat.features.skillbuilder.data.mapper.toCompactP
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.ProjectSettingsDataSource
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.WorkspaceDataSource
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesis
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.sensitiveName
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.containsSecrets
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.rethrowCancellation
 import java.nio.ByteBuffer
@@ -122,7 +124,10 @@ internal class WorkspaceDataSourceImpl(
             check(directory.isNotBlank()) { "Выберите проект с рабочей папкой" }
             val root = Path.of(directory).toRealPath()
             check(Files.isDirectory(root))
-            val files = if (index) snapshots.fileIndex(root, settingsSource.exclusions(root.toString())) else listOf()
+            val excluded = if (index || reviewed.isNotEmpty()) settingsSource.exclusions(root.toString())
+            else emptySet()
+            paths.checkIncluded(reviewed, excluded)
+            val files = if (index) snapshots.fileIndex(root, excluded) else listOf()
             WorkspaceDataSource.Project(root.toString(), files, artifacts.settings(root, reviewed))
         }
 
@@ -269,10 +274,14 @@ internal class WorkspaceDataSourceImpl(
     }
 
     override suspend fun validate(files: Map<String, String?>): Unit = withContext(ioDispatcher) {
-        check(files.size <= ConfigurationFileLimit && files.all { (name, text) ->
-            paths.configuration.matches(name) && text.orEmpty().toByteArray().size <= ConfigurationContentLimit &&
-                !containsSecrets(text.orEmpty())
-        }) { "Допустимы только проверенные AGENTS.md и skills/<имя>/SKILL.md без секретов" }
+        check(files.size <= ConfigurationFileLimit) { "В гипотезе больше $ConfigurationFileLimit файлов." }
+        paths.checkIncluded(files.keys, emptySet())
+        for ((name, text) in files) {
+            check(text.orEmpty().toByteArray().size <= ConfigurationContentLimit) {
+                "Размер файла $name превышает $ConfigurationContentLimit байт."
+            }
+            check(!containsSecrets(text.orEmpty())) { "Файлы гипотезы не должны содержать секреты." }
+        }
     }
 
     /** Journal every preimage before the first write. A cancelled apply can always be inspected and recovered. */
@@ -296,14 +305,14 @@ internal class WorkspaceDataSourceImpl(
             validate(files)
             val target = paths.owned(folder)
             val journal = paths.journal(target)
-            check(snapshots.digest(Path.of(root), excluded = journal.excluded.toSet()) == fingerprint) {
+            val excluded = journal.excluded.toSet()
+            paths.checkIncluded(files.keys, excluded)
+            check(snapshots.digest(Path.of(root), excluded = excluded) == fingerprint) {
                 "Изменения в рабочей папке"
             }
             val owner = journal.owner
             val changes = files.entries.mapIndexed { index, (name, text) ->
                 val path = paths.safeTarget(Path.of(root), name)
-                val staging = Path.of(name).parent?.resolve(".heartbeat-$owner-$index.tmp")
-                    ?: Path.of(".heartbeat-$owner-$index.tmp")
                 val before = io.read(path)
                 val previous = before?.let { io.decode(it).toString(Charsets.UTF_8) }
                 check(name in reviewedBefore && reviewedBefore[name] == previous) {
@@ -311,7 +320,7 @@ internal class WorkspaceDataSourceImpl(
                 }
                 check(text != null || before != null) { "Файл для удаления отсутствует" }
                 name to WorkspaceJournalEntity.Change(before, text?.let { io.encode(it.toByteArray()) },
-                    if (text == null) null else io.portable(staging))
+                    if (text == null) null else paths.stagingName(name, owner, index))
             }.toMap()
             paths.writeJournal(target, journal.copy(root = root, fingerprint = fingerprint,
                 operation = operation, changes = changes, directories = files.keys.flatMap { name ->
@@ -431,7 +440,13 @@ internal class WorkspaceDataSourceImpl(
 
         private val globallyExcluded = setOf(".git", ".gradle", ".kotlin", ".idea", "build", "node_modules", ".tmp")
         val marker = ".heartbeat-owner.json"
-        val configuration = Regex("AGENTS\\.md|skills/[A-Za-z0-9][A-Za-z0-9._-]*/SKILL\\.md")
+
+        fun checkIncluded(names: Set<String>, excluded: Set<String>) {
+            for (name in names) {
+                check(Hypothesis.filePath(name) == name) { "Недопустимый путь к файлу гипотезы." }
+                check(!isExcluded(Path.of(name), excluded)) { "Файл гипотезы исключён из снимка проекта." }
+            }
+        }
 
         fun isExcluded(relative: Path, configured: Set<String>): Boolean =
             relative.any { it.toString() in globallyExcluded } ||
@@ -456,14 +471,6 @@ internal class WorkspaceDataSourceImpl(
             }
         }
 
-        fun sensitiveName(name: String): Boolean = name.lowercase().let {
-            it == ".env" || it.startsWith(".env.") || it in setOf(
-                ".ssh", ".aws", ".azure", ".codex", ".npmrc", ".pypirc", ".netrc", ".git-credentials",
-                "credentials", "credentials.json", "id_rsa", "id_ed25519", "id_ecdsa",
-            ) ||
-                it.endsWith(".pem") || it.endsWith(".key") || it.endsWith(".p12") || it.endsWith(".keystore")
-        }
-
         fun owned(folder: String): Path {
             val path = Path.of(folder).toAbsolutePath().normalize()
             check(path.fileName.toString().startsWith("heartbeat-skill-") && !Files.isSymbolicLink(path))
@@ -485,21 +492,25 @@ internal class WorkspaceDataSourceImpl(
             val content = io.readBytes(file, JournalContentLimit).toString(Charsets.UTF_8)
             val value = Json.decodeFromString<WorkspaceJournalEntity>(content)
             UUID.fromString(value.owner)
-            check(value.changes.size <= ConfigurationFileLimit && value.changes.keys.all(configuration::matches))
-            check(value.directories.all { it == "skills" ||
-                Regex("skills/[A-Za-z0-9][A-Za-z0-9._-]*").matches(it) })
+            check(value.changes.size <= ConfigurationFileLimit)
+            checkIncluded(value.changes.keys, value.excluded.toSet())
+            value.changes.entries.forEachIndexed { index, (name, change) ->
+                check(change.staging == null || change.staging == stagingName(name, value.owner, index))
+            }
+            check(value.directories.all { directory -> value.changes.keys.any { it.startsWith("$directory/") } })
             return value
         }
 
         fun writeJournal(folder: Path, value: WorkspaceJournalEntity) =
             io.replace(folder.resolve(marker), Json.encodeToString(value).toByteArray())
 
+        fun stagingName(name: String, owner: String, index: Int): String =
+            io.portable(Path.of(name).resolveSibling(".heartbeat-$owner-$index.tmp"))
+
         fun stagingTarget(root: Path, name: String): Path {
             val relative = Path.of(name)
             check(!relative.isAbsolute && relative.normalize() == relative && relative.none { it.toString() == ".." })
             check(relative.fileName.toString().matches(Regex("\\.heartbeat-[a-f0-9-]+-[0-9]+\\.tmp")))
-            val parent = relative.parent
-            check(parent == null || Regex("skills/[A-Za-z0-9][A-Za-z0-9._-]*").matches(io.portable(parent)))
             var path = root
             relative.forEach { part ->
                 path = path.resolve(part)
@@ -509,7 +520,7 @@ internal class WorkspaceDataSourceImpl(
         }
 
         fun safeTarget(root: Path, name: String): Path {
-            check(configuration.matches(name))
+            check(Hypothesis.filePath(name) == name)
             val path = root.resolve(name)
             var parent: Path? = path
             while (parent != null && parent != root) {
@@ -665,7 +676,7 @@ internal class WorkspaceDataSourceImpl(
             walkProject(root, excluded, strict = false) { file, attributes ->
                 if (!attributes.isRegularFile) return@walkProject
                 val relative = root.relativize(file)
-                if (relative.any { paths.sensitiveName(it.toString()) }) return@walkProject
+                if (relative.any { sensitiveName(it.toString()) }) return@walkProject
                 val name = io.portable(relative)
                 if (name.none(Char::isISOControl)) files.add(name)
             }
@@ -734,7 +745,7 @@ internal class WorkspaceDataSourceImpl(
                     val relative = directory.relativize(file)
                     val name = io.portable(relative)
                     check(!Files.isSymbolicLink(file))
-                    if (name in lease.omitted || relative.any { paths.sensitiveName(it.toString()) }) {
+                    if (name in lease.omitted || relative.any { sensitiveName(it.toString()) }) {
                         check(!copy)
                         continue
                     }
@@ -774,7 +785,7 @@ internal class WorkspaceDataSourceImpl(
                 .toSet()
             return (current + original).sorted().filter { relative ->
                 val path = Path.of(relative)
-                if (relative in omitted || path.any { paths.sensitiveName(it.toString()) }) return@filter false
+                if (relative in omitted || path.any { sensitiveName(it.toString()) }) return@filter false
                 val before = backup.resolve(relative)
                 val after = root.resolve(relative)
                 !Files.exists(before, NOFOLLOW_LINKS) || !Files.exists(after, NOFOLLOW_LINKS) ||
@@ -789,7 +800,7 @@ internal class WorkspaceDataSourceImpl(
                 currentCoroutineContext().ensureActive()
                 check(!Files.isSymbolicLink(file)) { "Символические ссылки не поддерживаются" }
                 val relative = source.relativize(file)
-                if (relative.any { paths.sensitiveName(it.toString()) }) return@forEach
+                if (relative.any { sensitiveName(it.toString()) }) return@forEach
                 val copy = target.resolve(relative)
                 if (Files.isDirectory(file, NOFOLLOW_LINKS)) {
                     Files.createDirectories(copy)
@@ -847,7 +858,7 @@ internal class WorkspaceDataSourceImpl(
             snapshots.verifyTrialBaseline(root, owner.resolve("baseline"), value)
             check(artifacts.settings(root, files.keys) == files) { "Изменены условия проверки." }
             val names = snapshots.changedPaths(copy, root, lease.excluded, lease.omitted)
-            check(names.none { it.substringAfterLast('/') in setOf("AGENTS.md", "SKILL.md") }) {
+            check(names.none { it in files || it.substringAfterLast('/') in setOf("AGENTS.md", "SKILL.md") }) {
                 "В проверочной копии изменены инструкции агента."
             }
             artifacts.capture(copy, root, mapOf(), names)
@@ -989,7 +1000,7 @@ internal class WorkspaceDataSourceImpl(
                 deleted.remove(name)
                 val stamp = FileStamp(attributes.size(), attributes.lastModifiedTime())
                 if (baseline[name] == stamp || name in files || name in value.omitted) return@walk
-                if (isDeferredFile(name) || relative.any { paths.sensitiveName(it.toString()) }) return@walk
+                if (isDeferredFile(name) || relative.any { sensitiveName(it.toString()) }) return@walk
                 changes[name] = stamp
             }
             for (name in deleted) if (name !in files) changes[name] = null
@@ -1060,7 +1071,7 @@ internal class WorkspaceDataSourceImpl(
             val key = io.portable(root.relativize(file))
             if (key in journal.changes) return
             if (paths.isExcluded(Path.of(key), journal.excluded.toSet()) ||
-                key in journal.omitted || Path.of(key).any { paths.sensitiveName(it.toString()) }
+                key in journal.omitted || Path.of(key).any { sensitiveName(it.toString()) }
             ) {
                 return
             }
@@ -1077,7 +1088,7 @@ internal class WorkspaceDataSourceImpl(
             check(!paths.isExcluded(relative, value.excluded.toSet())) {
                 "Правка в исключённой папке. Запуск остановлен."
             }
-            check(name !in value.omitted && relative.none { paths.sensitiveName(it.toString()) })
+            check(name !in value.omitted && relative.none { sensitiveName(it.toString()) })
             check(root.toRealPath() == root && Files.isDirectory(backup, NOFOLLOW_LINKS))
             var parent = root
             var original = backup
@@ -1297,7 +1308,7 @@ internal class WorkspaceDataSourceImpl(
             }
             current.forEach { (relative, path) ->
                 if (relative in original || relative in value.omitted) return@forEach
-                if (Path.of(relative).any { paths.sensitiveName(it.toString()) }) return@forEach
+                if (Path.of(relative).any { sensitiveName(it.toString()) }) return@forEach
                 runCatching { Files.delete(path) }.rethrowCancellation().onFailure { failures += relative }
             }
             original.forEach { (relative, source) ->
@@ -1438,7 +1449,7 @@ internal class WorkspaceDataSourceImpl(
 
         fun settings(root: Path, names: Set<String>): Map<String, String?> =
             names.mapNotNull { name ->
-                if (!paths.configuration.matches(name)) return@mapNotNull null
+                if (Hypothesis.filePath(name) != name) return@mapNotNull null
                 val relative = Path.of(name)
                 if (!contained(root, relative)) return@mapNotNull null
                 val path = root.resolve(relative)
@@ -1495,7 +1506,7 @@ internal class WorkspaceDataSourceImpl(
             }
 
             private fun unsafe(name: String, relative: Path): Boolean {
-                val sensitive = relative.any { paths.sensitiveName(it.toString()) } ||
+                val sensitive = relative.any { sensitiveName(it.toString()) } ||
                     containsSecrets(name)
                 val contained = contained(baseline, relative) && contained(directory, relative)
                 return sensitive || !contained || name.any(Char::isISOControl)

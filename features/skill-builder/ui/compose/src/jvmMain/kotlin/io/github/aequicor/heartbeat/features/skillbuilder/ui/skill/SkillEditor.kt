@@ -280,15 +280,15 @@ internal fun LazyListScope.draftDiff(
 private fun AddConfiguration(draft: Hypothesis, onChange: (Hypothesis) -> Unit) {
     var path by remember { mutableStateOf("AGENTS.md") }
     Column {
-        SkillField(path, "AGENTS.md или skills/name/SKILL.md", { path = it })
-        val valid = path !in draft.files &&
-            (path == "AGENTS.md" || path.matches(Regex("skills/[a-zA-Z0-9_-]+/SKILL[.]md")))
+        SkillField(path, "Путь к файлу относительно корня проекта", { path = it })
+        val file = Hypothesis.filePath(path)
+        val valid = file != null && file !in draft.files
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Layout.Space)) {
             SkillButton("＋  Файл настроек", {
-                onChange(draft.copy(files = draft.files + (path to "")))
+                onChange(draft.copy(files = draft.files + (requireNotNull(file) to "")))
             }, enabled = valid)
             SkillButton("Предложить удаление", {
-                onChange(draft.copy(files = draft.files + (path to null)))
+                onChange(draft.copy(files = draft.files + (requireNotNull(file) to null)))
             }, enabled = valid)
         }
     }

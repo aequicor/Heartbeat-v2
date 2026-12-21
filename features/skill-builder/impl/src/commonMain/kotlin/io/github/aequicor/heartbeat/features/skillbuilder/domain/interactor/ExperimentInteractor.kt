@@ -29,13 +29,12 @@ private val ProposalJson = Json { ignoreUnknownKeys = true }
 
 internal class ExperimentInteractor {
 
-    private fun allowedFile(path: String): Boolean =
-        path == "AGENTS.md" || path.matches(Regex("skills/[a-zA-Z0-9_-]+/SKILL[.]md"))
-
     fun validate(input: Experiment): Result<Experiment> = runCatching {
         require(input.limit in 1..MaxGenerationSize && input.repeats in 1..MaxRepeats)
         require(input.hypotheses.map { it.id }.distinct().size == input.hypotheses.size)
-        require(input.hypotheses.all { it.files.keys.all(::allowedFile) }) { "Недопустимый файл настроек" }
+        require(input.hypotheses.all { it.files.keys.all { path -> Hypothesis.filePath(path) == path } }) {
+            "Недопустимый путь к файлу гипотезы."
+        }
         val limits = (input.hypotheses + input.drafts.values).mapNotNull { it.throughRepeatLimit }
         require((limits + input.throughRepeatLimit).all { it in 1..Hypothesis.MaxThroughRepeatLimit }) {
             "Проверьте лимит сквозных повторов."
@@ -83,11 +82,10 @@ internal class ExperimentInteractor {
     private fun HypothesisProposal.applyTo(base: Hypothesis, number: Int): Hypothesis {
         val updates = mutableMapOf<String, String?>()
         for ((raw, content) in files) {
-            val path = raw.replace('\\', '/').removePrefix("./")
-            require(allowedFile(path)) {
+            val path = requireNotNull(Hypothesis.filePath(raw)) {
                 val label = raw.redactSecrets().filterNot(Char::isISOControl).take(100)
                 "Гипотеза №$number содержит недопустимый путь «$label». " +
-                    "Можно изменить только AGENTS.md или skills/<имя>/SKILL.md."
+                    "Укажите относительный путь внутри проекта без переходов в родительский каталог."
             }
             require(path !in updates) { "В гипотезе №$number файл $path указан дважды." }
             updates[path] = content
