@@ -4,6 +4,8 @@ import com.sun.jna.Callback
 import com.sun.jna.CallbackReference
 import com.sun.jna.Memory
 import com.sun.jna.Pointer
+import com.sun.jna.WString
+import com.sun.jna.ptr.IntByReference
 import java.nio.channels.FileChannel
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
@@ -32,6 +34,22 @@ internal class CloudFilesProvider(
     private val identities = ConcurrentHashMap<Long, Path>()
     private val sequence = AtomicLong()
     private val failure = AtomicReference<Throwable?>()
+    private val git = Path.of(".git")
+    private val sourceGit = source.resolve(git)
+    private var localGit = false
+
+    // Some runtimes resolve .git before issuing any Git command. Keep that directory local,
+    // and publish just its immediate children so objects and refs are still fetched on demand.
+    fun prepareGit() {
+        if (Files.notExists(sourceGit, NOFOLLOW_LINKS)) return
+        check(Files.isDirectory(sourceGit, NOFOLLOW_LINKS) && sourceGit.toRealPath() == sourceGit)
+        Files.createDirectory(root.resolve(git))
+        localGit = true
+    }
+
+    fun publishGit() {
+        if (localGit) populate(null, sourceGit, git)
+    }
 
     // Store strong references for the full registration lifetime. The native table contains only pointers.
     private val data = Request { info, params -> respond(info, params, TransferData) }
@@ -106,12 +124,13 @@ internal class CloudFilesProvider(
         }
     }
 
-    private fun populate(request: Pointer, folder: Path, relative: Path) {
+    private fun populate(request: Pointer?, folder: Path, relative: Path) {
         check(Files.isDirectory(folder, NOFOLLOW_LINKS))
         // Filter before counting batches or assigning identities. An unpublished link must never
         // enter the index, otherwise its absence in the virtual folder looks like a deletion.
         val files = Files.newDirectoryStream(folder).use { children ->
             children.mapNotNull { path ->
+                if (localGit && path == sourceGit) return@mapNotNull null
                 val attrs = Files.readAttributes(path, BasicFileAttributes::class.java, NOFOLLOW_LINKS)
                 if (attrs.isSymbolicLink || attrs.isOther || !(attrs.isDirectory || attrs.isRegularFile)) {
                     null
@@ -121,6 +140,7 @@ internal class CloudFilesProvider(
             }
         }
         val names = linkedSetOf<String>()
+        if (folder == source && localGit) names.add(git.toString())
         // A single enumeration can contain thousands of children. Release native storage per batch.
         var start = 0
         do {
@@ -143,20 +163,32 @@ internal class CloudFilesProvider(
                     placeholder(entries.share(i * EntrySize), child.attrs, entries.share(next), id)
                     next += utf16.size
                 }
-                operationParameters().use { response ->
-                    // Stop on error. Only the final batch marks the folder fully enumerated.
-                    response.setInt(8, if (final) 3 else 1)
-                    response.setLong(16, files.size.toLong())
-                    if (batch.isNotEmpty()) response.setPointer(24, entries)
-                    response.setInt(32, batch.size)
-                    api.CfExecute(request, response).checkCloudResult("Получение списка файлов")
-                    check(response.getInt(36) == batch.size)
-                    batch.indices.forEach { entries.getInt(it * EntrySize + 72).checkCloudResult("Создание файла") }
-                }
+                sendBatch(request, entries, batch.size, files.size, final)
+                batch.indices.forEach { entries.getInt(it * EntrySize + 72).checkCloudResult("Создание файла") }
             }
             start = end
         } while (start < files.size)
         index.populated(relative, names)
+    }
+
+    private fun sendBatch(request: Pointer?, entries: Pointer, count: Int, total: Int, final: Boolean) {
+        if (request == null) {
+            if (count == 0) return
+            val processed = IntByReference()
+            api.CfCreatePlaceholders(WString(root.resolve(git).toString()), entries, count, 1, processed)
+                .checkCloudResult("Подготовка .git")
+            check(processed.value == count)
+            return
+        }
+        operationParameters().use { response ->
+            // Stop on error. Only the final batch marks the folder fully enumerated.
+            response.setInt(8, if (final) 3 else 1)
+            response.setLong(16, total.toLong())
+            if (count != 0) response.setPointer(24, entries)
+            response.setInt(32, count)
+            api.CfExecute(request, response).checkCloudResult("Получение списка файлов")
+            check(response.getInt(36) == count)
+        }
     }
 
     /** CF_PLACEHOLDER_CREATE_INFO, with CF_FS_METADATA embedded at byte 8. */

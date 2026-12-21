@@ -12,7 +12,7 @@ import java.util.concurrent.ConcurrentHashMap
 /** One temporary, local-only Windows sync root per trial. No connection to a cloud service. */
 internal class CloudFilesView private constructor(
     private val api: CloudFilesApi,
-    private val provider: CloudFilesProvider,
+    private var provider: CloudFilesProvider?,
     override val directory: Path,
 ) : ExecutionView {
 
@@ -51,7 +51,8 @@ internal class CloudFilesView private constructor(
             Reference.reachabilityFence(version)
             Reference.reachabilityFence(id)
         }
-        api.CfConnectSyncRoot(root, provider.table, null, 0, connection).checkCloudResult("Подключение папки")
+        api.CfConnectSyncRoot(root, checkNotNull(provider).table, null, 0, connection)
+            .checkCloudResult("Подключение папки")
         connected = true
         // Native worker threads own callback pointers until disconnect, even if the store is recreated.
         live[directory] = this
@@ -59,21 +60,27 @@ internal class CloudFilesView private constructor(
 
     override fun changes(includeDirectory: (Path) -> Boolean): Set<Path> {
         check(connected)
-        return provider.changes(includeDirectory)
+        return checkNotNull(provider).changes(includeDirectory)
+    }
+
+    @Synchronized
+    fun disconnect() {
+        if (connected) {
+            api.CfDisconnectSyncRoot(connection.value).checkCloudResult("Отключение папки")
+            connected = false
+            live.remove(directory, this)
+            // Release the potentially large index and callback table before queued unregistration.
+            provider = null
+        }
     }
 
     @Synchronized
     override fun close() {
-        if (connected) {
-            api.CfDisconnectSyncRoot(connection.value).checkCloudResult("Отключение папки")
-            connected = false
-        }
+        disconnect()
         if (registered) {
             api.CfUnregisterSyncRoot(root).checkCloudResult("Удаление регистрации папки")
             registered = false
         }
-        live.remove(directory, this)
-        Reference.reachabilityFence(provider)
     }
 
     companion object {
@@ -89,14 +96,19 @@ internal class CloudFilesView private constructor(
         }
 
         internal fun connect(api: CloudFilesApi, source: Path, owner: Path): CloudFilesView {
-            val dir = Files.createDirectory(owner.resolve(Folder))
-            val view = CloudFilesView(api, CloudFilesProvider(api, source, dir), dir)
+            // Unregister traverses the whole tree. A repeat must never reuse a retiring sync root.
+            val dir = Files.createTempDirectory(owner, "$Folder-")
+            val provider = CloudFilesProvider(api, source, dir)
+            val view = CloudFilesView(api, provider, dir)
             try {
+                provider.prepareGit()
                 view.start()
+                provider.publishGit()
                 return view
             } catch (failure: Throwable) {
                 try {
                     view.close()
+                    Files.deleteIfExists(dir.resolve(".git"))
                     Files.delete(dir)
                 } catch (cleanup: Exception) {
                     failure.addSuppressed(cleanup)
@@ -106,9 +118,11 @@ internal class CloudFilesView private constructor(
         }
 
         /** On restart, only unregister a sync root with the exact journal-specific identity. */
-        fun detach(owner: Path) {
-            val dir = owner.resolve(Folder)
-            if (Files.notExists(dir, NOFOLLOW_LINKS)) return
+        fun roots(owner: Path): List<Path> = Files.newDirectoryStream(owner).use { entries ->
+            entries.filter { it.fileName.toString().let { name -> name == Folder || name.startsWith("$Folder-") } }
+        }
+
+        fun detach(dir: Path) {
             check(Files.isDirectory(dir, NOFOLLOW_LINKS) && dir.toRealPath() == dir)
             val current = live[dir]
             if (current != null) {
@@ -129,7 +143,10 @@ internal class CloudFilesView private constructor(
             api.CfUnregisterSyncRoot(root).checkCloudResult("Очистка прерванного исполнения")
         }
 
-        private fun Path.identity() = ("heartbeat-lab/" + parent.fileName).toByteArray()
+        private fun Path.identity(): ByteArray {
+            val suffix = if (fileName.toString() == Folder) "" else "/$fileName"
+            return ("heartbeat-lab/" + parent.fileName + suffix).toByteArray()
+        }
 
         private fun wide(value: String) = Memory((value.length + 1L) * 2).apply {
             val bytes = (value + '\u0000').toByteArray(Charsets.UTF_16LE)

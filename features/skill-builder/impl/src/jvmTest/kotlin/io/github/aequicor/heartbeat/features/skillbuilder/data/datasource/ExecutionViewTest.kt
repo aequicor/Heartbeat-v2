@@ -14,10 +14,46 @@ import kotlinx.coroutines.runBlocking
 class ExecutionViewTest {
 
     @Test
+    fun snapshotCopyIsRetiredBeforeCleanupAndNeverReusedByTheNextTrial() = runBlocking {
+        val temp = Files.createTempDirectory("heartbeat-copy-retirement").toRealPath()
+        try {
+            if (temp.fileSystem.separator == "\\") return@runBlocking
+            val jobs = ArrayDeque<Runnable>()
+            val workspace = WorkspaceDataSourceImpl(
+                Dispatchers.IO, ProjectSettingsDataSourceImpl(Dispatchers.IO), temp,
+                cleanupExecutor = { jobs.add(it) }, openView = { _, _ -> null },
+            )
+            val root = Files.createDirectory(temp.resolve("source"))
+            val original = Files.writeString(root.resolve("file"), "source")
+            val path = root.toString()
+            val key = workspace.executionFingerprint(path)
+            val folder = workspace.temporary(path)
+            workspace.prepare(folder, path, key)
+            val first = workspace.variant(folder, emptyMap())
+            assertTrue(first.capture().changedFiles.isEmpty())
+            workspace.recover(folder, path, key, false)
+            assertFalse(Files.exists(Path.of(first.directory)))
+            val next = workspace.variant(folder, emptyMap())
+            val file = Files.writeString(Path.of(next.directory, "file"), "edit")
+            workspace.recover(folder, path, key, false)
+            assertFalse(Files.exists(file))
+            workspace.clean(folder)
+            assertEquals(2, jobs.size)
+            jobs.removeLast().run()
+            assertTrue(Files.exists(Path.of(folder)))
+            jobs.removeFirst().run()
+            assertFalse(Files.exists(Path.of(folder)))
+            assertEquals("source", Files.readString(original))
+        } finally {
+            temp.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
     fun disposableTrialKeepsDirtyFilesIntactEvenDuringTerminalWrites() = runBlocking {
         val temp = Files.createTempDirectory("heartbeat-view").toRealPath()
         val settings = ProjectSettingsDataSourceImpl(Dispatchers.IO)
-        val workspace = WorkspaceDataSourceImpl(Dispatchers.IO, settings, temp)
+        val workspace = WorkspaceDataSourceImpl(Dispatchers.IO, settings, temp, cleanupExecutor = { it.run() })
         try {
             val root = Files.createDirectory(temp.resolve("source"))
             val source = Files.writeString(root.resolve("file.kt"), "uncommitted")

@@ -4,7 +4,10 @@ import com.sun.jna.Function
 import com.sun.jna.Memory
 import com.sun.jna.Pointer
 import com.sun.jna.WString
+import com.sun.jna.ptr.IntByReference
 import com.sun.jna.ptr.LongByReference
+import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.ProjectSettingsDataSourceImpl
+import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.WorkspaceDataSourceImpl
 import java.io.ByteArrayOutputStream
 import java.nio.file.Files
 import java.nio.file.Path
@@ -14,9 +17,92 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 
 /** Invoke the JNA callback pointers exactly as a 64-bit Cloud Files client would. */
 class CloudFilesViewTest {
+
+    @Test
+    fun localGitRootResolvesBeforeFirstListingAndOnlyPublishesOneLevel() = withFolders { root, owner ->
+        val git = Files.createDirectory(root.resolve(".git"))
+        Files.writeString(git.resolve("HEAD"), "ref: refs/heads/main")
+        Files.createDirectory(git.resolve("objects"))
+        Files.writeString(git.resolve("objects/pack"), "deferred")
+        Files.writeString(root.resolve("readme"), "project")
+        val api = Client()
+        CloudFilesView.connect(api, root, owner).use { view ->
+            val local = view.directory.resolve(".git")
+            assertEquals(local, local.toRealPath())
+            assertFalse(Files.isSameFile(git, local))
+            assertEquals(setOf("HEAD", "objects"), api.items.keys)
+            api.list()
+            assertEquals(setOf("HEAD", "objects", "readme"), api.items.keys)
+            api.read(api.items.getValue("HEAD"), 0, 4096)
+            assertEquals("ref: refs/heads/main", api.data.toString("UTF-8"))
+            api.list(api.items.getValue("objects"))
+            assertTrue("pack" in api.items)
+        }
+    }
+
+    @Test
+    fun nextTrialAndJournalReleaseDoNotWaitForUnregister() = withFolders { source, base ->
+        val queue = ArrayDeque<Runnable>()
+        val clients = mutableListOf<Client>()
+        val workspace = WorkspaceDataSourceImpl(
+            Dispatchers.IO, ProjectSettingsDataSourceImpl(Dispatchers.IO), base, cleanupExecutor = { queue.add(it) },
+        ) { root, owner -> CloudFilesView.connect(Client().also { clients.add(it) }, root, owner) }
+        val original = Files.writeString(source.resolve("original"), "untouched")
+        runBlocking {
+            val path = source.toString()
+            val key = workspace.executionFingerprint(path)
+            val folder = workspace.temporary(path)
+            workspace.prepare(folder, path, key)
+            val trial = workspace.variant(folder, emptyMap())
+            val first = Path.of(trial.directory)
+            assertTrue(trial.capture().changedFiles.isEmpty())
+            workspace.recover(folder, path, key, false)
+            assertEquals(listOf("register", "connect", "disconnect"), clients.first().events)
+            assertTrue(Files.exists(first))
+            val next = Path.of(workspace.variant(folder, emptyMap()).directory)
+            assertTrue(next != first)
+            val marker = Files.writeString(next.resolve("next"), "new")
+            queue.removeFirst().run()
+            assertEquals("unregister", clients.first().events.last())
+            assertFalse(Files.exists(first))
+            assertEquals("new", Files.readString(marker))
+            workspace.recover(folder, path, key, false)
+            workspace.clean(folder)
+            assertEquals("disconnect", clients.last().events.last())
+            queue.removeFirst().run()
+            assertEquals("unregister", clients.last().events.last())
+            assertFalse(Files.exists(Path.of(folder)))
+            assertEquals("untouched", Files.readString(original))
+        }
+    }
+
+    @Test
+    fun replacedRootIsNotUnregisteredOrDeletedEvenWhenCleanupFinishesBeforeRelease() = withFolders { source, base ->
+        val queue = ArrayDeque<Runnable>()
+        val api = Client()
+        val workspace = WorkspaceDataSourceImpl(
+            Dispatchers.IO, ProjectSettingsDataSourceImpl(Dispatchers.IO), base, cleanupExecutor = { queue.add(it) },
+        ) { root, owner -> CloudFilesView.connect(api, root, owner) }
+        runBlocking {
+            val path = source.toString()
+            val key = workspace.executionFingerprint(path)
+            val folder = workspace.temporary(path)
+            workspace.prepare(folder, path, key)
+            val dir = Path.of(workspace.variant(folder, emptyMap()).directory)
+            workspace.recover(folder, path, key, false)
+            Files.move(dir, base.resolve("original"))
+            val marker = Files.writeString(Files.createDirectory(dir).resolve("foreign"), "keep")
+            queue.removeFirst().run()
+            workspace.clean(folder)
+            assertFalse("unregister" in api.events)
+            assertEquals("keep", Files.readString(marker))
+        }
+    }
 
     @Test
     fun directoriesArePopulatedOnDemandAndLargeFilesStreamInChunks() = withFolders { root, owner ->
@@ -119,12 +205,17 @@ class CloudFilesViewTest {
 
     @Test
     fun noAlternateWorkspaceWhenRegistrationOrConnectionFails() = withFolders { root, owner ->
-        for (stage in listOf("register", "connect")) {
+        Files.writeString(Files.createDirectory(root.resolve(".git")).resolve("HEAD"), "head")
+        for (stage in listOf("register", "connect", "git")) {
             val api = Client(stage)
             val error = assertFailsWith<IllegalStateException> { CloudFilesView.connect(api, root, owner) }
             assertTrue("CfAPI" in error.message.orEmpty())
             assertEquals(
-                if (stage == "register") listOf("register") else listOf("register", "connect", "unregister"),
+                when (stage) {
+                    "register" -> listOf("register")
+                    "connect" -> listOf("register", "connect", "unregister")
+                    else -> listOf("register", "connect", "git", "disconnect", "unregister")
+                },
                 api.events,
             )
             assertTrue(Files.list(owner).use { it.findAny().isEmpty })
@@ -285,6 +376,26 @@ class CloudFilesViewTest {
         }
 
         override fun CfUnregisterSyncRoot(path: WString) = event("unregister")
+
+        override fun CfCreatePlaceholders(
+            directory: WString,
+            entries: Pointer,
+            count: Int,
+            flags: Int,
+            processed: IntByReference,
+        ): Int {
+            assertEquals(".git", Path.of(directory.toString()).fileName.toString())
+            assertEquals(1, flags)
+            repeat(count) {
+                val entry = entries.share(it * 88L)
+                val name = entry.getPointer(0)
+                var size = 0
+                while (name.getShort(size.toLong()).toInt() != 0) size += 2
+                items[name.getByteArray(0, size).toString(Charsets.UTF_16LE)] = entry.getPointer(56).getLong(0)
+            }
+            processed.value = count
+            return event("git")
+        }
 
         override fun CfGetSyncRootInfoByPath(
             path: WString, type: Int, info: Pointer, size: Int, returned: Pointer?,

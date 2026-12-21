@@ -18,6 +18,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.rethrowCan
 import io.github.aequicor.heartbeat.features.skillbuilder.data.view.ExecutionView
 import io.github.aequicor.heartbeat.features.skillbuilder.data.view.CloudFilesView
 import io.github.aequicor.heartbeat.features.skillbuilder.data.view.UnionView
+import io.github.aequicor.heartbeat.features.skillbuilder.data.view.ViewCleanup
 import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
 import java.nio.channels.OverlappingFileLockException
@@ -42,6 +43,7 @@ import java.util.Base64
 import java.util.HexFormat
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executor
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.cancellation.CancellationException
@@ -60,6 +62,7 @@ internal class WorkspaceDataSourceImpl(
     private val ioDispatcher: CoroutineDispatcher,
     private val settingsSource: ProjectSettingsDataSource,
     private val temporaryRoot: Path = Path.of(System.getProperty("java.io.tmpdir")),
+    private val cleanupExecutor: Executor = ioDispatcher.limitedParallelism(1).asExecutor(),
     private val openView: (Path, Path) -> ExecutionView? = { source, owner -> ExecutionView.open(source, owner) },
 ) : WorkspaceDataSource {
 
@@ -407,8 +410,14 @@ internal class WorkspaceDataSourceImpl(
     override suspend fun clean(folder: String): Unit = withContext(ioDispatcher) {
         val owner = paths.owned(folder)
         draftCopyLock.withLock { draftBaselines.values.remove(owner) }
-        discardView(owner)
-        io.removeTree(owner)
+        val key = checkNotNull(owner.directoryKey())
+        val token = paths.journal(owner).owner
+        if (owner in activeViews.keys) discardView(owner)
+        ViewCleanup.finish(owner) {
+            check(owner.directoryKey() == key && paths.journal(owner).owner == token)
+            discardOrphans(owner)
+            io.removeTree(owner)
+        }
     }
 
     private inner class FileIo {
@@ -1008,12 +1017,47 @@ internal class WorkspaceDataSourceImpl(
 
     private fun discardView(owner: Path) {
         activeTrials.remove(owner)
-        val view = activeViews[owner]
-        view?.close()
-        if (view != null) activeViews.remove(owner, view)
+        val view = activeViews[owner] ?: return discardOrphans(owner)
+        if (view is CloudFilesView) {
+            val dir = view.directory
+            val key = checkNotNull(dir.directoryKey()) { "Не удалось подтвердить временную папку CfAPI." }
+            view.disconnect()
+            ViewCleanup.schedule(dir, cleanupExecutor) {
+                check(dir.directoryKey() == key) { "Папка CfAPI заменена перед снятием регистрации." }
+                view.close()
+                check(dir.directoryKey() == key) { "Папка CfAPI заменена перед удалением." }
+                io.removeTree(dir)
+            }
+        } else {
+            view.close()
+            UnionView.detach(owner)
+            for (name in listOf("upper", "copy")) retire(owner.resolve(name))
+        }
+        activeViews.remove(owner, view)
+    }
+
+    private fun retire(path: Path) {
+        if (Files.notExists(path, NOFOLLOW_LINKS)) return
+        val key = path.directoryKey() ?: return io.removeTree(path)
+        val retired = path.resolveSibling("retired-" + UUID.randomUUID())
+        try {
+            Files.move(path, retired, ATOMIC_MOVE)
+        } catch (_: java.io.IOException) {
+            return io.removeTree(path)
+        }
+        ViewCleanup.schedule(retired, cleanupExecutor) {
+            check(retired.directoryKey() == key) { "Временная папка заменена перед удалением." }
+            io.removeTree(retired)
+        }
+    }
+
+    private fun discardOrphans(owner: Path) {
         if (owner.fileSystem.separator == "\\") {
-            if (view !is CloudFilesView) CloudFilesView.detach(owner)
-            io.removeTree(owner.resolve("cf-view"))
+            for (dir in CloudFilesView.roots(owner)) {
+                if (ViewCleanup.removing(dir)) continue
+                CloudFilesView.detach(dir)
+                io.removeTree(dir)
+            }
         } else {
             UnionView.detach(owner)
             for (name in listOf("upper", "copy")) io.removeTree(owner.resolve(name))
@@ -1472,6 +1516,7 @@ internal class WorkspaceDataSourceImpl(
             val value = paths.journal(owner)
             if (value.isView() && value.operation in setOf("run", "trial")) {
                 check(value.fingerprint == fingerprint && value.root == root)
+                if (value.operation == "run") return
                 discardView(owner)
                 paths.writeJournal(owner, value.copy(operation = "run"))
                 return
