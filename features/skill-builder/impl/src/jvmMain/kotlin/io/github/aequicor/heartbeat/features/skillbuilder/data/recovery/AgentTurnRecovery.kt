@@ -15,6 +15,9 @@ import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.suppor
 import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.verifyTurnSettings
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.EngineProfile
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.isProviderConnectionError
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.isProviderTurnFailure
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.isRetryableProviderError
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.redactSecrets
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.rethrowCancellation
 import java.io.IOException
@@ -78,15 +81,16 @@ internal class AgentTurnRecovery(
         }
         check(restored.key == session.key) { "Движок вернул другую сессию. Запуск остановлен." }
         val state = restored.state.value
+        val status = state.status
         val resumed = state.turn
         check(resumed == null || resumed.id == id) { "Движок сменил запрос. Запуск остановлен." }
-        if (state.status == SessionStatus.Idle && state.turn == null) {
+        if (status == SessionStatus.Idle && state.turn == null) {
             check(restored !== session && state.replayed(request.text)) {
                 "Сессия восстановлена без подтверждения задачи. Повторная отправка остановлена."
             }
             resumeHistory(restored, state)
-        } else if (changed == null && state == interrupted && state.status is SessionStatus.Failed) {
-            retryFailedTurn(restored, state)
+        } else if (changed == null && state == interrupted && status is SessionStatus.Failed) {
+            retryFailedTurn(restored, state, status.reason)
         }
         return restored
     }
@@ -95,9 +99,10 @@ internal class AgentTurnRecovery(
         val failed = state.status as? SessionStatus.Failed
         val reason = failed?.reason.orEmpty().redactSecrets().take(ReasonLimit)
         check(failed == null || state.transientFailure(failed)) { "Ошибка агента. $reason" }
+        val target = if (reason.isProviderConnectionError()) "с поставщиком ИИ" else "с агентом"
         val seconds = BackoffSeconds.getOrNull(attempts++)
-            ?: error("Связь с агентом не восстановлена после ${BackoffSeconds.size} попыток. $reason")
-        log("Восстановление связи с агентом · попытка $attempts из ${BackoffSeconds.size} · до $seconds с")
+            ?: error("Связь $target не восстановлена после ${BackoffSeconds.size} попыток. $reason")
+        log("Восстановление связи $target · попытка $attempts из ${BackoffSeconds.size} · до $seconds с")
         return seconds * MillisPerSecond
     }
 
@@ -121,12 +126,15 @@ internal class AgentTurnRecovery(
         send(session, ready, continuation())
     }
 
-    private suspend fun retryFailedTurn(session: Session, state: SessionState) {
+    private suspend fun retryFailedTurn(session: Session, state: SessionState, reason: String) {
         val turn = state.turn ?: return
         when {
             turn.status == SessionTurn.Status.Rejected && !turn.accepted -> send(session, state, request)
             turn.status == SessionTurn.Status.Failed && turn.accepted -> send(session, state, continuation())
-            // SendFailed has unknown delivery. Wait for an update without replaying the command.
+            // A provider can fail inside a turn before the first ACP update. Only ask the same
+            // session to continue. Never replay the prompt or act on a transport error alone.
+            turn.status == SessionTurn.Status.SendFailed && reason.isProviderTurnFailure() ->
+                send(session, state, continuation())
         }
     }
 
@@ -161,7 +169,8 @@ internal fun SessionState.interrupted(): Boolean =
 
 private fun SessionState.transientFailure(failed: SessionStatus.Failed): Boolean = when (turn?.failure) {
     SessionTurn.Failure.RateLimited -> true
-    null -> TemporaryFailure.containsMatchIn(failed.reason)
+    null -> if (failed.reason.isProviderConnectionError()) failed.reason.isRetryableProviderError()
+        else TemporaryFailure.containsMatchIn(failed.reason)
     else -> false
 }
 

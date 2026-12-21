@@ -1,6 +1,7 @@
 package io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor
 
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.isProviderConnectionError
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.redactSecrets
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
@@ -73,6 +74,9 @@ private fun failureHint(
     if (cancelled) return "Проверьте восстановление окружения и запустите повтор заново."
     val lower = message.lowercase()
     return when {
+        message.isProviderConnectionError() ->
+            "Проверьте доступность выбранного поставщика ИИ, адрес API и ключ в настройках движка. " +
+                "Проверьте эту же модель в чате."
         "cfapi" in lower && "список файлов" in lower ->
             "Проверьте доступ к указанной папке. Если это кэш или результат сборки, исключите её из снимка."
         "без подтверждения агента" in lower || "неподтвержд" in lower ||

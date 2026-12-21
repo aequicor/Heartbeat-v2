@@ -19,6 +19,14 @@ class ExecutionFailureTest {
     }
 
     @Test
+    fun providerConnectionErrorPointsToTheSelectedProvider() {
+        val reason = "Internal error: turn failed: Не удалось подключиться к провайдеру ИИ."
+        val failure = failureOf(ExecutionResult.Failure.Stage.Execute, IllegalStateException("Ошибка агента. $reason"))
+        assertTrue("поставщик" in assertNotNull(failure.hint))
+        assertTrue(reason in failure.technical)
+    }
+
+    @Test
     fun keepsTheStoppingStageAndTheCauseChain() {
         val cause = IllegalStateException(
             "В проекте есть изменения без подтверждения агента. Файлы: src/App.kt. Проверка остановлена.",

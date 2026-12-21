@@ -341,7 +341,7 @@ internal class AgentDataSourceImpl(
                 continue
             }
             verifyTurnSettings(current, settings)
-            if (recovering) {
+            if (recovering && (current.turn?.accepted == true || current.turn?.status == SessionTurn.Status.Completed)) {
                 resources.connection("Связь с агентом восстановлена", restored = true)
                 recovering = false
             }

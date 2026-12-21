@@ -653,6 +653,60 @@ class AgentPermissionTest {
     }
 
     @Test
+    fun providerFailureBeforeFirstChunkContinuesInPlaceWithoutReplayingThePrompt() = withAgent { engine, ask ->
+        val run = async { ask() }
+        val original = engine.sent.receive()
+        val error = "Internal error: turn failed: Не удалось подключиться к провайдеру ИИ."
+        engine.interrupt(SessionStatus.Failed(error), SessionTurn.Status.SendFailed)
+        val next = engine.sent.receive()
+        assertTrue(next.text.contains("Resume the previous task"))
+        assertFalse(next.text.contains(original.text))
+        assertTrue(next.promptFiles.isEmpty())
+        assertEquals(original.validatedSettings, next.validatedSettings)
+        assertTrue(original.turnId != next.turnId)
+        engine.complete(next)
+        assertEquals("done", run.await().text)
+        assertEquals(0, engine.reopened)
+        assertEquals(1, engine.closed)
+    }
+
+    @Test
+    fun providerRetriesShareOneBudgetAndKeepTheFinalReason() = withAgent { engine, ask ->
+        val run = async { assertFailsWith<IllegalStateException> { ask() } }
+        val reason = "Internal error: turn failed: Connection error.: connect ECONNREFUSED 127.0.0.1:49617"
+        repeat(7) {
+            engine.sent.receive()
+            engine.interrupt(SessionStatus.Failed(reason), SessionTurn.Status.SendFailed)
+        }
+        val message = run.await().message.orEmpty()
+        assertTrue("6 попыток" in message)
+        assertTrue("ECONNREFUSED" in message)
+        assertEquals(1, engine.prompts.count { it == "ORIGINAL_USER_PROMPT" })
+        assertEquals(7, engine.prompts.size)
+    }
+
+    @Test
+    fun aProviderMessageWithoutATurnFailureCannotTriggerAnotherPrompt() = withAgent { engine, ask ->
+        val run = async { assertFailsWith<IllegalStateException> { ask() } }
+        engine.sent.receive()
+        val reason = "Не удалось подключиться к провайдеру ИИ."
+        engine.interrupt(SessionStatus.Failed(reason), SessionTurn.Status.SendFailed)
+        assertTrue(reason in run.await().message.orEmpty())
+        assertEquals(1, engine.prompts.size)
+    }
+
+    @Test
+    fun providerAuthenticationFailureDoesNotRetry() = withAgent { engine, ask ->
+        val run = async { assertFailsWith<IllegalStateException> { ask() } }
+        engine.sent.receive()
+        val reason = "Internal error: turn failed: Не удалось подключиться к провайдеру ИИ. HTTP 401"
+        engine.interrupt(SessionStatus.Failed(reason), SessionTurn.Status.Failed)
+        assertTrue("401" in run.await().message.orEmpty())
+        assertTrue(engine.recovering.tryReceive().isFailure)
+        assertEquals(1, engine.prompts.size)
+    }
+
+    @Test
     fun cancellationDuringUnknownDeliveryClosesWithoutResending() = withAgent { engine, ask ->
         val run = async { ask() }
         engine.sent.receive()
