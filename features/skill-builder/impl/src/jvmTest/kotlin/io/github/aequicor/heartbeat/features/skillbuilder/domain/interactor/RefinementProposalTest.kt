@@ -8,6 +8,17 @@ import kotlin.test.assertEquals
 class RefinementProposalTest {
 
     @Test
+    fun fileOnlyRefinementUsesTheEditedPromptAndName() {
+        val draft = Hypothesis("До правки", "Изменённый промпт")
+        val input = Experiment("project", prompt = "Исходная задача", hypotheses = listOf(draft))
+        val response = """[{"files":{"./AGENTS.md":"Read the reference."}}]"""
+        val refined = ExperimentInteractor().proposals(input, response, draft.id).getOrThrow().single()
+        assertEquals(draft.name, refined.name)
+        assertEquals(draft.prompt, refined.prompt)
+        assertEquals("Read the reference.", refined.files["AGENTS.md"])
+    }
+
+    @Test
     fun refinementKeepsUnchangedDescriptionAndFilesFromThePreviousHypothesis() {
         val draft = Hypothesis(
             name = "H", prompt = "Исходный промпт", description = "Полное описание гипотезы",

@@ -10,6 +10,15 @@ import kotlin.test.assertTrue
 class ExecutionFailureTest {
 
     @Test
+    fun mentioningARequestDoesNotImplyADeliveryFailure() {
+        val stage = ExecutionResult.Failure.Stage.Generation
+        val parse = failureOf(stage, IllegalStateException("Не удалось распознать гипотезу. Повторите запрос."))
+        assertTrue("доставк" !in parse.hint.orEmpty())
+        val delivery = failureOf(stage, IllegalStateException("Доставка ответа не подтверждена."))
+        assertTrue("доставк" in assertNotNull(delivery.hint))
+    }
+
+    @Test
     fun keepsTheStoppingStageAndTheCauseChain() {
         val cause = IllegalStateException(
             "В проекте есть изменения без подтверждения агента. Файлы: src/App.kt. Проверка остановлена.",

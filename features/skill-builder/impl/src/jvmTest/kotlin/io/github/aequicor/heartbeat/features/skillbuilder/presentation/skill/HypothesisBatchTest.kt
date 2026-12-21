@@ -22,6 +22,52 @@ import kotlinx.serialization.json.Json
 internal class HypothesisBatchTest : ExperimentFixture() {
 
     @Test
+    fun fileOnlyResponseCanOmitTheOriginalPromptAndUseRelativeWindowsPaths() =
+        withAssistant { connection, dao, agent, project ->
+            val wizard = store(connection, dao, agent)
+            wizard.dispatch(SkillAction.Load)
+            agent.generationBatch = """
+                [{"name":" ","prompt":"","files":{".\\AGENTS.md":"Check panel.kt"},"id":"from-agent"}]
+            """.trimIndent()
+            wizard.dispatch(SkillAction.Regenerate)
+            assertNull(wizard.state.value.failure)
+            val variant = dao.list().single().hypotheses.single()
+            assertEquals(original, variant.prompt)
+            assertTrue(variant.name.isNotBlank())
+            assertFalse(variant.id == "from-agent")
+            assertEquals("Check panel.kt", variant.files["AGENTS.md"])
+            assertFalse(Files.exists(project.resolve("AGENTS.md")))
+            assertEquals(1, agent.generations)
+        }
+
+    @Test
+    fun failedGenerationExplainsTheInvalidValueWithoutLosingExistingCardsOrResending() =
+        withAssistant { connection, dao, agent, _ ->
+            val wizard = store(connection, dao, agent)
+            wizard.dispatch(SkillAction.Load)
+            val initial = dao.list().single()
+            val cases = listOf(
+                "[]" to "пустой список",
+                """[{"name":"A","prompt":"P"},{"name":"B","prompt":" "}]""" to "№2",
+                """[{"name":"A","files":{"../AGENTS.md":"Bad rule"}}]""" to "../AGENTS.md",
+                """[{"files":{"AGENTS.md":"A","./AGENTS.md":"B"}}]""" to "дважды",
+                """[{"prompt":"private payload","files":42}]""" to "JSON",
+                """[{"prompt":"1"},{"prompt":"2"},{"prompt":"3"}]""" to "Получено 3, максимум 2",
+            )
+            cases.forEachIndexed { index, (response, expected) ->
+                agent.generationBatch = response
+                wizard.dispatch(SkillAction.Regenerate)
+                val failure = assertNotNull(wizard.state.value.failure)
+                assertTrue(expected in failure.message, failure.message)
+                assertFalse("доставк" in failure.hint.orEmpty())
+                assertFalse("Failed requirement" in failure.technical)
+                assertFalse("private payload" in failure.technical)
+                assertEquals(initial, dao.list().single())
+                assertEquals(index + 1, agent.generations)
+            }
+        }
+
+    @Test
     fun generationReadsTheProjectWithoutInstallingRulesOrOpeningARecoveryJournal() =
         withAssistant { connection, dao, agent, project ->
             val rules = Files.writeString(project.resolve("AGENTS.md"), "Original rules.")

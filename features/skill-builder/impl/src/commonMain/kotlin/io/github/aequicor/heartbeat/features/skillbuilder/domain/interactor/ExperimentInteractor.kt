@@ -7,12 +7,25 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptCon
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptMessage
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptStage
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.includes
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.redactSecrets
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.rethrowCancellation
-import kotlin.uuid.Uuid
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 
 private const val MaxGenerationSize = 10
 private const val MaxRepeats = 10
+
+// Read only proposal content. Identity, selection, history and repeat settings belong to the experiment.
+@Serializable
+private data class HypothesisProposal(
+    val name: String = "",
+    val prompt: String = "",
+    val description: String = "",
+    val files: Map<String, String?> = mapOf(),
+)
+
+private val ProposalJson = Json { ignoreUnknownKeys = true }
 
 internal class ExperimentInteractor {
 
@@ -41,42 +54,51 @@ internal class ExperimentInteractor {
     }.rethrowCancellation()
 
     fun proposals(input: Experiment, response: String, refine: String?): Result<List<Hypothesis>> = runCatching {
-        val variants = Json.decodeFromString<List<Hypothesis>>(response.jsonBody())
+        val variants = try {
+            ProposalJson.decodeFromString<List<HypothesisProposal>>(response.jsonBody())
+        } catch (_: SerializationException) {
+            // The decoder's exception can include the agent's raw output.
+            throw IllegalArgumentException("Не удалось прочитать ответ агента. Ожидался JSON-массив гипотез.")
+        }
         val maximum = if (refine == null) input.limit else 1
-        require(variants.size in 1..maximum)
-        require(variants.all { it.name.isNotBlank() && it.prompt.isNotBlank() && it.files.keys.all(::allowedFile) })
+        require(variants.isNotEmpty()) { "Агент вернул пустой список гипотез." }
+        require(variants.size <= maximum) {
+            "Превышен лимит гипотез за одну генерацию. Получено ${variants.size}, максимум $maximum."
+        }
         if (refine == null) {
-            variants.map {
-                it.copy(id = Uuid.random().toString(), selected = true, draft = null,
-                    conversation = listOf(), attachments = mapOf(), images = mapOf(), fileAttachments = listOf(),
-                    generatedByAgent = true,
-                    throughRepeatLimit = input.defaultThroughRepeatLimit, version = 1, parentVersion = null)
+            variants.mapIndexed { index, proposal ->
+                val base = input.newHypothesis("Гипотеза ${input.hypotheses.size + index + 1}")
+                proposal.applyTo(base, index + 1).copy(generatedByAgent = true)
             }
         } else {
-            input.hypotheses.map {
-                if (it.id == refine) refined(it, variants.single()) else it
+            val proposal = variants.single()
+            input.hypotheses.map { previous ->
+                if (previous.id != refine) return@map previous
+                val exchange = Hypothesis.Exchange(previous.draft.orEmpty(), proposal.description)
+                proposal.applyTo(previous, 1).copy(draft = null, conversation = previous.conversation + exchange)
             }
         }
     }.rethrowCancellation()
 
-    private fun refined(previous: Hypothesis, proposal: Hypothesis): Hypothesis {
-        val exchange = Hypothesis.Exchange(previous.draft.orEmpty(), proposal.description)
-        val description = proposal.description.ifBlank { previous.description }
-        return proposal.copy(
-            name = proposal.name.ifBlank { previous.name },
-            description = description,
-            files = if (proposal.files.isEmpty()) previous.files else previous.files + proposal.files,
-            id = previous.id,
-            generatedByAgent = previous.generatedByAgent,
-            throughRepeatLimit = previous.throughRepeatLimit,
-            version = previous.version,
-            parentVersion = previous.parentVersion,
-            selected = previous.selected,
-            draft = null,
-            attachments = previous.attachments,
-            images = previous.images,
-            fileAttachments = previous.fileAttachments,
-            conversation = previous.conversation + exchange,
+    private fun HypothesisProposal.applyTo(base: Hypothesis, number: Int): Hypothesis {
+        val updates = mutableMapOf<String, String?>()
+        for ((raw, content) in files) {
+            val path = raw.replace('\\', '/').removePrefix("./")
+            require(allowedFile(path)) {
+                val label = raw.redactSecrets().filterNot(Char::isISOControl).take(100)
+                "Гипотеза №$number содержит недопустимый путь «$label». " +
+                    "Можно изменить только AGENTS.md или skills/<имя>/SKILL.md."
+            }
+            require(path !in updates) { "В гипотезе №$number файл $path указан дважды." }
+            updates[path] = content
+        }
+        val task = if (prompt.isBlank() && updates.isNotEmpty()) base.prompt else prompt
+        require(task.isNotBlank()) { "В гипотезе №$number нет промпта и изменений инструкций." }
+        return base.copy(
+            name = name.ifBlank { base.name.ifBlank { "Гипотеза $number" } },
+            prompt = task,
+            description = description.ifBlank { base.description },
+            files = base.files + updates,
         )
     }
 
@@ -102,7 +124,7 @@ internal class ExperimentInteractor {
 internal fun String.jsonBody(): String {
     val text = trim()
     val fenced = Regex("```(?:json)?\\s*([\\s\\S]*?)```").find(text)?.groupValues?.get(1)
-    return (listOfNotNull(fenced) + text + text.jsonCandidates())
+    return (listOfNotNull(text, fenced).asSequence() + text.jsonCandidates())
         .map(String::trim)
         .firstOrNull { candidate -> runCatching { Json.parseToJsonElement(candidate) }.isSuccess }
         ?: text

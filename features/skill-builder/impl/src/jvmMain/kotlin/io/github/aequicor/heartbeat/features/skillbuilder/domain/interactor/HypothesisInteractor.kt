@@ -201,9 +201,7 @@ internal class HypothesisInteractor(
         response: String,
         refine: String?,
     ): List<Hypothesis> {
-        val proposals = domain.proposals(input, response, refine).getOrElse { cause ->
-            throw IllegalStateException("Не удалось распознать гипотезу. Повторите запрос.", cause)
-        }
+        val proposals = domain.proposals(input, response, refine).getOrThrow()
         val generated = proposals.filter { refine == null || it.id == refine }
         generated.forEach { workspace.validate(it.files) }
         val project = directory?.let { checkedProject(it, generated) }

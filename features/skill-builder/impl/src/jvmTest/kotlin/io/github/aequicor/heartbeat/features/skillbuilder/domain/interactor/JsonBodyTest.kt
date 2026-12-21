@@ -6,6 +6,12 @@ import kotlin.test.assertEquals
 class JsonBodyTest {
 
     @Test
+    fun jsonExamplesInsideInstructionsDoNotReplaceTheActualResponse() {
+        val response = """[{"name":"A","prompt":"Check the sample ```json []```"}]"""
+        assertEquals(response, response.jsonBody())
+    }
+
+    @Test
     fun extractsAnArrayFromAgentProse() {
         val text = "# Классификация\n\nВот гипотезы:\n[{\"name\":\"A\",\"prompt\":\"p\"}]"
 
