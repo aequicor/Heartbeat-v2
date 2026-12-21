@@ -34,15 +34,7 @@ internal object CodexPackageTools {
                 shell.toString(), "-NoProfile", "-NonInteractive", "-NoLogo", "-WindowStyle", "Hidden",
                 "-Command", Query,
             ).redirectError(ProcessBuilder.Redirect.DISCARD).start()
-            try {
-                process.inputStream.bufferedReader().use { output ->
-                    if (process.waitFor(TimeoutSeconds, TimeUnit.SECONDS) && process.exitValue() == 0) {
-                        output.readLine()?.trim()?.takeIf { it.isNotEmpty() }?.let { Path.of(it, "app", "resources") }
-                    } else null
-                }
-            } finally {
-                if (process.isAlive) process.destroyForcibly()
-            }
+            readDirectory(process)
         } catch (_: IOException) {
             null
         } catch (_: InvalidPathException) {
@@ -51,5 +43,15 @@ internal object CodexPackageTools {
             Thread.currentThread().interrupt()
             null
         }
+    }
+
+    private fun readDirectory(process: Process): Path? = try {
+        process.inputStream.bufferedReader().use { output ->
+            if (process.waitFor(TimeoutSeconds, TimeUnit.SECONDS) && process.exitValue() == 0) {
+                output.readLine()?.trim()?.takeIf { it.isNotEmpty() }?.let { Path.of(it, "app", "resources") }
+            } else null
+        }
+    } finally {
+        if (process.isAlive) process.destroyForcibly()
     }
 }

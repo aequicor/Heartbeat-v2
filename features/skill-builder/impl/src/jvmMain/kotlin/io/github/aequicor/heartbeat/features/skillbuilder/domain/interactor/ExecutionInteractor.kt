@@ -11,6 +11,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Gate
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesis
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptContext
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.VerificationOutcome
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.forRole
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.taskMessage
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.compilerDiagnostic
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.rethrowCancellation
@@ -35,12 +36,16 @@ internal class ExecutionInteractor(
     private val agent: AgentDataSource,
     private val workspace: WorkspaceDataSource,
     private val verification: VerificationInteractor,
-    private val log: () -> List<String>,
-    private val activity: () -> List<ExecutionResult.Activity>,
-    private val preview: (ExecutionResult.Artifacts) -> Unit,
-    private val onMissing: (List<Int>) -> Unit = {},
+    private val events: Events = Events(),
     private val evaluating: (Int) -> Unit,
 ) {
+
+    class Events(
+        val log: () -> List<String> = { listOf() },
+        val activity: () -> List<ExecutionResult.Activity> = { listOf() },
+        val preview: (ExecutionResult.Artifacts) -> Unit = {},
+        val onMissing: (List<Int>) -> Unit = {},
+    )
 
     private val transfer = TransferInteractor(workspace, agent)
     private val repair = BuildRepairInteractor(agent, workspace, verification)
@@ -84,17 +89,17 @@ internal class ExecutionInteractor(
             response = worker.text
             stage = ExecutionResult.Failure.Stage.Capture
             artifacts = trial.capture()
-            preview(artifacts)
+            events.preview(artifacts)
             val evidence = if (snapshot.availableChecks != null) {
                 verification.check(snapshot, trial, artifacts).getOrThrow()
                     .withIllustrations(worker.illustrations, "Изображение из ответа исполнителя")
             } else {
-                VerificationInteractor.Evidence(emptyList())
+                VerificationInteractor.Evidence(listOf())
                     .withIllustrations(worker.illustrations, "Изображение из ответа исполнителя")
             }
             outcomes += evidence.outcomes
             val primary = ExecutionResult(id, environment, number, response,
-                log = log(), artifacts = artifacts, activity = activity(), variant = throughVariant,
+                log = events.log(), artifacts = artifacts, activity = events.activity(), variant = throughVariant,
                 outcomes = outcomes.toList(), charges = independent?.charges.orEmpty() + worker.charge,
                 elapsedMillis = started.elapsedNow().inWholeMilliseconds, assessmentReady = true,
                 pendingImages = evidence.images, pendingCaptions = evidence.captions)
@@ -109,17 +114,18 @@ internal class ExecutionInteractor(
                 val reviewed = repair.correct(snapshot, trial, primary, sites).getOrThrow()
                 verifyEvidence(artifacts, trial.capture())
                 val saved = reviewed.copy(
-                    log = log(), activity = activity(), elapsedMillis = started.elapsedNow().inWholeMilliseconds,
+                    log = events.log(), activity = events.activity(),
+                    elapsedMillis = started.elapsedNow().inWholeMilliseconds,
                 )
                 dao.record(saved, finished = false)
                 checkpoint = saved
-                preview(checkNotNull(saved.artifacts))
+                events.preview(checkNotNull(saved.artifacts))
                 saved
             }
             stage = ExecutionResult.Failure.Stage.Evaluate
             evaluating(number)
             val review = assess(snapshot, trial.directory, pending, worker, context) { checkpoint = it }
-            val evaluatorImages = VerificationInteractor.Evidence(emptyList())
+            val evaluatorImages = VerificationInteractor.Evidence(listOf())
                 .withIllustrations(review.illustrations, "Изображение от оценщика")
             val images = pending.pendingImages + evaluatorImages.images
             val captions = pending.pendingCaptions + evaluatorImages.captions
@@ -159,8 +165,8 @@ internal class ExecutionInteractor(
                     evidence = captured.evidence.ifEmpty {
                         List(count) { "Проверка прервана. Доказательства неполные" }
                     },
-                    log = log() + listOfNotNull(failure?.logLine, failure?.hint),
-                    activity = activity(), failure = failure,
+                    log = events.log() + listOfNotNull(failure?.logLine, failure?.hint),
+                    activity = events.activity(), failure = failure,
                 )
                 // Preserve the original failure even when the interrupted row cannot be written.
                 runCatching { dao.record(interrupted, finished = captured.levels.isEmpty()) }
@@ -195,7 +201,7 @@ internal class ExecutionInteractor(
         val evidence = when {
             reuse -> VerificationInteractor.Evidence(pending.outcomes, pending.pendingImages, pending.pendingCaptions)
             snapshot.availableChecks != null -> verification.check(snapshot, trial, before).getOrThrow()
-            else -> VerificationInteractor.Evidence(emptyList())
+            else -> VerificationInteractor.Evidence(listOf())
         }
         val independent = pending.outcomes.filter { it.label == VerificationOutcome.Transfer }
         check(snapshot.independentTask == null || independent.isNotEmpty()) { "Продолжите серию с контрольной задачи." }
@@ -295,7 +301,7 @@ internal class ExecutionInteractor(
         context: PromptContext,
         ids: List<Int>?,
     ): Reply {
-        if (ids != null) onMissing(ids)
+        if (ids != null) events.onMissing(ids)
         val artifacts = checkNotNull(pending.artifacts)
         val observations = pending.finalOutcomes
         val checks = observations.filterNot { it.label == VerificationOutcome.Transfer }.map { outcome ->
@@ -334,13 +340,13 @@ internal class ExecutionInteractor(
         val watcher = launch {
             while (true) {
                 delay(PreviewIntervalMillis)
-                updates.withLock { trial.preview()?.let(preview) }
+                updates.withLock { trial.preview()?.let(events.preview) }
             }
         }
         try {
             execute { files ->
                 trial.edited(files)
-                updates.withLock { trial.preview(refresh = false)?.let(preview) }
+                updates.withLock { trial.preview(refresh = false)?.let(events.preview) }
             }
         } finally {
             // The scope joins the watcher before final capture, recovery or the next repeat.
@@ -375,9 +381,9 @@ internal class ExecutionInteractor(
             reportMarkdown = pending.buildReport(failed, progress.report),
             charges = pending.charges + assessor.charge,
             regressions = progress.regressions,
-            activity = activity(),
+            activity = events.activity(),
             checks = checks,
-            log = log(),
+            log = events.log(),
             verification = when {
                 failed != null -> Verification.CompileFailed
                 progress.problem != null -> Verification.Unavailable

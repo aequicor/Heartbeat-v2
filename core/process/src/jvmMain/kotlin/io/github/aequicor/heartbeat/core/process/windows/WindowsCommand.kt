@@ -117,7 +117,8 @@ public object WindowsCommand {
             }
         } finally {
             // Close the job first, then wait for the process to stop even on timeout or cancellation.
-            child?.let { info ->
+            val info = child
+            if (info != null) {
                 WindowsOwnedHandle(kernel, info.hProcess).use { process ->
                     WindowsOwnedHandle(kernel, info.hThread).close()
                     kernel.WaitForSingleObject(process.value(), ShutdownMillis)

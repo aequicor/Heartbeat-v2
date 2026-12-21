@@ -42,8 +42,6 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experimen
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.HypothesisPromptPart
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptStage
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptTemplates
-import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.hypothesis
-import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.withHypothesis
 
 private val InstructionStages = listOf(
     PromptStage.Hypotheses,
@@ -104,7 +102,9 @@ internal fun PromptEditors(
         }
     }
     if (menu) {
-        PromptTemplatePicker(input, stage, library, onEdit, onSave) { menu = false }
+        PromptTemplatePicker(
+            input, stage, library, onEdit, { name, text -> onSave(stage, name, text) },
+        ) { menu = false }
     }
 }
 
@@ -114,7 +114,7 @@ private fun PromptTemplatePicker(
     stage: PromptStage,
     library: Map<PromptStage, Map<String, String>>,
     onEdit: (Experiment) -> Unit,
-    onSave: (PromptStage, String, String) -> Unit,
+    onSave: (String, String) -> Unit,
     onClose: () -> Unit,
 ) {
     val defaults = Experiment(project = "").prompts
@@ -131,7 +131,7 @@ private fun PromptTemplatePicker(
             }
             onEdit(input.copy(templates = templates))
         },
-        { name -> onSave(stage, name, currentText) },
+        { name -> onSave(name, currentText) },
     )
 }
 

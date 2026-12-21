@@ -1,0 +1,400 @@
+package io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill
+
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.WizardKind
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.WizardReply
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ConflictPolicy
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesis
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptAttachment
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.inputsChangedSinceGeneration
+import java.nio.file.Files
+import java.nio.file.Path
+import kotlin.io.encoding.Base64
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlinx.serialization.json.Json
+
+internal class HypothesisBatchTest : ExperimentFixture() {
+
+    @Test
+    fun standaloneGeneratedSkillRunsAfterReopeningWithoutProjectRules() {
+        val skill = """
+            ---
+            name: reference-fidelity-loop
+            description: Compare an interface with the provided reference.
+            ---
+
+            Measure the rendered layout and correct visible differences.
+        """.trimIndent()
+        runWithGeneratedFile("skills/reference-fidelity-loop/SKILL.md", skill)
+    }
+
+    @Test
+    fun longGeneratedProjectRulesCanRunAfterReopeningTheExperiment() {
+        val addition = (1..12).joinToString("\n") {
+            "Step $it. Compare the visible control with its reference and correct any mismatch."
+        }
+        runWithGeneratedFile("AGENTS.md", addition)
+    }
+
+    private fun runWithGeneratedFile(path: String, content: String) =
+        withAssistant { connection, dao, agent, project ->
+            agent.generationBatch = """
+                [{"name":"Layout","prompt":"$original","files":{"$path":${Json.encodeToString(content)}}}]
+            """.trimIndent()
+            val wizard = store(connection, dao, agent)
+            wizard.dispatch(SkillAction.Load)
+            val input = assertNotNull(wizard.state.value.current)
+            wizard.dispatch(SkillAction.Edit(input.copy(
+                throughHypothesesEnabled = false, repeats = 1, conflictPolicy = ConflictPolicy.ContinueAndRestore,
+            )))
+            wizard.dispatch(SkillAction.Regenerate)
+            assertNull(wizard.state.value.failure)
+            val saved = dao.list().single().hypotheses.single()
+            assertTrue(saved.generatedByAgent)
+            assertEquals(mapOf<String, String?>(path to content), saved.files)
+
+            val reopened = store(connection, dao, agent)
+            reopened.dispatch(SkillAction.Load)
+            agent.firstRunHasRules = path == "AGENTS.md"
+            agent.expectedGeneratedFile = path to content
+            reopened.dispatch(SkillAction.Start)
+            assertNull(reopened.state.value.failure)
+            val run = assertNotNull(reopened.state.value.run)
+            assertEquals(1, run.completed)
+            assertEquals(saved.files, run.inputs.selected.single().files)
+            assertEquals(1, agent.workers)
+            assertFalse(Files.exists(project.resolve(path)))
+            assertFalse(Files.exists(project.resolve("AGENTS.md")))
+            assertNull(dao.guardFor(project.toString()))
+        }
+
+    @Test
+    fun assistantAddsAFifthHypothesisWithoutChangingTheFourCardGenerationLimit() =
+        withAssistant { connection, dao, agent, _ ->
+            val wizard = store(connection, dao, agent)
+            val initial = wizard.generateFourCards(agent)
+            agent.draftReply = """
+                {"kind":"Proposal","message":"Добавлю отдельную гипотезу","changes":{
+                  "hypotheses":[{"name":"Пятая","prompt":"Сохрани все действия в исходном порядке"}]
+                }}
+            """.trimIndent()
+            wizard.dispatch(SkillAction.Assistant.Send(initial.id, "Создай новую гипотезу"))
+            val review = wizard.proposal()
+            val addition = review.changes.single()
+            assertTrue(addition.id.startsWith("hypotheses/"))
+            assertEquals(initial, wizard.state.value.current)
+            assertEquals(initial, dao.list().single())
+            wizard.dispatch(SkillAction.Assistant.Approve(review.id))
+            assertNull(wizard.state.value.assistant.error)
+            assertNull(wizard.state.value.assistant.proposal)
+            val saved = assertNotNull(wizard.state.value.current)
+            assertOnlyOneAdded(initial, saved)
+            assertEquals("hypotheses/" + saved.hypotheses.last().id, addition.id)
+            assertEquals("Пятая", saved.hypotheses.last().name)
+            assertEquals("Сохрани все действия в исходном порядке", saved.hypotheses.last().prompt)
+            assertEquals(saved, dao.list().single())
+
+            val reopened = store(connection, dao, agent)
+            reopened.dispatch(SkillAction.Load)
+            assertNull(reopened.state.value.assistant.proposal)
+            val loaded = assertNotNull(reopened.state.value.current)
+            assertEquals(saved, loaded)
+            assertFalse(loaded.inputsChangedSinceGeneration)
+            assertEquals(1, agent.generations)
+            assertEquals(0, agent.workers)
+        }
+
+    @Test
+    fun generateAppendsAtTheBatchLimitAndRegenerateReplacesWithoutIncreasingIt() =
+        withAssistant { connection, dao, agent, _ ->
+            val wizard = store(connection, dao, agent)
+            val initial = wizard.generateFourCards(agent)
+            wizard.dispatch(SkillAction.Generate())
+            assertNull(wizard.state.value.failure)
+            val appended = assertNotNull(wizard.state.value.current)
+            assertOnlyOneAdded(initial, appended)
+            assertEquals(2, agent.generations)
+            assertEquals(appended, dao.list().single())
+
+            agent.generationBatch = fourCardBatch()
+            wizard.dispatch(SkillAction.Regenerate)
+            assertNull(wizard.state.value.failure)
+            val regenerated = assertNotNull(wizard.state.value.current)
+            assertEquals(3, agent.generations)
+            assertEquals(4, regenerated.limit)
+            assertEquals(4, regenerated.hypotheses.size)
+            val previousIds = appended.hypotheses.map { it.id }.toSet()
+            assertTrue(regenerated.hypotheses.none { it.id in previousIds })
+            assertFalse(regenerated.inputsChangedSinceGeneration)
+            assertEquals(regenerated, dao.list().single())
+        }
+
+    @Test
+    fun assistantSpecialistAppendsAtTheBatchLimitOnlyAfterApproval() =
+        withAssistant { connection, dao, agent, _ ->
+            val wizard = store(connection, dao, agent)
+            val initial = wizard.generateFourCards(agent)
+            var step = 0
+            agent.assistantScript = {
+                if (step++ == 0) """{"kind":"GenerateHypotheses","message":"Дополню список","append":true}"""
+                else """{"kind":"Proposal","message":"Предлагаю ещё один вариант"}"""
+            }
+            wizard.dispatch(SkillAction.Assistant.Send(initial.id, "Сгенерируй ещё вариант и добавь к текущим"))
+            val review = wizard.proposal()
+            assertTrue(review.changes.single().id.startsWith("hypotheses/"))
+            assertEquals(2, agent.generations)
+            assertEquals(initial, dao.list().single())
+            assertEquals(initial, wizard.state.value.current)
+            wizard.dispatch(SkillAction.Assistant.Approve(review.id))
+            assertNull(wizard.state.value.assistant.error)
+            assertOnlyOneAdded(initial, dao.list().single())
+            assertEquals(2, agent.generations)
+        }
+
+    @Test
+    fun editingAnOlderSavedProposalCanRemoveTheLimitIncreaseAndKeepTheFifthCard() =
+        withAssistant { connection, dao, agent, _ ->
+            val initial = store(connection, dao, agent).generateFourCards(agent)
+            val base = initial.forSnapshot()
+            val extra = Hypothesis("Пятая", "Сохрани порядок", generatedByAgent = true)
+            val reply = WizardReply(
+                WizardKind.Proposal, "Добавлю пятую гипотезу",
+                base.copy(limit = 5, hypotheses = base.hypotheses + extra),
+            )
+            // Restore an already persisted review from before the batch-limit fix, bypassing new reply parsing.
+            val review = AssistantDiff.review(base, reply, setOf(), null)
+            val pending = AssistantPlan(review, base, reply, 0, null, null, setOf(), null)
+            val history = listOf(
+                AssistantMessage(text = "Создай новую гипотезу", user = true),
+                AssistantMessage(text = reply.message),
+            )
+            dao.saveAssistant(base.id, Json.encodeToString(AssistantThread(history, pending)))
+            val reopened = store(connection, dao, agent)
+            reopened.dispatch(SkillAction.Load)
+            val loaded = reopened.proposal()
+            assertTrue(loaded.changes.any { it.id == "limit" })
+            reopened.dispatch(SkillAction.Assistant.Edit(loaded.id, mapOf(), setOf("limit")))
+            val edited = reopened.proposal()
+            assertEquals("hypotheses/" + extra.id, edited.changes.single().id)
+            assertEquals(initial, dao.list().single())
+            reopened.dispatch(SkillAction.Assistant.Approve(edited.id))
+            assertNull(reopened.state.value.assistant.error)
+            val saved = dao.list().single()
+            assertOnlyOneAdded(initial, saved)
+            assertEquals(extra, saved.hypotheses.last())
+            assertEquals(1, agent.generations)
+        }
+
+    private fun fourCardBatch(): String = (1..4).joinToString(prefix = "[", postfix = "]") { number ->
+        """{"name":"Вариант $number","prompt":"Проверь действие $number","files":{}}"""
+    }
+
+    private suspend fun SkillStore.generateFourCards(agent: RecordedAgent): Experiment {
+        dispatch(SkillAction.Load)
+        val initial = assertNotNull(state.value.current)
+        dispatch(SkillAction.Edit(initial.copy(limit = 4, hypotheses = listOf(), throughHypothesesEnabled = false)))
+        agent.generationBatch = fourCardBatch()
+        dispatch(SkillAction.Generate())
+        agent.generationBatch = null
+        assertNull(state.value.failure)
+        val generated = assertNotNull(state.value.current)
+        assertEquals(4, generated.limit)
+        assertEquals(4, generated.hypotheses.size)
+        assertTrue(generated.hypotheses.all { it.generatedByAgent })
+        assertNotNull(generated.generationInputs)
+        assertFalse(generated.inputsChangedSinceGeneration)
+        return generated
+    }
+
+    private fun assertOnlyOneAdded(initial: Experiment, saved: Experiment) {
+        assertEquals(4, saved.limit)
+        assertEquals(5, saved.hypotheses.size)
+        val extra = saved.hypotheses.last()
+        assertTrue(extra.generatedByAgent)
+        assertTrue(initial.hypotheses.none { it.id == extra.id })
+        assertEquals(initial.copy(revision = initial.revision + 1, hypotheses = initial.hypotheses + extra), saved)
+        assertFalse(saved.inputsChangedSinceGeneration)
+    }
+
+    @Test
+    fun assistantExpectedPngKeepsGeneratedCardsStaleUntilOneExplicitRegeneration() =
+        withAssistant { connection, dao, agent, project ->
+            val initial = store(connection, dao, agent)
+            val generated = initial.generateOneCard()
+            val marker = assertNotNull(generated.generationInputs)
+            assertEquals(1, agent.generations)
+            val image = expectedImage(project)
+            agent.draftReply = """
+                {"kind":"Proposal","message":"Уточню результат по снимку","changes":{
+                  "expected":"Следовать образцу","attachments":{"expected":["${image.id}"]}
+                }}
+            """.trimIndent()
+            initial.dispatch(SkillAction.Assistant.Send(generated.id, "Уточни результат по образцу", listOf(image)))
+            val review = initial.proposal()
+            assertTrue(review.changes.any { it.id == "expected" })
+            assertTrue(review.changes.any { it.id == "expectedDetails" })
+            assertEquals(generated, dao.list().single())
+            initial.dispatch(SkillAction.Assistant.Approve(review.id))
+            assertNull(initial.state.value.assistant.error)
+            val changed = assertNotNull(initial.state.value.current)
+            assertEquals("Следовать образцу", changed.expected)
+            assertEquals(listOf(image), changed.expectedDetails.files)
+            assertEquals(generated.hypotheses, changed.hypotheses)
+            assertEquals(marker, changed.generationInputs)
+            assertTrue(changed.inputsChangedSinceGeneration)
+
+            val reopened = store(connection, dao, agent)
+            reopened.dispatch(SkillAction.Load)
+            assertEquals(changed, reopened.state.value.current)
+            agent.draftReply = """{"kind":"Proposal","message":"Переименую","changes":{"name":"Проверка по PNG"}}"""
+            reopened.dispatch(SkillAction.Assistant.Send(generated.id, "Переименуй эксперимент"))
+            reopened.dispatch(SkillAction.Assistant.Approve(reopened.proposal().id))
+            assertNull(reopened.state.value.assistant.error)
+            val renamed = assertNotNull(reopened.state.value.current)
+            assertEquals("Проверка по PNG", renamed.name)
+            assertEquals(marker, renamed.generationInputs)
+            assertEquals(generated.hypotheses, renamed.hypotheses)
+            assertTrue(renamed.inputsChangedSinceGeneration)
+            assertEquals(1, agent.generations)
+
+            reopened.dispatch(SkillAction.Regenerate)
+            assertNull(reopened.state.value.failure)
+            val replaced = assertNotNull(reopened.state.value.current)
+            assertEquals(2, agent.generations)
+            assertEquals(listOf(image), agent.lastGenerationFiles)
+            assertTrue(replaced.hypotheses.single().id != generated.hypotheses.single().id)
+            assertFalse(replaced.inputsChangedSinceGeneration)
+            val afterRestart = store(connection, dao, agent)
+            afterRestart.dispatch(SkillAction.Load)
+            assertEquals(replaced, afterRestart.state.value.current)
+            assertEquals(2, agent.generations)
+        }
+
+    @Test
+    fun assistantAttachmentOnlyChangeUsesPreviousInputsWhenLegacyMarkerIsAbsent() =
+        withAssistant { connection, dao, agent, project ->
+            val generated = store(connection, dao, agent).generateOneCard()
+            val legacy = generated.copy(revision = generated.revision + 1, generationInputs = null)
+            dao.save(legacy)
+            val reopened = store(connection, dao, agent)
+            reopened.dispatch(SkillAction.Load)
+            assertEquals(legacy, reopened.state.value.current)
+            assertFalse(legacy.inputsChangedSinceGeneration)
+            val image = expectedImage(project)
+            agent.draftReply = """
+                {"kind":"Proposal","message":"Добавлю снимок","changes":{"attachments":{"expected":["${image.id}"]}}}
+            """.trimIndent()
+            reopened.dispatch(SkillAction.Assistant.Send(legacy.id, "Прикрепи снимок к результату", listOf(image)))
+            reopened.dispatch(SkillAction.Assistant.Approve(reopened.proposal().id))
+            assertNull(reopened.state.value.assistant.error)
+            val changed = dao.list().single()
+            assertEquals(legacy.expected, changed.expected)
+            assertEquals(listOf(image), changed.expectedDetails.files)
+            assertEquals(legacy.hypotheses, changed.hypotheses)
+            assertTrue(changed.inputsChangedSinceGeneration)
+            assertFalse(changed.copy(expectedDetails = legacy.expectedDetails).inputsChangedSinceGeneration)
+            assertEquals(1, agent.generations)
+        }
+
+    @Test
+    fun assistantGenerationMatchesTheReviewedInputsAfterRestart() = assistantGeneratedProposal(edit = false)
+
+    @Test
+    fun editingExpectedAfterAssistantGenerationInvalidatesOnlyTheGeneratedInputs() =
+        assistantGeneratedProposal(edit = true)
+
+    @Test
+    fun excludingAllProposedCardsKeepsTheInputsOfTheOriginalHypotheses() =
+        withAssistant { connection, dao, agent, _ ->
+            val initial = store(connection, dao, agent)
+            val original = initial.generateOneCard()
+            val oldId = original.hypotheses.single().id
+            agent.draftReply = """
+                {"kind":"Proposal","message":"Заменю гипотезу","changes":{
+                  "expected":"Сравнить заголовки",
+                  "hypotheses":[{"id":"$oldId","remove":true},{"name":"Заголовки","prompt":"Сверь заголовки"}]
+                }}
+            """.trimIndent()
+            initial.dispatch(SkillAction.Assistant.Send(original.id, "Предложи замену гипотезы и измени цель"))
+            val review = initial.proposal()
+            val rows = review.changes.map { it.id }.filter { it.startsWith("hypotheses/") }.toSet()
+            assertEquals(2, rows.size)
+            initial.dispatch(SkillAction.Assistant.Edit(review.id, mapOf(), rows))
+            initial.dispatch(SkillAction.Assistant.Approve(initial.proposal().id))
+            assertNull(initial.state.value.assistant.error)
+            val changed = dao.list().single()
+            assertEquals("Сравнить заголовки", changed.expected)
+            assertEquals(original.hypotheses, changed.hypotheses)
+            assertEquals(original.generationInputs, changed.generationInputs)
+            assertTrue(changed.inputsChangedSinceGeneration)
+        }
+
+    private fun assistantGeneratedProposal(edit: Boolean) = withAssistant { connection, dao, agent, _ ->
+        val initial = store(connection, dao, agent)
+        val first = initial.generateOneCard()
+        val target = "Сохранить порядок элементов"
+        var step = 0
+        agent.assistantScript = {
+            if (step++ == 0) {
+                """{"kind":"GenerateHypotheses","message":"Сформирую заново","changes":{"expected":"$target"}}"""
+            } else """{"kind":"Proposal","message":"Новые гипотезы готовы"}"""
+        }
+        initial.dispatch(SkillAction.Assistant.Send(first.id, "Уточни результат и создай новые гипотезы"))
+        val proposed = initial.proposal()
+        assertEquals(2, agent.generations)
+        assertEquals(first, dao.list().single())
+        val reopened = store(connection, dao, agent)
+        reopened.dispatch(SkillAction.Load)
+        assertEquals(proposed.id, reopened.proposal().id)
+        val approved = if (edit) "Сохранить ещё и заголовки" else target
+        if (edit) {
+            reopened.dispatch(SkillAction.Assistant.Edit(proposed.id, mapOf("expected" to approved), setOf()))
+        }
+        val review = reopened.proposal()
+        assertEquals(approved, review.changes.single { it.id == "expected" }.after)
+        reopened.dispatch(SkillAction.Assistant.Approve(review.id))
+        assertNull(reopened.state.value.assistant.error)
+        val saved = assertNotNull(reopened.state.value.current)
+        assertEquals(approved, saved.expected)
+        assertTrue(saved.hypotheses.single().id != first.hypotheses.single().id)
+        assertNotNull(saved.generationInputs)
+        assertEquals(edit, saved.inputsChangedSinceGeneration)
+        assertFalse(saved.copy(expected = target).inputsChangedSinceGeneration)
+        val restarted = store(connection, dao, agent)
+        restarted.dispatch(SkillAction.Load)
+        assertEquals(saved, restarted.state.value.current)
+        assertEquals(2, agent.generations)
+    }
+
+    private suspend fun SkillStore.generateOneCard(): Experiment {
+        dispatch(SkillAction.Load)
+        val initial = assertNotNull(state.value.current)
+        dispatch(SkillAction.Edit(initial.copy(hypotheses = listOf(), throughHypothesesEnabled = false, limit = 1)))
+        dispatch(SkillAction.Generate())
+        assertNull(state.value.failure)
+        val generated = assertNotNull(state.value.current)
+        assertTrue(generated.hypotheses.single().generatedByAgent)
+        assertNotNull(generated.generationInputs)
+        assertFalse(generated.inputsChangedSinceGeneration)
+        return generated
+    }
+
+    private fun expectedImage(project: Path): PromptAttachment {
+        val data = Base64.decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+        )
+        val image = PromptAttachment(
+            name = "expected.png", mimeType = "image/png", sizeBytes = data.size.toLong(),
+            managedPath = "skill-builder/assistant/expected/attachment.png",
+        )
+        val path = project.parent.resolve("attachments").resolve(image.managedPath)
+        Files.createDirectories(path.parent)
+        Files.write(path, data)
+        return image
+    }
+}

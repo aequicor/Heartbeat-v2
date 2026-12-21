@@ -13,7 +13,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
+import io.github.aequicor.heartbeat.features.skillbuilder.SkillTestDispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -21,7 +21,9 @@ import kotlinx.coroutines.withTimeout
 
 class CheckDataSourceImplTest {
 
-    private val check = CheckDataSourceImpl(Dispatchers.IO)
+    private val testThreads = SkillTestDispatchers()
+
+    private val check = CheckDataSourceImpl(testThreads.io)
     private val runtime = Path.of(System.getProperty("java.home"), "bin", "java")
     private val libraries = listOf(Worker::class.java, Unit::class.java).joinToString(File.pathSeparator) {
         Path.of(it.protectionDomain.codeSource.location.toURI()).toString()
@@ -225,7 +227,7 @@ class CheckDataSourceImplTest {
     }
 
     private suspend fun assertTimeout(directory: Path, command: String) {
-        val timed = CheckDataSourceImpl(Dispatchers.IO, timeoutMillis = 1_500L)
+        val timed = CheckDataSourceImpl(testThreads.io, timeoutMillis = 1_500L)
         val result = timed.run(directory.toString(), command)
         assertNull(result.exitCode)
         assertTrue("Превышено время" in result.diagnostic)
@@ -285,7 +287,7 @@ class CheckDataSourceImplTest {
         fun main(args: Array<String>) {
             when (args.first()) {
                 "echo" -> {
-                    check(System.getenv("PATH") != null)
+                    checkNotNull(System.getenv("PATH"))
                     check(System.getenv().keys.none { it.contains("TOKEN") || it.endsWith("_OPTIONS") })
                     println("tool paths only")
                     println(File("marker.txt").readText())

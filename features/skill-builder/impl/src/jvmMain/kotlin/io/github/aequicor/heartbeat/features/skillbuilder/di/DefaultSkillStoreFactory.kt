@@ -12,11 +12,11 @@ import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.AgentD
 import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.CheckDataSourceImpl
 import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.ProjectCheckCatalogImpl
 import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.ProjectSettingsDataSourceImpl
-import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.PromptAttachmentDataSourceImpl
 import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.TaskCheckDataSourceImpl
 import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.WorkspaceDataSourceImpl
 import io.github.aequicor.heartbeat.features.skillbuilder.data.mapper.ReportImageMapper
 import io.github.aequicor.heartbeat.features.skillbuilder.data.mapper.toReportIllustration
+import io.github.aequicor.heartbeat.features.skillbuilder.data.workspace.SkillWorkspaceFiles
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.AgentWorkLayoutStore
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.PromptLibrary
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillStore
@@ -30,16 +30,16 @@ public class DefaultSkillStoreFactory(
     private val connection: DatabaseConnection,
     private val facade: AiEngineFacade,
     @Named("skill-default") private val defaultDispatcher: CoroutineDispatcher,
-    @Named("io") private val ioDispatcher: CoroutineDispatcher,
     private val catalog: SkillBuilderProjectCatalog,
     preferencesFactory: PreferencesStoreFactory,
-    dataDirectory: String,
+    workspaceFiles: SkillWorkspaceFiles,
 ) : SkillStoreFactory {
 
+    private val ioDispatcher = workspaceFiles.ioDispatcher
     private val preferences = preferencesFactory.forNamespace("skill-builder")
     private val library = PromptLibrary(preferences, ioDispatcher)
     private val layout = AgentWorkLayoutStore(preferences, ioDispatcher)
-    private val attachmentFiles = PromptAttachmentDataSourceImpl(dataDirectory, ioDispatcher)
+    private val attachmentFiles = workspaceFiles.attachments
 
     override fun create(scope: CoroutineScope): SkillStore {
         val dao = ExperimentDao(

@@ -1,4 +1,4 @@
-package io.github.aequicor.heartbeat.features.skillbuilder.data.datasource
+package io.github.aequicor.heartbeat.features.skillbuilder.data.recovery
 
 import com.sun.jna.platform.win32.Kernel32
 import com.sun.jna.platform.win32.WinBase
@@ -31,9 +31,10 @@ internal data class WindowsDirectoryKey(
                 val ok = windows.GetFileInformationByHandleEx(
                     handle, WinBase.FileIdInfo, info.pointer, DWORD(info.size().toLong()),
                 )
-                if (!ok) return null
-                info.read()
-                WindowsDirectoryKey(info.VolumeSerialNumber, info.FileId.Identifier.map { it.toByte() })
+                if (ok) {
+                    info.read()
+                    WindowsDirectoryKey(info.VolumeSerialNumber, info.FileId.Identifier.map { it.toByte() })
+                } else null
             } finally {
                 windows.CloseHandle(handle)
             }

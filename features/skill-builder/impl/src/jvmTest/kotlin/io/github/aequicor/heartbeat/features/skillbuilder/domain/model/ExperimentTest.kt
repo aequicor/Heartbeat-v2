@@ -27,9 +27,9 @@ class ExperimentTest {
     fun previousHypothesisDefaultsUpgradeToCurrentPrompt() {
         val current = PromptTemplates.defaults(Experiment("project"))
         val legacy = current.copy(
-            hypotheses = PreviousHypothesesGenerationDefault,
-            hypothesesSystem = PreviousHypothesesSystemDefault,
-            refinement = PreviousRefinementDefault,
+            hypotheses = EarlierHypothesisTemplates.Generation,
+            hypothesesSystem = EarlierHypothesisTemplates.SystemPrompt,
+            refinement = EarlierHypothesisTemplates.Refinement,
         )
 
         val prompts = Experiment("project", templates = legacy).prompts
@@ -43,9 +43,9 @@ class ExperimentTest {
     fun customizedHypothesisPromptIsNotReplacedByDefaultMigration() {
         val current = PromptTemplates.defaults(Experiment("project"))
         val custom = current.copy(
-            hypotheses = PreviousHypothesesGenerationDefault,
+            hypotheses = EarlierHypothesisTemplates.Generation,
             hypothesesSystem = "Мой системный промпт",
-            refinement = PreviousRefinementDefault,
+            refinement = EarlierHypothesisTemplates.Refinement,
         )
 
         val prompts = Experiment("project", templates = custom).prompts

@@ -13,10 +13,12 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
-import kotlinx.coroutines.Dispatchers
+import io.github.aequicor.heartbeat.features.skillbuilder.SkillTestDispatchers
 import kotlinx.coroutines.runBlocking
 
 class CompactPatchTest {
+
+    private val testThreads = SkillTestDispatchers()
 
     @Test
     fun hunksUseAbsoluteLineNumbersAndThreeLinesOfContext() {
@@ -172,7 +174,7 @@ class CompactPatchTest {
             val root = project.toString()
             initial.forEach { (name, content) -> Files.writeString(project.resolve(name), content) }
             val workspace = WorkspaceDataSourceImpl(
-                Dispatchers.IO, ProjectSettingsDataSourceImpl(Dispatchers.IO), parent.resolve("tmp"),
+                testThreads.io, ProjectSettingsDataSourceImpl(testThreads.io), parent.resolve("tmp"),
             )
             val fingerprint = workspace.fingerprint(root)
             val folder = workspace.temporary(root)

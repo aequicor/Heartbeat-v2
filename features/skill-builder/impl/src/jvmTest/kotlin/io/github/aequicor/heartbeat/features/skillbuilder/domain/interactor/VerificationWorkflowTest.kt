@@ -30,17 +30,19 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
-import kotlinx.coroutines.Dispatchers
+import io.github.aequicor.heartbeat.features.skillbuilder.SkillTestDispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 
 class VerificationWorkflowTest {
 
+    private val testThreads = SkillTestDispatchers()
+
     private val candidate = Hypothesis("private-name", "main-task", throughRepeatLimit = 1,
         files = mapOf("AGENTS.md" to "private-rule"))
     private var rubric = Rubric(listOf(Criterion(title = "correct", gate = 3)))
     private var supplement: (() -> String)? = null
-    private val workspace = WorkspaceDataSourceImpl(Dispatchers.IO, ProjectSettingsDataSourceImpl(Dispatchers.IO))
+    private val workspace = WorkspaceDataSourceImpl(testThreads.io, ProjectSettingsDataSourceImpl(testThreads.io))
     private var proposal: String? = null
     private var includeSecondSource = false
     private var noFinalText = false
@@ -394,10 +396,10 @@ class VerificationWorkflowTest {
         return try {
             val verification = VerificationInteractor(
                 workspace, CheckDataSource { _, _ -> error("unexpected check on resume") },
-                ProjectCheckCatalogImpl(Dispatchers.IO), TaskCheckDataSourceImpl(Dispatchers.IO, workspace),
+                ProjectCheckCatalogImpl(testThreads.io), TaskCheckDataSourceImpl(testThreads.io, workspace),
             ) {}
             val runner = ExecutionInteractor(
-                dao(), ScriptedAgent(directory), workspace, verification, { listOf() }, { listOf() }, {},
+                dao(), ScriptedAgent(directory), workspace, verification,
             ) {}
             runner.resumeAssessment(snapshot(row).copy(availableChecks = available), row, directory.toString())
                 .getOrThrow()
@@ -578,16 +580,16 @@ class VerificationWorkflowTest {
                 verificationPlan = retired, hypotheses = listOf(candidate), rubric = rubric,
             ).forOriginalTask()
             val agent = ScriptedAgent(root)
-            val catalog = ProjectCheckCatalogImpl(Dispatchers.IO)
+            val catalog = ProjectCheckCatalogImpl(testThreads.io)
             val verification = VerificationInteractor(
-                workspace, checker, catalog, TaskCheckDataSourceImpl(Dispatchers.IO, workspace),
+                workspace, checker, catalog, TaskCheckDataSourceImpl(testThreads.io, workspace),
             ) {}
             val available = verification.availableChecks(directory).getOrThrow()
             val snapshot = ExecutionSnapshot(
                 input, hash, rubric = rubric, availableChecks = available, usesOriginalPrompt = true,
                 repairCompilation = proposal != null,
             )
-            val runner = ExecutionInteractor(dao(), agent, workspace, verification, { listOf() }, { listOf() }, {}) {}
+            val runner = ExecutionInteractor(dao(), agent, workspace, verification) {}
             workspace.prepare(folder, directory, hash, transactional = true)
             try {
                 val trial = workspace.variant(folder, candidate.files)
@@ -673,44 +675,51 @@ class VerificationWorkflowTest {
                     if (proposal == "cancel") throw CancellationException("Stopped")
                     Reply(checkNotNull(proposal))
                 }
-                "Исполнение" -> {
-                    assertEquals(project, path)
-                    assertEquals("main-task", prompt.text)
-                    assertTrue(prompt.contract.isEmpty())
-                    assertEquals("original", Files.readString(path.resolve("task.txt")))
-                    if (kotlinRepair) {
-                        val source = path.resolve(trigger)
-                        val code = "package sample\nimport androidx.compose.ui.semantics.SemanticsPropertyReceiver\n" +
-                            "import androidx.compose.ui.semantics.stateDescription\n" + "\n".repeat(65) +
-                            "fun SemanticsPropertyReceiver.trigger(value: String) {\n$badLine\n}\n"
-                        Files.writeString(source, code)
-                        onEdited(setOf(trigger))
-                        val diagnostic = "e: ${source.toUri()}:70:17 Unresolved reference 'StateDescription'."
-                        return Reply("private-worker", compiled = false, diagnostic = diagnostic)
-                    }
-                    Files.writeString(path.resolve("task.txt"), "result")
-                    val edits = mutableSetOf("task.txt")
-                    if (proposal != null) {
-                        Files.writeString(path.resolve("Cart.ts"), "const price = 3;\nconst value = missing;")
-                        if (includeSecondSource) {
-                            Files.writeString(path.resolve("Basket.ts"), "const sku = 7;\nconst item = unknownKey;")
-                            edits.add("Basket.ts")
-                        }
-                        edits.add("Cart.ts")
-                    }
-                    if (Files.isDirectory(path.resolve("orders"))) {
-                        edits += listOf("orders/Order.ts", "Price.ts")
-                        Files.writeString(path.resolve("orders/Order.ts"), "order")
-                        Files.writeString(path.resolve("Price.ts"), "price")
-                    }
-                    onEdited(edits)
-                    if (noFinalText) {
-                        assertTrue(checkNotNull(hasExecutionChanges).invoke())
-                        Reply("")
-                    } else Reply("private-worker")
-                }
+                "Исполнение" -> executeWorker(path, prompt, onEdited, hasExecutionChanges)
                 else -> error(phase)
             }
+        }
+
+        private suspend fun executeWorker(
+            path: Path,
+            prompt: PromptMessage,
+            onEdited: suspend (Set<String>) -> Unit,
+            hasExecutionChanges: (suspend () -> Boolean)?,
+        ): Reply {
+            assertEquals(project, path)
+            assertEquals("main-task", prompt.text)
+            assertTrue(prompt.contract.isEmpty())
+            assertEquals("original", Files.readString(path.resolve("task.txt")))
+            if (kotlinRepair) {
+                val source = path.resolve(trigger)
+                val code = "package sample\nimport androidx.compose.ui.semantics.SemanticsPropertyReceiver\n" +
+                    "import androidx.compose.ui.semantics.stateDescription\n" + "\n".repeat(65) +
+                    "fun SemanticsPropertyReceiver.trigger(value: String) {\n$badLine\n}\n"
+                Files.writeString(source, code)
+                onEdited(setOf(trigger))
+                val diagnostic = "e: ${source.toUri()}:70:17 Unresolved reference 'StateDescription'."
+                return Reply("private-worker", compiled = false, diagnostic = diagnostic)
+            }
+            Files.writeString(path.resolve("task.txt"), "result")
+            val edits = mutableSetOf("task.txt")
+            if (proposal != null) {
+                Files.writeString(path.resolve("Cart.ts"), "const price = 3;\nconst value = missing;")
+                if (includeSecondSource) {
+                    Files.writeString(path.resolve("Basket.ts"), "const sku = 7;\nconst item = unknownKey;")
+                    edits.add("Basket.ts")
+                }
+                edits.add("Cart.ts")
+            }
+            if (Files.isDirectory(path.resolve("orders"))) {
+                edits += listOf("orders/Order.ts", "Price.ts")
+                Files.writeString(path.resolve("orders/Order.ts"), "order")
+                Files.writeString(path.resolve("Price.ts"), "price")
+            }
+            onEdited(edits)
+            return if (noFinalText) {
+                assertTrue(checkNotNull(hasExecutionChanges).invoke())
+                Reply("")
+            } else Reply("private-worker")
         }
     }
 }

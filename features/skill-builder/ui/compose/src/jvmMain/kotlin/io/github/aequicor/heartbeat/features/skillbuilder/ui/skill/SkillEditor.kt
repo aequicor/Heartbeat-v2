@@ -8,18 +8,15 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -27,7 +24,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
@@ -42,8 +38,6 @@ import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.Ski
 
 private const val DescriptionFieldHeight = 70
 private const val FileFieldHeight = 90
-private const val ChatShare = 0.56f
-
 @Composable
 internal fun HypothesisEditor(
     original: Hypothesis,
@@ -51,129 +45,84 @@ internal fun HypothesisEditor(
     dispatchers: SkillDispatchers,
     before: Map<String, String?>,
     onClose: () -> Unit,
-    onDraftChange: (Hypothesis) -> Unit,
     state: SkillState,
     onAction: (SkillAction) -> Unit,
     onDiscard: () -> Unit,
-    proposal: Hypothesis?,
-    onApproveProposal: () -> Unit,
-    onRejectProposal: () -> Unit,
     automatic: AutomaticEdit? = null,
     onDone: (Hypothesis, Boolean) -> Unit,
 ) {
     if (automatic != null) {
-        val current = automatic.proposal ?: automatic.parent
-        val paths = automatic.parent.files.keys + current.files.keys
-        val previous = paths.associateWith { path -> automatic.parent.files.getOrElse(path) { before[path] } }
-        val files = paths.associateWith { path -> current.files.getOrElse(path) { before[path] } }
-        Column(
-            Modifier.fillMaxSize().padding(Layout.ContentInset),
-            verticalArrangement = Arrangement.spacedBy(Layout.Space),
-        ) {
-            EditorTitle("${current.name} · Версия ${current.version}")
-            val changes = HypothesisChanges(
-                current.copy(files = files), previous, automatic.parent.prompt,
-                current.description, current.name,
-            )
-            EditorChat(changes, previous, Modifier.weight(1f)) {
-                item { AutomaticExchange(automatic, changes.count == 0) }
-            }
-        }
+        AutomaticProposal(automatic, before)
         return
     }
+    val proposal = input.proposals[original.id]
     val confirmed = input.hypotheses.firstOrNull { it.id == original.id }
     val chat = state.chats[original.id]
     val working = chat?.running == true
     var draft by remember(original.id, input.prompt, original.conversation) {
         mutableStateOf(if (original.prompt.isBlank()) original.copy(prompt = input.prompt) else original)
     }
-    LaunchedEffect(proposal, original.name, original.prompt, original.description, original.files) {
-        if (proposal == null &&
-            (original.name != draft.name || original.prompt != draft.prompt ||
-                original.description != draft.description || original.files != draft.files)
-        ) {
+    SideEffect(proposal, original.name, original.prompt, original.description, original.files) {
+        if (proposal == null && original.hasEditedFields(draft)) {
             draft = original.copy(draft = draft.draft)
         }
     }
+
     fun change(next: Hypothesis) {
         draft = next
-        onDraftChange(next)
+        onAction(SkillAction.Draft(input.id, next))
     }
-    var showChanges by remember(original.id) { mutableStateOf(false) }
     var requests by remember(original.id) { mutableStateOf(false) }
     var discard by remember(original.id) { mutableStateOf(false) }
     val changed = original.id in input.drafts || draft != original
-    val ready = !working && draft.name.isNotBlank() && draft.prompt.isNotBlank()
-    val canConfirm = if (state.reviewingDrafts) {
-        input.drafts[draft.id] == draft && draft.draft.isNullOrBlank() && draft.copy(draft = null) != confirmed
-    } else confirmed == null || changed || confirmed != draft
+    val canConfirm = !working && input.canConfirmDraft(draft, confirmed, state.reviewingDrafts, changed)
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Box(Modifier.fillMaxSize(EditorFraction).background(SkillTokens.Canvas, SkillUi.shape)) {
             Column(Modifier.fillMaxSize()) {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = Layout.ContentInset, vertical = Layout.Space),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(Layout.Space),
-                ) {
-                    val title = confirmed?.name ?: "Новая гипотеза"
-                    SkillText(title, Modifier.weight(1f), bold = true)
-                    if (working) WorkingRobot()
-                    if (changed) SkillButton("Удалить черновик", { discard = true })
-                    SkillIcon(HbIconGlyph.Close, "Закрыть", onClose)
-                }
+                DraftHeader(confirmed, working, changed, { discard = true }, onClose)
                 SkillComparisonDivider()
                 if (proposal != null) {
-                    ProposalApproval(proposal, draft, working, onApproveProposal, onRejectProposal)
+                    ProposalApproval(
+                        proposal, draft, working,
+                        { onAction(SkillAction.ApproveDraftProposal(input.id, original.id)) },
+                        { onAction(SkillAction.RejectDraftProposal(input.id, original.id)) },
+                    )
                 }
-                BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-                    val split = maxWidth >= SkillTokens.HeaderSmall * LocalDensity.current.fontScale
-                    Column(Modifier.fillMaxSize()) {
-                        if (!split) Row(
-                            Modifier.fillMaxWidth().padding(Layout.Space),
-                            horizontalArrangement = Arrangement.spacedBy(Layout.Space),
-                        ) {
-                            SkillButton("Чат", { showChanges = false }, Modifier.weight(1f), primary = !showChanges)
-                            SkillButton("Изменения", { showChanges = true }, Modifier.weight(1f), primary = showChanges)
-                        }
-                        Row(Modifier.fillMaxSize()) {
-                            if (split || !showChanges) {
-                                val width = if (split) Modifier.fillMaxWidth(ChatShare) else Modifier.fillMaxWidth()
-                                HypothesisChat(
-                                    draft, chat, dispatchers, width.fillMaxHeight(), ::change,
-                                    onSend = { onDone(draft, true) },
-                                    onStop = { onAction(SkillAction.StopDraft(input.id, original.id)) },
-                                    onRequests = { requests = true },
-                                )
-                            }
-                            if (split) Spacer(Modifier.width(Layout.Stroke).fillMaxHeight().background(SkillUi.line))
-                            if (split || showChanges) ProposedChanges(
-                                draft, input, before, working, ::change,
-                                proposal = proposal,
-                                nextRun = state.reviewingDrafts,
-                                onConfirm = { onDone(draft, false) },
-                                canConfirm = ready && canConfirm && proposal == null,
-                            )
-                        }
-                    }
-                }
+                EditorPanes(
+                    draft, input, before, state, dispatchers, canConfirm, ::change, onAction,
+                    { requests = true }, { send -> onDone(draft, send) }, Modifier.weight(1f),
+                )
             }
             if (chat != null) SkillRequests(
                 state.copy(requests = chat.requests, requestReceipt = chat.receipt, deliveryUnknown = false),
                 requests, onAction, { requests = false },
             )
         }
-        if (discard) SkillDialog("Удалить черновик?", { discard = false }) {
-            val message = if (confirmed == null) "Черновик и переписка будут удалены."
-            else "Вернётся сохранённая версия гипотезы. Несохранённые правки и сообщения будут удалены."
-            SkillText(message)
-            Row(horizontalArrangement = Arrangement.spacedBy(Layout.Space)) {
-                SkillButton("Отмена", { discard = false })
-                SkillButton("Удалить", {
-                    discard = false
-                    if (confirmed != null) draft = confirmed
-                    onDiscard()
-                }, primary = true)
-            }
+        if (discard) DiscardDraft(confirmed != null, { discard = false }) {
+            discard = false
+            if (confirmed != null) draft = confirmed
+            onDiscard()
+        }
+    }
+}
+
+@Composable
+private fun AutomaticProposal(automatic: AutomaticEdit, before: Map<String, String?>) {
+    val current = automatic.proposal ?: automatic.parent
+    val paths = automatic.parent.files.keys + current.files.keys
+    val previous = paths.associateWith { path -> automatic.parent.files.getOrElse(path) { before[path] } }
+    val files = paths.associateWith { path -> current.files.getOrElse(path) { before[path] } }
+    Column(
+        Modifier.fillMaxSize().padding(Layout.ContentInset),
+        verticalArrangement = Arrangement.spacedBy(Layout.Space),
+    ) {
+        EditorTitle("${current.name} · Версия ${current.version}")
+        val changes = HypothesisChanges(
+            current.copy(files = files), previous, automatic.parent.prompt,
+            current.description, current.name,
+        )
+        EditorChat(changes, previous, Modifier.weight(1f)) {
+            item { AutomaticExchange(automatic, changes.count == 0) }
         }
     }
 }
@@ -214,113 +163,6 @@ private fun ProposalApproval(
             "Изменения попадут в черновик, но не в гипотезу. Можно отклонить и продолжить обсуждение.",
             size = 12, color = Colors.Muted,
         )
-    }
-}
-
-@Composable
-private fun ProposedChanges(
-    draft: Hypothesis,
-    input: Experiment,
-    before: Map<String, String?>,
-    working: Boolean,
-    onChange: (Hypothesis) -> Unit,
-    proposal: Hypothesis?,
-    nextRun: Boolean,
-    onConfirm: () -> Unit,
-    canConfirm: Boolean,
-) {
-    val confirmed = input.hypotheses.firstOrNull { it.id == draft.id }
-    val existing = confirmed != null
-    var editing by remember(draft.id, draft.conversation) { mutableStateOf(!existing && draft.files.isEmpty()) }
-    val reference = confirmed?.takeIf { nextRun }
-    val shown = proposal ?: draft
-    val previous = when {
-        proposal != null -> before + draft.files
-        else -> before + reference?.files.orEmpty()
-    }
-    val original = when {
-        proposal != null -> draft.prompt
-        reference != null -> reference.prompt
-        else -> input.prompt
-    }
-    val originalDescription = when {
-        proposal != null -> draft.description
-        reference != null -> reference.description
-        else -> shown.description
-    }
-    val originalName = when {
-        proposal != null -> draft.name
-        reference != null -> reference.name
-        else -> shown.name
-    }
-    val changes = HypothesisChanges(shown, previous, original, originalDescription, originalName)
-    val removed = when {
-        proposal != null -> draft.files.keys - proposal.files.keys
-        else -> reference?.files.orEmpty().keys - draft.files.keys
-    }
-    val showCurrent = proposal == null && nextRun && changes.count == 0 && removed.isEmpty()
-    Column(
-        Modifier.fillMaxSize().padding(Layout.ContentInset),
-        verticalArrangement = Arrangement.spacedBy(Layout.Space),
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Layout.Space),
-        ) {
-            val title = when {
-                proposal != null -> "Предложение агента · ${changes.count + removed.size}"
-                showCurrent -> "Сохранённая гипотеза"
-                else -> "Изменения · ${changes.count + removed.size}"
-            }
-            SkillText(title, Modifier.weight(1f), bold = true)
-            if (!nextRun && proposal == null) {
-                SkillButton(if (editing) "Показать изменения" else "Редактировать", { editing = !editing },
-                    enabled = !working)
-            }
-        }
-        if (editing && !working && !nextRun && proposal == null) {
-            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Layout.MessageGap)) {
-                editableFields(draft, input.throughRepeatLimit, onChange)
-            }
-        } else {
-            DiffList(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Layout.Space)) {
-                if (shown.name.isNotBlank()) item { SkillText(shown.name, bold = true) }
-                if (shown.description.isNotBlank()) item { SkillMarkdown(shown.description) }
-                if (showCurrent && reference != null) {
-                    item {
-                        SkillText("Промпт исполнителя", bold = true)
-                        SkillMarkdown(reference.prompt)
-                    }
-                    items(reference.files.keys.toList()) { path ->
-                        SkillText(path, bold = true)
-                        SkillCode(reference.files[path] ?: "Удаление файла")
-                    }
-                } else if (changes.count == 0 && removed.isEmpty()) item {
-                    SkillText("Промпт и файлы не изменены.", color = Colors.Muted)
-                }
-                draftDiff(changes, previous)
-                items(removed.toList()) { path -> SkillText("Правка файла $path исключена из гипотезы.") }
-            }
-        }
-        SkillComparisonDivider()
-        if (proposal != null) {
-            SkillText("Предложение агента ожидает подтверждения", color = Colors.Muted, size = 12)
-            SkillButton("Ожидает подтверждения", onConfirm, Modifier.fillMaxWidth(), primary = false, enabled = false)
-        } else {
-            val note = when {
-                showCurrent && !canConfirm -> "Здесь появятся предложения агента."
-                nextRun -> "Подтверждение не изменит текущую серию."
-                !existing || draft.id in input.drafts -> "Черновик сохраняется автоматически"
-                else -> "Сохранённая версия"
-            }
-            SkillText(note, color = Colors.Muted, size = 12)
-            val label = when {
-                nextRun -> "Сохранить для следующего запуска"
-                existing -> "Сохранить"
-                else -> "Добавить гипотезу"
-            }
-            SkillButton(label, onConfirm, Modifier.fillMaxWidth(), primary = true, enabled = canConfirm)
-        }
     }
 }
 
@@ -391,7 +233,7 @@ private fun EditorExchange(author: String, instruction: String, response: String
     }
 }
 
-private fun LazyListScope.editableFields(
+internal fun LazyListScope.editableFields(
     draft: Hypothesis,
     defaultLimit: Int,
     onChange: (Hypothesis) -> Unit,
@@ -420,12 +262,14 @@ private fun LazyListScope.editableFields(
     item { AddConfiguration(draft, onChange) }
 }
 
-private fun LazyListScope.draftDiff(
+internal fun LazyListScope.draftDiff(
     changes: HypothesisChanges,
     before: Map<String, String?>,
 ) {
-    changes.name?.let { item { PromptChanges(changes.originalName, it, "Название") } }
-    changes.description?.let { item { PromptChanges(changes.originalDescription, it, "Описание") } }
+    val name = changes.name
+    if (name != null) item { PromptChanges(changes.originalName, name, "Название") }
+    val description = changes.description
+    if (description != null) item { PromptChanges(changes.originalDescription, description, "Описание") }
     if (changes.prompt != null) item { PromptChanges(changes.originalPrompt, changes.prompt) }
     items(changes.files.keys.toList(), key = { "preview:$it" }) { path ->
         PromptChanges(before[path], changes.files.getValue(path), path, path in before)

@@ -51,7 +51,7 @@ internal fun composeProbe(source: String, name: String, check: TaskCheck, output
 /** Keep discovery and replay on the same parser. Unsupported and ambiguous mounts are not candidates. */
 internal fun composeFixtures(source: String): List<String> {
     val text = source.replace("\r\n", "\n")
-    if (fixtureHeader(text, "Probe") == null) return emptyList()
+    if (fixtureHeader(text, "Probe") == null) return listOf()
     val matches = ComposeTest.findAll(text).take(MaxMethodsPerSource).toList()
     val unique = matches.groupingBy { it.groupValues[1] }.eachCount()
     return matches.mapNotNull { test ->
@@ -64,13 +64,14 @@ internal fun composeFixtures(source: String): List<String> {
 /** A failed shell read must not force the planner to guess what a mounted test actually displays. */
 internal fun composePreview(source: String, methods: List<String>): String {
     val text = source.replace("\r\n", "\n")
-    val header = TestClass.find(text) ?: return ""
-    val first = FirstTest.find(text) ?: return ""
+    val header = TestClass.find(text)
+    val first = FirstTest.find(text)
+    if (header == null || first == null) return ""
     val shared = text.substring(header.range.last + 1, first.range.first)
     return buildString {
         appendLine(shared.compact(MaxSharedSetup))
-        for (test in ComposeTest.findAll(text)) {
-            if (test.groupValues[1] !in methods.take(PreviewMethods)) continue
+        val selected = methods.take(PreviewMethods)
+        for (test in ComposeTest.findAll(text).filter { it.groupValues[1] in selected }) {
             val end = FirstTest.find(text, test.range.last + 1)?.range?.first ?: text.length
             val body = text.substring(test.range.first, end)
             val setup = mounted(body) ?: continue

@@ -7,7 +7,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -72,11 +72,10 @@ internal fun ReportMarkdown(
     val selection = if (result.assessmentReady) {
         SkillState.ReportImages(execution, result.pendingImages)
     } else source?.selection?.takeIf { it.execution == execution }
-    if (source != null && selection == null && result.reportMarkdown.isNotBlank()) {
-        LaunchedEffect(execution) { source.request(SkillAction.LoadReportImages(execution)) }
+    val loading = source != null && selection == null && result.reportMarkdown.isNotBlank()
+    if (source != null && loading) {
+        SideEffect(execution) { source.request(SkillAction.LoadReportImages(execution)) }
         SkillText("Загрузка отчёта…", color = Tokens.FieldMuted, size = 13)
-        assessment()
-        return
     }
     val saved = selection?.images.orEmpty()
     val resolver = remember(execution, saved, media) { media?.forReport(saved) }
@@ -87,31 +86,17 @@ internal fun ReportMarkdown(
         }
     }
     if (selection != null && media != null) {
-        if (pictures.isNotEmpty()) {
-            SkillText("Снимки исполнения · ${pictures.size}", bold = true)
-            pictures.forEach { picture ->
-                SkillText(picture.label, size = 13, color = Tokens.HeaderMuted)
-                MarkdownPicture(picture.copy(link = null), resolver)
-            }
-        }
+        ReportPictures(pictures, resolver)
         ReportIllustrations(
             selection, media, source?.editable == true && result.restored && result.reportMarkdown.isNotBlank(),
             { source?.request?.invoke(it) },
         )
     }
     assessment()
+    if (loading) return
     val snapshot = source?.snapshot
     if (snapshot != null) ReportCriterionChart(snapshot, result)
-    if (blocks.isNotEmpty()) {
-        val text = blocks.filterNot {
-            it is MarkdownBlock.Picture && !saved[it.source].isNullOrBlank() ||
-                it is MarkdownBlock.Text && it.heading && it.text.text == "Снимки проверок" && pictures.isNotEmpty()
-        }
-        if (text.isNotEmpty()) {
-            SkillText("Отчёт оценщика", Modifier.semantics { heading() }, bold = true)
-            CompositionLocalProvider(LocalMarkdownMedia provides resolver) { MarkdownBody(text) }
-        }
-    }
+    ReportBody(blocks, saved, pictures, resolver)
 }
 
 @Composable
@@ -193,6 +178,36 @@ internal fun MarkdownContent(
                     ),
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun ReportPictures(pictures: List<MarkdownBlock.Picture>, resolver: MarkdownMedia?) {
+    if (pictures.isNotEmpty()) {
+        SkillText("Снимки исполнения · ${pictures.size}", bold = true)
+        pictures.forEach { picture ->
+            SkillText(picture.label, size = 13, color = Tokens.HeaderMuted)
+            MarkdownPicture(picture.copy(link = null), resolver)
+        }
+    }
+}
+
+@Composable
+private fun ReportBody(
+    blocks: List<MarkdownBlock>,
+    saved: Map<String, String>,
+    pictures: List<MarkdownBlock.Picture>,
+    resolver: MarkdownMedia?,
+) {
+    if (blocks.isNotEmpty()) {
+        val text = blocks.filterNot {
+            it is MarkdownBlock.Picture && !saved[it.source].isNullOrBlank() ||
+                it is MarkdownBlock.Text && it.heading && it.text.text == "Снимки проверок" && pictures.isNotEmpty()
+        }
+        if (text.isNotEmpty()) {
+            SkillText("Отчёт оценщика", Modifier.semantics { heading() }, bold = true)
+            CompositionLocalProvider(LocalMarkdownMedia provides resolver) { MarkdownBody(text) }
         }
     }
 }

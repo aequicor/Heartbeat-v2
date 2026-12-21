@@ -25,7 +25,6 @@ import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
-import kotlinx.coroutines.Dispatchers
 import org.jetbrains.skia.Image
 
 @OptIn(ExperimentalTestApi::class)
@@ -57,7 +56,7 @@ class AssistantProfileTest {
 
     @Test
     fun assistantProfileDoesNotReplaceTheIdleWizardStage() = runDesktopComposeUiTest(1024, 850) {
-        val dispatchers = SkillDispatchers(Dispatchers.IO, Dispatchers.Default)
+        val dispatchers = testSkillDispatchers()
         val actions = mutableListOf<SkillAction>()
         var current by mutableStateOf(state)
         val settings = "Параметры агентов · Гипотезы · Codex · Mini · Среднее"

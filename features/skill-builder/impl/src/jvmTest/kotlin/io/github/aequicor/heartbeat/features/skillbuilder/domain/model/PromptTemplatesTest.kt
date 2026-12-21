@@ -261,7 +261,7 @@ class PromptTemplatesTest {
         assertTrue("<criteria>" in text && "</criteria>" in text)
         assertTrue("<implementation_diff>" in text && "</implementation_diff>" in text)
 
-        val legacy = input.copy(templates = input.prompts.copy(evaluation = ArchivedEvaluationDefaults.first()))
+        val legacy = input.copy(templates = input.prompts.copy(evaluation = LegacyEvaluationDefaults.all.first()))
         val migrated = legacy.prompts.evaluation
         assertTrue("<task>\n\${params.prompt}\n</task>" in migrated)
         assertTrue("<expected_result>\n\${params.expected}\n</expected_result>" in migrated)

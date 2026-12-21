@@ -20,7 +20,7 @@ public data class Hypothesis(
     /** A new through refinement advances the version. Repeated checks retain it. */
     val version: Int = 1,
     val parentVersion: Int? = null,
-    val images: Map<String, String> = emptyMap(),
+    val images: Map<String, String> = mapOf(),
     val fileAttachments: List<PromptAttachment> = listOf(),
 ) {
 
@@ -37,6 +37,6 @@ public data class Hypothesis(
     public data class Exchange(
         val instruction: String,
         val response: String,
-        val activity: List<ExecutionResult.Activity> = emptyList(),
+        val activity: List<ExecutionResult.Activity> = listOf(),
     )
 }

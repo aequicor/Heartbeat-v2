@@ -38,14 +38,8 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
-import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -78,12 +72,6 @@ private const val EngineFraction = 0.39f
 private const val EffortFraction = 0.25f
 private const val RightAngle = -90f
 private const val TitleLimit = 75
-private const val IconViewport = 24f
-private val IconStroke = Stroke(width = 1.7f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-private val Bulb = PathParser().parsePathString("M9 17c0-3-4-4-4-8a7 7 0 1 1 14 0c0 4-4 5-4 8z M10 21h4").toPath()
-private val Criteria = PathParser().parsePathString("M4 6l2 2l3 -4 M11 7h9 M4 13l2 2l3 -4 M11 14h9").toPath()
-private val Play = PathParser().parsePathString("M6 4v16l14-8z").toPath()
-private val Check = PathParser().parsePathString("M5 12.5l4.5 4.5L19 6.5").toPath()
 
 @Composable
 internal fun SkillHeader(
@@ -128,16 +116,19 @@ internal fun SkillHeader(
                     Box(Modifier.weight(1f)) {
                         HeaderProfile(state, input, { onAction(SkillAction.OpenSettings) })
                     }
-                    AgentControls(state, compact, onRequests, onAction)
+                    AgentControls(state, compact, onRequests) { onAction(SkillAction.Assistant.Toggle) }
                 }
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 val tabs = if (stacked) Modifier else Modifier.widthIn(max = Tokens.HeaderTabsWidth * scale)
                 Box(Modifier.weight(1f)) { HeaderSteps(state, input, onAction, tabs) }
-                if (!stacked) AgentControls(state, compact, onRequests, onAction)
+                if (!stacked) {
+                AgentControls(state, compact, onRequests) { onAction(SkillAction.Assistant.Toggle) }
+            }
             }
             val busy = state.busy
-            if (busy != null && state.failure == null && state.step != Step.Criteria && state.step != Step.Queue) {
+            val showBusy = state.step != Step.Criteria && state.step != Step.Queue
+        if (busy != null && state.failure == null && showBusy) {
                 Row(
                     Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -157,7 +148,7 @@ private fun AgentControls(
     state: SkillState,
     compact: Boolean,
     onRequests: () -> Unit,
-    onAction: (SkillAction) -> Unit,
+    onToggleAssistant: () -> Unit,
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -166,7 +157,7 @@ private fun AgentControls(
         HbTooltip("Запросы агентов", enabled = compact) {
             RequestsTrigger(state.requests.size, compact, onRequests)
         }
-        AssistantTrigger(state) { onAction(SkillAction.Assistant.Toggle) }
+        AssistantTrigger(state, onToggleAssistant)
     }
 }
 
@@ -418,24 +409,4 @@ private fun ProfileLabel(text: String, modifier: Modifier = Modifier) {
         style = HbTypography.Label.copy(
             color = Tokens.HeaderInk, fontSize = Tokens.HeaderTitleSize, fontWeight = FontWeight.Medium,
         ))
-}
-
-@Composable
-internal fun AgentStageIcon(stage: Stage) {
-    when (stage) {
-        Stage.Assistant -> WorkingRobot(active = false, ink = Tokens.Ink)
-        Stage.Generation -> StageGlyph(Bulb, Tokens.HeaderGeneration)
-        Stage.Criteria, Stage.Preparation -> StageGlyph(Criteria, Tokens.HeaderCriteria)
-        Stage.Execution -> StageGlyph(Play, Tokens.HeaderExecution)
-        Stage.Assessment -> StageGlyph(Check, Tokens.HeaderAssessment)
-    }
-}
-
-@Composable
-private fun StageGlyph(path: Path, tint: Color) {
-    Canvas(Modifier.size(Tokens.HeaderIcon)) {
-        scale(size.width / IconViewport, pivot = Offset.Zero) {
-            drawPath(path, tint, style = IconStroke)
-        }
-    }
 }

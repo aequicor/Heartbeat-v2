@@ -2,8 +2,6 @@ package io.github.aequicor.heartbeat.features.skillbuilder.domain.model
 
 import kotlin.uuid.Uuid
 
-private const val FullQuality = 100.0
-
 public data class ExecutionSnapshot(
     val inputs: Experiment,
     val fingerprint: String,
@@ -23,16 +21,6 @@ public data class ExecutionSnapshot(
 ) {
 
     internal val usesDirectPrompt: Boolean get() = usesOriginalPrompt || usesVariantPrompt
-
-    /** Only the editable cards may diverge. Queue order, selection and all other settings stay pinned. */
-    internal fun canResumeWith(current: Experiment?): Boolean {
-        if (current == null) return false
-        if (inputs.sameInputs(current)) return true
-        if (current.resumeSnapshotId != id || current.revision <= inputs.revision) return false
-        if (current.hypotheses.map { it.id } != inputs.hypotheses.map { it.id }) return false
-        if (current.selected.map { it.id } != inputs.selected.map { it.id }) return false
-        return inputs.sameInputs(current.copy(revision = inputs.revision, hypotheses = inputs.hypotheses))
-    }
 
     /** Совместимый вид для отчётов, которые ещё показывают только названия критериев. */
     val criteria: List<String> get() = rubric.criteria.map { it.title }
@@ -70,13 +58,6 @@ public data class ExecutionSnapshot(
             it.variant == latest && isCompleteMatch(it)
         }
     }
-
-    internal fun isCompleteMatch(result: ExecutionResult): Boolean =
-        rubric.criteria.isNotEmpty() && result.restored && result.failure == null &&
-            result.verification == ExecutionResult.Verification.Assessed && result.gate == Gate.Passed &&
-            result.scores.size == rubric.criteria.size && result.scores.all { it == 1.0 } &&
-            result.evidence.size == rubric.criteria.size && result.evidence.none(String::isBlank) &&
-            verifiedChecks(result) && result.regressions.isEmpty() && result.quality == FullQuality
 
     public fun executionPrompt(result: ExecutionResult): PromptMessage {
         if (usesDirectPrompt) return taskMessage(variantFor(result), preview = true)
@@ -137,10 +118,10 @@ public data class ExecutionSnapshot(
 
     /** Apply is never blocked by assessment warnings: only saved configuration and a restored result are required. */
     public fun applicableVariant(result: ExecutionResult): Hypothesis? {
-        if (!result.restored || result !in results) return null
         val before = result.artifacts?.configurationBefore ?: return null
         return variantFor(result)?.takeIf { candidate ->
-            candidate.id !in applied && candidate.files.isNotEmpty() && candidate.files.keys.all { it in before }
+            result.restored && result in results && candidate.id !in applied &&
+                candidate.files.isNotEmpty() && candidate.files.keys.all { it in before }
         }
     }
 }
@@ -148,7 +129,7 @@ public data class ExecutionSnapshot(
 internal fun ExecutionSnapshot.taskMessage(variant: Hypothesis?, preview: Boolean): PromptMessage =
     inputs.taskMessage(variant.takeIf { usesVariantPrompt }, preview)
 
-private fun ExecutionSnapshot.verifiedChecks(result: ExecutionResult): Boolean {
+internal fun ExecutionSnapshot.verifiedChecks(result: ExecutionResult): Boolean {
     if (result.artifacts?.omittedFiles == true || result.artifacts?.compactOmitted == true) return false
     val required = verificationLabels
     val checks = result.finalOutcomes

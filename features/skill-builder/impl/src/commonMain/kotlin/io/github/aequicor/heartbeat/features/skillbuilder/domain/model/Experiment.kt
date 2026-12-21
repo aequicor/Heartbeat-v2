@@ -56,7 +56,7 @@ public data class Experiment(
     val preparation: EngineProfile? = null,
     val hypotheses: List<Hypothesis> = listOf(),
     val drafts: Map<String, Hypothesis> = mapOf(),
-    val proposals: Map<String, Hypothesis> = emptyMap(),
+    val proposals: Map<String, Hypothesis> = mapOf(),
     val deferred: Set<String> = setOf(),
     val attachments: Map<String, String> = mapOf(),
     val executorDetails: Details = Details(),
@@ -119,25 +119,9 @@ public data class Experiment(
     /** The evaluator's write access. Legacy experiments follow the execution profile. */
     val assessmentWrites: Boolean get() = assessmentProfile.requiresGuard
 
-    public fun withExecution(profile: EngineProfile): Experiment = copy(
-        engine = profile.engine,
-        model = profile.model,
-        effort = profile.effort,
-        generation = generationProfile,
-        executionMode = profile.mode,
-        executionOptions = profile.options,
-        writeInProject = profile.requiresGuard,
-    )
-
     public fun withAssessment(profile: EngineProfile): Experiment = copy(assessment = profile)
 
-    public fun withCriteriaProfile(profile: EngineProfile): Experiment = copy(criteriaAgent = profile)
-
-    public fun withPreparation(profile: EngineProfile): Experiment = copy(preparation = profile)
-
     public fun withAssistantProfile(profile: EngineProfile): Experiment = copy(assistant = profile)
-
-    internal fun forGeneration(): Experiment = withExecution(generationProfile)
 
     /** Record the inputs used to produce this batch before any subsequent edits to the proposal. */
     public fun withGeneratedHypotheses(
@@ -150,12 +134,6 @@ public data class Experiment(
             generationInputs = if (variants.isEmpty()) null else source.inputFingerprint(),
         )
     }
-
-    /** Authoring sessions read the execution profile, so the criteria role is applied for one call. */
-    internal fun forCriteria(): Experiment = withExecution(criteriaProfile)
-
-    /** Preparation sessions read the execution profile, so the preparation role is applied for one call. */
-    internal fun forPreparation(): Experiment = withExecution(preparationProfile)
 
     public fun detailsFor(stage: PromptStage): Details = when (stage) {
         PromptStage.Hypotheses, PromptStage.Refinement -> hypothesisDetails
@@ -181,36 +159,12 @@ public data class Experiment(
         }
     }
 
-    public fun forRole(evaluating: Boolean): Experiment {
-        if (!evaluating) return forStage(PromptStage.Execution)
-        val evaluation = forStage(PromptStage.Evaluation)
-        // The evaluator keeps its own engine, model, effort and access while sharing the frozen run.
-        return evaluation.withExecution(evaluation.assessmentProfile)
-    }
-
     /** Only unchanged pre-v3 files keep their legacy binding to the stage attachment placeholder. */
     public fun withPromptDetails(details: Details): Experiment {
         val legacy = attachments.filter { (name, content) ->
             details.attachments[name] == content && (name in deferred) == (name in details.deferred)
         }
         return copy(promptDetails = details, attachments = legacy, deferred = deferred.intersect(legacy.keys))
-    }
-
-    public fun forStage(stage: PromptStage): Experiment {
-        val transport = if (stage == PromptStage.Execution) {
-            mapOf(PromptAttachments.Prompt to promptDetails).transport()
-        } else stageAttachments(stage).transport()
-        return copy(
-            attachments = transport.attachments,
-            deferred = transport.deferred,
-            executorDetails = Details(),
-            evaluatorDetails = Details(),
-            hypothesisDetails = Details(),
-            criteriaDetails = Details(),
-            preparationDetails = Details(),
-            promptDetails = Details(),
-            expectedDetails = Details(),
-        )
     }
 
     val selected: List<Hypothesis> get() = hypotheses.filter { it.selected }
@@ -222,9 +176,8 @@ public data class Experiment(
     /** Legacy cards may also contain an unsent message outside the drafts map. */
     internal fun forSnapshot(): Experiment {
         val hasMessages = hypotheses.any { it.draft != null }
-        if (drafts.isEmpty() && proposals.isEmpty() && !hasMessages && resumeSnapshotId == null &&
-            generationInputs == null
-        ) return this
+        val hasPendingEdits = drafts.isNotEmpty() || proposals.isNotEmpty() || hasMessages
+        if (!hasPendingEdits && resumeSnapshotId == null && generationInputs == null) return this
         return copy(
             resumeSnapshotId = null,
             drafts = mapOf(),
@@ -270,6 +223,22 @@ public data class Experiment(
             )
         }
 
+    public fun newHypothesis(name: String = ""): Hypothesis =
+        Hypothesis(name, prompt, throughRepeatLimit = defaultThroughRepeatLimit)
+
+    /** Individual card overrides survive unrelated edits, including changes to the ordinary repeat count. */
+    public fun applyThroughSettings(previous: Experiment): Experiment {
+        if (throughHypothesesEnabled == previous.throughHypothesesEnabled &&
+            throughRepeatLimit == previous.throughRepeatLimit
+        ) return this
+        val limit = defaultThroughRepeatLimit
+        return copy(
+            hypotheses = hypotheses.map { it.copy(throughRepeatLimit = limit) },
+            drafts = drafts.mapValues { it.value.copy(throughRepeatLimit = limit) },
+            proposals = proposals.mapValues { it.value.copy(throughRepeatLimit = limit) },
+        )
+    }
+
     public companion object {
 
         public const val MaxCriteria: Int = 50
@@ -293,29 +262,13 @@ public data class Experiment(
     }
 }
 
-internal const val ManualHypothesisName = "Ручная гипотеза"
+private const val ManualHypothesisName = "Ручная гипотеза"
 
 internal fun Experiment.isSeedDraft(value: Hypothesis): Boolean =
     value.name == ManualHypothesisName && value.prompt == prompt && value.description.isBlank() &&
         value.files.isEmpty() && value.conversation.isEmpty() && value.attachments.isEmpty() &&
         value.images.isEmpty() && value.fileAttachments.isEmpty() && value.draft == null &&
         !value.generatedByAgent
-
-public fun Experiment.newHypothesis(name: String = ""): Hypothesis =
-    Hypothesis(name, prompt, throughRepeatLimit = defaultThroughRepeatLimit)
-
-/** Individual card overrides survive unrelated edits, including changes to the ordinary repeat count. */
-public fun Experiment.applyThroughSettings(previous: Experiment): Experiment {
-    if (throughHypothesesEnabled == previous.throughHypothesesEnabled &&
-        throughRepeatLimit == previous.throughRepeatLimit
-    ) return this
-    val limit = defaultThroughRepeatLimit
-    return copy(
-        hypotheses = hypotheses.map { it.copy(throughRepeatLimit = limit) },
-        drafts = drafts.mapValues { it.value.copy(throughRepeatLimit = limit) },
-        proposals = proposals.mapValues { it.value.copy(throughRepeatLimit = limit) },
-    )
-}
 
 /** File-only hypotheses follow edits to the source task. An explicit rewrite belongs to its own variant. */
 internal fun Experiment.followSourcePrompt(previous: String): Experiment {

@@ -10,8 +10,6 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.isReadMod
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 
-internal const val DraftPhase = "Обсуждение гипотезы"
-
 internal interface AgentDataSource {
 
     val engines: Map<String, String>
@@ -61,7 +59,7 @@ internal interface AgentDataSource {
         // In-memory references only. The report determines which artifacts become evidence.
         val artifacts: Map<String, String> = mapOf(),
         val charge: ExecutionResult.Charge = ExecutionResult.Charge(),
-        val illustrations: List<String> = emptyList(),
+        val illustrations: List<String> = listOf(),
     )
 
     suspend fun ask(
@@ -79,6 +77,7 @@ internal interface AgentDataSource {
 
     companion object {
 
+        const val DraftPhase = "Обсуждение гипотезы"
         const val AssistantPhase = "Агент эксперимента"
     }
 }

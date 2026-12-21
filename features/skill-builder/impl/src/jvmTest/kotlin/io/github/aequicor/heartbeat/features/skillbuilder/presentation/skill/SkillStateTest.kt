@@ -5,6 +5,8 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Execution
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesis
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptStage
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.forRole
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.withCriteriaProfile
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState.Step
 import kotlin.test.Test
 import kotlin.test.assertEquals

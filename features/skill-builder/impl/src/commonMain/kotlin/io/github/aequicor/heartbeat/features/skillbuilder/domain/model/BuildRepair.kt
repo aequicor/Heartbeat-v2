@@ -10,7 +10,7 @@ public data class BuildRepair(
     val diagnostic: String,
     val status: Status,
     val reason: String,
-    val retest: List<VerificationOutcome> = emptyList(),
+    val retest: List<VerificationOutcome> = listOf(),
     val paths: List<String> = listOf(path),
 ) {
 

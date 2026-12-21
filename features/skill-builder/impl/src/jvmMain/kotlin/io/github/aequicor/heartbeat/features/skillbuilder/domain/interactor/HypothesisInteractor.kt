@@ -1,7 +1,7 @@
 package io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor
 
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource
-import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.DraftPhase
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource.Companion.DraftPhase
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.WorkspaceDataSource
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.CandidateArchive
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionSnapshot
@@ -9,6 +9,8 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experimen
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesis
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptMessage
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptStage
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.forGeneration
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.forStage
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.hypothesisChatPrompt
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.rethrowCancellation
 import kotlin.Throws as Throwable
@@ -56,8 +58,7 @@ internal class HypothesisInteractor(
     }.rethrowCancellation()
 
     private fun discussionAnswer(text: String): String? {
-        if (text.isBlank()) return null
-        if (text.none { it == '[' || it == '{' }) return text
+        if (text.none { it == '[' || it == '{' }) return text.takeUnless(String::isBlank)
         val parsed = runCatching { Json.parseToJsonElement(text.jsonBody()) }.rethrowCancellation().getOrNull()
         val message = (parsed as? JsonObject)?.get("reply") as? JsonPrimitive
         return message?.content?.takeIf { message.isString && it.isNotBlank() }

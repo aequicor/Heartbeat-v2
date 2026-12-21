@@ -103,7 +103,7 @@ internal fun ExecutionQueue(
             if (state.run != null) confirm = true else onAction(SkillAction.Start)
         }, Modifier.align(Alignment.BottomCenter))
     }
-    if (confirm) ConfirmNewRun({ confirm = false }, onAction)
+    if (confirm) ConfirmNewRun({ confirm = false }) { onAction(SkillAction.Start) }
 }
 
 @Composable
@@ -178,14 +178,7 @@ private fun QueueVariant(
         repeat(planned) { index ->
             val number = index + 1
             val result = results.firstOrNull { it.number == number }
-            val active = state.busy != null && state.activeEnvironment == id && state.activeRepeat == number
-            val version = if (active) {
-                state.activeVariant ?: result?.variant
-            } else {
-                result?.variant ?: state.activeVariant?.takeIf {
-                    state.activeEnvironment == id && state.activeRepeat == number
-                }
-            }
+            val version = state.variantForRepeat(id, number, result)
             QueueRepeat(state, id, version?.name ?: name, number, result, onRequests, onAction)
         }
     }
@@ -200,7 +193,8 @@ private fun SkillState.throughProgress(
     val completed = results.count { it.restored } / input.repeats
     val active = if (activeEnvironment == id) (activeRepeat - 1) / input.repeats else 0
     return when {
-        run?.takeIf { it.inputs.sameInputs(input) || busy != null }?.isStable(id) == true -> "Стабильный результат без регрессий"
+        run?.takeIf { it.inputs.sameInputs(input) || busy != null }?.isStable(id) == true ->
+                    "Стабильный результат без регрессий"
         completed > limit -> "Достигнут лимит сквозных повторов"
         active > 0 -> "Сквозной повтор $active из $limit"
         completed > 1 -> "Завершено сквозных повторов · ${completed - 1} из $limit"
@@ -372,4 +366,10 @@ private fun QueuePhases(
             SkillButton("Журнал и разбор", onDetails)
         }
     }
+}
+
+private fun SkillState.variantForRepeat(id: String, number: Int, result: ExecutionResult?): Hypothesis? {
+    val current = activeEnvironment == id && activeRepeat == number
+    return if (current && busy != null) activeVariant ?: result?.variant
+    else result?.variant ?: activeVariant?.takeIf { current }
 }

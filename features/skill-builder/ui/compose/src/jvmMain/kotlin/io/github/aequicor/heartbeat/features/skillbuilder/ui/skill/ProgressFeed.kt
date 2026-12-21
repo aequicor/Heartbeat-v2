@@ -39,12 +39,7 @@ internal fun SkillState.currentFeed(): ProgressFeed {
     val prompt = refinementPrompt ?: stage?.let { current?.render(it)?.text } ?: executingPrompt
     return ProgressFeed(
         task = prompt ?: current?.prompt.orEmpty(),
-        taskLabel = when (stage) {
-            PromptStage.Hypotheses -> "Промпт · Гипотезы"
-            PromptStage.Criteria -> "Промпт · Критерии"
-            PromptStage.Preparation -> "Промпт · Подготовка"
-            else -> if (executingPrompt == null) "Исходная задача" else "Промпт · Исполнение"
-        },
+        taskLabel = promptLabel(stage),
         events = activity.ifEmpty { legacyActivity(log.filterNot { it == busy }) },
         status = busy ?: if (failure == null) "Работа завершена" else "Работа прервана",
         live = busy != null,
@@ -149,4 +144,11 @@ private fun legacyActivity(log: List<String>): List<Activity> = buildList {
             title = if (count > 1) "$name × $count" else name,
         ))
     }
+}
+
+private fun SkillState.promptLabel(stage: PromptStage?): String = when (stage) {
+    PromptStage.Hypotheses -> "Промпт · Гипотезы"
+    PromptStage.Criteria -> "Промпт · Критерии"
+    PromptStage.Preparation -> "Промпт · Подготовка"
+    else -> if (executingPrompt == null) "Исходная задача" else "Промпт · Исполнение"
 }

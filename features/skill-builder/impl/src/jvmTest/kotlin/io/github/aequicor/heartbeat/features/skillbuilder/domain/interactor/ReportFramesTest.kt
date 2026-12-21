@@ -10,7 +10,7 @@ class ReportFramesTest {
     @Test
     fun identicalScreensShareOneFrameAndKeepTheirLabelsAcrossResume() {
         val captured = VerificationInteractor.Evidence(
-            outcomes = emptyList(),
+            outcomes = listOf(),
             images = linkedMapOf("a.png" to "listing", "b.png" to "listing", "c.png" to "details"),
             captions = mapOf("a.png" to "Recent items", "b.png" to "Filter", "c.png" to "Details"),
         )
@@ -26,7 +26,7 @@ class ReportFramesTest {
     @Test
     fun repeatedFramesDoNotDisplaceOtherStatesAndExtraCaptionsSurviveTheLimit() {
         val images = (0..10).associate { "$it.png" to if (it <= 3 || it == 10) "same" else "unique-$it" }
-        val result = VerificationInteractor.Evidence(emptyList(), images, images.keys.associateWith { it })
+        val result = VerificationInteractor.Evidence(listOf(), images, images.keys.associateWith { it })
             .distinctFrames()
         assertEquals(6, result.images.size)
         assertTrue("8.png" in result.images)

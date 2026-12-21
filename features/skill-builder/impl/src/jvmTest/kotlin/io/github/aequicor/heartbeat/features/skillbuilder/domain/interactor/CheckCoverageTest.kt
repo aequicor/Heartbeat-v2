@@ -119,7 +119,7 @@ class CheckCoverageTest {
 
     @Test
     fun emptyPlanRecordsAnUnconfirmedScenario() = runBlocking {
-        val result = CheckCoverage(emptyMap()).review(plan.copy(checks = listOf())) { error("No test project") }
+        val result = CheckCoverage(mapOf()).review(plan.copy(checks = listOf())) { error("No test project") }
         val gap = result.checks.single()
         assertTrue(gap.uncovered)
         assertTrue(gap.path.isEmpty() && gap.text.isEmpty())
@@ -127,7 +127,7 @@ class CheckCoverageTest {
 
     @Test
     fun appendingOnlyNewCriteriaRetainsPriorChecksButFreshGenerationMarksTheGap() = runBlocking {
-        val empty = plan.copy(checks = emptyList())
+        val empty = plan.copy(checks = listOf())
         val saved = listOf(primary, alternate)
         val appended = coverage.review(empty, appendTo = saved) { error("Appending only criteria") }
         assertEquals(saved, appended.checks)

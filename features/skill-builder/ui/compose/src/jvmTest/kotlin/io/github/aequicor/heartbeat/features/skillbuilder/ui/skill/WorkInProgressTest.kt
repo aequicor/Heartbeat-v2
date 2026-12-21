@@ -27,12 +27,11 @@ import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.Ski
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
-import kotlinx.coroutines.Dispatchers
 
 @OptIn(ExperimentalTestApi::class)
 class WorkInProgressTest {
 
-    private val dispatchers = SkillDispatchers(Dispatchers.IO, Dispatchers.Default)
+    private val dispatchers = testSkillDispatchers()
     private val hypothesis = Hypothesis("Гипотеза A", "Задача", files = mapOf("AGENTS.md" to "a"))
     private val input = Experiment(
         "project", prompt = "Задача", engine = "test", hypotheses = listOf(hypothesis), skipBaseline = true,
@@ -101,7 +100,7 @@ class WorkInProgressTest {
 
     @Test
     fun inputsDoNotGenerateHypothesesWhileWorkRuns() = runDesktopComposeUiTest(1000, 800) {
-        val task = input.copy(hypotheses = emptyList(), rubric = Rubric())
+        val task = input.copy(hypotheses = listOf(), rubric = Rubric())
         val busy = state.copy(current = task, experiments = listOf(task), step = Step.Inputs, busy = "Работа")
         setContent { HbTheme { SkillScreen(busy, dispatchers) {} } }
 

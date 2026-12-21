@@ -31,16 +31,25 @@ internal fun inlineHighlights(lines: List<DiffFile.Line>): Map<Int, List<IntRang
     return result
 }
 
-internal fun wordHighlights(before: String, after: String): Pair<List<IntRange>, List<IntRange>> {
-    if (before == after) return emptyList<IntRange>() to emptyList()
+private data class WordHighlights(
+    val before: List<IntRange> = listOf(),
+    val after: List<IntRange> = listOf(),
+)
+
+private fun wordHighlights(before: String, after: String): WordHighlights {
+    if (before == after) return WordHighlights()
     val left = tokens(before)
     val right = tokens(after)
-    if (left.isEmpty() || right.isEmpty()) {
-        val old = if (before.isEmpty()) emptyList() else listOf(0..before.lastIndex)
-        val new = if (after.isEmpty()) emptyList() else listOf(0..after.lastIndex)
-        return old to new
+    return when {
+        left.isEmpty() || right.isEmpty() -> WordHighlights(before.fullRange(), after.fullRange())
+        left.size.toLong() * right.size > MaxInlineTokenProduct -> WordHighlights()
+        else -> unmatchedTokens(left, right)
     }
-    if (left.size.toLong() * right.size > MaxInlineTokenProduct) return emptyList<IntRange>() to emptyList()
+}
+
+private fun String.fullRange(): List<IntRange> = if (isEmpty()) listOf() else listOf(0..lastIndex)
+
+private fun unmatchedTokens(left: List<Token>, right: List<Token>): WordHighlights {
     val lcs = Array(left.size + 1) { IntArray(right.size + 1) }
     for (i in left.indices.reversed()) {
         for (j in right.indices.reversed()) {
@@ -67,7 +76,7 @@ internal fun wordHighlights(before: String, after: String): Pair<List<IntRange>,
     }
     while (i < left.size) oldRanges.add(left[i++].range)
     while (j < right.size) newRanges.add(right[j++].range)
-    return merge(oldRanges) to merge(newRanges)
+    return WordHighlights(merge(oldRanges), merge(newRanges))
 }
 
 private fun tokens(text: String): List<Token> =

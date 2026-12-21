@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -32,26 +31,19 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.withStyle
 import io.github.aequicor.heartbeat.designsystem.components.HbIcon
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as Colors
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
 import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as SkillTokens
-import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesis
-import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.newHypothesis
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillAction
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState.Step
 import io.github.aequicor.heartbeat.features.skillbuilder.ui.skill.SkillUi.ink
 import io.github.aequicor.heartbeat.features.skillbuilder.ui.skill.SkillUi.line
 import io.github.aequicor.heartbeat.features.skillbuilder.ui.skill.SkillUi.shape
-import io.github.aequicor.heartbeat.features.skillbuilder.ui.skill.SkillUi.surface
 import kotlin.uuid.Uuid
 
 private const val HypothesisTitleSize = 16
@@ -95,10 +87,6 @@ internal fun Hypotheses(
                 editor = input.hypotheses.firstOrNull { it.id == original.id }
             },
             onClose = { editor = null },
-            onDraftChange = { onAction(SkillAction.Draft(input.id, it)) },
-            proposal = input.proposals[original.id],
-            onApproveProposal = { onAction(SkillAction.ApproveDraftProposal(input.id, original.id)) },
-            onRejectProposal = { onAction(SkillAction.RejectDraftProposal(input.id, original.id)) },
         ) { value, refine ->
             if (refine) onAction(SkillAction.SendDraft(input.id, value))
             else {
@@ -137,38 +125,17 @@ private fun HypothesesPage(
     }
     SkillPage(
         onBack = { onAction(SkillAction.Navigate(Step.Inputs)) },
-        label = when {
-            nextRun -> "К исполнению  →"
-            !hasHypotheses -> "К критериям  →"
-            input.hasThroughHypotheses -> "Запустить цикл"
-            else -> "Запустить эксперимент"
-        },
+        label = input.proceedLabel(nextRun),
         enabled = nextRun || reason == null,
         onProceed = onProceed,
     ) {
-        if (nextRun) {
-            SkillText("Гипотезы для следующего запуска", bold = true, size = HypothesisTitleSize)
-            SkillText("Текущая серия продолжится с прежними версиями гипотез. Можно обсудить изменения с агентом.")
-        }
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(Layout.Space),
-            verticalArrangement = Arrangement.spacedBy(Layout.Space),
-        ) {
-            SkillButton("＋  Новая гипотеза", { onEdit(input.newHypothesis()) }, enabled = !nextRun)
-            if (hasHypotheses && needsCriteria) {
-                SkillButton(
-                    "Составить критерии", { onAction(SkillAction.GenerateCriteria()) },
-                    enabled = !nextRun && !state.blocked && input.prompt.isNotBlank(),
-                )
-            } else if (hasHypotheses) {
-                SkillButton("К критериям  →", criteria)
-            }
-        }
-        if (!nextRun && hasHypotheses && needsCriteria && reason == null) {
-            SkillText("При запуске мастер сначала составит критерии для проверки.", size = 13)
-        }
-        if (!nextRun && reason != null) SkillText(reason, size = 13, color = Colors.Warning)
-        if (input.selected.isEmpty() && !input.skipBaseline) SkillText("Только исходное окружение")
+        HypothesisActions(
+            input, nextRun, needsCriteria, reason,
+            canGenerate = !nextRun && !state.blocked && input.prompt.isNotBlank(),
+            onNew = { onEdit(input.newHypothesis()) },
+            onGenerate = { onAction(SkillAction.GenerateCriteria()) },
+            onCriteria = criteria,
+        )
         HypothesisList(input, state, onAction, onEdit, onDelete)
     }
     if (confirm) ConfirmNewRun({ confirm = false }) { onAction(SkillAction.RunExperiment) }
@@ -340,54 +307,46 @@ private fun HypothesisMenu(
 }
 
 @Composable
-private fun HypothesisBadges(h: Hypothesis, changes: HypothesisChanges) {
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Layout.Space)) {
-        HypothesisBadge(if (h.selected) "В очереди" else "Пропустить при запуске")
-        if (changes.name != null) HypothesisBadge("Название")
-        if (changes.description != null) HypothesisBadge("Описание")
-        if (changes.prompt != null) HypothesisBadge("Промпт")
-        if (changes.files.isNotEmpty()) HypothesisBadge("Настройки · ${changes.files.size}")
-        if (!h.draft.isNullOrBlank()) HypothesisBadge("Есть черновик доработки")
+private fun HypothesisActions(
+    input: Experiment,
+    nextRun: Boolean,
+    needsCriteria: Boolean,
+    reason: String?,
+    canGenerate: Boolean,
+    onNew: () -> Unit,
+    onGenerate: () -> Unit,
+    onCriteria: () -> Unit,
+) {
+    val hasHypotheses = input.hypotheses.isNotEmpty()
+    if (nextRun) {
+        SkillText("Гипотезы для следующего запуска", bold = true, size = HypothesisTitleSize)
+        SkillText("Текущая серия продолжится с прежними версиями гипотез. Можно обсудить изменения с агентом.")
     }
-}
-
-@Composable
-private fun HypothesisBadge(value: String) {
-    SkillText(
-        value,
-        Modifier.background(surface, shape).padding(horizontal = Layout.Space, vertical = Layout.SmallGap),
-        size = 12,
-        color = Colors.Muted,
-    )
-}
-
-@Composable
-private fun HypothesisDescription(value: String) {
-    if (value.isBlank()) return
-    val formatted = remember(value) {
-        buildAnnotatedString {
-            value.lines().forEachIndexed { index, line ->
-                if (index > 0) append("\n")
-                val heading = line.startsWith("#")
-                val text = if (heading) line.trimStart('#', ' ') else line.replace(Regex("^[-*] "), "• ")
-                val tokens = Regex("([*][*][^*]+[*][*]|`[^`]+`)")
-                var cursor = 0
-                withStyle(SpanStyle(fontWeight = if (heading) FontWeight.SemiBold else FontWeight.Normal)) {
-                    tokens.findAll(text).forEach { match ->
-                        append(text.substring(cursor, match.range.first))
-                        val bold = match.value.startsWith("**")
-                        withStyle(SpanStyle(fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Normal)) {
-                            append(
-                                if (bold) match.value.removeSurrounding("**")
-                                else match.value.removeSurrounding("`"),
-                            )
-                        }
-                        cursor = match.range.last + 1
-                    }
-                    append(text.substring(cursor))
-                }
-            }
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(Layout.Space),
+        verticalArrangement = Arrangement.spacedBy(Layout.Space),
+    ) {
+        SkillButton("＋  Новая гипотеза", { onNew() }, enabled = !nextRun)
+        if (hasHypotheses && needsCriteria) {
+            SkillButton(
+                "Составить критерии", { onGenerate() },
+                enabled = canGenerate,
+            )
+        } else if (hasHypotheses) {
+            SkillButton("К критериям  →", onCriteria)
         }
     }
-    BasicText(formatted, style = HbTypography.Body.copy(color = ink, fontSize = SkillTokens.BodySize))
+    val showCriteriaHint = hasHypotheses && needsCriteria && reason == null
+    if (!nextRun && showCriteriaHint) {
+        SkillText("При запуске мастер сначала составит критерии для проверки.", size = 13)
+    }
+    if (!nextRun && reason != null) SkillText(reason, size = 13, color = Colors.Warning)
+    if (input.selected.isEmpty() && !input.skipBaseline) SkillText("Только исходное окружение")
+}
+
+private fun Experiment.proceedLabel(nextRun: Boolean): String = when {
+    nextRun -> "К исполнению  →"
+    hypotheses.isEmpty() -> "К критериям  →"
+    hasThroughHypotheses -> "Запустить цикл"
+    else -> "Запустить эксперимент"
 }

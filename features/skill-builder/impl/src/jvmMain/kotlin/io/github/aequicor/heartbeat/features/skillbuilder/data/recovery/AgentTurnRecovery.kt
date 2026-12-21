@@ -1,4 +1,4 @@
-package io.github.aequicor.heartbeat.features.skillbuilder.data.datasource
+package io.github.aequicor.heartbeat.features.skillbuilder.data.recovery
 
 import io.github.aequicor.heartbeat.features.aiengine.api.session.HistorySyncStatus
 import io.github.aequicor.heartbeat.features.aiengine.api.session.Session
@@ -10,6 +10,9 @@ import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionStatus
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionTimelineItem
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionTurn
 import io.github.aequicor.heartbeat.features.aiengine.api.session.ToolCallStatus
+import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.configureProfile
+import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.supportsProjectWrite
+import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.verifyTurnSettings
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.EngineProfile
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.redactSecrets

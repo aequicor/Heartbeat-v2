@@ -37,7 +37,7 @@ class CodexWindowsToolsTest {
             "Path" to "existing", "JAVA_TOOL_OPTIONS" to "-Xmx512m",
         )
         val env = original.toMutableMap()
-        prepareWindowsAcpEnvironment(root.resolve("codex-acp.cmd").toString(), env, emptyMap())
+        prepareWindowsAcpEnvironment(root.resolve("codex-acp.cmd").toString(), env, mapOf())
         assertEquals(compatible.toString(), env["JAVA_HOME"])
         assertEquals(listOf(compatible.resolve("bin").toString(), bin.toString(), "existing"), env["Path"]?.split(';'))
         assertEquals(root.resolve(".gradle").toString(), env["GRADLE_USER_HOME"])
@@ -45,7 +45,7 @@ class CodexWindowsToolsTest {
         assertEquals("-Xmx512m \"-Duser.home=$home\"", env["JAVA_TOOL_OPTIONS"])
         assertEquals(home.resolve(".android").toString(), env["ANDROID_USER_HOME"])
         val other = original.toMutableMap()
-        prepareWindowsAcpEnvironment("dsh", other, emptyMap())
+        prepareWindowsAcpEnvironment("dsh", other, mapOf())
         assertEquals(original, other)
     }
 

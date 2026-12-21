@@ -10,6 +10,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptCon
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptStage
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Rubric
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.VerificationPlan
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.forRole
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.hasRunPrompt
 import kotlin.test.Test
 import kotlin.test.assertEquals

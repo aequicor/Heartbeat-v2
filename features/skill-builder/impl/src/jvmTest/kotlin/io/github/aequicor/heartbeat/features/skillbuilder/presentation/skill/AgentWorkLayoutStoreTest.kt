@@ -3,20 +3,22 @@ package io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill
 import io.github.aequicor.heartbeat.core.preferences.api.PreferencesStore
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlinx.coroutines.Dispatchers
+import io.github.aequicor.heartbeat.features.skillbuilder.SkillTestDispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 
 class AgentWorkLayoutStoreTest {
 
+    private val testThreads = SkillTestDispatchers()
+
     @Test
     fun layoutSurvivesStoreRecreation() = runBlocking {
         val preferences = MemoryPreferences()
-        val saved = AgentWorkLayoutStore(preferences, Dispatchers.Unconfined)
+        val saved = AgentWorkLayoutStore(preferences, testThreads.immediate)
             .save(SkillState.AgentWorkLayout(expandedWidthDp = 1900f, chatFraction = 0.42f))
 
-        val restarted = AgentWorkLayoutStore(preferences, Dispatchers.Unconfined).load()
+        val restarted = AgentWorkLayoutStore(preferences, testThreads.immediate).load()
 
         assertEquals(SkillState.AgentWorkLayout(expandedWidthDp = 1900f, chatFraction = 0.42f), saved)
         assertEquals(saved, restarted)
@@ -25,7 +27,7 @@ class AgentWorkLayoutStoreTest {
     @Test
     fun invalidStoredLayoutFallsBackToDefaults() = runBlocking {
         val preferences = MemoryPreferences()
-        val store = AgentWorkLayoutStore(preferences, Dispatchers.Unconfined)
+        val store = AgentWorkLayoutStore(preferences, testThreads.immediate)
         store.save(SkillState.AgentWorkLayout(expandedWidthDp = Float.NaN, chatFraction = 2f))
 
         assertEquals(SkillState.AgentWorkLayout(), store.load())

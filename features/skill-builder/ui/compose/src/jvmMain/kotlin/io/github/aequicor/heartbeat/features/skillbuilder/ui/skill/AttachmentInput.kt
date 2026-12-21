@@ -343,12 +343,17 @@ private fun AttachmentPreview(
 ) {
     val image = rememberAttachmentImage(file, store, dispatchers)
     if (file.isImage() && image != null) {
-        AttachmentPicture(
-            image, file.name, dispatchers, Modifier.fillMaxWidth().heightIn(max = Layout.FilePreviewHeight),
-        )
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Layout.Space)) {
-            SkillText(file.typeAndSize(), Modifier.weight(1f), size = 12, color = Colors.Muted)
-            ImageCopyAction(image, dispatchers)
+        Column(verticalArrangement = Arrangement.spacedBy(Layout.Space)) {
+            AttachmentPicture(
+                image, file.name, dispatchers, Modifier.fillMaxWidth().heightIn(max = Layout.FilePreviewHeight),
+            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Layout.Space),
+            ) {
+                SkillText(file.typeAndSize(), Modifier.weight(1f), size = 12, color = Colors.Muted)
+                ImageCopyAction(image, dispatchers)
+            }
         }
     } else {
         Row(

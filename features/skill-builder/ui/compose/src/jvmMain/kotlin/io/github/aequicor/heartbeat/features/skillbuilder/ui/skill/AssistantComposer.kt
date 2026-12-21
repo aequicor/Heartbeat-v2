@@ -1,5 +1,6 @@
 package io.github.aequicor.heartbeat.features.skillbuilder.ui.skill
 
+import androidx.compose.runtime.SideEffect
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -20,7 +21,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -113,7 +113,7 @@ private fun MessageInput(
     modifier: Modifier = Modifier,
 ) {
     val focus = remember { FocusRequester() }
-    LaunchedEffect(focus) { focus.requestFocus() }
+    SideEffect(focus) { focus.requestFocus() }
     BasicTextField(
         value = draft.text,
         onValueChange = { draft.text = it },

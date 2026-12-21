@@ -22,12 +22,11 @@ import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.Ski
 import io.github.aequicor.heartbeat.navigation.compose.ComposeWindowOverlayHost
 import kotlin.test.Test
 import kotlin.test.assertTrue
-import kotlinx.coroutines.Dispatchers
 
 @OptIn(ExperimentalTestApi::class)
 class RunVerificationScreenTest {
 
-    private val dispatchers = SkillDispatchers(Dispatchers.IO, Dispatchers.Default)
+    private val dispatchers = testSkillDispatchers()
     private val variant = Hypothesis("Анализ", "Задача", files = mapOf("AGENTS.md" to "Guidance"))
     private val input = Experiment(
         "p", prompt = variant.prompt, hypotheses = listOf(variant), skipBaseline = true,

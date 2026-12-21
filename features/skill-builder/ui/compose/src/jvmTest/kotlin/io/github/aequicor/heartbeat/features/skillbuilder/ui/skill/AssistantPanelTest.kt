@@ -39,13 +39,12 @@ import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
-import kotlinx.coroutines.Dispatchers
 import org.jetbrains.skia.Image
 
 @OptIn(ExperimentalTestApi::class)
 class AssistantPanelTest {
 
-    private val dispatchers = SkillDispatchers(Dispatchers.IO, Dispatchers.Default)
+    private val dispatchers = testSkillDispatchers()
     private val input = Experiment("project", prompt = "Построй таблицу", engine = "test")
     private val state = SkillState(
         current = input, experiments = listOf(input), assistantOpen = true,
@@ -133,7 +132,7 @@ class AssistantPanelTest {
         onNodeWithContentDescription(item.title).performTextReplacement(changed)
         onNodeWithText("Обновить diff").performScrollTo().performClick()
         waitForIdle()
-        assertEquals(Assistant.Edit("first", mapOf(item.id to changed), emptySet()), actions.single())
+        assertEquals(Assistant.Edit("first", mapOf(item.id to changed), setOf()), actions.single())
     }
 
     @Test

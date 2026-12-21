@@ -7,12 +7,14 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
-import kotlinx.coroutines.Dispatchers
+import io.github.aequicor.heartbeat.features.skillbuilder.SkillTestDispatchers
 import kotlinx.coroutines.runBlocking
 
 class ProjectCheckCatalogImplTest {
 
-    private val catalog = ProjectCheckCatalogImpl(Dispatchers.IO)
+    private val testThreads = SkillTestDispatchers()
+
+    private val catalog = ProjectCheckCatalogImpl(testThreads.io)
     private val wrapper = if (File.separatorChar == '\\') "gradlew.bat" else "gradlew"
 
     @Test

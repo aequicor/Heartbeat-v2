@@ -2,7 +2,7 @@ package io.github.aequicor.heartbeat.features.skillbuilder.ui.skill
 
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult.Activity
 
-internal const val AssessmentPhase = "Оценка"
+private const val AssessmentPhase = "Оценка"
 
 internal enum class WorkStage(val label: String) {
     Execution("Исполнение"),

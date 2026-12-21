@@ -15,12 +15,14 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
-import kotlinx.coroutines.Dispatchers
+import io.github.aequicor.heartbeat.features.skillbuilder.SkillTestDispatchers
 import kotlinx.coroutines.runBlocking
 
 class IndependentVerificationTest {
 
-    private val workspace = WorkspaceDataSourceImpl(Dispatchers.IO, ProjectSettingsDataSourceImpl(Dispatchers.IO))
+    private val testThreads = SkillTestDispatchers()
+
+    private val workspace = WorkspaceDataSourceImpl(testThreads.io, ProjectSettingsDataSourceImpl(testThreads.io))
     private val target = Option("gradle:ui:jvmTest", "Тесты", "ui", "./gradlew :ui:jvmTest")
     private val file = "ui/src/jvmTest/kotlin/example/ScreenTest.kt"
     private val existing = TaskCheck("Visible", file, "one", 1, fixture = "show")
@@ -47,7 +49,7 @@ class IndependentVerificationTest {
             Files.writeString(work.resolve("ui/Screen.kt"), "item item")
             val checker = VerificationInteractor(
                 workspace, simulateRunner(copies), ProjectCheckCatalog { listOf(target) },
-                TaskCheckDataSourceImpl(Dispatchers.IO, workspace),
+                TaskCheckDataSourceImpl(testThreads.io, workspace),
             ) {}
             val input = Experiment("project", taskChecks = tasks)
             val snapshot = ExecutionSnapshot(input, hash, availableChecks = listOf(target.id))

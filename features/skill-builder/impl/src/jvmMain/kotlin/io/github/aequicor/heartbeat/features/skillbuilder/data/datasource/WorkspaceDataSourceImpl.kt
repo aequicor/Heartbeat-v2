@@ -1,5 +1,6 @@
 package io.github.aequicor.heartbeat.features.skillbuilder.data.datasource
 
+import io.github.aequicor.heartbeat.features.skillbuilder.data.recovery.WindowsDirectoryKey
 import io.github.aequicor.heartbeat.features.skillbuilder.data.entity.WorkspaceJournalEntity
 import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.draft.DeferredDirectoryRemoval
 import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.draft.DraftEngineLease
@@ -805,7 +806,7 @@ internal class WorkspaceDataSourceImpl(
         private val root = Path.of(directory)
         private val edits = CheckoutEdits(owner, root)
         private var baselineStamps: Map<String, FileStamp>? = null
-        private var observed = emptyMap<String, FileStamp?>()
+        private var observed = mapOf<String, FileStamp?>()
 
         override suspend fun edited(paths: Set<String>): Unit = withContext(ioDispatcher) {
             edits.record(paths)
@@ -945,7 +946,7 @@ internal class WorkspaceDataSourceImpl(
                 val changes = if (refresh) changedFiles(backup, value) else observed
                 if (refresh && changes == observed) return@runCatching null
                 // Terminal and external edits are indistinguishable here. Never store them as edit receipts.
-                val names = (value.edits.keys + changes.keys).filterNot(DeferredFilename::matches).sorted()
+                val names = (value.edits.keys + changes.keys).filterNot(::isDeferredFile).sorted()
                 val result = artifacts.capture(root, backup, files, names)
                 observed = changes
                 result
@@ -972,7 +973,7 @@ internal class WorkspaceDataSourceImpl(
                 deleted.remove(name)
                 val stamp = FileStamp(attributes.size(), attributes.lastModifiedTime())
                 if (baseline[name] == stamp || name in files || name in value.omitted) return@walk
-                if (DeferredFilename.matches(name) || relative.any { paths.sensitiveName(it.toString()) }) return@walk
+                if (isDeferredFile(name) || relative.any { paths.sensitiveName(it.toString()) }) return@walk
                 changes[name] = stamp
             }
             for (name in deleted) if (name !in files) changes[name] = null

@@ -58,21 +58,17 @@ internal fun HypothesisChat(
     draft: Hypothesis,
     chat: DraftChat?,
     dispatchers: SkillDispatchers,
-    modifier: Modifier,
     onChange: (Hypothesis) -> Unit,
     onSend: () -> Unit,
     onStop: () -> Unit,
     onRequests: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val active = chat?.running == true
     val history = rememberLazyListState()
     val events = chat?.events.orEmpty()
     val conversation = draft.conversation
-    val status = when {
-        !chat?.requests.isNullOrEmpty() -> "Агент ждёт ответа"
-        active -> "Агент работает…"
-        else -> chat?.error
-    }
+    val status = draftChatStatus(chat)
     LaunchedEffect(conversation.size, events.size, status) {
         if (conversation.isNotEmpty() || status != null) {
             history.scrollToItem((history.layoutInfo.totalItemsCount - 1).coerceAtLeast(0))
@@ -104,15 +100,7 @@ internal fun HypothesisChat(
                 items(events, key = { it.id }) { event -> ProgressEvent(event, heading = false) {} }
             }
             if (status != null) item {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(Layout.Space),
-                ) {
-                    if (active) WorkingRobot()
-                    SkillText(status, Modifier.weight(1f), size = 13,
-                        color = if (active) Tokens.HeaderMuted else Colors.Warning)
-                    if (!chat?.requests.isNullOrEmpty()) SkillButton("Ответить", onRequests, primary = true)
-                }
+                ChatStatus(status, active, !chat?.requests.isNullOrEmpty(), onRequests)
             }
         }
         ChatComposer(draft, active, dispatchers, onChange, onSend, onStop)
@@ -135,8 +123,8 @@ private fun ChatComposer(
     active: Boolean,
     dispatchers: SkillDispatchers,
     onChange: (Hypothesis) -> Unit,
-    send: () -> Unit,
-    stop: () -> Unit,
+    onSend: () -> Unit,
+    onStop: () -> Unit,
 ) {
     var preview by remember { mutableStateOf<String?>(null) }
     var picture by remember { mutableStateOf<String?>(null) }
@@ -179,58 +167,104 @@ private fun ChatComposer(
                 },
             )
         }
-        BasicTextField(
-            value = text,
-            onValueChange = { onChange(draft.copy(draft = it)) },
-            enabled = !active, interactionSource = source, maxLines = 6,
-            textStyle = HbTypography.Body.copy(color = Tokens.InputsInk, fontSize = Tokens.BodySize),
-            modifier = Modifier.fillMaxWidth().heightIn(min = Tokens.InputsCountHeight)
-                .padding(Layout.SmallGap).skillFocus().semantics { contentDescription = InputHint }
-                .onPreviewKeyEvent { event ->
-                    val enter = event.key == Key.Enter || event.key == Key.NumPadEnter
-                    if (enter && !event.isShiftPressed) {
-                        if (canSend && event.type == KeyEventType.KeyDown) send()
-                        true
-                    } else false
-                },
-            decorationBox = { field ->
-                Box {
-                    if (text.isEmpty()) SkillText(if (active) "Ждём ответа…" else InputHint, color = Tokens.FieldMuted)
-                    field()
-                }
+        ChatTextField(text, active, canSend, source, onText = { onChange(draft.copy(draft = it)) }, onSend)
+        ChatActions(active, canSend, text.isNotBlank(), files, { preview = text }, onSend, onStop)
+    }
+    AttachmentDialog(files, dispatchers)
+    val visiblePreview = preview
+    if (visiblePreview != null) MarkdownPreview(visiblePreview) { preview = null }
+    val visiblePicture = picture
+    if (visiblePicture != null) SkillImageDialog(visiblePicture, dispatchers, "Вложение чата") { picture = null }
+}
+
+@Composable
+private fun ChatTextField(
+    text: String,
+    active: Boolean,
+    canSend: Boolean,
+    source: MutableInteractionSource,
+    onText: (String) -> Unit,
+    onSend: () -> Unit,
+) {
+    BasicTextField(
+        value = text,
+        onValueChange = onText,
+        enabled = !active, interactionSource = source, maxLines = 6,
+        textStyle = HbTypography.Body.copy(color = Tokens.InputsInk, fontSize = Tokens.BodySize),
+        modifier = Modifier.fillMaxWidth().heightIn(min = Tokens.InputsCountHeight)
+            .padding(Layout.SmallGap).skillFocus().semantics { contentDescription = InputHint }
+            .onPreviewKeyEvent { event ->
+                val enter = event.key == Key.Enter || event.key == Key.NumPadEnter
+                if (enter && !event.isShiftPressed) {
+                    if (canSend && event.type == KeyEventType.KeyDown) onSend()
+                    true
+                } else false
             },
-        )
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            if (!active) {
-                HbTooltip("Прикрепить файл или вставить из буфера обмена") {
-                    Box(
-                        Modifier.size(Tokens.IconTarget).clip(CircleShape).skillFocus()
-                            .semantics { contentDescription = "Прикрепить файл" }
-                            .clickable(enabled = !files.reading, role = Role.Button, onClick = files::select),
-                        contentAlignment = Alignment.Center,
-                    ) { AttachmentGlyph(Tokens.Ink) }
-                }
-                if (text.isNotBlank()) SkillIcon(HbIconGlyph.Eye, "Предпросмотр") { preview = text }
+        decorationBox = { field ->
+            Box {
+                if (text.isEmpty()) SkillText(if (active) "Ждём ответа…" else InputHint, color = Tokens.FieldMuted)
+                field()
             }
-            Box(Modifier.weight(1f))
-            val action = if (active) "Остановить ответ" else "Отправить сообщение"
-            HbTooltip(action) {
+        },
+    )
+}
+
+@Composable
+private fun ChatActions(
+    active: Boolean,
+    canSend: Boolean,
+    hasText: Boolean,
+    files: AttachmentInput.Editor,
+    onPreview: () -> Unit,
+    onSend: () -> Unit,
+    onStop: () -> Unit,
+) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        if (!active) {
+            HbTooltip("Прикрепить файл или вставить из буфера обмена") {
                 Box(
-                    Modifier.size(Tokens.HeaderActionWidth).clip(CircleShape)
-                        .background(if (canSend || active) Tokens.Ink else Tokens.DisabledAction)
-                        .skillFocus().semantics { contentDescription = action }
-                        .clickable(
-                            enabled = active || canSend, role = Role.Button, onClick = if (active) stop else send,
-                        ),
+                    Modifier.size(Tokens.IconTarget).clip(CircleShape).skillFocus()
+                        .semantics { contentDescription = "Прикрепить файл" }
+                        .clickable(enabled = !files.reading, role = Role.Button, onClick = files::select),
                     contentAlignment = Alignment.Center,
-                ) {
-                    HbIcon(if (active) HbIconGlyph.Stop else HbIconGlyph.ArrowUp,
-                        tint = Tokens.OnAction, size = Layout.Glyph)
-                }
+                ) { AttachmentGlyph(Tokens.Ink) }
+            }
+            if (hasText) SkillIcon(HbIconGlyph.Eye, "Предпросмотр") { onPreview() }
+        }
+        Box(Modifier.weight(1f))
+        val action = if (active) "Остановить ответ" else "Отправить сообщение"
+        HbTooltip(action) {
+            Box(
+                Modifier.size(Tokens.HeaderActionWidth).clip(CircleShape)
+                    .background(if (canSend || active) Tokens.Ink else Tokens.DisabledAction)
+                    .skillFocus().semantics { contentDescription = action }
+                    .clickable(
+                        enabled = active || canSend, role = Role.Button, onClick = if (active) onStop else onSend,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                HbIcon(if (active) HbIconGlyph.Stop else HbIconGlyph.ArrowUp,
+                    tint = Tokens.OnAction, size = Layout.Glyph)
             }
         }
     }
-    AttachmentDialog(files, dispatchers)
-    preview?.let { MarkdownPreview(it) { preview = null } }
-    picture?.let { SkillImageDialog(it, dispatchers, "Вложение чата") { picture = null } }
+}
+
+@Composable
+private fun ChatStatus(status: String, active: Boolean, hasRequests: Boolean, onRequests: () -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Layout.Space),
+    ) {
+        if (active) WorkingRobot()
+        SkillText(status, Modifier.weight(1f), size = 13,
+            color = if (active) Tokens.HeaderMuted else Colors.Warning)
+        if (hasRequests) SkillButton("Ответить", onRequests, primary = true)
+    }
+}
+
+private fun draftChatStatus(chat: DraftChat?): String? = when {
+    !chat?.requests.isNullOrEmpty() -> "Агент ждёт ответа"
+    chat?.running == true -> "Агент работает…"
+    else -> chat?.error
 }

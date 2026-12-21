@@ -4,6 +4,8 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Execution
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionSnapshot
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesis
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.canResumeWith
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.isCompleteMatch
 
 /** One cursor for the live queue and for a restored queue. Only a verified, contiguous prefix is reusable. */
 internal data class RunCheckpoint(
@@ -57,7 +59,7 @@ private fun ExecutionSnapshot.nextInEnvironment(
     if (initial?.throughRepeatLimit == null) return RunCheckpoint(initial, next, refine = false)
     val previous = rows.lastOrNull()?.let(::variantFor) ?: initial
     val boundary = rows.isNotEmpty() && rows.size % inputs.repeats == 0
-    val needsRefinement = boundary && !rows.takeLast(inputs.repeats).all(::isCompleteMatch)
+    val needsRefinement = boundary && !rows.takeLast(inputs.repeats).all { isCompleteMatch(it) }
     val exact = pending?.let(::variantFor)
     return when {
         rows.isNotEmpty() && variantFor(rows.last()) == null -> null

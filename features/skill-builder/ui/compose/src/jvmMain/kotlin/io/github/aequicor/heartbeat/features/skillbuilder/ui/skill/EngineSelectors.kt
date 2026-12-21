@@ -75,8 +75,7 @@ internal fun EngineSelectors(
             if (loading) SkillText("Загрузка…", size = LabelSize, color = Tokens.FieldMuted)
         }
         ProfileFields(state, stage, profile, role, enabled, ::change)
-        val modes = choices?.modes.orEmpty().mapValues { (id, name) -> accessName(id, name) }
-            .ifEmpty { profile.mode.takeIf(String::isNotBlank)?.let { mapOf(it to accessName(it, it)) }.orEmpty() }
+        val modes = modeChoices(choices?.modes.orEmpty(), profile.mode)
         if (choices?.supportsMode != false) {
             ProfileField(role, "Режим безопасности", modes, profile.mode, enabled, {
                 change(profile.copy(mode = it))
@@ -118,12 +117,7 @@ private fun ProfileFields(
     val efforts = state.choices[stage]?.efforts.orEmpty().ifEmpty {
         profile.effort.takeIf(String::isNotBlank)?.let { mapOf(it to it.effortLabel()) }.orEmpty()
     }
-    val active = when (state.step) {
-        Step.Inputs, Step.Hypotheses -> Stage.Generation
-        Step.Criteria -> Stage.Criteria
-        Step.Queue -> Stage.Execution
-        Step.Comparison -> Stage.Assessment
-    }
+    val active = stageForStep(state.step)
     val focus = remember { FocusRequester() }
     var pendingFocus by remember { mutableStateOf(stage == active) }
     val canFocus = enabled && models.isNotEmpty()
@@ -275,4 +269,15 @@ private fun accessName(id: String, name: String): String = when (id) {
     "workspace-write" -> "Запись в рабочей области"
     "danger-full-access" -> "Полный доступ"
     else -> name
+}
+
+private fun modeChoices(modes: Map<String, String>, mode: String): Map<String, String> =
+    modes.mapValues { (id, name) -> accessName(id, name) }
+        .ifEmpty { mode.takeIf(String::isNotBlank)?.let { mapOf(it to accessName(it, it)) }.orEmpty() }
+
+private fun stageForStep(step: Step): Stage = when (step) {
+    Step.Inputs, Step.Hypotheses -> Stage.Generation
+    Step.Criteria -> Stage.Criteria
+    Step.Queue -> Stage.Execution
+    Step.Comparison -> Stage.Assessment
 }

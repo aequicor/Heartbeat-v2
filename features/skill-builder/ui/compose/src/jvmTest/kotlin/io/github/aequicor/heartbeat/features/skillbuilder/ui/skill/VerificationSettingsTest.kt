@@ -37,12 +37,11 @@ import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.Ski
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlinx.coroutines.Dispatchers
 
 @OptIn(ExperimentalTestApi::class)
 class VerificationSettingsTest {
 
-    private val dispatchers = SkillDispatchers(Dispatchers.IO, Dispatchers.Default)
+    private val dispatchers = testSkillDispatchers()
     private val variant = Hypothesis("Проверка", "Устаревший текст")
     private val input = Experiment(
         project = "project", engine = "test", prompt = "Исходное задание", hypotheses = listOf(variant),
@@ -121,7 +120,7 @@ class VerificationSettingsTest {
     @Test
     fun parametersGenerateOrReopenHypothesesWithoutStartingTheExperiment() = runDesktopComposeUiTest(1000, 760) {
         val actions = mutableListOf<SkillAction>()
-        val current = mutableStateOf(input.copy(hypotheses = emptyList(), rubric = Rubric()))
+        val current = mutableStateOf(input.copy(hypotheses = listOf(), rubric = Rubric()))
         setContent { HbTheme { SkillInputs(current.value, dispatchers, { actions += it }, busy = false) } }
         onNodeWithText("Примеры · необязательно").assertExists()
         onNodeWithText("Повторов").assertDoesNotExist()

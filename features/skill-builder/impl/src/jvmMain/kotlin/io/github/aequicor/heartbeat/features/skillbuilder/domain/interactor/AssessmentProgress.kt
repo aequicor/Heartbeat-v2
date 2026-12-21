@@ -35,7 +35,7 @@ internal class AssessmentProgress(rubric: Rubric, saved: ExecutionResult? = null
         response.fillMissing(accepted, reasons)
         hasAssessmentFields = hasAssessmentFields || response.hasAssessmentFields
         // Keep strict validation of a full first reply. In a follow-up, fewer rows are expected.
-        problem = response.problem.takeUnless { hasAssessmentFields && (followUp || accepted.any { it == null }) }
+        problem = response.problem.takeUnless { hasAssessmentFields && (followUp || null in accepted) }
         followUp = true
         checks = (checks + response.checks + listOfNotNull(problem)).distinct()
         regressions = (regressions + response.regressions).distinct()

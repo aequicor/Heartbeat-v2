@@ -228,13 +228,13 @@ internal class ProjectSettingsDataSourceImpl(
         fun candidatePath(root: Path, raw: String): String? {
             val portable = runCatching { relativePath(raw) }.getOrNull() ?: return null
             var path = root
-            for (part in Path.of(portable)) {
+            val linked = Path.of(portable).any { part ->
                 path = path.resolve(part)
-                if (Files.isSymbolicLink(path)) return null
+                Files.isSymbolicLink(path)
             }
-            if (!Files.exists(path, NOFOLLOW_LINKS)) return null
-            if (!Files.isDirectory(path, NOFOLLOW_LINKS) && !Files.isRegularFile(path, NOFOLLOW_LINKS)) return null
-            return portable
+            return portable.takeIf {
+                !linked && (Files.isDirectory(path, NOFOLLOW_LINKS) || Files.isRegularFile(path, NOFOLLOW_LINKS))
+            }
         }
     }
 }

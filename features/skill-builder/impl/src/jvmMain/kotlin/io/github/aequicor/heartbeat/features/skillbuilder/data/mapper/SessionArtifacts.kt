@@ -13,7 +13,7 @@ private const val MaxIllustrations = 6
 private const val MaxEncodedFrame = 4 * 1024 * 1024
 
 /** Accept images explicitly returned with the current answer, never prompt attachments or raw tool output. */
-internal fun SessionState.answerPictures(): List<String> = messages.items.asReversed().asSequence()
+internal fun SessionState.toAnswerPictures(): List<String> = messages.items.asReversed().asSequence()
     .takeWhile { it !is SessionTimelineItem.UserMessage }
     .filterIsInstance<SessionTimelineItem.AgentMessage>()
     .filterNot { it.reasoning }

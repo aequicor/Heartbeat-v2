@@ -8,13 +8,13 @@ import io.github.aequicor.heartbeat.features.aienginefacade.data.dao.EngineSetti
 import io.github.aequicor.heartbeat.features.aienginefacade.db.Acp_connection
 import io.github.aequicor.heartbeat.features.aienginefacade.db.Chat_engine
 import io.github.aequicor.heartbeat.features.aienginefacade.db.SelectEngineCatalog
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertNotEquals
 
 internal class SavedAcpEngineProviderDataSourceTest {
 
@@ -58,8 +58,10 @@ internal class SavedAcpEngineProviderDataSourceTest {
             key: AiEngineKey,
             currentKey: () -> AiEngineKey,
             launch: suspend () -> AcpProviderFactory.Launch,
-        ): AiEngineProvider = object : AiEngineProvider {
-            override val key = key
+        ): AiEngineProvider = unusedProvider(key)
+
+        private fun unusedProvider(engineKey: AiEngineKey): AiEngineProvider = object : AiEngineProvider {
+            override val key = engineKey
             override fun create(): AiEngine = error("Unused")
         }
     }

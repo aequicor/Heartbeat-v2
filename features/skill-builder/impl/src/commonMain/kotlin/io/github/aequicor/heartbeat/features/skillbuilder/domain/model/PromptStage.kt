@@ -60,11 +60,11 @@ public enum class PromptStage(val label: String) {
             "response" -> "execution.response"
             else -> key
         }
-        return name.takeIf {
-            it in variables || (it == "refinement" && this == Hypotheses) ||
-                (it == "params.hypotheses" && this == Criteria)
+        return name.takeIf { it in variables || acceptsLegacyKey(it) }
         }
-    }
+
+        private fun acceptsLegacyKey(key: String): Boolean =
+            (key == "refinement" && this == Hypotheses) || (key == "params.hypotheses" && this == Criteria)
 
     private fun legacyLabel(key: String): String? = when (key) {
         "refinement" -> "Данные для доработки"

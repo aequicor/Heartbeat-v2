@@ -85,9 +85,7 @@ private fun Experiment.promptSource(stage: PromptStage, context: PromptContext):
         if (!includes(stage, "params.expected")) {
             append("\n\n<expected_result>\n\${params.expected}\n</expected_result>")
         }
-        if (stage == PromptStage.Criteria && !context.existingCriteria.isNullOrEmpty() &&
-            !includes(stage, "criteria.existing")
-        ) {
+        if (requiresExistingCriteria(stage, context)) {
             append("\n\n<existing_criteria>\n\${criteria.existing}\n</existing_criteria>")
         }
         if (stage != PromptStage.Evaluation) return@buildString
@@ -99,6 +97,9 @@ private fun Experiment.promptSource(stage: PromptStage, context: PromptContext):
         }
     }
 }
+
+private fun Experiment.requiresExistingCriteria(stage: PromptStage, context: PromptContext) =
+    stage == PromptStage.Criteria && !context.existingCriteria.isNullOrEmpty() && !includes(stage, "criteria.existing")
 
 private class PromptValues(
     private val input: Experiment,
@@ -160,6 +161,10 @@ private class PromptValues(
         "params.hypothesis_limit" -> input.limit.toString()
         "params.remaining" -> hypothesesPerResponse.toString()
         "params.repeats" -> input.repeats.toString()
+        else -> resolveContext(name)
+    }
+
+    private fun resolveContext(name: String): String? = when (name) {
         "params.hypotheses" -> null
         "criteria.existing" -> context.existingCriteria
             ?.mapIndexed { index, text -> "${index + 1}. $text" }

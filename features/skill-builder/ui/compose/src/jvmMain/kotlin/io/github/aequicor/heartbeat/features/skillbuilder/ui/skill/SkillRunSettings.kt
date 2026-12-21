@@ -59,7 +59,7 @@ private fun ThroughSettings(input: Experiment, onEdit: (Experiment) -> Unit) {
         val inset = Modifier.padding(start = Tokens.SelectionTarget + Layout.Space)
         if (input.throughHypothesesEnabled) {
             RepeatCount(
-                ThroughLimitLabel, input.throughRepeatLimit, { onEdit(input.copy(throughRepeatLimit = it)) }, inset,
+                ThroughLabels.Limit, input.throughRepeatLimit, { onEdit(input.copy(throughRepeatLimit = it)) }, inset,
             )
         }
         if (input.hypotheses.any { it.throughRepeatLimit != input.defaultThroughRepeatLimit }) {

@@ -22,12 +22,11 @@ import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.Ski
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
-import kotlinx.coroutines.Dispatchers
 
 @OptIn(ExperimentalTestApi::class)
 class AutomaticEditTest {
 
-    private val dispatchers = SkillDispatchers(Dispatchers.IO, Dispatchers.Default)
+    private val dispatchers = testSkillDispatchers()
     private val parent = Hypothesis(
         "Правила карточки", "Исходный промпт", description = "Предыдущая процедура",
         files = mapOf("AGENTS.md" to "До доработки"), version = 2, throughRepeatLimit = 4,

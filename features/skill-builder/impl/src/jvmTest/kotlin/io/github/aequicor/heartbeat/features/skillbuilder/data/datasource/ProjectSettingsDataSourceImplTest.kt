@@ -7,10 +7,12 @@ import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
-import kotlinx.coroutines.Dispatchers
+import io.github.aequicor.heartbeat.features.skillbuilder.SkillTestDispatchers
 import kotlinx.coroutines.runBlocking
 
 class ProjectSettingsDataSourceImplTest {
+
+    private val testThreads = SkillTestDispatchers()
 
     @Test
     fun extendExclusionsMergesValidatedPathsWithoutOverwritingExistingConfig() = runBlocking {
@@ -21,7 +23,7 @@ class ProjectSettingsDataSourceImplTest {
             Files.writeString(project.resolve("AGENTS.md"), "Правила проекта")
             Files.createDirectories(project.resolve("skills/demo"))
             Files.writeString(project.resolve("skills/demo/SKILL.md"), "Инструкция")
-            val source = ProjectSettingsDataSourceImpl(Dispatchers.IO)
+            val source = ProjectSettingsDataSourceImpl(testThreads.io)
             source.saveSettings(
                 project.toString(),
                 ProjectSettings(listOf(SnapshotExclusion("cache", SnapshotScope.Private))),
@@ -62,7 +64,7 @@ class ProjectSettingsDataSourceImplTest {
             val config = project.resolve(".heartbeat/pub/skill-builder.json")
             Files.createDirectories(config.parent)
             Files.writeString(config, "{ broken")
-            val source = ProjectSettingsDataSourceImpl(Dispatchers.IO)
+            val source = ProjectSettingsDataSourceImpl(testThreads.io)
 
             assertTrue(runCatching {
                 source.extendExclusions(project.toString(), listOf("build"))

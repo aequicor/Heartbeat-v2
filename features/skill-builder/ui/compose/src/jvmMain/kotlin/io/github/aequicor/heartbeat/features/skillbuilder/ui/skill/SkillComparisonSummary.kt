@@ -1,5 +1,6 @@
 package io.github.aequicor.heartbeat.features.skillbuilder.ui.skill
 
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -63,16 +64,7 @@ private fun SeriesSummary(
         }
         if (summary.gains.isNotEmpty()) SkillText("↑ Лучше · ${summary.gains.quoted()}", size = 13)
         if (summary.declines.isNotEmpty()) SkillText("↓ Хуже · ${summary.declines.quoted()}", size = 13)
-        if (leader != null) {
-            for (title in summary.concerns) {
-                val index = snapshot.criteria.indexOf(title)
-                if (index < 0) continue
-                val scores = leader.results.mapNotNull { it.criterionScore(index, snapshot.criteria.size) }
-                if (scores.isEmpty()) continue
-                val points = scores.average().levelPoints()
-                SkillText("Критерий №${index + 1} набрал $points из 1 · $title", size = 13)
-            }
-        }
+        if (leader != null) ConcernScores(snapshot, leader, summary.concerns)
         if (leader != null && summary.excluded > 0) {
             SkillText("Вариантов без полной оценки · ${summary.excluded}", size = 13, color = Tokens.ComparisonNoteInk)
         }
@@ -118,23 +110,7 @@ private fun ExecutionSnapshot.reasons(column: ExecutionVersion, verdict: Verdict
         for (name in verificationLabels.toSet() + checks.keys) {
             val check = checks[name]
             if (check?.passed == true) continue
-            val status = if (check?.passed == false) "не пройдена" else "нет результата"
-            val detail = check?.detail?.lineSequence()?.firstOrNull { it.isNotBlank() }?.take(160)
-            val reason = when {
-                name != VerificationOutcome.Automatic -> "«$name» · $status. ${detail.orEmpty()}".trim()
-                check?.passed == false -> "Проверка проекта не прошла. Откройте ошибку на шаге «Исполнение»."
-                row.artifacts?.omittedFiles == true || row.artifacts?.compactOmitted == true ->
-                    "Мастер не смог проверить сборку по неполному списку изменений."
-                check == null || row.artifacts?.changedFiles.isNullOrEmpty() ->
-                    "Нет результата проверки проекта. Откройте сведения об исполнении."
-                check.target == null ->
-                    "Мастер не нашёл команду тестирования для изменённых файлов. " +
-                        "Проверьте сборку и тесты изменённого модуля вручную."
-                detail?.contains("не охватывает") == true ->
-                    "Проверка ${check.target} охватывает только часть изменённых модулей."
-                else -> "Нет результата проверки ${check.target}. Подробности на шаге «Исполнение»."
-            }
-            issues.add(reason)
+            issues.add(checkReason(row, name, check))
         }
         if (row.artifacts?.omittedFiles == true || row.artifacts?.compactOmitted == true) {
             issues.add("В отчёт попала только часть изменений. Разделите задачу и повторите запуск.")
@@ -144,19 +120,53 @@ private fun ExecutionSnapshot.reasons(column: ExecutionVersion, verdict: Verdict
             issues.add("Оценщик не обосновал критерии №${missing.joinToString { (it + 1).toString() }}.")
         }
         for ((index, item) in rubric.criteria.withIndex()) {
-            val gate = item.gate ?: continue
-            val level = row.levels.getOrNull(index) ?: continue
-            if (level < gate) issues.add("Критерий №${index + 1} · уровень $level, для допуска нужен $gate.")
+            val gate = item.gate
+            val level = row.levels.getOrNull(index)
+            if (level != null && gate != null && level < gate) {
+                issues.add("Критерий №${index + 1} · уровень $level, для допуска нужен $gate.")
+            }
         }
     }
-    if (issues.isEmpty() && verdict == Verdict.Unconfirmed) {
-        issues.add(when {
-            column.results.any { it.gate == Gate.Undetermined || it.gate == null } ->
-                "Нет решения о допуске. Повторите проверку обязательных условий."
-            column.hypothesis?.files.isNullOrEmpty() ->
-                "Гипотеза меняет только промпт. В проекте нет настроек для применения."
-            else -> "Не удалось сверить настройки с исходными файлами проекта. Повторите запуск."
-        })
-    }
+    if (issues.isEmpty() && verdict == Verdict.Unconfirmed) issues.add(unconfirmedReason(column))
     return issues.toList()
+}
+
+@Composable
+private fun ConcernScores(snapshot: ExecutionSnapshot, leader: ExecutionVersion, concerns: Collection<String>) {
+    for (title in concerns) {
+        val index = snapshot.criteria.indexOf(title)
+        if (index < 0) continue
+        val scores = leader.results.mapNotNull { it.criterionScore(index, snapshot.criteria.size) }
+        if (scores.isNotEmpty()) {
+            val points = scores.average().levelPoints()
+            SkillText("Критерий №${index + 1} набрал $points из 1 · $title", size = 13)
+        }
+    }
+}
+
+private fun checkReason(row: ExecutionResult, name: String, check: VerificationOutcome?): String {
+    val status = if (check?.passed == false) "не пройдена" else "нет результата"
+    val detail = check?.detail?.lineSequence()?.firstOrNull { it.isNotBlank() }?.take(160)
+    return when {
+        name != VerificationOutcome.Automatic -> "«$name» · $status. ${detail.orEmpty()}".trim()
+        check?.passed == false -> "Проверка проекта не прошла. Откройте ошибку на шаге «Исполнение»."
+        row.artifacts?.omittedFiles == true || row.artifacts?.compactOmitted == true ->
+            "Мастер не смог проверить сборку по неполному списку изменений."
+        check == null || row.artifacts?.changedFiles.isNullOrEmpty() ->
+            "Нет результата проверки проекта. Откройте сведения об исполнении."
+        check.target == null ->
+            "Мастер не нашёл команду тестирования для изменённых файлов. " +
+                "Проверьте сборку и тесты изменённого модуля вручную."
+        detail?.contains("не охватывает") == true ->
+            "Проверка ${check.target} охватывает только часть изменённых модулей."
+        else -> "Нет результата проверки ${check.target}. Подробности на шаге «Исполнение»."
+    }
+}
+
+private fun unconfirmedReason(column: ExecutionVersion): String = when {
+    column.results.any { it.gate == Gate.Undetermined || it.gate == null } ->
+        "Нет решения о допуске. Повторите проверку обязательных условий."
+    column.hypothesis?.files.isNullOrEmpty() ->
+        "Гипотеза меняет только промпт. В проекте нет настроек для применения."
+    else -> "Не удалось сверить настройки с исходными файлами проекта. Повторите запуск."
 }

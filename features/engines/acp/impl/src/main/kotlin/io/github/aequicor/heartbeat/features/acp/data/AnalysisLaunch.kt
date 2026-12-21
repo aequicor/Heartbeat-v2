@@ -23,7 +23,7 @@ private const val CodexConfig = "CODEX_CONFIG"
 private fun AcpProviderFactory.Launch.forCodexAnalysis(): AcpProviderFactory.Launch {
     val configured = environment.entries.singleOrNull { it.key.equals(CodexConfig, ignoreCase = true) }?.value
         ?: System.getenv(CodexConfig)
-    val config = if (configured.isNullOrBlank()) emptyMap() else runCatching {
+    val config = if (configured.isNullOrBlank()) mapOf() else runCatching {
         Json.parseToJsonElement(configured).jsonObject
     }.getOrNull() ?: error("Некорректная конфигурация Codex для диалога.")
     val disabled = setOf(

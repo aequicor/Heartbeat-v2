@@ -130,7 +130,8 @@ class DefaultAiEngineFacade(
         val provider = requireNotNull(providersById[key.id]) { "Unknown AI engine ID: ${key.id}" }
         if (provider.key.connection != AiEngineConnection.ACP) return@withLock null
         // A temporary directory must outlive its own process, without waiting for unrelated shared turns.
-        val runtime = if (analysisDirectory == null) provider.create() else provider.createForAnalysis(analysisDirectory)
+        val runtime = if (analysisDirectory == null) provider.create()
+        else provider.createForAnalysis(analysisDirectory)
         check(active.values.none { it === runtime || it.runtime === runtime }) {
             "The provider reused a shared AI engine for an isolated workspace"
         }

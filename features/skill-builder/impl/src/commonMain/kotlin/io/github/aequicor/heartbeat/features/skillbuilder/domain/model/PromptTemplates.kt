@@ -31,6 +31,18 @@ public data class PromptTemplates(
         PromptStage.Refinement -> copy(refinement = text)
     }
 
+    public fun hypothesis(part: HypothesisPromptPart): String = when (part) {
+        HypothesisPromptPart.System -> hypothesesSystem.orEmpty()
+        HypothesisPromptPart.Generation -> hypotheses
+        HypothesisPromptPart.Refinement -> refinement.orEmpty()
+    }
+
+    public fun withHypothesis(part: HypothesisPromptPart, text: String): PromptTemplates = when (part) {
+        HypothesisPromptPart.System -> copy(hypothesesSystem = text)
+        HypothesisPromptPart.Generation -> copy(hypotheses = text)
+        HypothesisPromptPart.Refinement -> copy(refinement = text)
+    }
+
     public companion object {
 
         internal const val HypothesisLanguage =
@@ -75,18 +87,6 @@ public data class PromptTemplates(
             ) add("\${attachments}")
         }.joinToString("\n\n")
     }
-}
-
-public fun PromptTemplates.hypothesis(part: HypothesisPromptPart): String = when (part) {
-    HypothesisPromptPart.System -> hypothesesSystem.orEmpty()
-    HypothesisPromptPart.Generation -> hypotheses
-    HypothesisPromptPart.Refinement -> refinement.orEmpty()
-}
-
-public fun PromptTemplates.withHypothesis(part: HypothesisPromptPart, text: String): PromptTemplates = when (part) {
-    HypothesisPromptPart.System -> copy(hypothesesSystem = text)
-    HypothesisPromptPart.Generation -> copy(hypotheses = text)
-    HypothesisPromptPart.Refinement -> copy(refinement = text)
 }
 
 private fun compose(vararg parts: String?): String = parts.filterNot { it.isNullOrBlank() }.joinToString("\n\n")

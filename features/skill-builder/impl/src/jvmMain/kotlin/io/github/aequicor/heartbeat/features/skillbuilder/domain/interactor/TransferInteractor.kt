@@ -10,6 +10,8 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptCon
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptStage
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Rubric
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.VerificationOutcome
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.forRole
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.withExecution
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.redactSecrets
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.rethrowCancellation
 import kotlin.Throws as Throwable

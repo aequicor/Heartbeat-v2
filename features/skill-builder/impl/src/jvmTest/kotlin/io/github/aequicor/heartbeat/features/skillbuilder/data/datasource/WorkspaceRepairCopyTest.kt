@@ -11,7 +11,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
-import kotlinx.coroutines.Dispatchers
+import io.github.aequicor.heartbeat.features.skillbuilder.SkillTestDispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -19,7 +19,9 @@ import kotlinx.coroutines.runBlocking
 
 class WorkspaceRepairCopyTest {
 
-    private val io = Dispatchers.IO
+    private val testThreads = SkillTestDispatchers()
+
+    private val io = testThreads.io
     private val workspace = WorkspaceDataSourceImpl(io, ProjectSettingsDataSourceImpl(io))
     private val source = "src/main/kotlin/Invoice.kt"
     private val added = "src/test/kotlin/InvoiceTest.kt"
@@ -98,7 +100,7 @@ class WorkspaceRepairCopyTest {
     fun editReceiptsVerifyBothChangesAndAllowOneWriterPerCopy() = exercise { trial, _ ->
         val selected = setOf(source, added)
         workspace.isolated(trial.directory, copyProject = true) { copy ->
-            assertNull(trial.repairSources(copy, emptySet()))
+            assertNull(trial.repairSources(copy, setOf()))
             assertNull(trial.repairSources(copy, selected + untouched))
             val expected = assertNotNull(trial.repairSources(copy, selected))
             val replacements = mapOf(source to corrected, added to "val expected = listOf<Int>(10)\n")
@@ -116,7 +118,7 @@ class WorkspaceRepairCopyTest {
         val expected = mapOf(source to worker, added to Files.readString(project.resolve(added)))
         val changes = mapOf(source to corrected, added to "val expected = listOf<Int>(10)\n")
         val cases = listOf(
-            emptyMap<String, String>() to emptyMap(),
+            mapOf<String, String>() to mapOf(),
             expected to changes.minus(added),
             expected.minus(added) to changes,
             (expected + (added to "stale")) to changes,

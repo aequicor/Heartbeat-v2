@@ -83,11 +83,24 @@ internal fun WorkingRobot(active: Boolean = true, ink: Color = Tokens.HeaderGene
     Canvas(Modifier.size(Layout.Glyph)) {
         val u = size.minDimension / 24f
         val line = 1.8f * u
-        drawLine(ink, Offset(12 * u, 4 * u), Offset(12 * u, 8 * u), line)
-        drawCircle(ink, 2.4f * u, Offset(12 * u, 3 * u), alpha = signal)
-        drawRoundRect(ink, Offset(3 * u, 8 * u), Size(18 * u, 13 * u), CornerRadius(4 * u), style = Stroke(line))
-        for (x in listOf(9f, 15f)) {
-            drawLine(ink, Offset(x * u, 13 * u), Offset(x * u, 16 * u), line, StrokeCap.Round)
+        val centerX = size.minDimension / 2
+        val bodyTop = 8 * u
+        val eyeTop = 13 * u
+        val antennaY = 3 * u
+        val corner = 4 * u
+        val bodyWidth = 18 * u
+        val bodyHeight = 13 * u
+        val eyeBottom = 16 * u
+        val signalRadius = 2.4f * u
+        drawLine(ink, Offset(centerX, corner), Offset(centerX, bodyTop), line)
+        drawCircle(ink, signalRadius, Offset(centerX, antennaY), alpha = signal)
+        drawRoundRect(
+            ink, Offset(centerX - bodyWidth / 2, bodyTop), Size(bodyWidth, bodyHeight),
+            CornerRadius(corner), style = Stroke(line),
+        )
+        val eyeInset = 3 * u
+        for (x in listOf(centerX - eyeInset, centerX + eyeInset)) {
+            drawLine(ink, Offset(x, eyeTop), Offset(x, eyeBottom), line, StrokeCap.Round)
         }
     }
 }

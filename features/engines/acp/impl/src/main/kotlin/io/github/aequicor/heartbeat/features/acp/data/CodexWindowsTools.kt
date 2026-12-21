@@ -13,9 +13,9 @@ internal fun configureCodexTools(
 ) {
     val env = environment.toSortedMap(String.CASE_INSENSITIVE_ORDER)
     val pinned = overrides.keys.toSortedSet(String.CASE_INSENSITIVE_ORDER)
-    val user = env["USERPROFILE"].absoluteDirectory()
-    val temp = env["TEMP"].absoluteDirectory() ?: env["TMP"].absoluteDirectory()
-    val inheritedJava = env["JAVA_HOME"].absoluteDirectory()
+    val user = absoluteDirectory(env["USERPROFILE"])
+    val temp = absoluteDirectory(env["TEMP"]) ?: absoluteDirectory(env["TMP"])
+    val inheritedJava = absoluteDirectory(env["JAVA_HOME"])
     val java = if ("JAVA_HOME" in pinned) inheritedJava else compatibleJdk(inheritedJava, user)
     if (java != null && "JAVA_HOME" !in pinned) env["JAVA_HOME"] = java.toString()
     if ("PATH" !in pinned) {
@@ -30,20 +30,21 @@ internal fun configureCodexTools(
     // In a Windows sandbox Java can resolve user.home to the drive root. Gradle, Android and
     // Skiko then try to create C:\.gradle, C:\.android and C:\.skiko.
     if (user != null) env.putIfAbsent("GRADLE_USER_HOME", user.resolve(".gradle").toString())
-    if (temp != null) {
-        val home = temp.resolve("heartbeat-codex-jvm")
-        val options = listOf("JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS", "_JAVA_OPTIONS").mapNotNull { env[it] }
-        if ("JAVA_TOOL_OPTIONS" !in pinned && options.none { "-Duser.home=" in it }) {
-            val flag = "\"-Duser.home=$home\""
-            env["JAVA_TOOL_OPTIONS"] = listOfNotNull(env["JAVA_TOOL_OPTIONS"], flag).joinToString(" ")
-            env.putIfAbsent("ANDROID_USER_HOME", home.resolve(".android").toString())
-        }
-    }
+    if (temp != null && "JAVA_TOOL_OPTIONS" !in pinned) configureJavaHome(env, temp)
     environment.putAll(env)
 }
 
-private fun String?.absoluteDirectory(): Path? = try {
-    this?.let { Path.of(it.trim('"')) }?.takeIf { it.isAbsolute && Files.isDirectory(it) }
+private fun configureJavaHome(env: MutableMap<String, String>, temp: Path) {
+    val options = listOf("JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS", "_JAVA_OPTIONS").mapNotNull { env[it] }
+    if (options.any { "-Duser.home=" in it }) return
+    val home = temp.resolve("heartbeat-codex-jvm")
+    val flag = "\"-Duser.home=$home\""
+    env["JAVA_TOOL_OPTIONS"] = listOfNotNull(env["JAVA_TOOL_OPTIONS"], flag).joinToString(" ")
+    env.putIfAbsent("ANDROID_USER_HOME", home.resolve(".android").toString())
+}
+
+private fun absoluteDirectory(value: String?): Path? = try {
+    value?.let { Path.of(it.trim('"')) }?.takeIf { it.isAbsolute && Files.isDirectory(it) }
 } catch (_: InvalidPathException) {
     null
 }
@@ -61,14 +62,19 @@ private fun Path.javaVersion(): Int? = try {
     null
 }
 
+private const val RestrictedJdk = 25
+private const val FallbackJdk = 21
+
 private fun compatibleJdk(inherited: Path?, user: Path?): Path? {
     // JDK 25 can fail to load java.security under the Windows restricted token. Prefer an installed
     // JDK 21 in that case. Keep other working toolchains and never change the machine's Java setup.
-    if (inherited != null && inherited.isJdk() && inherited.javaVersion() != 25) return inherited
-    val jdks = user?.resolve(".jdks") ?: return inherited
+    val usable = inherited != null && inherited.isJdk() && inherited.javaVersion() != RestrictedJdk
+    if (usable || user == null) return inherited
+    val jdks = user.resolve(".jdks")
     return try {
         Files.newDirectoryStream(jdks).use { directories ->
-            directories.filter { it.isJdk() && it.javaVersion() == 21 }.minByOrNull { it.fileName.toString() }
+            directories.filter { it.isJdk() && it.javaVersion() == FallbackJdk }
+                .minByOrNull { it.fileName.toString() }
         } ?: inherited
     } catch (_: IOException) {
         inherited

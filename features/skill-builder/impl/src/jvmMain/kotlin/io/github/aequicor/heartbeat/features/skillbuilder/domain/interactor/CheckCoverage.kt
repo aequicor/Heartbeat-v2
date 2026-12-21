@@ -9,8 +9,8 @@ import kotlinx.serialization.json.Json
 /** Check proposed UI states against the project before any executor can edit its tests. */
 internal class CheckCoverage(
     private val fixtures: Map<String, List<String>>,
-    saved: List<TaskCheck> = emptyList(),
-    private val previews: Map<String, String> = emptyMap(),
+    saved: List<TaskCheck> = listOf(),
+    private val previews: Map<String, String> = mapOf(),
     task: String = "",
 ) {
 
@@ -40,7 +40,7 @@ internal class CheckCoverage(
     /** One revision may improve coverage. Only its observations are used, never a new rubric. */
     suspend fun review(
         plan: Plan,
-        appendTo: List<TaskCheck> = emptyList(),
+        appendTo: List<TaskCheck> = listOf(),
         revise: suspend (String) -> String,
     ): Plan {
         if (appendTo.isNotEmpty() && plan.checks.isEmpty()) return plan.copy(checks = appendTo)
@@ -55,21 +55,28 @@ internal class CheckCoverage(
         val corrections = if (retry) {
             val answer = revise(correction(states, nearby))
             runCatching { CriteriaResponse.plan(answer).checks }.rethrowCancellation().getOrNull().orEmpty()
-        } else emptyList()
+        } else listOf()
 
         val additional = corrections.filter { it.fixture.isNotBlank() && available(it) }
         val checks = CriteriaResponse.independent(verified + additional)
         val uncovered = gaps + corrections.filter { it.uncovered }.map { it.title } + missing.map { it.title }
         val ui = proposed.isNotEmpty() || previous.isNotEmpty()
-        val reason = when {
-            uncovered.isNotEmpty() -> uncovered
-            checks.none { !it.counterexample && (!ui || it.fixture.isNotBlank()) } ->
-                listOf("Нет воспроизводимой проверки исходного сценария")
-            retry && checks.count { it.fixture.isNotBlank() } < 2 ->
-                listOf("Нет независимой проверки другого состояния интерфейса")
-            else -> emptyList()
-        }
+        val reason = gaps(uncovered, checks, ui, retry)
         return plan.copy(checks = checks + CriteriaResponse.gaps(reason))
+    }
+
+    private fun gaps(
+        uncovered: List<String>,
+        checks: List<TaskCheck>,
+        ui: Boolean,
+        retry: Boolean,
+    ): List<String> = when {
+        uncovered.isNotEmpty() -> uncovered
+        checks.none { !it.counterexample && (!ui || it.fixture.isNotBlank()) } ->
+            listOf("Нет воспроизводимой проверки исходного сценария")
+        retry && checks.count { it.fixture.isNotBlank() } < 2 ->
+            listOf("Нет независимой проверки другого состояния интерфейса")
+        else -> listOf()
     }
 
     private fun available(check: TaskCheck): Boolean =
@@ -78,7 +85,7 @@ internal class CheckCoverage(
     /** A local index is for validation. Only suggest methods in the same confirmed test folders. */
     private fun nearby(proposed: List<String>): Map<String, List<String>> {
         val paths = proposed.filter { it in fixtures }.toSet()
-        if (paths.isEmpty()) return emptyMap()
+        if (paths.isEmpty()) return mapOf()
         val folders = paths.map { it.substringBeforeLast('/', "") }.toSet()
         return fixtures.keys.filter { path ->
             path.substringBeforeLast('/', "") in folders && !containsSecrets(path)

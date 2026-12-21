@@ -1,0 +1,294 @@
+package io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill
+
+import io.github.aequicor.heartbeat.core.database.DatabaseConnection
+import io.github.aequicor.heartbeat.core.database.JvmSqlDriverFactory
+import io.github.aequicor.heartbeat.core.preferences.api.PreferencesStore
+import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionSettings
+import io.github.aequicor.heartbeat.features.skillbuilder.SkillTestDispatchers
+import io.github.aequicor.heartbeat.features.skillbuilder.data.dao.ExperimentDao
+import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.ProjectCheckCatalogImpl
+import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.ProjectSettingsDataSourceImpl
+import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.SkillBuilderProjectCatalogImpl
+import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.TaskCheckDataSourceImpl
+import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.WorkspaceDataSourceImpl
+import io.github.aequicor.heartbeat.features.skillbuilder.data.mapper.ReportImageMapper
+import io.github.aequicor.heartbeat.features.skillbuilder.db.HeartbeatDatabase
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource.Companion.AssistantPhase
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource.Companion.DraftPhase
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource.Reply
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.CheckDataSource
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.ExperimentPreparationInteractor.Companion.PreparationPhase
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.AgentRequest
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ConflictPolicy
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Criterion
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.EngineProfile
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesis
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptAttachment
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptMessage
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Rubric
+import java.lang.reflect.Proxy
+import java.nio.file.Files
+import java.nio.file.Path
+import java.util.UUID
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.runBlocking
+
+internal open class ExperimentFixture {
+
+    protected val testThreads = SkillTestDispatchers()
+
+    protected val original = "Убери повторы"
+    protected val example = "Пример только для проверяющего"
+    protected val io = testThreads.io
+
+    protected fun SkillStore.proposal(): AssistantProposal {
+        val chat = state.value.assistant
+        assertNull(chat.error)
+        return assertNotNull(chat.proposal, state.value.failure.toString())
+    }
+
+    protected fun withAssistant(
+        installRules: Boolean = false,
+        block: suspend CoroutineScope.(DatabaseConnection, ExperimentDao, RecordedAgent, Path) -> Unit,
+    ) = runBlocking {
+        val temp = Files.createTempDirectory("assistant-").toRealPath()
+        val connection = object : DatabaseConnection {
+            override val driver = JvmSqlDriverFactory(temp.toString()).create("assistant.db", HeartbeatDatabase.Schema)
+        }
+        try {
+            val project = Files.createDirectory(temp.resolve("project"))
+            Files.writeString(project.resolve("panel.kt"), "initial")
+            SkillBuilderProjectCatalogImpl(connection, io).open(project.toString()).getOrThrow()
+            val dao = ExperimentDao(connection, io, ReportImageMapper::capture, { it })
+            val agent = RecordedAgent(dao, rewrite = false)
+            agent.firstRunHasRules = installRules
+            val setup = store(connection, dao, agent)
+            setup.dispatch(SkillAction.Load)
+            val input = assertNotNull(setup.state.value.current)
+            val files = if (installRules) mapOf("AGENTS.md" to "Keep useful actions.") else mapOf()
+            val criterion = Criterion(title = "one", levels = listOf("bad", "partial", "good"), gate = 3)
+            setup.dispatch(SkillAction.Edit(input.copy(
+                prompt = original, expected = "Сохрани действие", skipBaseline = true,
+                hypotheses = listOf(Hypothesis("A", original, files = files)),
+                rubric = Rubric(listOf(criterion)), conflictPolicy = ConflictPolicy.ContinueAndKeep,
+            )))
+            assertNull(setup.state.value.failure)
+            block(connection, dao, agent, project)
+        } finally {
+            connection.driver.close()
+            temp.toFile().deleteRecursively()
+        }
+    }
+
+    protected fun CoroutineScope.store(
+        connection: DatabaseConnection,
+        dao: ExperimentDao,
+        agent: RecordedAgent,
+    ): SkillStore {
+        val prefs = Proxy.newProxyInstance(
+            PreferencesStore::class.java.classLoader, arrayOf(PreferencesStore::class.java),
+        ) { _, method, _ ->
+            check(method.name == "observeString")
+            flowOf("{}")
+        } as PreferencesStore
+        val settings = ProjectSettingsDataSourceImpl(io)
+        return SkillStoreImpl(
+            dao, { _, _, _, _ -> agent }, this, testThreads.worker,
+            WorkspaceDataSourceImpl(io, settings), settings, SkillBuilderProjectCatalogImpl(connection, io),
+            PromptLibrary(prefs, io), AgentWorkLayoutStore(prefs, io),
+            CheckDataSource { _, _ -> CheckDataSource.Outcome(0, "") },
+            ProjectCheckCatalogImpl(io), TaskCheckDataSourceImpl(io, WorkspaceDataSourceImpl(io, settings)),
+        )
+    }
+
+    protected inner class RecordedAgent(
+        private val dao: ExperimentDao,
+        private val rewrite: Boolean,
+    ) : AgentDataSource {
+
+        var workers = 0
+        val prompts = mutableListOf<String>()
+        var assessments = 0
+        var lastAssessment = ""
+        var report = "OK"
+        var plans = 0
+        var generations = 0
+        var generationBatch: String? = null
+        var lastGenerationFiles = listOf<PromptAttachment>()
+
+        override val engines = mapOf("test" to "Local", "side" to "Side")
+        var lastAssistantProfile: EngineProfile? = null
+        var assistantModes: List<String>? = null
+
+        override suspend fun legacyImage(experiment: String, execution: String): String? = null
+
+        var detached = false
+        var draftReply = ""
+        var assistantScript: (() -> String)? = null
+        var onAssistantPrompt: (suspend (Experiment, String, PromptMessage) -> Unit)? = null
+        var lastExecution = ""
+        var lastSnapshot = ""
+        var firstRunHasRules = false
+        var expectedGeneratedFile: Pair<String, String>? = null
+        var preparationReply = """{"paths":[]}"""
+        var lastDraftPrompt = ""
+
+        override suspend fun verifyRelease(snapshot: String) {
+            check(!detached) { "Статус предыдущей сессии неизвестен. Завершите работу агента и разблокируйте папку." }
+        }
+
+        override suspend fun verifyRecovery(snapshot: String) {
+            detached = false
+        }
+
+        override suspend fun discover(input: Experiment, folder: String): AgentDataSource.Settings {
+            if (input.engine != "side") return AgentDataSource.Settings(SessionSettings(), false)
+            fun selector(id: String, value: String) =
+                SessionSettings.Selector(id, value, listOf(SessionSettings.Choice(value, value)))
+            val modes = assistantModes
+            val mode = when {
+                modes == null -> selector("mode", input.executionMode)
+                modes.isEmpty() -> null
+                else -> SessionSettings.Selector(
+                    "mode", input.executionMode.takeIf { it in modes } ?: modes.first(),
+                    modes.map { SessionSettings.Choice(it, it) },
+                )
+            }
+            val settings = SessionSettings(
+                model = selector("model", input.model),
+                reasoning = selector("effort", input.effort),
+                securityMode = mode,
+                options = listOf(
+                    SessionSettings.Option("fast", "Fast", null, null, SessionSettings.Value.Toggle(true)),
+                ),
+            )
+            return AgentDataSource.Settings(settings, false)
+        }
+
+        override suspend fun checkDelivery(experiment: String) = AgentDataSource.Delivery.NoOutstandingAnswer
+
+        override suspend fun answer(request: AgentRequest, option: String, values: Map<String, List<String>>) =
+            error("Unexpected question")
+
+        override suspend fun ask(
+            input: Experiment,
+            directory: String,
+            phase: String,
+            prompt: PromptMessage,
+            snapshot: String?,
+            execution: String?,
+            onEdited: suspend (Set<String>) -> Unit,
+            isolatedReview: Boolean,
+            hasExecutionChanges: (suspend () -> Boolean)?,
+        ): Reply {
+            if (execution != null) {
+                val key = UUID.randomUUID().toString()
+                dao.access {
+                    bindSession(key, input.id, snapshot, execution, phase)
+                    sessionClosed(key)
+                    confirmClose(key)
+                }
+            }
+            return when (phase) {
+                DraftPhase, AssistantPhase -> {
+                    if (phase == AssistantPhase) {
+                        lastAssistantProfile = input.executionProfile
+                        onAssistantPrompt?.invoke(input, directory, prompt)
+                    }
+                    lastDraftPrompt = prompt.text
+                    Reply(assistantScript?.invoke() ?: draftReply)
+                }
+                "Гипотезы" -> {
+                    generations++
+                    lastGenerationFiles = prompt.attachedFiles
+                    generationBatch?.let { return Reply(it) }
+                    if (rewrite) Reply("""[{"name":"A","prompt":"Версия 1","files":{}}]""")
+                    else Reply("""[{"name":"A","prompt":"$original","files":{"AGENTS.md":"Keep useful actions."}}]""")
+                }
+                "Доработка гипотезы" -> {
+                    assertTrue("Версия 1" in prompt.text)
+                    Reply("""[{"name":"A","prompt":"Версия 2","files":{"AGENTS.md":"Keep useful actions."}}]""")
+                }
+                "Критерии" -> {
+                    assertTrue(example in prompt.text)
+                    plans++
+                    Reply("""{"criteria":[{"title":"one","levels":["bad","partial","good"],"gate":3}],
+                        "checks":[{"title":"one","path":"panel.kt","text":"message","count":1},
+                        {"title":"keep","path":"panel.kt","text":"action","count":1,"counterexample":true}]}""")
+                }
+                PreparationPhase -> {
+                    assertTrue("<existing_exclusions>" in prompt.text)
+                    Reply(preparationReply)
+                }
+                "Исполнение" -> execute(prompt, execution, snapshot, directory, onEdited, hasExecutionChanges)
+                "Оценка" -> assess(prompt, directory, input, isolatedReview)
+                else -> error("Unexpected phase $phase")
+            }
+        }
+
+        private suspend fun execute(
+            prompt: PromptMessage,
+            execution: String?,
+            snapshot: String?,
+            directory: String,
+            onEdited: suspend (Set<String>) -> Unit,
+            hasExecutionChanges: (suspend () -> Boolean)?,
+        ): Reply {
+            prompts += prompt.text
+            lastExecution = execution.orEmpty()
+            lastSnapshot = snapshot.orEmpty()
+            workers++
+            val path = Path.of(directory)
+            val configured = Files.exists(path.resolve("AGENTS.md"))
+            assertEquals(firstRunHasRules || workers > (if (rewrite) 2 else 1), configured)
+            val generatedFile = expectedGeneratedFile
+            if (generatedFile != null) {
+                val (file, text) = generatedFile
+                assertEquals(text, Files.readString(path.resolve(file)))
+            }
+            val value = if (configured) "message action" else "message message"
+            Files.writeString(path.resolve("panel.kt"), value)
+            onEdited(setOf("panel.kt"))
+            val answer = if (rewrite && workers == 2) {
+                assertTrue(checkNotNull(hasExecutionChanges).invoke())
+                ""
+            } else "finished"
+            return Reply(answer, charge = ExecutionResult.Charge(0.05, "USD"))
+        }
+
+        private fun assess(
+            prompt: PromptMessage,
+            directory: String,
+            input: Experiment,
+            isolatedReview: Boolean,
+        ): Reply {
+            assessments++
+            lastAssessment = prompt.text
+            check(assessments != 2) { "Disconnected" }
+            assertFalse("Keep useful actions" in prompt.text)
+            assertFalse("Версия 1" in prompt.text)
+            assertFalse("Версия 2" in prompt.text)
+            val root = Path.of(directory)
+            if (Files.exists(root.resolve("package.json"))) {
+                assertFalse(input.writeInProject)
+                assertTrue(isolatedReview)
+                assertTrue(Files.exists(root.resolve("panel.kt")))
+            }
+            val level = if ("message message" in prompt.text) 2 else 3
+            return Reply(
+                """{"rows":[{"id":1,"level":$level,"evidence":"checked"}],
+                "regressions":[],"reportMarkdown":"$report"}""",
+                charge = ExecutionResult.Charge(0.01, "USD"),
+            )
+        }
+    }
+}

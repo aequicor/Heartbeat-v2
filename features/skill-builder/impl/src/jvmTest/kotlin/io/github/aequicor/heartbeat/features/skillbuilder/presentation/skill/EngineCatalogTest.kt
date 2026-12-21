@@ -22,7 +22,7 @@ import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
+import io.github.aequicor.heartbeat.features.skillbuilder.SkillTestDispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -33,15 +33,17 @@ import kotlinx.coroutines.withTimeout
 
 class EngineCatalogTest {
 
+    private val testThreads = SkillTestDispatchers()
+
     @Test
     fun addedEngineAppearsInAgentSettingsWithoutReloading() = runBlocking {
         val temp = Files.createTempDirectory("skill-engines-").toRealPath()
         val connection = object : DatabaseConnection {
             override val driver = JvmSqlDriverFactory(temp.toString()).create("engines.db", HeartbeatDatabase.Schema)
         }
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val scope = CoroutineScope(SupervisorJob() + testThreads.worker)
         try {
-            val dao = ExperimentDao(connection, Dispatchers.IO, ReportImageMapper::capture, { it })
+            val dao = ExperimentDao(connection, testThreads.io, ReportImageMapper::capture, { it })
             val catalog = MutableStateFlow(mapOf("kimi" to "Kimi ACP", "qwen" to "Qwen"))
             val prefs = Proxy.newProxyInstance(
                 PreferencesStore::class.java.classLoader, arrayOf(PreferencesStore::class.java),
@@ -49,11 +51,11 @@ class EngineCatalogTest {
                 check(method.name == "observeString")
                 flowOf("{}")
             } as PreferencesStore
-            val io = Dispatchers.IO
+            val io = testThreads.io
             val settings = ProjectSettingsDataSourceImpl(io)
             val workspace = WorkspaceDataSourceImpl(io, settings)
             val store = SkillStoreImpl(
-                dao, { _, _, _, _ -> EngineAgent(catalog) }, scope, Dispatchers.Default,
+                dao, { _, _, _, _ -> EngineAgent(catalog) }, scope, testThreads.worker,
                 workspace, settings, SkillBuilderProjectCatalogImpl(connection, io),
                 PromptLibrary(prefs, io), AgentWorkLayoutStore(prefs, io),
                 CheckDataSource { _, _ -> CheckDataSource.Outcome(0, "") },

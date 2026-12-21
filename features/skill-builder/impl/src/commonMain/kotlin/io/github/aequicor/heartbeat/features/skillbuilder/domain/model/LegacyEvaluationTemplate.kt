@@ -22,13 +22,16 @@ private const val PreviousEvaluationDefault =
         "Задача\n\${params.prompt}\n\nОжидаемый результат\n\${params.expected}\n\n" +
         "Критерии\n\${evaluation.criteria}\n\nИзменения реализации\n\${execution.diff}"
 
-internal val ArchivedEvaluationDefaults: List<String> = listOf(OldEvaluationDefault, PreviousEvaluationDefault)
+internal object LegacyEvaluationDefaults {
+
+    val all: List<String> = listOf(OldEvaluationDefault, PreviousEvaluationDefault)
+}
 
 private const val RulesSuffix = "\n\n\${rules}"
 private const val AttachmentsSuffix = "\n\n\${attachments}"
 
 internal fun String.isLegacyEvaluationDefault(): Boolean {
-    val prefix = ArchivedEvaluationDefaults.firstOrNull(::startsWith) ?: return false
+    val prefix = LegacyEvaluationDefaults.all.firstOrNull(::startsWith) ?: return false
     val suffix = substring(prefix.length)
     return suffix == "" || suffix == RulesSuffix || suffix == AttachmentsSuffix ||
         suffix == RulesSuffix + AttachmentsSuffix

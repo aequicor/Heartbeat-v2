@@ -16,10 +16,12 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
-import kotlinx.coroutines.Dispatchers
+import io.github.aequicor.heartbeat.features.skillbuilder.SkillTestDispatchers
 import kotlinx.coroutines.runBlocking
 
 class ExperimentRecoveryTest {
+
+    private val testThreads = SkillTestDispatchers()
 
     private val first = Hypothesis("original", "task", throughRepeatLimit = 1)
     private val input = Experiment("project", prompt = "task", hypotheses = listOf(first), skipBaseline = true)
@@ -117,7 +119,7 @@ class ExperimentRecoveryTest {
             override val driver = JvmSqlDriverFactory(path.toString()).create("test.db", HeartbeatDatabase.Schema)
         }
         try {
-            ExperimentDao(connection, Dispatchers.IO, { _, _, _ -> mapOf() }, { it }).block()
+            ExperimentDao(connection, testThreads.io, { _, _, _ -> mapOf() }, { it }).block()
         } finally {
             connection.driver.close()
         }

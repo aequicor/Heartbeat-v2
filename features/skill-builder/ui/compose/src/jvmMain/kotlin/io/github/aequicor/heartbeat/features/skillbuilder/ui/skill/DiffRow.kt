@@ -56,7 +56,7 @@ private fun CodeLine(line: Line, mode: Mode, digits: Int, highlights: List<IntRa
     val style = HbTypography.Code.copy(
         color = Tokens.MatrixInk, fontSize = Tokens.CodeSize, lineHeight = Tokens.CodeLineHeight,
     )
-    val ranges = if (mode == Mode.Unified) highlights else emptyList()
+    val ranges = if (mode == Mode.Unified) highlights else listOf()
     val text = remember(line.key, line.text, ranges, kind) {
         if (ranges.isEmpty()) {
             AnnotatedString(line.text)

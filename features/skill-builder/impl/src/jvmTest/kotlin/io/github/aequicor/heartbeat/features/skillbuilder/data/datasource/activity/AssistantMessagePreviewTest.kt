@@ -10,7 +10,7 @@ import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionTimelin
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionTimelineItem.UserMessage
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionTurn
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource.Companion.AssistantPhase
-import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.DraftPhase
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource.Companion.DraftPhase
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult.Activity
 import kotlin.test.Test
 import kotlin.test.assertEquals

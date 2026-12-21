@@ -1,7 +1,7 @@
 package io.github.aequicor.heartbeat.features.skillbuilder.ui.skill
 
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -24,12 +24,11 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
-import kotlinx.coroutines.Dispatchers
 
 @OptIn(ExperimentalTestApi::class)
 class AttachmentInputTest {
 
-    private val dispatchers = SkillDispatchers(Dispatchers.IO, Dispatchers.Default)
+    private val dispatchers = testSkillDispatchers()
 
     @Test
     fun storageCopiesTextImagesAudioAndVideoIntoTheManagedDirectory() {
@@ -105,7 +104,7 @@ class AttachmentInputTest {
                             onAdd = { added += it },
                             onUpdate = {},
                         )
-                        LaunchedEffect(Unit) {
+                        SideEffect(Unit) {
                             editor.paste(transferableFiles(listOf(file.toFile())))
                         }
                         AttachmentDialog(editor, dispatchers, "Исходный промпт")
@@ -145,7 +144,7 @@ class AttachmentInputTest {
                             onAdd = { added += it },
                             onUpdate = {},
                         )
-                        LaunchedEffect(Unit) {
+                        SideEffect(Unit) {
                             editor.paste(transferableImage(BufferedImage(4, 3, BufferedImage.TYPE_INT_ARGB)))
                         }
                         AttachmentDialog(editor, dispatchers)

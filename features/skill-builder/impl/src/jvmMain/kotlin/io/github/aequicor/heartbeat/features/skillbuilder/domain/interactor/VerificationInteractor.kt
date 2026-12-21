@@ -69,9 +69,8 @@ internal class VerificationInteractor(
             val unique = linkedMapOf<String, String>()
             val titles = linkedMapOf<String, MutableSet<String>>()
             for ((path, content) in images) {
-                if (content.isBlank()) continue
                 val existing = unique.entries.firstOrNull { it.value == content }?.key
-                if (existing == null && unique.size == MaxImages) continue
+                if (content.isBlank() || existing == null && unique.size == MaxImages) continue
                 val key = existing ?: path
                 unique[key] = content
                 captions[path].orEmpty().lineSequence().filter(String::isNotBlank)

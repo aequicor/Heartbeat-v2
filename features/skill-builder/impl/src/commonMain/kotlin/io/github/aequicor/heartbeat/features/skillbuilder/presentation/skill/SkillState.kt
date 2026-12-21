@@ -44,7 +44,7 @@ public data class SkillState(
     val automaticEdit: AutomaticEdit? = null,
     val comparedResult: String? = null,
     val reviewEditor: Hypothesis? = null,
-    val chats: Map<String, DraftChat> = emptyMap(),
+    val chats: Map<String, DraftChat> = mapOf(),
     val phase: Phase? = null,
     val busy: String? = null,
     val failure: ExecutionResult.Failure? = null,
@@ -273,10 +273,7 @@ internal fun SkillState.acceptsDraftChat(experiment: String): Boolean =
     busy != null && !settingsOpen && !projectSettingsOpen && current?.id == experiment
 
 internal fun SkillState.accepts(action: SkillAction): Boolean = when {
-    preparation != null -> when (action) {
-        is SkillAction.TogglePreparationPath, SkillAction.ConfirmPreparation, SkillAction.CancelPreparation -> true
-        else -> false
-    }
+    preparation != null -> action.isPreparationAction()
     seriesRunning -> when (action) {
         is SkillAction.Commit,
         is SkillAction.ApproveDraftProposal,
@@ -294,4 +291,9 @@ internal fun SkillState.accepts(action: SkillAction): Boolean = when {
         is SkillAction.Rubric, is SkillAction.SavePromptTemplate, is SkillAction.SaveAgentWorkLayout -> true
         else -> false
     }
+}
+
+private fun SkillAction.isPreparationAction() = when (this) {
+    is SkillAction.TogglePreparationPath, SkillAction.ConfirmPreparation, SkillAction.CancelPreparation -> true
+    else -> false
 }

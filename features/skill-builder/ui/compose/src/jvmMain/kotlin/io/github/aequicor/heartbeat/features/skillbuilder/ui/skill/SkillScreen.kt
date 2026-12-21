@@ -77,7 +77,7 @@ private fun SkillWorkspace(
                 }
                 AssistantLayout(state, dispatchers, onAction, { panel = "Запросы" }) {
                     ScreenBody(
-                        state, dispatchers, onAction, { panel = it }, { failureDialog = true },
+                        state, dispatchers, onAction, { panel = "Запросы" }, { failureDialog = true },
                         { unlockDialog = true },
                     )
                 }
@@ -133,7 +133,7 @@ private fun ScreenBody(
     state: SkillState,
     dispatchers: SkillDispatchers,
     onAction: (SkillAction) -> Unit,
-    onPanel: (String) -> Unit,
+    onRequests: () -> Unit,
     onFailureDetails: () -> Unit,
     onUnlock: () -> Unit,
 ) {
@@ -161,7 +161,7 @@ private fun ScreenBody(
             }
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 key(input.id, state.step) {
-                    ScreenStep(state, input, dispatchers, onAction, { onPanel("Запросы") })
+                    ScreenStep(state, input, dispatchers, onAction, onRequests)
                 }
             }
         }

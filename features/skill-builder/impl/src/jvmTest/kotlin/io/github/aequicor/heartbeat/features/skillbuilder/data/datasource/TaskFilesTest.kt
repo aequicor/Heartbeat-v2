@@ -3,6 +3,7 @@ package io.github.aequicor.heartbeat.features.skillbuilder.data.datasource
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionEvent.PromptFile
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptStage
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.forRole
 import java.nio.file.Path
 import kotlin.test.Test
 import kotlin.test.assertEquals

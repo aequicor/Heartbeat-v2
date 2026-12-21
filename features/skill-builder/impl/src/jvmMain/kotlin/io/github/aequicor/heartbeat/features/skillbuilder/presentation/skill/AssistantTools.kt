@@ -18,6 +18,8 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptAtt
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptMessage
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.completeTrial
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.isReadMode
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.withCriteriaProfile
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.withExecution
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState.AssistantReport
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
@@ -101,10 +103,6 @@ internal class AssistantTools(
                 variant.files.all { (path, text) -> path in originals && originals[path] == text }
         }.mapTo(mutableSetOf()) { it.id }
     }
-
-    private fun Experiment.selectedForTrial(skip: Set<String>): Experiment = copy(
-        hypotheses = hypotheses.map { if (it.id in skip) it.copy(selected = false) else it },
-    )
 
     suspend fun checkProfiles(input: Experiment, path: String) {
         val data = input.executionProfile
@@ -258,32 +256,35 @@ internal class AssistantTools(
                 return@repeat
             }
             val step = parsed.getOrThrow()
-            if (step.kind.needsWorkRequest(request.text)) {
-                if (declinedWork) {
-                    val question = step.kind.clarifyWork()
-                    return Outcome(sources.cite(question), existing, discussion, sources.reports)
-                }
+            val blocked = step.kind.needsWorkRequest(request.text)
+            if (blocked && !declinedWork) {
                 declinedWork = true
                 observations.appendLine("No work was started. Use only Read and Answer for this request. " +
                     "Give your best estimate from the existing evidence and mention any uncertainty.")
                 return@repeat
             }
-            draft = step.draft
-            reasons.putAll(step.reasons)
-            when (step.kind) {
+            if (!blocked) {
+                draft = step.draft
+                reasons.putAll(step.reasons)
+            }
+            when (if (blocked) WizardKind.Question else step.kind) {
                 WizardKind.Answer, WizardKind.Question -> {
-                    val next = if (step.kind == WizardKind.Question && existing == null) {
-                        AssistantThread.Discussion(start, draft, trial?.id, trialSkip, reasons)
-                    } else null
-                    val answer = AssistantMessage(text = step.message, options = step.options)
+                    val next = when {
+                        blocked -> discussion
+                        step.kind == WizardKind.Question && existing == null ->
+                            AssistantThread.Discussion(start, draft, trial?.id, trialSkip, reasons)
+                        else -> null
+                    }
+                    val answer = if (blocked) step.kind.clarifyWork()
+                    else AssistantMessage(text = step.message, options = step.options)
                     return Outcome(sources.cite(answer), existing, next, sources.reports)
                 }
                 WizardKind.Read -> {
                     val target = step.target?.substringBefore('@')
                     val section = when {
-                        draft.hypotheses.any { it.id == target } -> "hypotheses"
-                        trial?.results?.any { it.id == target } == true -> "trial"
-                        report?.results?.any { it.id == target } == true -> "report"
+                        draft.hypotheses.any { item -> item.id == target } -> "hypotheses"
+                        trial?.results?.any { item -> item.id == target } == true -> "trial"
+                        report?.results?.any { item -> item.id == target } == true -> "report"
                         else -> target
                     }
                     status(AssistantLanguage.reading(section))
@@ -323,3 +324,7 @@ internal class AssistantTools(
         error("Агент достиг лимита шагов. Уточните запрос, чтобы продолжить.")
     }
 }
+
+private fun Experiment.selectedForTrial(skip: Set<String>): Experiment = copy(
+    hypotheses = hypotheses.map { if (it.id in skip) it.copy(selected = false) else it },
+)

@@ -19,7 +19,6 @@ import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesis
 
-internal const val ThroughLimitLabel = "Лимит сквозных повторов"
 private const val ThroughHint = "Агент доработает гипотезу по результатам оценки и проверит её снова. " +
     "Первая серия в лимит не входит."
 
@@ -37,7 +36,7 @@ internal fun ThroughHypothesisSetting(hypothesis: Hypothesis, defaultLimit: Int,
             onChange(hypothesis.copy(throughRepeatLimit = next))
         }
         if (limit != null) {
-            RepeatCount(ThroughLimitLabel, limit, { onChange(hypothesis.copy(throughRepeatLimit = it)) })
+            RepeatCount(ThroughLabels.Limit, limit, { onChange(hypothesis.copy(throughRepeatLimit = it)) })
         }
     }
 }

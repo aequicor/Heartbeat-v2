@@ -7,9 +7,8 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experimen
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesis
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptAttachment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptTemplates
-import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.applyThroughSettings
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.followSourcePrompt
-import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.newHypothesis
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.withExecution
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 

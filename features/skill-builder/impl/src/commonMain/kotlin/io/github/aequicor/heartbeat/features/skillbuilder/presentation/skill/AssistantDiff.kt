@@ -141,9 +141,9 @@ internal object AssistantDiff {
             if (old[key] == value) return@mapNotNull null
             val kind = key.substringBefore('/')
             AssistantChange(
-                key, label(key, value ?: old[key]), describe(old[key].displayFields(key)),
-                describe(value.displayFields(key)),
-                reason = reply.reasons[key] ?: reply.reasons[kind] ?: "",
+                key, label(key, value ?: old[key]), describe(displayFields(old[key], key)),
+                describe(displayFields(value, key)),
+                reason = reply.reasons[key] ?: reply.reasons[kind].orEmpty(),
                 editor = editor(value),
                 editable = value != null && value != JsonNull && !key.endsWith("Details") &&
                     key !in setOf("transferId", "taskChecks", "verificationPlan", "writeInProject"),
@@ -249,9 +249,9 @@ internal object AssistantDiff {
 private const val EvidencePreview = 500
 
 /** Keep the full attachment payload for approval. Empty legacy fields add nothing to an image diff. */
-private fun JsonElement?.displayFields(key: String): JsonElement? {
-    if (!key.endsWith("Details") || this !is JsonObject) return this
-    return JsonObject(filterValues { item ->
+private fun displayFields(value: JsonElement?, key: String): JsonElement? {
+    if (!key.endsWith("Details") || value !is JsonObject) return value
+    return JsonObject(value.filterValues { item ->
         when (item) {
             is JsonArray -> item.isNotEmpty()
             is JsonObject -> item.isNotEmpty()

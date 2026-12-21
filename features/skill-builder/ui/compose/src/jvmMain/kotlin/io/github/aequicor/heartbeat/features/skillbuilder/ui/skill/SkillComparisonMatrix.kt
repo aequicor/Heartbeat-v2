@@ -205,12 +205,13 @@ private fun SkillEnvironmentColumn(
 
 /** Compare normalized means, even when versions contain different numbers of repeats. */
 internal fun ExecutionSnapshot.criterionTrends(column: ExecutionVersion): List<Int> {
-    if (column.hypothesis == null) return emptyList()
-    val reference = previousVersion(column) ?: versions.firstOrNull { it.hypothesis == null } ?: return emptyList()
+    val reference = previousVersion(column) ?: versions.firstOrNull { it.hypothesis == null }
+    if (column.hypothesis == null || reference == null) return listOf()
     val count = criteria.size
     fun ExecutionVersion.average(index: Int): Double? {
         if (results.isEmpty() || results.size != planned || results.any { !it.restored }) return null
-        return results.map { it.criterionScore(index, count) ?: return null }.average()
+        val scores = results.mapNotNull { it.criterionScore(index, count) }
+        return scores.takeIf { it.size == results.size }?.average()
     }
     return criteria.indices.map { index ->
         val before = reference.average(index) ?: return@map 0
@@ -251,13 +252,7 @@ private fun SkillMetricCell(
 ) {
     val header = row == 0
     val label = column == 0
-    val surface = when {
-        trend > 0 -> Colors.DiffAddedSurface
-        trend < 0 -> Colors.DiffDeletedSurface
-        header -> SkillTokens.ControlSurface
-        emphasis -> SkillTokens.ComparisonSummary
-        else -> Color.Transparent
-    }
+    val surface = metricSurface(trend, header, emphasis)
     Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {
         if (header) heading()
         if (header && !label) onClick("Выбрать вариант") {
@@ -334,3 +329,11 @@ internal fun Double.skillNumber(): String = String.format(Locale.ROOT, "%.1f", t
 
 private const val SummaryTint = 0.6f
 private const val HeaderLines = 2
+
+private fun metricSurface(trend: Int, header: Boolean, emphasis: Boolean): Color = when {
+    trend > 0 -> Colors.DiffAddedSurface
+    trend < 0 -> Colors.DiffDeletedSurface
+    header -> SkillTokens.ControlSurface
+    emphasis -> SkillTokens.ComparisonSummary
+    else -> Color.Transparent
+}

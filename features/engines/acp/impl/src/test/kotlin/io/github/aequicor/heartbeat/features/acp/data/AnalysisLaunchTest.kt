@@ -31,7 +31,7 @@ class AnalysisLaunchTest {
 
     @Test
     fun noUnrestrictedFallbackForUnknownAdaptersOrBrokenConfiguration() {
-        assertFailsWith<IllegalStateException> { Launch(listOf("custom"), emptyMap()).forAnalysis(Path.of(".")) }
+        assertFailsWith<IllegalStateException> { Launch(listOf("custom"), mapOf()).forAnalysis(Path.of(".")) }
         assertFailsWith<IllegalStateException> {
             Launch(listOf("codex-acp"), mapOf("CODEX_CONFIG" to "bad")).forAnalysis(Path.of("."))
         }

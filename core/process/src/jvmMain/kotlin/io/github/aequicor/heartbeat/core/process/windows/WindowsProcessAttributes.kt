@@ -55,6 +55,7 @@ internal class WindowsProcessAttributes private constructor(
         private const val parentProcess = 0x00020000L
         private const val mitigationPolicy = 0x00020007L
         private const val disableWin32k = 1L shl 28
+        private const val commandAttributeCount = 3
         private const val errorInsufficientBuffer = 122
 
         /** The profile, job and handle source must remain open during creation of the child. */
@@ -77,7 +78,7 @@ internal class WindowsProcessAttributes private constructor(
 
         @Throws(WindowsIsolationException::class)
         fun forCommand(job: HANDLE, source: HANDLE, input: HANDLE, output: HANDLE): WindowsProcessAttributes =
-            create(WindowsProcessAttributeApi.load(), 3) {
+            create(WindowsProcessAttributeApi.load(), commandAttributeCount) {
                 addHandles(jobList, job)
                 addHandles(parentProcess, source)
                 addHandles(handleList, input, output)

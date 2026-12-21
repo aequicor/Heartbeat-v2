@@ -12,7 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -23,7 +23,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
@@ -58,12 +57,15 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+private const val CopyFeedbackMillis = 1_800L
+private const val PercentScale = 100
+
 @Composable
 internal fun AttachmentPicture(
     image: ImageBitmap,
     name: String,
     dispatchers: SkillDispatchers,
-    modifier: Modifier,
+    modifier: Modifier = Modifier,
     thumbnail: Boolean = false,
 ) {
     var open by remember(image) { mutableStateOf(false) }
@@ -100,7 +102,7 @@ private fun rememberImageCopy(image: ImageBitmap, dispatchers: SkillDispatchers)
             } catch (_: Exception) {
                 "Не удалось скопировать"
             }
-            delay(1800)
+            delay(CopyFeedbackMillis)
             status = ""
         }
     }
@@ -124,33 +126,33 @@ internal fun copyPicture(image: ImageBitmap, clipboard: Clipboard) {
 }
 
 @Composable
-private fun AttachmentViewer(image: ImageBitmap, name: String, dispatchers: SkillDispatchers, close: () -> Unit) {
+private fun AttachmentViewer(image: ImageBitmap, name: String, dispatchers: SkillDispatchers, onClose: () -> Unit) {
     val view = remember(image) { PictureViewport(image.width, image.height) }
     val focus = remember { FocusRequester() }
-    Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         val (status, copy) = rememberImageCopy(image, dispatchers)
         Column(
             Modifier.fillMaxSize().background(Tokens.Canvas).onPreviewKeyEvent {
                 if (it.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 when {
-                    it.key == Key.Escape -> close()
+                    it.key == Key.Escape -> onClose()
                     it.key == Key.C && (it.isCtrlPressed || it.isMetaPressed) -> copy()
                     else -> return@onPreviewKeyEvent false
                 }
                 true
             }.focusRequester(focus).focusable(),
         ) {
-            LaunchedEffect(Unit) { focus.requestFocus() }
+            SideEffect(Unit) { focus.requestFocus() }
             Row(
                 Modifier.align(Alignment.CenterHorizontally).padding(Layout.Space),
                 horizontalArrangement = Arrangement.spacedBy(Layout.ControlGap),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 SkillIcon(HbIconGlyph.Minus, "Уменьшить") { view.zoom(1 / ZoomStep) }
-                SkillButton("${(view.scale * 100).roundToInt()}%", { view.zoom(0f) })
+                SkillButton("${(view.scale * PercentScale).roundToInt()}%", { view.zoom(0f) })
                 SkillIcon(HbIconGlyph.Plus, "Увеличить") { view.zoom(ZoomStep) }
                 SkillIcon(HbIconGlyph.Copy, "Копировать изображение", copy)
-                SkillIcon(HbIconGlyph.Close, "Закрыть просмотр", close)
+                SkillIcon(HbIconGlyph.Close, "Закрыть просмотр", onClose)
             }
             Box(Modifier.fillMaxSize()) {
                 PictureCanvas(image, name, view)

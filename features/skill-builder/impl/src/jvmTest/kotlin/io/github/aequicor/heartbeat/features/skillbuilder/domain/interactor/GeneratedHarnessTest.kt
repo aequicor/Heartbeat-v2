@@ -25,8 +25,8 @@ class GeneratedHarnessTest {
             assertEquals(mapOf<String, String?>("AGENTS.md" to appended), prepared.files)
             assertEquals(variant, harness.forRefinement(prepared, original))
             harness.checkSaved(prepared, before, before.keys)
-            assertEquals(variant, harness.prepare(variant, emptyMap(), emptySet()))
-            harness.checkSaved(variant, emptyMap(), emptySet())
+            assertEquals(variant, harness.prepare(variant, mapOf(), setOf()))
+            harness.checkSaved(variant, mapOf(), setOf())
         }
     }
 
@@ -56,8 +56,8 @@ class GeneratedHarnessTest {
         )) {
             val contents = if (guidance == null) files else files + ("AGENTS.md" to guidance)
             val variant = draft.copy(files = contents)
-            assertEquals(variant, harness.prepare(variant, emptyMap(), emptySet()))
-            harness.checkSaved(variant, emptyMap(), emptySet())
+            assertEquals(variant, harness.prepare(variant, mapOf(), setOf()))
+            harness.checkSaved(variant, mapOf(), setOf())
         }
     }
 
@@ -108,18 +108,18 @@ class GeneratedHarnessTest {
         """.trimIndent()
         val content = document(header) + "\n\n~~~text\n[TODO: Illustrative placeholder]\n~~~"
         val variant = draft.copy(files = mapOf("AGENTS.md" to rule, path to content))
-        assertEquals(variant, harness.prepare(variant, emptyMap(), emptySet()))
-        harness.checkSaved(variant, emptyMap(), emptySet())
+        assertEquals(variant, harness.prepare(variant, mapOf(), setOf()))
+        harness.checkSaved(variant, mapOf(), setOf())
         rejectNew(variant.files + (path to "$content\n[TODO: Outside the example]"))
     }
 
     private fun rejectNew(files: Map<String, String?>) {
         val variant = draft.copy(files = files)
         assertFailsWith<IllegalArgumentException>("prepare: $files") {
-            harness.prepare(variant, emptyMap(), emptySet())
+            harness.prepare(variant, mapOf(), setOf())
         }
         assertFailsWith<IllegalArgumentException>("checkSaved: $files") {
-            harness.checkSaved(variant, emptyMap(), emptySet())
+            harness.checkSaved(variant, mapOf(), setOf())
         }
     }
 

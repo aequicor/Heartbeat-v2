@@ -24,12 +24,14 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
-import kotlinx.coroutines.Dispatchers
+import io.github.aequicor.heartbeat.features.skillbuilder.SkillTestDispatchers
 import kotlinx.coroutines.runBlocking
 
 class TransferInteractorTest {
 
-    private val workspace = WorkspaceDataSourceImpl(Dispatchers.IO, ProjectSettingsDataSourceImpl(Dispatchers.IO))
+    private val testThreads = SkillTestDispatchers()
+
+    private val workspace = WorkspaceDataSourceImpl(testThreads.io, ProjectSettingsDataSourceImpl(testThreads.io))
     private val main = Experiment(
         "project", id = "primary", prompt = "main-question", expected = "main-expected", engine = "worker",
         assessment = EngineProfile("judge", mode = "read-only"),

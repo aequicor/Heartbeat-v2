@@ -6,6 +6,8 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experimen
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptContext
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptStage
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.TaskCheck
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.forCriteria
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.forStage
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.containsSecrets
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.rethrowCancellation
 import kotlin.Throws as Throwable
@@ -50,7 +52,7 @@ internal class CriteriaInteractor(
             executorRules = "",
         )
         val answer = preparation.ask(author, directory, "Критерии", message, guardWrites = true).getOrThrow()
-        CriteriaResponse.plan(answer).copy(checks = emptyList())
+        CriteriaResponse.plan(answer).copy(checks = listOf())
     }.rethrowCancellation()
 }
 
@@ -91,18 +93,19 @@ internal object CriteriaResponse {
 
     fun independent(checks: List<TaskCheck>): List<TaskCheck> {
         val states = checks.filter(::validObservation).distinctBy { it.state() }.distinctBy { it.label.lowercase() }
-        if (states.size <= MaxChecks) return states
         val first = states.take(MaxChecks)
-        if (first.any { it.counterexample } && first.any { !it.counterexample }) return first
-        val other = states.firstOrNull { it.counterexample != first.first().counterexample } ?: return first
-        return first.dropLast(1) + other
+        val balanced = first.any { it.counterexample } && first.any { !it.counterexample }
+        if (states.size <= MaxChecks || balanced) return first
+        val other = states.firstOrNull { it.counterexample != first.first().counterexample }
+        return if (other == null) first else first.dropLast(1) + other
+    }
+
+    private fun validPath(path: String): Boolean = path.length in 1..MaxPath && path.split('/').all {
+        it.isNotBlank() && !it.startsWith('.') && it.none { c -> c == '\\' || c == ':' || c.isISOControl() }
     }
 
     private fun validObservation(check: TaskCheck): Boolean {
         val path = check.path
-        val validPath = path.length in 1..MaxPath && path.split('/').all {
-            it.isNotBlank() && !it.startsWith('.') && it.none { c -> c == '\\' || c == ':' || c.isISOControl() }
-        }
         val fields = listOf(check.title, check.text, check.click, check.fixture)
         val clean = (fields + path).none(::containsSecrets) && fields.all { field ->
             field.length <= MaxText && field.none(Char::isISOControl)
@@ -110,7 +113,7 @@ internal object CriteriaResponse {
         val validText = check.title.isNotBlank() && check.text.isNotBlank() && check.count in 0..MaxCount
         val selectable = if (check.fixture.isEmpty()) check.click.isEmpty()
         else check.fixture.isNotBlank() && (check.click.isEmpty() || check.click.isNotBlank())
-        return !check.uncovered && validPath && clean && validText && selectable
+        return !check.uncovered && validPath(path) && clean && validText && selectable
     }
 
     private const val MaxChecks = 4

@@ -72,7 +72,7 @@ internal object ReportImageMapper {
     }
 
     private fun read(target: String, directory: String): String? {
-        val path = resolveReportImage(target, directory) ?: return null
+        val path = toReportImagePath(target, directory) ?: return null
         require(Files.size(path) in 1..MaxSourceBytes.toLong())
         val bytes = Files.newInputStream(path, LinkOption.NOFOLLOW_LINKS).use { it.readNBytes(MaxSourceBytes + 1) }
         require(bytes.size in 1..MaxSourceBytes)
@@ -124,7 +124,7 @@ internal object ReportImageMapper {
         return picture || name.substringAfterLast('.', "").lowercase() in ImageExtensions
     }
 
-    private fun localPath(target: String): Path? = reportImageLocalPath(target)
+    private fun localPath(target: String): Path? = toReportLocalPath(target)
 
     private val FileDestination = Regex(
         """\]\(([^()<>\r\n|"'\x60]*+(?:\([^()\r\n]*+\)[^()<>\r\n|"'\x60]*+)*+)\)""",
@@ -153,25 +153,22 @@ internal object ReportImageMapper {
     }
 }
 
-internal fun resolveReportImage(target: String, directory: String): Path? {
-    val path = reportImageLocalPath(target) ?: return null
-    val candidate = if (path.isAbsolute) path else {
-        val project = Path.of(directory).takeIf { it.isAbsolute } ?: return null
-        project.resolve(path)
-    }
-    return candidate.toRealPath().takeIf { Files.isRegularFile(it, LinkOption.NOFOLLOW_LINKS) }
+internal fun toReportImagePath(target: String, directory: String): Path? {
+    val path = toReportLocalPath(target) ?: return null
+    val candidate = if (path.isAbsolute) path else Path.of(directory).takeIf(Path::isAbsolute)?.resolve(path)
+    return candidate?.toRealPath()?.takeIf { Files.isRegularFile(it, LinkOption.NOFOLLOW_LINKS) }
 }
 
-private fun reportImageLocalPath(target: String): Path? {
+private fun toReportLocalPath(target: String): Path? {
     if (target.startsWith("data:", true) || target.isBlank() || target.any(Char::isISOControl)) return null
     val raw = target.substringBefore('#').substringBefore('?')
     val fileUri = raw.startsWith("file:", ignoreCase = true)
     val decoded = if (fileUri) {
         val uri = URI.create(raw.replace(" ", "%20"))
         require(uri.rawAuthority == null)
-        requireNotNull(uri.path).removePrefixForWindowsInReport()
+        requireNotNull(uri.path).toWindowsReportPath()
     } else {
-        URLDecoder.decode(raw.replace("+", "%2B"), Charsets.UTF_8).removePrefixForWindowsInReport()
+        URLDecoder.decode(raw.replace("+", "%2B"), Charsets.UTF_8).toWindowsReportPath()
     }
     require(decoded.isNotBlank() && decoded.none(Char::isISOControl))
     require(!decoded.replace('\\', '/').startsWith("//"))
@@ -181,5 +178,5 @@ private fun reportImageLocalPath(target: String): Path? {
     return local.normalize().takeIf { it.fileName?.toString()?.isNotBlank() == true }
 }
 
-private fun String.removePrefixForWindowsInReport(): String =
+private fun String.toWindowsReportPath(): String =
     if (File.separatorChar == '\\' && Regex("^/[a-zA-Z]:/").containsMatchIn(this)) drop(1) else this

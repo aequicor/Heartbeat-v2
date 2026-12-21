@@ -1,9 +1,11 @@
 package io.github.aequicor.heartbeat.features.skillbuilder.data.datasource
 
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionEvent.PromptFile
+import io.github.aequicor.heartbeat.features.skillbuilder.SkillTestDispatchers
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptAttachment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptStage
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.forRole
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.io.encoding.Base64
@@ -13,10 +15,11 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 
 class PromptAttachmentFilesTest {
+
+    private val testThreads = SkillTestDispatchers()
 
     private val embeddedLimit = 1_048_576
     private val png = byteArrayOf(
@@ -52,7 +55,7 @@ class PromptAttachmentFilesTest {
                         managedPath = "skill-builder/scope/$id/${target.fileName}",
                     )
                 }
-                block(directory, PromptAttachmentDataSourceImpl(directory.toString(), Dispatchers.IO), ::write)
+                block(directory, PromptAttachmentDataSourceImpl(directory.toString(), testThreads.io), ::write)
             } finally {
                 directory.toFile().deleteRecursively()
             }

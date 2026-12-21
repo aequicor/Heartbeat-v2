@@ -70,22 +70,8 @@ internal class CheckDataSourceImpl(
         val builder = ProcessBuilder(arguments).directory(real.toFile()).redirectErrorStream(true)
         builder.environment().keys.removeIf { it.uppercase() !in CheckEnvironment }
         if (File.separatorChar == '\\') {
-            val environment = builder.environment()
-            val script = batchScript(arguments.first(), real, environment)
-            if (script != null) {
-                return WindowsCommand.runBatch(script, arguments.drop(1), real, environment) { input, exit ->
-                    output.collect(input, exit)
-                }
-            }
-            val strict = System.getProperty("jdk.lang.Process.allowAmbiguousCommands")
-                .equals("false", ignoreCase = true)
-            // Strict ProcessBuilder treats matching outer quotes as syntax, even after tokenization.
-            if (strict && arguments.drop(1).any { it.length >= 2 && it.first() == '"' && it.last() == '"' }) {
-                return WindowsCommand.run(arguments, real, environment) { input, exitCode ->
-                    output.collect(input, exitCode)
-                }
-            }
-            builder.command(arguments.processArguments(strict))
+            val native = executeWindows(arguments, real, builder, output)
+            if (native != null) return native
         }
         val process = builder.start()
         try {
@@ -94,6 +80,31 @@ internal class CheckDataSourceImpl(
         } finally {
             if (process.isAlive) withContext(NonCancellable) { process.terminateTree() }
             process.inputStream.close()
+        }
+    }
+
+    private suspend fun executeWindows(
+        arguments: List<String>,
+        directory: Path,
+        builder: ProcessBuilder,
+        output: OutputTail,
+    ): Outcome? {
+        val environment = builder.environment()
+        val script = batchScript(arguments.first(), directory, environment)
+        val strict = System.getProperty("jdk.lang.Process.allowAmbiguousCommands").equals("false", ignoreCase = true)
+        val quoted = arguments.drop(1).any { it.length >= 2 && it.first() == '"' && it.last() == '"' }
+        return when {
+            script != null -> WindowsCommand.runBatch(
+                script, arguments.drop(1), directory, environment,
+            ) { input, exit -> output.collect(input, exit) }
+            // Strict ProcessBuilder treats matching outer quotes as syntax, even after tokenization.
+            strict && quoted -> WindowsCommand.run(arguments, directory, environment) { input, exit ->
+                output.collect(input, exit)
+            }
+            else -> {
+                builder.command(arguments.processArguments(strict))
+                null
+            }
         }
     }
 
@@ -186,14 +197,7 @@ internal class CheckDataSourceImpl(
 /** Only catalog package managers may resolve to a batch file without an explicit script extension. */
 internal fun batchScript(command: String, directory: Path, environment: Map<String, String>): Path? {
     val explicit = command.endsWith(".bat", ignoreCase = true) || command.endsWith(".cmd", ignoreCase = true)
-    if (explicit) {
-        val program = Path.of(command)
-        val local = directory.resolve(program).normalize()
-        if (Files.isRegularFile(local)) return local
-        if (program.parent != null || program.root != null) throw IOException("Batch file not found")
-    } else if (command.lowercase() !in PackageManagers) {
-        return null
-    }
+    if (!explicit && !isPackageManager(command)) return null
 
     fun variable(key: String) = environment.entries.firstOrNull { it.key.equals(key, ignoreCase = true) }?.value
     val folders = variable("PATH").orEmpty().split(';').mapNotNull { entry ->
@@ -203,21 +207,26 @@ internal fun batchScript(command: String, directory: Path, environment: Map<Stri
             null
         }
     }
-    if (explicit) {
-        return folders.map { it.resolve(command) }.firstOrNull { Files.isRegularFile(it) }
-            ?: throw IOException("Batch file not found")
-    }
-    // Leave native executables to ProcessBuilder, even if a wrapper occurs earlier in PATH.
-    if (folders.any { Files.isRegularFile(it.resolve("$command.exe")) }) return null
-    val extensions = variable("PATHEXT").orEmpty().ifBlank { ".BAT;.CMD" }.lowercase()
-        .split(';').filter { it == ".bat" || it == ".cmd" }
-    for (folder in folders) {
-        for (extension in extensions) {
-            val file = folder.resolve(command + extension)
-            if (Files.isRegularFile(file)) return file
+    return when {
+        explicit -> resolveBatch(command, directory, folders)
+        folders.any { Files.isRegularFile(it.resolve("$command.exe")) } -> null
+        else -> {
+            val extensions = variable("PATHEXT").orEmpty().ifBlank { ".BAT;.CMD" }.lowercase()
+                .split(';').filter { it == ".bat" || it == ".cmd" }
+            folders.firstNotNullOfOrNull { folder ->
+                extensions.map { folder.resolve(command + it) }.firstOrNull { Files.isRegularFile(it) }
+            }
         }
     }
-    return null
+}
+
+private fun resolveBatch(command: String, directory: Path, folders: List<Path>): Path {
+    val program = Path.of(command)
+    val local = directory.resolve(program).normalize()
+    if (Files.isRegularFile(local)) return local
+    if (program.parent != null || program.root != null) throw IOException("Batch file not found")
+    return folders.map { it.resolve(command) }.firstOrNull { Files.isRegularFile(it) }
+        ?: throw IOException("Batch file not found")
 }
 
 /** Split explicit arguments only. No expansion or redirection. */

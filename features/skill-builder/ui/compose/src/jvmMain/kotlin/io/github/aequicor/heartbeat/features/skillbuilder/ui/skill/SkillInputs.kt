@@ -1,5 +1,6 @@
 package io.github.aequicor.heartbeat.features.skillbuilder.ui.skill
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -18,7 +19,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
@@ -53,11 +53,8 @@ import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptAttachment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptStage
-import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.applyThroughSettings
-import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.inputsChangedSinceGeneration
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillAction
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState.Continuation
-import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState.Step
 import kotlin.math.roundToInt
 
 private const val ForwardRotation = 90f
@@ -77,6 +74,7 @@ internal fun SkillInputs(
     SideEffect(input.revision) {
         if (input.revision >= editing.revision) editing = input
     }
+
     fun edit(next: Experiment) {
         val saved = if (next.templates == null) next.copy(templates = editing.prompts) else next
         editing = saved.copy(revision = next.revision + 1).applyThroughSettings(editing)
@@ -100,42 +98,23 @@ internal fun SkillInputs(
     }
     val ready = !prompt.reading && !expected.reading && editing.prompt.isNotBlank()
     val hasHypotheses = editing.hypotheses.isNotEmpty()
-    val action = when {
-        !hasHypotheses -> SkillAction.Generate()
-        editing.inputsChangedSinceGeneration -> SkillAction.Regenerate
-        else -> SkillAction.Navigate(Step.Hypotheses)
-    }
+    val action = editing.hypothesesAction()
     val canLaunch = ready && (action is SkillAction.Navigate || !busy)
     InputPage(
         scroll = scroll,
         actionLabel = if (hasHypotheses) "К гипотезам" else "Сформировать гипотезы",
         onLaunch = { onAction(action) },
         ready = canLaunch,
-        continuation = continuation, onResume = onAction,
+        continuation = continuation, onResume = { continuation?.let { onAction(it.action) } },
     ) { wide ->
         Box(Modifier.onSizeChanged { taskHeight = it.height }) {
             TaskInputs(editing, prompt, expected, dispatchers, { preview = it }, ::edit)
         }
         RuleDisclosure("Расширенные настройки", advanced) { advanced = !advanced }
         if (advanced) {
-            InputColumns(wide, {
-                Column(verticalArrangement = Arrangement.spacedBy(Layout.PaneGap)) {
-                    RunSettings(editing, ::edit)
-                    TransferSetting(editing, experiments, ::edit)
-                    SkillButton(
-                        "Параметры агентов", { onAction(SkillAction.OpenSettings) }, enabled = !busy,
-                    )
-                    if (hasHypotheses) {
-                        SkillButton(
-                            "Дополнить гипотезы", { onAction(SkillAction.Generate()) }, enabled = canLaunch && !busy,
-                        )
-                    }
-                }
-            }) {
-                PromptEditors(editing, dispatchers, ::edit, promptLibrary) { stage, name, text ->
-                    onAction(SkillAction.SavePromptTemplate(stage, name, text))
-                }
-            }
+            AdvancedInputs(
+                editing, dispatchers, wide, busy, canLaunch && !busy, experiments, promptLibrary, ::edit, onAction,
+            )
         }
     }
     AttachmentDialog(prompt, dispatchers, "Исходный промпт")
@@ -151,7 +130,7 @@ private fun InputPage(
     onLaunch: () -> Unit,
     ready: Boolean,
     continuation: Continuation?,
-    onResume: (SkillAction) -> Unit,
+    onResume: () -> Unit,
     content: @Composable (Boolean) -> Unit,
 ) {
     val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
@@ -177,7 +156,7 @@ private fun InputPage(
                     GenerateButton(actionLabel, ready, onLaunch)
                 } else {
                     SkillButton(actionLabel, onLaunch, enabled = ready)
-                    GenerateButton(continuation.label, true) { onResume(continuation.action) }
+                    GenerateButton(continuation.label, true, onResume)
                 }
             }
         }
@@ -186,7 +165,7 @@ private fun InputPage(
 
 /** Remeasure the same two nodes at the breakpoint to retain selection, drafts and focus during resizing. */
 @Composable
-private fun InputColumns(wide: Boolean, task: @Composable () -> Unit, content: @Composable () -> Unit) {
+internal fun InputColumns(wide: Boolean, task: @Composable () -> Unit, content: @Composable () -> Unit) {
     ComposeLayout(
         modifier = Modifier.fillMaxWidth(),
         content = {

@@ -29,16 +29,18 @@ import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionStatus
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionTimelineItem
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionTurn
 import io.github.aequicor.heartbeat.features.aienginefacade.api.AiEngineFacade
+import io.github.aequicor.heartbeat.features.skillbuilder.SkillTestDispatchers
 import io.github.aequicor.heartbeat.features.skillbuilder.data.dao.ExperimentDao
 import io.github.aequicor.heartbeat.features.skillbuilder.db.HeartbeatDatabase
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource
-import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.DraftPhase
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource.Companion.DraftPhase
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.AgentRequest
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.EngineProfile
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionSnapshot
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptMessage
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.forRole
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.test.Test
@@ -48,7 +50,6 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
@@ -59,6 +60,8 @@ import kotlinx.coroutines.withTimeout
 
 class AgentPermissionTest {
 
+    private val testThreads = SkillTestDispatchers()
+
     @Test
     fun chatCannotFallBackToTheSharedEngineOrUseAnOrdinaryDraft() = runBlocking {
         val folder = Files.createTempDirectory("private-chat-").toRealPath()
@@ -68,7 +71,7 @@ class AgentPermissionTest {
         try {
             val shared = TestEngine(scripted = true)
             val privateEngine = TestEngine(scripted = true)
-            val io = Dispatchers.IO
+            val io = testThreads.io
             val dao = ExperimentDao(connection, io, { _, _, _ -> mapOf() }, { it })
             val workspace = WorkspaceDataSourceImpl(io, ProjectSettingsDataSourceImpl(io), folder.resolve("tmp"))
             val created = mutableListOf<String?>()
@@ -133,7 +136,7 @@ class AgentPermissionTest {
                         return DirectoryHoldingEngine().also { created += it }
                     }
                 }
-                val io = Dispatchers.IO
+                val io = testThreads.io
                 val dao = ExperimentDao(connection, io, { _, _, _ -> mapOf() }, { it })
                 val workspace = WorkspaceDataSourceImpl(io, ProjectSettingsDataSourceImpl(io), folder.resolve("tmp"))
                 val agent = AgentDataSourceImpl(facade, dao, {}, {}, {}, {}, io, workspace::isDraftCopy)
@@ -222,13 +225,13 @@ class AgentPermissionTest {
             override val driver = JvmSqlDriverFactory(folder.toString()).create("test.db", HeartbeatDatabase.Schema)
         }
         try {
-            val dao = ExperimentDao(connection, Dispatchers.IO, { _, _, _ -> mapOf() }, { it })
+            val dao = ExperimentDao(connection, testThreads.io, { _, _, _ -> mapOf() }, { it })
             val engine = TestEngine()
             val requests = Channel<List<AgentRequest>>(Channel.UNLIMITED)
             val agent = AgentDataSourceImpl(
                 engine, dao,
                 { entries -> if (entries.none { it.acknowledged }) requests.trySend(entries) },
-                {}, {}, {}, Dispatchers.IO,
+                {}, {}, {}, testThreads.io,
             )
             val input = Experiment("project", engine = engine.key.id)
             dao.save(input)
@@ -284,11 +287,11 @@ class AgentPermissionTest {
             override val driver = JvmSqlDriverFactory(folder.toString()).create("test.db", HeartbeatDatabase.Schema)
         }
         try {
-            val dao = ExperimentDao(connection, Dispatchers.IO, { _, _, _ -> mapOf() }, { it })
+            val dao = ExperimentDao(connection, testThreads.io, { _, _, _ -> mapOf() }, { it })
             val engine = TestEngine(scripted = true)
             val events = mutableListOf<ExecutionResult.Activity>()
             val agent = AgentDataSourceImpl(
-                engine, dao, {}, {}, { events += it }, {}, Dispatchers.IO,
+                engine, dao, {}, {}, { events += it }, {}, testThreads.io,
             )
             val input = Experiment("project", engine = engine.key.id)
             dao.save(input)
@@ -318,10 +321,10 @@ class AgentPermissionTest {
             override val driver = JvmSqlDriverFactory(folder.toString()).create("test.db", HeartbeatDatabase.Schema)
         }
         try {
-            val dao = ExperimentDao(connection, Dispatchers.IO, { _, _, _ -> mapOf() }, { it })
+            val dao = ExperimentDao(connection, testThreads.io, { _, _, _ -> mapOf() }, { it })
             val engine = TestEngine(scripted = true)
             val agent = AgentDataSourceImpl(
-                engine, dao, {}, {}, {}, {}, Dispatchers.IO,
+                engine, dao, {}, {}, {}, {}, testThreads.io,
             )
             val base = Experiment("project", engine = engine.key.id)
             val input = base.withAssessment(
@@ -542,11 +545,11 @@ class AgentPermissionTest {
             override val driver = JvmSqlDriverFactory(folder.toString()).create("test.db", HeartbeatDatabase.Schema)
         }
         try {
-            val dao = ExperimentDao(connection, Dispatchers.IO, { _, _, _ -> mapOf() }, { it })
+            val dao = ExperimentDao(connection, testThreads.io, { _, _, _ -> mapOf() }, { it })
             val engine = TestEngine(scripted = true)
             val agent = AgentDataSourceImpl(engine, dao, {}, { line ->
                 if (line.startsWith("Восстановление связи")) engine.recovering.trySend(line)
-            }, {}, {}, Dispatchers.IO)
+            }, {}, {}, testThreads.io)
             val input = Experiment("project", engine = engine.key.id)
             dao.save(input)
             withTimeout(10_000) {

@@ -23,12 +23,11 @@ import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.Ski
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
-import kotlinx.coroutines.Dispatchers
 
 @OptIn(ExperimentalTestApi::class)
 class SkillComparisonSummaryTest {
 
-    private val dispatchers = SkillDispatchers(Dispatchers.IO, Dispatchers.Default)
+    private val dispatchers = testSkillDispatchers()
     private val initial = Hypothesis("Первый", "Задача", throughRepeatLimit = 1, files = mapOf("AGENTS.md" to "a"))
     private val second = initial.copy(version = 2, name = "Второй")
     private val input = Experiment(

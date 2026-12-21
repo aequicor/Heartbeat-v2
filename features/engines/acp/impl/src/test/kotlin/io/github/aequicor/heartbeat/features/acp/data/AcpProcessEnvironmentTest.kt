@@ -38,7 +38,7 @@ class AcpProcessEnvironmentTest {
     fun otherClientsKeepTheirEnvironment() {
         for (command in listOf("dsh", "codex.exe", "custom-codex-acp.cmd")) {
             val child = desktop.toMutableMap()
-            prepareWindowsAcpEnvironment(command, child, emptyMap())
+            prepareWindowsAcpEnvironment(command, child, mapOf())
             assertEquals(desktop, child)
         }
     }

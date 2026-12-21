@@ -25,9 +25,9 @@ class TrialAssessmentTest {
 
     @Test
     fun absentScoresAndLevelsAreIncompleteEvenIfTheEvaluatorFinished() {
-        assertFalse(complete(evaluated.copy(scores = emptyList())))
+        assertFalse(complete(evaluated.copy(scores = listOf())))
         assertFalse(complete(evaluated.copy(scores = listOf(null))))
-        assertFalse(complete(evaluated.copy(levels = emptyList())))
+        assertFalse(complete(evaluated.copy(levels = listOf())))
         assertFalse(complete(evaluated.copy(levels = listOf(null))))
         assertFalse(complete(evaluated.copy(levels = listOf(4))))
         assertFalse(complete(evaluated.copy(scores = listOf(Double.NaN))))
@@ -35,7 +35,7 @@ class TrialAssessmentTest {
 
     @Test
     fun requiresEvidenceForEachCriterionAndAConclusiveGate() {
-        assertFalse(complete(evaluated.copy(evidence = emptyList())))
+        assertFalse(complete(evaluated.copy(evidence = listOf())))
         assertFalse(complete(evaluated.copy(evidence = listOf("   "))))
         assertFalse(complete(evaluated.copy(unmatchedScores = listOf(1.0))))
         assertFalse(complete(evaluated.copy(gate = Gate.Undetermined)))

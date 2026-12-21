@@ -1,5 +1,6 @@
 package io.github.aequicor.heartbeat.features.skillbuilder.ui.skill
 
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesis
 
 /** Unknown baselines must stay reviewable. A known missing file differs from an empty file. */
@@ -19,4 +20,19 @@ internal class HypothesisChanges(
     val name = hypothesis.name.takeIf { it != previousName }
     val originalName = previousName
     val count = files.size + listOfNotNull(prompt, description, name).size
+}
+
+internal fun Hypothesis.hasEditedFields(other: Hypothesis): Boolean =
+    name != other.name || prompt != other.prompt || description != other.description || files != other.files
+
+internal fun Experiment.canConfirmDraft(
+    draft: Hypothesis,
+    confirmed: Hypothesis?,
+    reviewing: Boolean,
+    changed: Boolean,
+): Boolean {
+    if (draft.name.isBlank() || draft.prompt.isBlank() || draft.id in proposals) return false
+    return if (reviewing) {
+        drafts[draft.id] == draft && draft.draft.isNullOrBlank() && draft.copy(draft = null) != confirmed
+    } else confirmed == null || changed || confirmed != draft
 }

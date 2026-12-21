@@ -18,10 +18,10 @@ class ReportImageMapperTest {
             val audit = Files.createDirectories(home.resolve(".gradle/audit/screens"))
             val picture = Files.createFile(audit.resolve("menu.png"))
             val other = Files.createFile(Files.createDirectory(home.resolve("Кадры 1")).resolve("other.png"))
-            kotlin.test.assertEquals(picture, resolveReportImage(picture.toFile().invariantSeparatorsPath, project))
-            kotlin.test.assertEquals(other, resolveReportImage(other.toUri().toString(), project))
-            kotlin.test.assertEquals(other, resolveReportImage("../Кадры 1/other.png", project))
-            kotlin.test.assertNull(resolveReportImage(other.parent.toString(), project))
+            kotlin.test.assertEquals(picture, toReportImagePath(picture.toFile().invariantSeparatorsPath, project))
+            kotlin.test.assertEquals(other, toReportImagePath(other.toUri().toString(), project))
+            kotlin.test.assertEquals(other, toReportImagePath("../Кадры 1/other.png", project))
+            kotlin.test.assertNull(toReportImagePath(other.parent.toString(), project))
         } finally {
             System.setProperty("user.home", original)
             System.setProperty("java.io.tmpdir", tmp)
@@ -40,7 +40,7 @@ class ReportImageMapperTest {
             Files.write(screenshot, byteArrayOf(1, 2, 3))
             val project = Files.createDirectories(home.resolve("project"))
 
-            val resolved = resolveReportImage(screenshot.toUri().toString(), project.toString())
+            val resolved = toReportImagePath(screenshot.toUri().toString(), project.toString())
 
             assertNotNull(resolved)
         } finally {

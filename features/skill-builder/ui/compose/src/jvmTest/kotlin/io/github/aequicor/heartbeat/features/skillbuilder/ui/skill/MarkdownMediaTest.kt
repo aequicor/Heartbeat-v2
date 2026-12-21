@@ -4,7 +4,6 @@ import java.nio.file.Files
 import java.util.Base64
 import kotlin.test.Test
 import kotlin.test.assertNotNull
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 
 class MarkdownMediaTest {
@@ -16,7 +15,7 @@ class MarkdownMediaTest {
     @Test
     fun savedLinkOpensWithoutAccessToOriginal() = runBlocking {
         val target = "C:/Users/test/arbitrary/output/missing.png"
-        val media = MarkdownMedia(null, SkillDispatchers(Dispatchers.IO, Dispatchers.Default))
+        val media = MarkdownMedia(null, testSkillDispatchers())
             .forReport(mapOf(target to Base64.getEncoder().encodeToString(pixel)))
         assertNotNull(media.image(target))
         Unit
@@ -32,7 +31,7 @@ class MarkdownMediaTest {
                 val screenshot = home.resolve(".qwen/tmp/aurora_dropdown_page.png")
                 Files.createDirectories(screenshot.parent)
                 Files.write(screenshot, pixel)
-                val media = MarkdownMedia(null, SkillDispatchers(Dispatchers.IO, Dispatchers.Default))
+                val media = MarkdownMedia(null, testSkillDispatchers())
                     .forReport(mapOf(screenshot.toUri().toString() to ""))
 
                 assertNotNull(media.image(screenshot.toUri().toString()))

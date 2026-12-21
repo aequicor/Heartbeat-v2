@@ -54,9 +54,10 @@ internal class TaskCheckDataSourceImpl(
                 currentCoroutineContext().ensureActive()
                 val text = root.checkText(file) ?: continue
                 val names = composeFixtures(text).filterNot(::containsSecrets)
-                if (names.isEmpty()) continue
-                put(file, names)
-                previews[file] = composePreview(text, names)
+                if (names.isNotEmpty()) {
+                    put(file, names)
+                    previews[file] = composePreview(text, names)
+                }
             }
         }
         Fixtures(methods, previews)

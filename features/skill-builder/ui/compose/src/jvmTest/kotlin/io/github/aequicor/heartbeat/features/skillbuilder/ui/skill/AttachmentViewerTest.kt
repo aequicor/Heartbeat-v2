@@ -20,7 +20,6 @@ import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
-import kotlinx.coroutines.Dispatchers
 
 @OptIn(ExperimentalTestApi::class)
 class AttachmentViewerTest {
@@ -65,7 +64,7 @@ class AttachmentViewerTest {
         try {
             val store = SkillAttachmentFiles(folder)
             val file = store.importClipboardImage(BufferedImage(80, 60, BufferedImage.TYPE_INT_ARGB), "test")
-            val dispatchers = SkillDispatchers(Dispatchers.IO, Dispatchers.Default)
+            val dispatchers = testSkillDispatchers()
             setContent {
                 HbTheme {
                     CompositionLocalProvider(LocalSkillAttachmentFiles provides store) {

@@ -25,7 +25,8 @@ internal fun String.diagnosticExcerpt(limit: Int): String {
     val tail = takeLast(limit)
     val errors = lineSequence().mapNotNull { it.compilerDiagnostic() }.distinct().take(MaxDiagnostics)
         .toList()
-    if (errors.all { it in tail }) return tail
-    val prefix = errors.joinToString("\n").take(limit - 1)
-    return prefix + "\n" + takeLast(limit - prefix.length - 1)
+    return if (errors.all { it in tail }) tail else {
+        val prefix = errors.joinToString("\n").take(limit - 1)
+        prefix + "\n" + takeLast(limit - prefix.length - 1)
+    }
 }

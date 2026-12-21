@@ -2,6 +2,7 @@ package io.github.aequicor.heartbeat.features.skillbuilder.data.dao
 
 import io.github.aequicor.heartbeat.core.database.DatabaseConnection
 import io.github.aequicor.heartbeat.core.database.JvmSqlDriverFactory
+import io.github.aequicor.heartbeat.features.skillbuilder.SkillTestDispatchers
 import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.ProjectSettingsDataSourceImpl
 import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.WorkspaceDataSourceImpl
 import io.github.aequicor.heartbeat.features.skillbuilder.db.HeartbeatDatabase
@@ -24,10 +25,11 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 
 class ExperimentTrialTest {
+
+    private val testThreads = SkillTestDispatchers()
 
     private val original = Experiment("project", id = "experiment", prompt = "original")
     private val candidate = original.copy(prompt = "proposed")
@@ -142,7 +144,7 @@ class ExperimentTrialTest {
             assertTrue(published.inputs.sameInputs(saved))
             assertEquals(saved, published.inputs.forEditing())
             assertEquals(listOf(card), published.inputs.selected)
-            assertEquals(listOf(1, 2), published.results.map { it.variant?.version })
+            assertEquals(listOf(1, 2), published.results.map { result -> result.variant?.version })
             assertEquals(mapOf("image" to "second"), reportImages(original.id, "second"))
             assertTrue(published.completeTrial())
         }
@@ -212,7 +214,7 @@ class ExperimentTrialTest {
         val created = project.resolve("added.kt")
         Files.writeString(rules, "before")
         Files.writeString(code, "unsaved user work")
-        val workspace = WorkspaceDataSourceImpl(Dispatchers.IO, ProjectSettingsDataSourceImpl(Dispatchers.IO))
+        val workspace = WorkspaceDataSourceImpl(testThreads.io, ProjectSettingsDataSourceImpl(testThreads.io))
         val input = candidate.copy(conflictPolicy = ConflictPolicy.ContinueAndKeep, repeats = 2)
         val run = ExecutionSnapshot(input, workspace.fingerprint(path))
         val journal = workspace.temporary(path)
@@ -238,15 +240,10 @@ class ExperimentTrialTest {
 
     @Test
     fun fileJournalRollsBackFailedPublicationAndKeepsCommittedChangesAfterRestart() = withDatabase { directory ->
-        val project = Files.createDirectory(directory.resolve("project"))
+        val project = createProject(directory)
         val path = project.toString()
         val file = project.resolve("AGENTS.md")
-        Files.writeString(file, "before")
-        Files.createDirectories(project.resolve(".heartbeat/pub"))
-        Files.writeString(project.resolve(".heartbeat/pub/skill-builder.json"), """{"snapshotExcludes":["out"]}""")
-        Files.createDirectories(project.resolve("out"))
-        Files.writeString(project.resolve("out/cache"), "ignored")
-        val workspace = WorkspaceDataSourceImpl(Dispatchers.IO, ProjectSettingsDataSourceImpl(Dispatchers.IO))
+        val workspace = WorkspaceDataSourceImpl(testThreads.io, ProjectSettingsDataSourceImpl(testThreads.io))
         val fingerprint = workspace.fingerprint(path)
         val card = Hypothesis("A", "prompt", files = mapOf("AGENTS.md" to "after"))
         val input = candidate.copy(skipBaseline = true, hypotheses = listOf(card))
@@ -256,13 +253,7 @@ class ExperimentTrialTest {
         val saved = input.copy(revision = 1)
         try {
             open(directory) { connection ->
-                save(original)
-                begin(old, path, "old")
-                release(old.id)
-                beginTrial(proposal, path, "provisional")
-                evaluate(proposal, "result", card)
-                release(proposal.id)
-                val reviewed = assertNotNull(trial(proposal.id))
+                val reviewed = stageTrial(old, proposal, card, path)
                 val result = reviewed.results.single()
                 assertFailsWith<IllegalStateException> { publishTrial(saved, reviewed, result) }
                 workspace.exclusive(journal, path, fingerprint, "apply") {
@@ -310,6 +301,32 @@ class ExperimentTrialTest {
         }
     }
 
+    private suspend fun ExperimentDao.stageTrial(
+        old: ExecutionSnapshot,
+        proposal: ExecutionSnapshot,
+        card: Hypothesis,
+        path: String,
+    ): ExecutionSnapshot {
+        save(original)
+        begin(old, path, "old")
+        release(old.id)
+        beginTrial(proposal, path, "provisional")
+        evaluate(proposal, "result", card)
+        release(proposal.id)
+        return assertNotNull(trial(proposal.id))
+    }
+
+    private fun createProject(directory: Path): Path {
+        val project = Files.createDirectory(directory.resolve("project"))
+        val file = project.resolve("AGENTS.md")
+        Files.writeString(file, "before")
+        Files.createDirectories(project.resolve(".heartbeat/pub"))
+        Files.writeString(project.resolve(".heartbeat/pub/skill-builder.json"), """{"snapshotExcludes":["out"]}""")
+        Files.createDirectories(project.resolve("out"))
+        Files.writeString(project.resolve("out/cache"), "ignored")
+        return project
+    }
+
     private suspend fun ExperimentDao.evaluate(
         series: ExecutionSnapshot,
         id: String,
@@ -344,7 +361,7 @@ class ExperimentTrialTest {
             override val driver = JvmSqlDriverFactory(directory.toString()).create("trial.db", HeartbeatDatabase.Schema)
         }
         try {
-            ExperimentDao(connection, Dispatchers.IO, { _, _, files -> files }, { it }).block(connection)
+            ExperimentDao(connection, testThreads.io, { _, _, files -> files }, { it }).block(connection)
         } finally {
             connection.driver.close()
         }

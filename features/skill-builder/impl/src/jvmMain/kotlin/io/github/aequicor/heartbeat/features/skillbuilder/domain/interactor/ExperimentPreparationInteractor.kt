@@ -5,13 +5,13 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.Proj
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptContext
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptStage
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.forPreparation
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.forStage
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.rethrowCancellation
 import kotlin.Throws as Throwable
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-
-internal const val PreparationPhase = "Подготовка эксперимента"
 
 /** One agent turn prepares the exclusion config, but only the operator confirms what is saved. */
 internal class ExperimentPreparationInteractor(
@@ -19,6 +19,11 @@ internal class ExperimentPreparationInteractor(
     journal: GenerationJournal,
     private val settings: ProjectSettingsDataSource,
 ) {
+
+    companion object {
+
+        const val PreparationPhase = "Подготовка эксперимента"
+    }
 
     private val preparation = PreparationInteractor(agent, journal)
 
@@ -60,4 +65,4 @@ internal object PreparationResponse {
     private data class Proposal(val paths: List<String> = listOf())
 }
 
-internal const val MaxPreparationPaths = 16
+private const val MaxPreparationPaths = 16

@@ -40,11 +40,11 @@ class CompilerEditsTest {
             failure.copy(target = "invented"), failure.copy(attempt = 2),
         )
         alternatives.forEach {
-            assertEquals(emptyList(), CompilerSite.find(snapshot, change, listOf(it)), it.toString())
+            assertEquals(listOf(), CompilerSite.find(snapshot, change, listOf(it)), it.toString())
         }
-        assertEquals(emptyList(), CompilerSite.find(snapshot, change.copy(compactOmitted = true), listOf(failure)))
-        assertEquals(emptyList(), CompilerSite.find(snapshot.copy(repairCompilation = false), change, listOf(failure)))
-        assertEquals(emptyList(), CompilerSite.find(snapshot.copy(usesOriginalPrompt = false), change, listOf(failure)))
+        assertEquals(listOf(), CompilerSite.find(snapshot, change.copy(compactOmitted = true), listOf(failure)))
+        assertEquals(listOf(), CompilerSite.find(snapshot.copy(repairCompilation = false), change, listOf(failure)))
+        assertEquals(listOf(), CompilerSite.find(snapshot.copy(usesOriginalPrompt = false), change, listOf(failure)))
     }
 
     @Test

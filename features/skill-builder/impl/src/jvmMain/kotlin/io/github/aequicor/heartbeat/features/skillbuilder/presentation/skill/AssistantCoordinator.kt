@@ -17,7 +17,6 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Execution
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionSnapshot
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Subagent
-import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.applyThroughSettings
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.followSourcePrompt
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.generationInputsAfterEdit
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.isSeedDraft
@@ -85,8 +84,11 @@ internal class AssistantCoordinator(
     private val hypotheses by lazy { HypothesisInteractor(client, workspace, ExperimentInteractor(), journal) }
     private val trials by lazy {
         val runner = ExecutionInteractor(
-            dao, client, workspace, verification, { listOf() }, { chat.activity }, {},
-            onMissing = { status("Дополнительная оценка критериев") },
+            dao, client, workspace, verification,
+            ExecutionInteractor.Events(
+                activity = { chat.activity },
+                onMissing = { status("Дополнительная оценка критериев") },
+            ),
         ) { number -> status("Оценка · повтор $number") }
         AssistantTrials(dao, workspace, client, runner, hypotheses, ::status)
     }

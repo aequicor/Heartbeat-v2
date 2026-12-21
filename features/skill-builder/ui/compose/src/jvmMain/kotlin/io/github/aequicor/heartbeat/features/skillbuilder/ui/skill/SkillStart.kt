@@ -2,15 +2,14 @@ package io.github.aequicor.heartbeat.features.skillbuilder.ui.skill
 
 import androidx.compose.runtime.Composable
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
-import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillAction
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState
 
 @Composable
-internal fun ConfirmNewRun(onClose: () -> Unit, onAction: (SkillAction) -> Unit) {
+internal fun ConfirmNewRun(onClose: () -> Unit, onStart: () -> Unit) {
     SkillDialog("Новый запуск заменит результаты предыдущего.", onClose) {
         SkillButton("Запустить", {
             onClose()
-            onAction(SkillAction.Start)
+            onStart()
         }, primary = true)
         SkillButton("Отмена", onClose)
     }

@@ -66,7 +66,7 @@ internal fun SkillComparison(
         snapshot?.initialColumn(selected, summary?.leader, focused)
     }
     var pickedRepeat by remember(snapshot?.id, column?.key) { mutableIntStateOf(0) }
-    val repeat = pickedRepeat.takeIf { it > 0 } ?: column.initialRepeat(focused)
+    val repeat = pickedRepeat.takeIf { it > 0 } ?: initialRepeat(column, focused)
     var preview by remember(snapshot?.id, column?.key, repeat) { mutableStateOf(false) }
     val result = column?.results?.getOrNull(repeat - 1)
     val hypothesis = result?.variant ?: column?.hypothesis
@@ -103,11 +103,7 @@ internal fun SkillComparison(
             }
             if (result != null) implementationDiff(result, changes)
         }
-        SkillFloatingButton("←  Назад", {
-            onAction(SkillAction.Navigate(SkillState.Step.Queue))
-        }, Modifier.align(Alignment.BottomStart)
-            .padding(start = Layout.DesktopWorkContentInset, bottom = Layout.ContentInset)
-            .width(SkillTokens.QueueBackWidth), primary = false)
+        ComparisonBack(Modifier.align(Alignment.BottomStart)) { onAction(SkillAction.Navigate(SkillState.Step.Queue)) }
         ComparisonFooter(snapshot, column, eligible, onAction, { preview = true },
             Modifier.align(Alignment.BottomEnd).padding(
                 end = Layout.DesktopWorkContentInset, bottom = Layout.ContentInset,
@@ -147,37 +143,6 @@ private fun RefinementActions(
             }
         }
     }
-}
-
-private fun ExecutionSnapshot.initialColumn(
-    choice: Pair<String, Int?>?,
-    leader: ExecutionVersion?,
-    focused: ExecutionResult?,
-): ExecutionVersion? {
-    val first = inputs.selected.firstOrNull()?.id ?: "baseline"
-    return versions.firstOrNull { it.key == choice }
-        ?: leader
-        ?: focused?.let(::versionOf)
-        ?: versions.lastOrNull { it.environment == first }
-        ?: versions.firstOrNull()
-}
-
-private fun ExecutionVersion?.initialRepeat(focused: ExecutionResult?): Int {
-    val selected = this?.results?.indexOfFirst { it.id == focused?.id } ?: -1
-    val last = this?.takeIf { it.number != null }?.results?.size ?: 1
-    return if (selected >= 0) selected + 1 else last.coerceAtLeast(1)
-}
-
-private fun canApplySkillResult(
-    state: SkillState,
-    snapshot: ExecutionSnapshot?,
-    result: ExecutionResult?,
-    hypothesis: Hypothesis?,
-): Boolean {
-    if (snapshot == null || result == null || hypothesis?.files.isNullOrEmpty()) return false
-    val current = state.run == snapshot && snapshot.inputs.sameInputs(state.current)
-    val available = !state.blocked && state.busy == null
-    return current && available && snapshot.applicableVariant(result) == hypothesis
 }
 
 @Composable
@@ -345,4 +310,14 @@ private fun ReportChoiceButton(label: String, onClick: () -> Unit, modifier: Mod
         )
         HbIcon(HbIconGlyph.ChevronDown, tint = SkillTokens.QueueStatusInk, size = Layout.PaneGap)
     }
+}
+
+@Composable
+private fun ComparisonBack(modifier: Modifier = Modifier, onBack: () -> Unit) {
+    SkillFloatingButton(
+        "←  Назад", onBack,
+        modifier.padding(start = Layout.DesktopWorkContentInset, bottom = Layout.ContentInset)
+            .width(SkillTokens.QueueBackWidth),
+        primary = false,
+    )
 }

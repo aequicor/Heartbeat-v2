@@ -29,7 +29,7 @@ class ExecutionActivityMapperTest {
         val event = tool.activity(null, "C:/project", "Оценка")
         assertEquals("Ошибка · поиск файлов (rg)", event.title)
         assertEquals("$ $command\n$reason", event.detail)
-        val success = tool.copy(status = ToolCallStatus.COMPLETED, output = emptyList())
+        val success = tool.copy(status = ToolCallStatus.COMPLETED, output = listOf())
         assertEquals("Выполнил поиск файлов (rg)", success.activity(null, "C:/project", "Оценка").title)
     }
 
@@ -45,7 +45,7 @@ class ExecutionActivityMapperTest {
         val event = tool.activity(null, "C:/project", "Исполнение")
         assertEquals("Ошибка · .\\gradlew.bat :desktopApp:test --offline", event.title)
         assertEquals("$ .\\gradlew.bat :desktopApp:test --offline\nКод выхода · 1\n$error", event.detail)
-        val running = tool.copy(command = script, status = ToolCallStatus.IN_PROGRESS, output = emptyList())
+        val running = tool.copy(command = script, status = ToolCallStatus.IN_PROGRESS, output = listOf())
         assertEquals("Запускает .\\gradlew.bat :desktopApp:test --offline", running.activity(null, "", "").title)
     }
 

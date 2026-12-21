@@ -24,7 +24,7 @@ internal object WizardJson {
         } catch (_: SerializationException) {
             null
         }
-        require(value != null) { "Агент вернул некорректный JSON." }
+        requireNotNull(value) { "Агент вернул некорректный JSON." }
         // JsonObject keeps the last duplicate. Compare counts before and after decoding, including escaped keys.
         require(keys == value.keyCount()) { "В ответе агента есть повторяющиеся поля." }
         return value

@@ -73,7 +73,7 @@ internal fun AgentWorkDialog(
             state.agentWorkLayout,
             { onAction(SkillAction.SaveAgentWorkLayout(it.expandedWidthDp, it.chatFraction)) },
             onClose,
-            emptyList(),
+            listOf(),
             WorkStage.Execution,
         ) { _, _, _ ->
             CurrentProgress(state, onRequests)
@@ -107,7 +107,7 @@ internal fun QueueLog(
             state.agentWorkLayout,
             { onAction(SkillAction.SaveAgentWorkLayout(it.expandedWidthDp, it.chatFraction)) },
             onClose,
-            if (feed.stageTabs) WorkStage.entries else emptyList(),
+            if (feed.stageTabs) WorkStage.entries else listOf(),
             feed.initialWorkStage(),
         ) { expanded, layout, stage ->
             QueueLogBody(feed, onRequests, expanded, layout, stage)
@@ -120,7 +120,7 @@ private fun QueueLogBody(
     feed: ProgressFeed,
     onRequests: () -> Unit,
     expanded: Boolean,
-    layout: AgentWorkLayoutController,
+    layout: AgentWorkLayoutState,
     stage: WorkStage?,
 ) {
     BoxWithConstraints(Modifier.fillMaxSize()) {

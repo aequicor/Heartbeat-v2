@@ -10,6 +10,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Execution
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionSnapshot
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesis
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.canResumeWith
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.completeTrial
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext
@@ -216,7 +217,7 @@ internal class ExperimentDao(
             check(lock?.snapshot_id == snapshot.id && lock.operation == "apply:${result.environment}") {
                 "Применение настроек не подтверждено."
             }
-            check(snapshot.applicableVariant(result) != null) { "Результат не подходит для применения." }
+            checkNotNull(snapshot.applicableVariant(result)) { "Результат не подходит для применения." }
         }
         // One commit is the recovery decision for the file journal. Preserve the tested selection and report IDs.
         persistExperiment(value, result?.let { snapshot to it })

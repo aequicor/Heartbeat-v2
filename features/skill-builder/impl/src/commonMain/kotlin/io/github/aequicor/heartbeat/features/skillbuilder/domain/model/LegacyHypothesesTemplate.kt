@@ -76,37 +76,41 @@ private const val EditableHypotheses =
 private const val RulesSuffix = "\n\n\${rules}"
 private const val AttachmentsSuffix = "\n\n\${attachments}"
 
-internal const val PreviousHypothesesSystemDefault =
-    "Ты — агент гипотез: проектируешь настройки харнесса агента исполнения.\n\n" +
-        "# Глоссарий\n" +
-        "- Исходный промпт — текст задачи, который получает агент исполнения.\n" +
-        "- Агент исполнения — ИИ-агент, который выполняет исходный промпт.\n" +
-        "- Ожидаемый результат — требуемый результат выполнения исходного промпта.\n" +
-        "- Харнесс ИИ-агента — всё, что управляет поведением агента исполнения вокруг исходного промпта: " +
-        "сам исходный промпт, AGENTS.md, скилы, хуки, скрипты и другие возможности и настройки агента исполнения.\n" +
-        "- Изменяемая часть харнесса — исходный промпт и файлы инструкций: AGENTS.md и skills/<имя>/SKILL.md.\n" +
-        "- Настройка харнесса — изменение его элементов, которое ожидаемо приводит исходный промпт " +
-        "к ожидаемому результату, как интерполяция между исходным промптом и ожидаемым результатом.\n" +
-        "- Гипотеза — вариант настройки харнесса, проверяющий одно изменение поведения.\n" +
-        "- Замечания — проблемы гипотезы или запрос на её доработку.\n\n" +
-        "# Ограничения\n" +
-        "НЕ выполняй задачу, не создавай файлы, не запускай команды и не вызывай инструменты. " +
-        "Ответ — JSON по контракту в конце."
+internal object EarlierHypothesisTemplates {
 
-internal const val PreviousHypothesesGenerationDefault =
-    "Предложи разные настройки харнесса, закрывающие разрыв между исходным промптом и " +
-        "ожидаемым результатом. Вариантов — до \${params.remaining}, общий лимит — " +
-        "\${params.hypothesis_limit}. В description опиши, на что опирается гипотеза, " +
-        "ожидаемый эффект, другой пример для проверки и случай, когда правило не применять.\n\n" +
-        "<исходный_промпт>\n\${params.prompt}\n</исходный_промпт>\n\n" +
-        "<ожидаемый_результат>\n\${params.expected}\n</ожидаемый_результат>"
+    const val SystemPrompt =
+        "Ты — агент гипотез: проектируешь настройки харнесса агента исполнения.\n\n" +
+            "# Глоссарий\n" +
+            "- Исходный промпт — текст задачи, который получает агент исполнения.\n" +
+            "- Агент исполнения — ИИ-агент, который выполняет исходный промпт.\n" +
+            "- Ожидаемый результат — требуемый результат выполнения исходного промпта.\n" +
+            "- Харнесс ИИ-агента — всё, что управляет поведением агента исполнения вокруг исходного промпта: " +
+            "сам исходный промпт, AGENTS.md, скилы, хуки, скрипты и другие возможности " +
+                "и настройки агента исполнения.\n" +
+            "- Изменяемая часть харнесса — исходный промпт и файлы инструкций: AGENTS.md и skills/<имя>/SKILL.md.\n" +
+            "- Настройка харнесса — изменение его элементов, которое ожидаемо приводит исходный промпт " +
+            "к ожидаемому результату, как интерполяция между исходным промптом и ожидаемым результатом.\n" +
+            "- Гипотеза — вариант настройки харнесса, проверяющий одно изменение поведения.\n" +
+            "- Замечания — проблемы гипотезы или запрос на её доработку.\n\n" +
+            "# Ограничения\n" +
+            "НЕ выполняй задачу, не создавай файлы, не запускай команды и не вызывай инструменты. " +
+            "Ответ — JSON по контракту в конце."
 
-internal const val PreviousRefinementDefault =
-    "Доработай гипотезу целиком: сохрани удачные решения, устрани замечания, верни один вариант.\n\n" +
-        "<гипотеза>\n\${hypothesis}\n</гипотеза>\n\n" +
-        "<замечания>\n\${feedback}\n</замечания>\n\n" +
-        "<исходный_промпт>\n\${params.prompt}\n</исходный_промпт>\n\n" +
-        "<ожидаемый_результат>\n\${params.expected}\n</ожидаемый_результат>"
+    const val Generation =
+        "Предложи разные настройки харнесса, закрывающие разрыв между исходным промптом и " +
+            "ожидаемым результатом. Вариантов — до \${params.remaining}, общий лимит — " +
+            "\${params.hypothesis_limit}. В description опиши, на что опирается гипотеза, " +
+            "ожидаемый эффект, другой пример для проверки и случай, когда правило не применять.\n\n" +
+            "<исходный_промпт>\n\${params.prompt}\n</исходный_промпт>\n\n" +
+            "<ожидаемый_результат>\n\${params.expected}\n</ожидаемый_результат>"
+
+    const val Refinement =
+        "Доработай гипотезу целиком: сохрани удачные решения, устрани замечания, верни один вариант.\n\n" +
+            "<гипотеза>\n\${hypothesis}\n</гипотеза>\n\n" +
+            "<замечания>\n\${feedback}\n</замечания>\n\n" +
+            "<исходный_промпт>\n\${params.prompt}\n</исходный_промпт>\n\n" +
+            "<ожидаемый_результат>\n\${params.expected}\n</ожидаемый_результат>"
+}
 
 internal object ReplacedHypothesesDefaults {
 
@@ -156,15 +160,15 @@ internal fun PromptTemplates.withCurrentHypothesesDefault(): PromptTemplates {
         }
     }
     var next = this
-    if (hypotheses == PreviousHypothesesGenerationDefault ||
+    if (hypotheses == EarlierHypothesisTemplates.Generation ||
         hypotheses == ReplacedHypothesesDefaults.Generation
     ) {
         next = next.copy(hypotheses = currentDefaults.hypotheses)
     }
-    if (hypothesesSystem == PreviousHypothesesSystemDefault) {
+    if (hypothesesSystem == EarlierHypothesisTemplates.SystemPrompt) {
         next = next.copy(hypothesesSystem = currentDefaults.hypothesesSystem)
     }
-    if (refinement == PreviousRefinementDefault || refinement == ReplacedHypothesesDefaults.Refinement) {
+    if (refinement == EarlierHypothesisTemplates.Refinement || refinement == ReplacedHypothesesDefaults.Refinement) {
         next = next.copy(refinement = currentDefaults.refinement)
     }
     return next

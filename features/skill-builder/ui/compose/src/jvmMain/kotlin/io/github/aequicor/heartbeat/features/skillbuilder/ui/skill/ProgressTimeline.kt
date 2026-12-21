@@ -232,26 +232,23 @@ internal fun TaskPreview(label: String, task: String, onRead: () -> Unit) {
 private fun ProgressOutcome(feed: ProgressFeed, stage: WorkStage?, events: List<Activity>) {
     val result = feed.result
     Column(verticalArrangement = Arrangement.spacedBy(Layout.ContentInset)) {
-        if (stage == WorkStage.Assessment) {
-            if (result != null) SelectionContainer { SkillExecutionReport(result, feed.criteria, feed.rubric) }
-            else {
+        when {
+            result == null -> {
                 feed.failure?.let { SkillFailurePanel(it) }
                 if (events.isEmpty() && feed.failure == null) {
-                    val hint = if (feed.live) "Ожидаем сообщения оценщика." else "События оценки не сохранены."
-                    SkillText(hint, size = CaptionSize, color = Tokens.FieldMuted)
+                    SkillText(progressHint(stage, feed.live), size = CaptionSize, color = Tokens.FieldMuted)
                 }
             }
-        } else {
-            if (result == null) feed.failure?.let { SkillFailurePanel(it) }
-            if (result != null) {
-                val answered = events.any { it.kind == "message" && it.phase == "Исполнение" }
-                if (!answered && result.executorResponse.isNotBlank()) {
-                    SelectionContainer { SkillMarkdown(result.executorResponse) }
-                }
-            } else if (events.isEmpty() && feed.failure == null) {
-                val hint = if (feed.live) "Ожидаем первые сообщения и действия агента." else "События не сохранены."
-                SkillText(hint, size = CaptionSize, color = Tokens.FieldMuted)
-            }
+            stage == WorkStage.Assessment ->
+                SelectionContainer { SkillExecutionReport(result, feed.criteria, feed.rubric) }
+            events.none { it.kind == "message" && it.phase == "Исполнение" } && result.executorResponse.isNotBlank() ->
+                SelectionContainer { SkillMarkdown(result.executorResponse) }
         }
     }
+}
+
+private fun progressHint(stage: WorkStage?, live: Boolean): String = if (stage == WorkStage.Assessment) {
+    if (live) "Ожидаем сообщения оценщика." else "События оценки не сохранены."
+} else {
+    if (live) "Ожидаем первые сообщения и действия агента." else "События не сохранены."
 }

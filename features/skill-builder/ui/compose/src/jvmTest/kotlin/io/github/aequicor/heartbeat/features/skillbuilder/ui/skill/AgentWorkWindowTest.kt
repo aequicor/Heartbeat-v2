@@ -226,7 +226,7 @@ class AgentWorkWindowTest {
                     Box(Modifier.fillMaxSize().clickable { backgroundClicks++ })
                     AgentWorkWindow(
                         "Работа агента", SkillState.AgentWorkLayout(), {}, {},
-                        emptyList(), WorkStage.Execution,
+                        listOf(), WorkStage.Execution,
                     ) { _, _, _ ->
                         Box(Modifier.fillMaxSize().background(Color.White))
                     }

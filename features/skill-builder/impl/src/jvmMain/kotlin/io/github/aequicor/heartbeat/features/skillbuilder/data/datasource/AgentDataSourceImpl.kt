@@ -4,7 +4,6 @@ import io.github.aequicor.heartbeat.features.aiengine.api.AiEngine
 import io.github.aequicor.heartbeat.features.aiengine.api.AiEngineEvent
 import io.github.aequicor.heartbeat.features.aiengine.api.AiEngineKey
 import io.github.aequicor.heartbeat.features.aiengine.api.AiEngineState
-import io.github.aequicor.heartbeat.features.aiengine.api.session.QuestionnaireAnswer
 import io.github.aequicor.heartbeat.features.aiengine.api.session.Session
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionConfig
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionContent
@@ -12,8 +11,8 @@ import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionEvent
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionQuestionnaire
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionSettings
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionState
-import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionSubagents
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionStatus
+import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionSubagents
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionTimelineItem
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionTurn
 import io.github.aequicor.heartbeat.features.aiengine.api.session.ToolCallKind
@@ -27,11 +26,14 @@ import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.activi
 import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.activity.toSubagent
 import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.draft.DraftEngineLease
 import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.evidence.CompilationEvidence
+import io.github.aequicor.heartbeat.features.skillbuilder.data.mapper.toAnswerPictures
 import io.github.aequicor.heartbeat.features.skillbuilder.data.mapper.toArtifactMap
-import io.github.aequicor.heartbeat.features.skillbuilder.data.mapper.answerPictures
+import io.github.aequicor.heartbeat.features.skillbuilder.data.recovery.AgentTurnRecovery
+import io.github.aequicor.heartbeat.features.skillbuilder.data.recovery.interrupted
+import io.github.aequicor.heartbeat.features.skillbuilder.data.recovery.safeToContinue
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource.Companion.AssistantPhase
-import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.DraftPhase
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource.Companion.DraftPhase
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.PromptAttachmentDataSource
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.AgentRequest as Request
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
@@ -115,8 +117,7 @@ internal class AgentDataSourceImpl(
     }
 
     override suspend fun discover(input: Experiment, folder: String): AgentDataSource.Settings {
-        val key = facade.availableEngines.value.firstOrNull { it.id == input.engine }
-            ?: error("Выберите доступный движок")
+        val key = facade.engineKey(input)
         val engine = connect(key)
         val session = engine.getOrCreateSession(SessionConfig(workingDirectory = folder, preview = true))
         try {
@@ -205,15 +206,10 @@ internal class AgentDataSourceImpl(
         hasExecutionChanges: (suspend () -> Boolean)?,
     ): AgentDataSource.Reply {
         check(prompt.body.isNotBlank()) { "Заполните шаблон этапа «$phase» во входных параметрах." }
-        val key = facade.availableEngines.value.firstOrNull { it.id == input.engine }
-            ?: error("Выберите доступный движок")
+        val key = facade.engineKey(input)
         val write = input.writeInProject
         val discussion = phase == DraftPhase || phase == AssistantPhase
-        if (phase == AssistantPhase) {
-            check(!write && DraftEngineLease.isAnalysis(directory)) {
-                "Для диалога требуется отдельная сессия без терминала."
-            }
-        }
+        verifyAssistantAccess(phase, write, directory)
         if (isolatedReview) check(snapshot != null && execution != null) {
             "Для изолированной проверки нужен запуск и повтор исполнения."
         }
@@ -562,7 +558,7 @@ internal class AgentDataSourceImpl(
             if (files.isEmpty()) return@withContext
             check(Files.isDirectory(directory, NOFOLLOW_LINKS))
             files.forEach { (name, generated) ->
-                require(name in input.deferred && DeferredFilename.matches(generated))
+                require(name in input.deferred && isDeferredFile(generated))
                 val content = input.attachments.getValue(name)
                 check(!containsSecrets(content)) { "Во вложении обнаружены секретные данные" }
                 val copy = Files.createFile(directory.resolve(generated))
@@ -655,9 +651,9 @@ internal class AgentDataSourceImpl(
             val usage = result.contextWindowUsage
             val charge = ExecutionResult.Charge(usage?.cost, usage?.currency)
             val pictures = if (phase == "Исполнение" || phase == "Оценка") {
-                withContext(ioDispatcher) { result.answerPictures() }
+                withContext(ioDispatcher) { result.toAnswerPictures() }
             } else {
-                emptyList()
+                listOf()
             }
             return AgentDataSource.Reply(
                 text, compiled, compilation.diagnostic, result.toArtifactMap(), charge, pictures,
@@ -717,79 +713,18 @@ private fun SessionState.visibleAnswer(): String =
         .map { message -> message.content.filterIsInstance<SessionContent.Text>().joinToString("") { it.text } }
         .firstOrNull { it.isNotBlank() }.orEmpty().redactSecrets()
 
-private fun SessionState.permission(id: String) =
-    (status as? SessionStatus.AwaitingPermission)?.requests?.distinct()?.singleOrNull { it.requestId == id }
-
-private fun SessionState.responseEvent(
-    request: Request,
-    option: String,
-    values: Map<String, List<String>>,
-): SessionEvent? {
-    val permission = permission(request.id)
-    return if (permission != null) {
-        when {
-            option == request.allowOnce && permission.options.any { it.id == option && it.kind == "allow_once" } ->
-                SessionEvent.AnswerPermission(request.id, option)
-            option == "cancel" -> SessionEvent.CancelPermission(request.id)
-            permission.options.any { it.id == option && it.kind == "reject_once" } ->
-                SessionEvent.AnswerPermission(request.id, option)
-            else -> null
-        }
-    } else {
-        questionnaires.firstOrNull { it.id == request.id }?.let { question ->
-            SessionEvent.AnswerQuestionnaire(question.id, question.answer(option, values))
-        }
-    }
-}
-
-private fun SessionQuestionnaire.answer(option: String, values: Map<String, List<String>>): QuestionnaireAnswer =
-    if (option == "decline") QuestionnaireAnswer.Decline else {
-        val answers = mutableMapOf<String, QuestionnaireAnswer.Value>()
-        for (field in fields) {
-            val selected = values[field.id].orEmpty().filter { it.isNotBlank() }
-            if (selected.isNotEmpty() || field.required) {
-                answers[field.id] = checkNotNull(field.toAnswer(selected)) {
-                    "Проверьте ответ на вопрос «${field.title}»"
-                }
-            }
-        }
-        QuestionnaireAnswer.Accept(answers)
-    }
-
-private fun SessionQuestionnaire.Field.toAnswer(values: List<String>): QuestionnaireAnswer.Value? {
-    val text = values.singleOrNull()
-    return when (type) {
-        SessionQuestionnaire.Type.Text -> text?.takeIf {
-            it.length in (minLength ?: 0)..(maxLength ?: Int.MAX_VALUE)
-        }?.let(QuestionnaireAnswer.Value::Text)
-        SessionQuestionnaire.Type.Choice -> text?.takeIf { freeText || accepts(it) }
-            ?.let(QuestionnaireAnswer.Value::Text)
-        SessionQuestionnaire.Type.MultiChoice -> multiple(values)
-        SessionQuestionnaire.Type.Boolean -> text?.toBooleanStrictOrNull()?.let(QuestionnaireAnswer.Value::Flag)
-        SessionQuestionnaire.Type.Integer -> integer(text)
-        SessionQuestionnaire.Type.Number -> number(text)
-    }
-}
-
-private fun SessionQuestionnaire.Field.accepts(value: String): Boolean = options.any { it.value == value }
-
-private fun SessionQuestionnaire.Field.multiple(values: List<String>): QuestionnaireAnswer.Value? = values.takeIf {
-    it.size.toLong() in (minItems ?: 1L)..(maxItems ?: Long.MAX_VALUE) && it.all { value -> freeText || accepts(value) }
-}?.let(QuestionnaireAnswer.Value::Choices)
-
-private fun SessionQuestionnaire.Field.integer(text: String?): QuestionnaireAnswer.Value? =
-    text?.trim()?.toLongOrNull()?.takeIf {
-        it in (minInteger ?: Long.MIN_VALUE)..(maxInteger ?: Long.MAX_VALUE)
-    }?.let(QuestionnaireAnswer.Value::Integer)
-
-private fun SessionQuestionnaire.Field.number(text: String?): QuestionnaireAnswer.Value? =
-    text?.trim()?.toDoubleOrNull()?.takeIf {
-        it.isFinite() && it in (minNumber ?: -Double.MAX_VALUE)..(maxNumber ?: Double.MAX_VALUE)
-    }?.let(QuestionnaireAnswer.Value::Number)
-
 private val EditingKinds = setOf(ToolCallKind.EDIT, ToolCallKind.DELETE, ToolCallKind.MOVE)
 
-internal val DeferredFilename = Regex("[.]attachment-[a-f0-9-]{36}[.]txt")
+private suspend fun verifyAssistantAccess(phase: String, write: Boolean, directory: String) {
+    if (phase != AssistantPhase) return
+    check(!write && DraftEngineLease.isAnalysis(directory)) {
+        "Для диалога требуется отдельная сессия без терминала."
+    }
+}
+
+private val DeferredFilename = Regex("[.]attachment-[a-f0-9-]{36}[.]txt")
+
+internal fun isDeferredFile(name: String): Boolean = DeferredFilename.matches(name)
 
 private suspend fun ExperimentDao.recordProfile(token: String, key: AiEngineKey, settings: SessionSettings): String {
     val verified = listOfNotNull(key.name, settings.model?.current, settings.reasoning?.current)
@@ -800,3 +735,7 @@ private suspend fun ExperimentDao.recordProfile(token: String, key: AiEngineKey,
     }
     return verified.joinToString(" · ")
 }
+
+private fun AiEngineFacade.engineKey(input: Experiment): AiEngineKey =
+    availableEngines.value.firstOrNull { it.id == input.engine }
+        ?: error("Выберите доступный движок")

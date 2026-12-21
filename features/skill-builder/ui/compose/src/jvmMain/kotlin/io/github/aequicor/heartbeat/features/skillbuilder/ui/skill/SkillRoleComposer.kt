@@ -45,8 +45,6 @@ import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as Tokens
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.HypothesisPromptPart
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptStage
-import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.hypothesis
-import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.withHypothesis
 import kotlin.math.roundToInt
 
 private const val CharsPerToken = 3
@@ -77,11 +75,12 @@ internal fun SkillRoleComposer(
     onTogglePreview: () -> Unit,
     onEdit: (Experiment) -> Unit,
 ) {
-    val (uiStage, label, editorLabel, value) = composerTarget(input, stage, part)
+    val template = composerTarget(input, stage, part)
+    val uiStage = template.stage
+    val value = template.value
     val message = remember(input, uiStage, preview) {
         if (preview) input.render(uiStage, preview = true) else null
     }
-    val details = input.detailsFor(uiStage)
     var source by remember { mutableStateOf<String?>(null) }
     var wide by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
@@ -92,22 +91,10 @@ internal fun SkillRoleComposer(
     fun change(next: TextFieldValue) {
         editing = next
         if (next.text == value) return
-        val templates = if (part != null) input.prompts.withHypothesis(part, next.text) else
-            input.prompts.with(stage, next.text)
-        onEdit(input.copy(templates = templates))
+        onEdit(input.withInstruction(stage, part, next.text))
     }
-    val editor = rememberAttachmentEditor(
-        dispatchers, input.id, allowDeferred = true,
-        onAdd = { file ->
-            onEdit(input.withDetails(uiStage, details.copy(files = details.files + file)))
-        },
-        onUpdate = { file ->
-            onEdit(input.withDetails(uiStage, details.copy(
-                files = details.files.map { if (it.id == file.id) file else it },
-            )))
-        },
-    )
-    PromptSurface(wide, label, { wide = false }) {
+    val editor = rememberInstructionFiles(input, uiStage, dispatchers, onEdit)
+    PromptSurface(wide, template.label, { wide = false }) {
         PromptFrame(
             preview, wide, message?.text?.length ?: value.length, editor,
             { target = PromptChips(uiStage, value).expand(field.selection) to it },
@@ -118,7 +105,8 @@ internal fun SkillRoleComposer(
         ) { modifier ->
             if (message != null) PromptPreview(message, uiStage, wide, modifier)
             else PromptEditing(
-                input, uiStage, editorLabel, field, focus, ::change, { span, rect -> target = span to rect }, modifier,
+                input, uiStage, template.editorLabel, field, focus, ::change,
+                { span, rect -> target = span to rect }, modifier,
             )
         }
         val location = target
@@ -138,7 +126,7 @@ internal fun SkillRoleComposer(
             focus.requestFocus()
             refocus = false
         }
-        AttachmentDialog(editor, dispatchers, label)
+        AttachmentDialog(editor, dispatchers, template.label)
         val text = source
         if (text != null) MarkdownPreview(text) { source = null }
     }
@@ -287,4 +275,30 @@ private fun ExpandGlyph(wide: Boolean, tint: Color) {
             drawLine(tint, corner, corner + Offset(0f, delta * y), Layout.Stroke.toPx())
         }
     }
+}
+
+private fun Experiment.withInstruction(stage: PromptStage, part: HypothesisPromptPart?, text: String): Experiment {
+    val updated = if (part == null) prompts.with(stage, text) else prompts.withHypothesis(part, text)
+    return copy(templates = updated)
+}
+
+@Composable
+private fun rememberInstructionFiles(
+    input: Experiment,
+    uiStage: PromptStage,
+    dispatchers: SkillDispatchers,
+    onEdit: (Experiment) -> Unit,
+): AttachmentInput.Editor {
+    val details = input.detailsFor(uiStage)
+    return rememberAttachmentEditor(
+        dispatchers, input.id, allowDeferred = true,
+        onAdd = { file ->
+            onEdit(input.withDetails(uiStage, details.copy(files = details.files + file)))
+        },
+        onUpdate = { file ->
+            onEdit(input.withDetails(uiStage, details.copy(
+                files = details.files.map { if (it.id == file.id) file else it },
+            )))
+        },
+    )
 }
