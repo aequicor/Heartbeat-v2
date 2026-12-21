@@ -13,8 +13,6 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptSta
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.forGeneration
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.forStage
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.hypothesisChatPrompt
-import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.isReadMode
-import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.withExecution
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.rethrowCancellation
 import kotlin.Throws as Throwable
 import kotlin.coroutines.cancellation.CancellationException
@@ -122,25 +120,8 @@ internal class HypothesisInteractor(
         phase: String,
         prompt: PromptMessage,
     ): String {
-        val saved = input.generationProfile
-        val reader = input.withExecution(saved.copy(mode = "")).forStage(stage)
-        suspend fun submit(path: String): String {
-            val settings = agent.discover(reader, path)
-            val selector = settings.selectors.securityMode
-            val mode = when {
-                selector == null -> ""
-                selector.current.isReadMode() && selector.currentConfirmed -> selector.current
-                selector.choices.any { it.id == "default" } -> "default"
-                directory != null && selector.choices.any { it.id == saved.mode } -> saved.mode
-                else -> error("Выберите доступ в параметрах агента гипотез.")
-            }
-            val profile = settings.resolved(saved).copy(mode = mode)
-            check(profile.options.keys.containsAll(saved.options.keys)) {
-                "Проверьте параметры агента гипотез."
-            }
-            val author = reader.withExecution(profile).copy(writeInProject = false)
-            return agent.ask(author, path, phase, prompt).text
-        }
+        suspend fun submit(path: String) =
+            agent.askReader(input, input.generationProfile, path, stage, phase, prompt, directory != null)
         return if (directory != null) submit(directory)
         else workspace.isolated(null, copyProject = false) { submit(it) }
     }

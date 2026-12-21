@@ -35,6 +35,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.Agen
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource.Companion.AssistantPhase
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource.Companion.DraftPhase
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource.Companion.HypothesisPhase
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.ExperimentPreparationInteractor.Companion.PreparationPhase
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.PromptAttachmentDataSource
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.AgentRequest as Request
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
@@ -250,7 +251,7 @@ internal class AgentDataSourceImpl(
                     )
                     verifyTurnSettings(session.state.value, settings)
                     log("$phase · ${dao.recordProfile(token, key, settings)}")
-                    val authoring = phase == HypothesisPhase || phase == DraftPhase
+                    val authoring = phase == HypothesisPhase || phase == DraftPhase || phase == PreparationPhase
                     val message = turn.staged.prepare(input, prompt, outsideProject = authoring)
                     check(!containsSecrets(message)) { "В запросе обнаружены секретные данные" }
                     if (phase == "Оценка") {

@@ -246,6 +246,7 @@ internal class AutomaticExperimentTest : ExperimentFixture() {
             generateAndReviewSetup(store, dao, agent)
             store.dispatch(SkillAction.RunExperiment)
             val stopped = store.state.value
+            assertEquals(1, agent.preparations)
             assertTrue(stopped.canResumeRun, stopped.failure.toString())
             val first = assertNotNull(stopped.run)
             assertEquals(1, first.completed)
@@ -267,6 +268,7 @@ internal class AutomaticExperimentTest : ExperimentFixture() {
 
     private suspend fun generateAndReviewSetup(store: SkillStore, dao: ExperimentDao, agent: RecordedAgent) {
         store.dispatch(SkillAction.Generate())
+        assertEquals(1, agent.preparations)
         val review = store.state.value
         assertEquals(SkillState.Step.Hypotheses, review.step)
         assertNull(review.failure)

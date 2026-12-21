@@ -17,6 +17,62 @@ import kotlinx.coroutines.runBlocking
 class WorkspaceDataSourceImplTest {
 
     @Test
+    fun terminalChangesWithoutAcpReceiptsAreRecoveredAfterRestart() = runBlocking {
+        withDirectory("heartbeat-workspace-") { parent ->
+            val root = Files.createDirectory(parent.resolve("project"))
+            val folder = parent.resolve("journal")
+            val source = Files.writeString(root.resolve("source.kt"), "unsaved edits")
+            val deleted = Files.writeString(root.resolve("delete.txt"), "original")
+            val large = root.resolve("large.bin")
+            val length = 17L * 1024 * 1024
+            java.io.RandomAccessFile(large.toFile(), "rw").use {
+                it.seek(length - 1)
+                it.write(42)
+            }
+            val directory = root.toString()
+            val worker = workspace(folder)
+            val before = worker.fingerprint(directory)
+            val journal = worker.temporary(directory)
+            try {
+                worker.prepare(journal, directory, before, transactional = true)
+                worker.variant(journal, emptyMap())
+                val saved = Path.of(journal, "baseline", "source.kt")
+                assertFalse(Files.isSameFile(saved, source))
+                val command = if (System.getProperty("os.name").startsWith("Windows")) {
+                    listOf("cmd.exe", "/d", "/c", "echo edit>source.kt && del delete.txt && echo new>new.txt")
+                } else listOf("sh", "-c", "echo edit > source.kt && rm delete.txt && echo new > new.txt")
+                assertEquals(0, ProcessBuilder(command).directory(root.toFile()).start().waitFor())
+                Files.writeString(large, "truncated")
+                assertEquals("unsaved edits", Files.readString(saved))
+                val restarted = workspace(folder)
+                restarted.recover(journal, directory, before, applied = false)
+                assertEquals("unsaved edits", Files.readString(source))
+                assertEquals("original", Files.readString(deleted))
+                assertFalse(Files.exists(root.resolve("new.txt")))
+                assertEquals(length, Files.size(large))
+                assertEquals(before, restarted.fingerprint(directory))
+            } finally {
+                worker.clean(journal)
+            }
+        }
+    }
+
+    @Test
+    fun backupFiltersSecretsEvenWhenSplitAcrossBuffers() = runBlocking {
+        withDirectory("heartbeat-workspace-") { parent ->
+            val project = Files.createDirectory(parent.resolve("project"))
+            val file = project.resolve("config.txt")
+            val content = "x".repeat(65530) + "password" + " ".repeat(70000) + "=sourceOnlyCredential"
+            Files.writeString(file, content)
+            val workspace = workspace(parent.resolve("tmp"))
+            workspace.isolated(project.toString(), copyProject = true) { copy ->
+                assertFalse(Files.exists(Path.of(copy, "config.txt")))
+            }
+            assertEquals(content, Files.readString(file))
+        }
+    }
+
+    @Test
     fun journalStaysOutsideProjectWhenSystemTempIsInsideIt() = runBlocking {
         withDirectory("heartbeat-workspace-") { parent ->
             val project = Files.createDirectories(parent.resolve("project"))

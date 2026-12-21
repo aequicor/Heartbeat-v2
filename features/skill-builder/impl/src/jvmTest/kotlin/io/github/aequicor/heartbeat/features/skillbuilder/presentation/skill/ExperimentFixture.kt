@@ -140,6 +140,8 @@ internal open class ExperimentFixture {
         var lastSnapshot = ""
         var firstRunHasRules = false
         var expectedGeneratedFile: Pair<String, String>? = null
+        var preparations = 0
+        var onPreparation: (suspend (Experiment, String, PromptMessage) -> Unit)? = null
         var preparationReply = """{"paths":[]}"""
         var lastDraftPrompt = ""
 
@@ -231,6 +233,11 @@ internal open class ExperimentFixture {
                         {"title":"keep","path":"panel.kt","text":"action","count":1,"counterexample":true}]}""")
                 }
                 PreparationPhase -> {
+                    assertFalse(input.writeInProject)
+                    assertNull(snapshot)
+                    assertNull(execution)
+                    preparations++
+                    onPreparation?.invoke(input, directory, prompt)
                     assertTrue("<existing_exclusions>" in prompt.text)
                     Reply(preparationReply)
                 }

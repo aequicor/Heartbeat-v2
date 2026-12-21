@@ -276,7 +276,8 @@ private fun PromptStage.outputContract(limit: Int, count: Int?, ids: List<Int>?)
         "Return only a JSON object with paths, an array of up to 16 distinct existing project-relative paths. " +
             "Use forward slashes. Omit globs, symlinks, overlapping paths and paths already covered by exclusions. " +
             "Only propose irrelevant build output, caches, temporary files or large binary artifacts. " +
-            "Protect source, AGENTS.md, skills and .heartbeat. Do not modify files. " +
+            "Protect source, AGENTS.md, skills and .heartbeat. Use the terminal for read-only commands. " +
+            "Do not modify files. " +
             "If nothing qualifies, return {\"paths\":[]}."
     PromptStage.Evaluation -> {
         val length = count?.let { "exactly $it" } ?: "one per listed criterion"

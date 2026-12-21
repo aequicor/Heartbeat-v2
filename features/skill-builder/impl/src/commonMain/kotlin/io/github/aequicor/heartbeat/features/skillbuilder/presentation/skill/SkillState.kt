@@ -178,7 +178,11 @@ public data class SkillState(
         val experiment: String,
         val candidates: List<String>,
         val selected: Set<String>,
-    )
+        val next: Next = Next.Execute,
+    ) {
+
+        public enum class Next { Generate, Regenerate, Execute, Assistant }
+    }
 
     public val recommendation: SeriesRecommendation?
         get() = if (busy == null && !blocked) run?.recommendation() else null

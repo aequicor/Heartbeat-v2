@@ -17,9 +17,91 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 
 internal class HypothesisBatchTest : ExperimentFixture() {
+
+    @Test
+    fun preparationInProjectWaitsForConfirmationBeforeGeneratingWithoutAJournal() =
+        withAssistant { connection, dao, agent, project ->
+            Files.createDirectories(project.resolve("cache"))
+            Files.createDirectories(project.resolve("output"))
+            val initial = dao.list().single()
+            agent.assistantModes = listOf("workspace-write", "read-only")
+            val profile = EngineProfile("side", "model", "high", "workspace-write")
+            dao.save(initial.copy(revision = initial.revision + 1, preparation = profile))
+            val wizard = store(connection, dao, agent)
+            wizard.dispatch(SkillAction.Load)
+            val private = Files.createDirectories(project.resolve(".heartbeat/private"))
+            Files.writeString(private.resolve("skill-builder.json"), """{"snapshotExcludes":["local/cache"]}""")
+            agent.preparationReply = """{"paths":["cache","output"]}"""
+            agent.onPreparation = { input, directory, prompt ->
+                assertEquals(project.toString(), directory)
+                assertEquals("read-only", input.executionMode)
+                assertTrue("terminal for read-only commands" in prompt.contract)
+                assertNull(dao.guardFor(directory))
+                val command = if (System.getProperty("os.name").startsWith("Windows")) {
+                    listOf("cmd.exe", "/d", "/c", "type", "panel.kt")
+                } else listOf("cat", "panel.kt")
+                val process = ProcessBuilder(command).directory(project.toFile()).start()
+                assertEquals("initial", process.inputStream.bufferedReader().use { it.readText() })
+                assertEquals(0, process.waitFor())
+            }
+            val config = project.resolve(".heartbeat/pub/skill-builder.json")
+            wizard.dispatch(SkillAction.Regenerate)
+            assertNotNull(wizard.state.value.preparation)
+            assertEquals(0, agent.generations)
+            wizard.dispatch(SkillAction.CancelPreparation)
+            assertFalse(Files.exists(config))
+            assertFalse(Files.exists(private.resolve(".gitignore")))
+            assertEquals(initial.hypotheses, wizard.state.value.current?.hypotheses)
+            agent.onGeneration = { _, _, _ ->
+                val settings = Files.readString(config)
+                assertTrue("cache" in settings && "output" !in settings)
+            }
+            wizard.dispatch(SkillAction.Regenerate)
+            wizard.dispatch(SkillAction.TogglePreparationPath("output"))
+            wizard.dispatch(SkillAction.ConfirmPreparation)
+            assertNull(wizard.state.value.failure)
+            assertNull(wizard.state.value.preparation)
+            assertEquals(2, agent.preparations)
+            assertEquals(1, agent.generations)
+            assertEquals(0, agent.workers)
+            assertEquals(1, wizard.state.value.current?.hypotheses?.size)
+            assertEquals(profile, wizard.state.value.current?.preparation)
+        }
+
+    @Test
+    fun assistantWaitsForExclusionsBeforeCallingTheHypothesisAgent() =
+        withAssistant { connection, dao, agent, project ->
+            Files.createDirectory(project.resolve("cache"))
+            val wizard = store(connection, dao, agent)
+            wizard.dispatch(SkillAction.Load)
+            val initial = assertNotNull(wizard.state.value.current)
+            agent.preparationReply = """{"paths":["cache"]}"""
+            var step = 0
+            agent.assistantScript = {
+                if (step++ == 0) """{"kind":"GenerateHypotheses","message":"Добавлю вариант","append":true}"""
+                else """{"kind":"Proposal","message":"Предлагаю ещё один вариант"}"""
+            }
+            withTimeout(10_000) {
+                val job = launch {
+                    wizard.dispatch(SkillAction.Assistant.Send(initial.id, "Добавь ещё одну гипотезу"))
+                }
+                wizard.state.first { it.preparation != null }
+                assertEquals(0, agent.generations)
+                wizard.dispatch(SkillAction.ConfirmPreparation)
+                job.join()
+            }
+            wizard.proposal()
+            assertEquals(1, agent.preparations)
+            assertEquals(1, agent.generations)
+            assertTrue("cache" in Files.readString(project.resolve(".heartbeat/pub/skill-builder.json")))
+            assertEquals(initial, dao.list().single())
+        }
 
     @Test
     fun fileOnlyResponseCanOmitTheOriginalPromptAndUseRelativeWindowsPaths() =

@@ -1,5 +1,6 @@
 package io.github.aequicor.heartbeat.features.skillbuilder.data.datasource
 
+import io.github.aequicor.heartbeat.features.skillbuilder.data.recovery.RecoveryFileCopy
 import io.github.aequicor.heartbeat.features.skillbuilder.data.recovery.WindowsDirectoryKey
 import io.github.aequicor.heartbeat.features.skillbuilder.data.entity.WorkspaceJournalEntity
 import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.draft.DeferredDirectoryRemoval
@@ -17,6 +18,7 @@ import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
 import java.nio.channels.OverlappingFileLockException
 import java.nio.charset.CodingErrorAction
+import java.nio.file.FileAlreadyExistsException
 import java.nio.file.FileVisitResult
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
@@ -26,7 +28,6 @@ import java.nio.file.SimpleFileVisitor
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import java.nio.file.StandardOpenOption.CREATE
-import java.nio.file.StandardOpenOption.CREATE_NEW
 import java.nio.file.StandardOpenOption.READ
 import java.nio.file.StandardOpenOption.WRITE
 import java.nio.file.attribute.BasicFileAttributes
@@ -398,6 +399,27 @@ internal class WorkspaceDataSourceImpl(
             }
         }
 
+        /** Restore through a sibling so that a failed or interrupted copy cannot truncate the working file. */
+        fun restore(source: Path, target: Path, beforeMove: () -> Unit = {}) {
+            val staging = target.resolveSibling(".heartbeat-${UUID.randomUUID()}.tmp")
+            var owned = true
+            try {
+                RecoveryFileCopy.copy(source, staging)
+                if (Files.isWritable(staging)) FileChannel.open(staging, WRITE, NOFOLLOW_LINKS).use { it.force(true) }
+                copyAttributes(source, staging)
+                beforeMove()
+                Files.move(staging, target, ATOMIC_MOVE, REPLACE_EXISTING)
+                if (Files.getFileStore(target.parent).supportsFileAttributeView("posix")) {
+                    FileChannel.open(target.parent, READ).use { it.force(true) }
+                }
+            } catch (collision: FileAlreadyExistsException) {
+                owned = false
+                throw collision
+            } finally {
+                if (owned) Files.deleteIfExists(staging)
+            }
+        }
+
         fun read(path: Path): String? = if (Files.exists(path, NOFOLLOW_LINKS)) {
             check(Files.isRegularFile(path, NOFOLLOW_LINKS) && Files.size(path) <= ConfigurationContentLimit)
             encode(readBytes(path, ConfigurationContentLimit))
@@ -425,9 +447,15 @@ internal class WorkspaceDataSourceImpl(
 
         fun copyAttributes(source: Path, target: Path) {
             if (Files.getFileStore(source).supportsFileAttributeView("posix")) {
-                Files.setPosixFilePermissions(target, Files.getPosixFilePermissions(source, NOFOLLOW_LINKS))
+                val permissions = Files.getPosixFilePermissions(source, NOFOLLOW_LINKS)
+                if (permissions != Files.getPosixFilePermissions(target, NOFOLLOW_LINKS)) {
+                    Files.setPosixFilePermissions(target, permissions)
+                }
             }
-            Files.setLastModifiedTime(target, Files.getLastModifiedTime(source, NOFOLLOW_LINKS))
+            val modified = Files.getLastModifiedTime(source, NOFOLLOW_LINKS)
+            if (modified != Files.getLastModifiedTime(target, NOFOLLOW_LINKS)) {
+                Files.setLastModifiedTime(target, modified)
+            }
         }
 
         fun removeTree(path: Path) {
@@ -460,15 +488,17 @@ internal class WorkspaceDataSourceImpl(
         fun temporaryBase(root: String?): Path {
             val configured = configuredRoot()
             val project = root?.let { Path.of(it).toRealPath() }
-            if (project == null || !configured.startsWith(project)) return configured.toRealPath()
-            // A dev run can place java.io.tmpdir inside the tested project. The journal must stay
-            // outside it, so use a sibling folder that survives the run for recovery after restart.
-            val outer = checkNotNull(project.parent) { "Не удалось разместить журнал вне проекта." }
-            val fallback = outer.resolve(JournalDirectory)
-            Files.createDirectories(fallback)
-            return fallback.toRealPath().also {
-                check(!it.startsWith(project)) { "Не удалось разместить журнал вне проекта." }
+            if (project == null) return configured
+            // Clones require the same volume. A dev run may also place java.io.tmpdir inside the project.
+            val outside = !configured.startsWith(project)
+            if (outside && Files.getFileStore(configured) == Files.getFileStore(project)) return configured
+            val sibling = project.parent?.resolve(JournalDirectory)
+            if (sibling != null && !sibling.startsWith(project) && !Files.isSymbolicLink(sibling)) {
+                val base = runCatching { Files.createDirectories(sibling).toRealPath() }.getOrNull()
+                if (base == sibling && Files.isWritable(base)) return base
             }
+            check(outside) { "Не удалось разместить журнал вне проекта." }
+            return configured
         }
 
         fun owned(folder: String): Path {
@@ -670,13 +700,13 @@ internal class WorkspaceDataSourceImpl(
             }
         }
 
-        /** Reading file names does not allocate a recovery snapshot or consume its entry budget. */
+        /** Reading file names does not allocate a recovery snapshot. */
         suspend fun fileIndex(root: Path, excluded: Set<String>): List<String> {
             val files = mutableListOf<String>()
-            walkProject(root, excluded, strict = false) { file, attributes ->
-                if (!attributes.isRegularFile) return@walkProject
+            walk(root, excluded, strict = false) { file, attributes ->
+                if (!attributes.isRegularFile) return@walk
                 val relative = root.relativize(file)
-                if (relative.any { sensitiveName(it.toString()) }) return@walkProject
+                if (relative.any { sensitiveName(it.toString()) }) return@walk
                 val name = io.portable(relative)
                 if (name.none(Char::isISOControl)) files.add(name)
             }
@@ -694,19 +724,6 @@ internal class WorkspaceDataSourceImpl(
             root: Path,
             excluded: Set<String>,
             strict: Boolean = false,
-            visit: (Path, BasicFileAttributes) -> Unit,
-        ) {
-            var count = 0
-            walkProject(root, excluded, strict) { file, attributes ->
-                check(++count <= SnapshotEntryLimit) { "Слишком много файлов для журнала восстановления" }
-                visit(file, attributes)
-            }
-        }
-
-        private suspend fun walkProject(
-            root: Path,
-            excluded: Set<String>,
-            strict: Boolean,
             visit: (Path, BasicFileAttributes) -> Unit,
         ) {
             val context = currentCoroutineContext()
@@ -738,7 +755,6 @@ internal class WorkspaceDataSourceImpl(
             val unix = "unix" in directory.fileSystem.supportedFileAttributeViews()
             val hash = MessageDigest.getInstance("SHA-256")
             val buffer = ByteArray(HashBufferSize)
-            var total = 0L
             return buildMap {
                 for (file in tree(directory, lease.excluded, strict = copy)) {
                     currentCoroutineContext().ensureActive()
@@ -758,9 +774,6 @@ internal class WorkspaceDataSourceImpl(
                     } else {
                         check(Files.isRegularFile(file, NOFOLLOW_LINKS))
                         if (copy && unix) check(Files.getAttribute(file, "unix:nlink", NOFOLLOW_LINKS) == 1)
-                        val size = Files.size(file)
-                        total += size
-                        check(size <= SnapshotFileLimit && total <= SnapshotTotalLimit)
                         hashContents(file, null, hash, buffer)
                         put(name, mode + ":" + HexFormat.of().formatHex(hash.digest()))
                     }
@@ -795,32 +808,45 @@ internal class WorkspaceDataSourceImpl(
 
         suspend fun backup(source: Path, target: Path, excluded: Set<String> = setOf()): Set<String> {
             val omitted = mutableSetOf<String>()
-            var total = 0L
-            tree(source, excluded).forEach { file ->
-                currentCoroutineContext().ensureActive()
-                check(!Files.isSymbolicLink(file)) { "Символические ссылки не поддерживаются" }
+            val posix = Files.getFileStore(source).supportsFileAttributeView("posix")
+            val buffer = CharArray(HashBufferSize)
+            walk(source, excluded) { file, attributes ->
+                check(!attributes.isSymbolicLink) { "Символические ссылки не поддерживаются" }
                 val relative = source.relativize(file)
-                if (relative.any { sensitiveName(it.toString()) }) return@forEach
+                if (relative.any { sensitiveName(it.toString()) }) return@walk
                 val copy = target.resolve(relative)
-                if (Files.isDirectory(file, NOFOLLOW_LINKS)) {
+                if (attributes.isDirectory) {
                     Files.createDirectories(copy)
                     io.protect(copy, true)
                 } else {
-                    check(Files.isRegularFile(file, NOFOLLOW_LINKS))
-                    total += Files.size(file)
-                    check(total <= SnapshotTotalLimit && Files.size(file) <= SnapshotFileLimit.toLong()) {
-                        "Проект слишком большой для журнала восстановления"
-                    }
-                    val bytes = io.readBytes(file, SnapshotFileLimit)
-                    if (containsSecrets(bytes.toString(Charsets.UTF_8))) {
+                    check(attributes.isRegularFile)
+                    if (hasSecrets(file, buffer)) {
                         omitted.add(io.portable(relative))
-                        return@forEach
+                        return@walk
                     }
-                    Files.write(copy, bytes, CREATE_NEW, WRITE)
-                    io.copyAttributes(file, copy)
+                    RecoveryFileCopy.copy(file, copy)
+                    if (posix) Files.setPosixFilePermissions(copy, Files.getPosixFilePermissions(file, NOFOLLOW_LINKS))
+                    Files.setLastModifiedTime(copy, attributes.lastModifiedTime())
                 }
             }
             return omitted
+        }
+
+        // Bound memory even for large assets. Keep enough context for every credential prefix and
+        // minimum token length, including a separator spanning multiple whitespace-only chunks.
+        private fun hasSecrets(file: Path, buffer: CharArray): Boolean {
+            Files.newInputStream(file, NOFOLLOW_LINKS).reader().use { reader ->
+                var carry = ""
+                while (true) {
+                    val count = reader.read(buffer)
+                    if (count < 0) return false
+                    val text = carry + String(buffer, 0, count)
+                    if (containsSecrets(text)) return true
+                    carry = if (text.length > SecretContext) {
+                        text.replace(RepeatedWhitespace, " ").takeLast(SecretContext)
+                    } else text.takeLast(SecretContext)
+                }
+            }
         }
     }
 
@@ -1109,7 +1135,14 @@ internal class WorkspaceDataSourceImpl(
             if (Files.getFileStore(file).supportsFileAttributeView("posix")) {
                 hash.update(PosixFilePermissions.toString(Files.getPosixFilePermissions(file)).toByteArray())
             }
-            hash.update(io.readBytes(file, SnapshotFileLimit))
+            Files.newInputStream(file, NOFOLLOW_LINKS).use { input ->
+                val buffer = ByteArray(HashBufferSize)
+                while (true) {
+                    val size = input.read(buffer)
+                    if (size < 0) break
+                    hash.update(buffer, 0, size)
+                }
+            }
             return HexFormat.of().formatHex(hash.digest())
         }
 
@@ -1157,10 +1190,9 @@ internal class WorkspaceDataSourceImpl(
                 Files.delete(file)
             } else {
                 Files.createDirectories(file.parent)
-                io.replace(file, io.readBytes(original, SnapshotFileLimit)) {
+                io.restore(original, file) {
                     check(stamp(file) == edit.after) { "Конфликт восстановления: $relative" }
                 }
-                io.copyAttributes(original, file)
             }
         }
     }
@@ -1297,7 +1329,9 @@ internal class WorkspaceDataSourceImpl(
                 .filter { Files.isDirectory(it, NOFOLLOW_LINKS) }
                 .map { io.portable(backup.relativize(it)) }
                 .toSet()
-            val current = snapshots.tree(directory, excluded).asSequence()
+            val currentTree = snapshots.tree(directory, excluded)
+            check(currentTree.none(Files::isSymbolicLink)) { "Символические ссылки не поддерживаются" }
+            val current = currentTree.asSequence()
                 .filter { Files.isRegularFile(it, NOFOLLOW_LINKS) }
                 .associateBy { io.portable(directory.relativize(it)) }
             val failures = mutableListOf<String>()
@@ -1318,8 +1352,7 @@ internal class WorkspaceDataSourceImpl(
                         io.copyAttributes(source, target)
                     } else {
                         Files.createDirectories(target.parent)
-                        io.replace(target, io.readBytes(source, SnapshotFileLimit))
-                        io.copyAttributes(source, target)
+                        io.restore(source, target)
                     }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
@@ -1564,9 +1597,8 @@ private const val ArtifactFileLimit = 1_048_576
 private const val ArtifactDiffLimit = 4_194_304
 private const val ConfigurationFileLimit = 512
 private const val ConfigurationContentLimit = 1_048_576
-private const val SnapshotFileLimit = 16_777_216
-private const val SnapshotTotalLimit = 536_870_912L
-private const val SnapshotEntryLimit = 100_000
+private const val SecretContext = 128
+private val RepeatedWhitespace = Regex("""\s{2,}""")
 private const val JournalContentLimit = 70_000_000
 private const val HashBufferSize = 65_536
 private const val JournalDirectory = ".heartbeat-skill-journal"

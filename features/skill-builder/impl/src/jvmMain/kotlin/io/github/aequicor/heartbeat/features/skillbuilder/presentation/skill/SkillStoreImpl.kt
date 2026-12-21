@@ -51,6 +51,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.withPrepa
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.rethrowCancellation
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState.DraftChat
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState.Phase
+import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState.Preparation.Next
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState.Stage
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState.Step
 import java.io.IOException
@@ -60,6 +61,7 @@ import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.Path
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.uuid.Uuid
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -124,7 +126,7 @@ internal class SkillStoreImpl(
     }, ::log, ::publish, { list -> mutable.update { it.copy(subagents = list) } })
     private val generationJournal = GenerationJournal(dao, workspace)
     private val criteria = CriteriaInteractor(agent, generationJournal)
-    private val experimentPreparation = ExperimentPreparationInteractor(agent, generationJournal, settingsSource)
+    private val experimentPreparation = ExperimentPreparationInteractor(agent, settingsSource)
     private val rubric = RubricInteractor()
     private val hypotheses = HypothesisInteractor(agent, workspace, domain)
     private val verification = VerificationInteractor(workspace, checks, checkCatalog, taskChecks, ::log)
@@ -153,6 +155,7 @@ internal class SkillStoreImpl(
     private val assistant = AssistantCoordinator(
         mutable, lock, scope, defaultDispatcher, dao, workspace, verification,
         project = { input -> drafts.project(input).path },
+        prepare = preparation::forAssistant,
         control = ::assistantControl,
         refresh = { input ->
             val run = dao.currentRun(input.id)
@@ -868,7 +871,10 @@ internal class SkillStoreImpl(
             }
             launch(defaultDispatcher, start = CoroutineStart.LAZY) {
                 observeFailure(stageFor(retry), operation)
-                if (retry != null) mutable.update { if (it.failure != null) it.copy(retry = retry) else it }
+                if (retry != null) mutable.update {
+                    if (it.failure == null || retry == SkillAction.ConfirmPreparation && it.preparation == null) it
+                    else it.copy(retry = retry)
+                }
             }.also { work = it }
         }
         val lifetime = scope.coroutineContext.job.invokeOnCompletion { task.cancel() }
@@ -1002,12 +1008,43 @@ internal class SkillStoreImpl(
             }
         }
 
+        private var answer: CompletableDeferred<Set<String>?>? = null
+
+        suspend fun forAssistant(client: AgentDataSource, input: Experiment, path: String) {
+            val candidates = ExperimentPreparationInteractor(client, settingsSource).propose(input, path).getOrThrow()
+            if (candidates.isEmpty()) return
+            val pending = SkillState.Preparation(input.id, candidates, candidates.toSet(), Next.Assistant)
+            val response = CompletableDeferred<Set<String>?>()
+            lock.withLock {
+                check(current.id == input.id && state.value.preparation == null)
+                answer = response
+                mutable.update { it.copy(preparation = pending) }
+            }
+            try {
+                val selected = checkNotNull(response.await()) { "Подготовка отменена." }
+                check(current.id == input.id && drafts.project(current).path == path)
+                if (selected.isNotEmpty()) settingsSource.extendExclusions(path, candidates.filter { it in selected })
+            } finally {
+                withContext(NonCancellable) {
+                    lock.withLock {
+                        answer = null
+                        mutable.update { it.copy(preparation = null) }
+                    }
+                }
+            }
+        }
+
         private suspend fun cancel() = lock.withLock {
+            answer?.complete(null)
             if (state.value.preparation != null) mutable.update { it.copy(preparation = null) }
         }
 
         private suspend fun confirm() {
             val pending = state.value.preparation ?: return
+            if (pending.next == Next.Assistant) {
+                lock.withLock { answer?.complete(pending.selected) }
+                return
+            }
             if (!state.value.idle) return
             check(pending.experiment == current.id) { "Эксперимент изменился. Запустите подготовку заново." }
             runWork("Подготовка эксперимента", retry = SkillAction.ConfirmPreparation) {
@@ -1193,9 +1230,9 @@ internal class SkillStoreImpl(
         suspend fun handle(action: SkillAction): Boolean {
             when (action) {
                 is SkillAction.Generate -> if (action.draft == null) {
-                    runWork("Создание гипотез", action) { generate(false) }
+                    runWork("Создание гипотез", action) { execution.prepare(Next.Generate) }
                 } else discussions.send(current.id, action.draft)
-                SkillAction.Regenerate -> runWork("Создание гипотез", action) { generate(true) }
+                SkillAction.Regenerate -> runWork("Создание гипотез", action) { execution.prepare(Next.Regenerate) }
                 is SkillAction.SendDraft -> discussions.send(action.experiment, action.value)
                 is SkillAction.StopDraft -> discussions.stop(action.experiment, action.hypothesis)
                 is SkillAction.RefineResult -> refineResult(action)
@@ -1224,7 +1261,8 @@ internal class SkillStoreImpl(
             }
         }
 
-        suspend fun generate(replace: Boolean) {
+        suspend fun generatePrepared(replace: Boolean) {
+            mutable.update { it.copy(runningStage = Stage.Generation, busy = "Создание гипотез") }
             check(!state.value.blocked) { "Сначала проверьте состояние рабочей папки." }
             val input = current
             val source = if (replace) input.copy(hypotheses = listOf()) else input
@@ -1299,10 +1337,7 @@ internal class SkillStoreImpl(
             check(state.value.preparation == null) { "Подтвердите или отмените подготовку эксперимента." }
             check(current.prompt.isNotBlank()) { "Укажите задачу." }
             if (current.hypotheses.isEmpty()) {
-                mutable.update {
-                    it.copy(step = Step.Hypotheses, busy = "Составление гипотез", runningStage = Stage.Generation)
-                }
-                prepareStage(ExecutionResult.Failure.Stage.Generation) { generation.generate(false) }
+                prepareStage(ExecutionResult.Failure.Stage.Generation) { prepare(Next.Generate) }
                 return
             }
             if (current.transferId != null) current.freezeTransfer(dao.list())
@@ -1320,24 +1355,39 @@ internal class SkillStoreImpl(
                 }
                 return
             }
-            mutable.update { it.copy(runningStage = Stage.Preparation, busy = "Подготовка эксперимента") }
-            atStage(ExecutionResult.Failure.Stage.Prepare) { profiles.prepare(Stage.Preparation) }
+            // A manually created or legacy batch may never have gone through preparation.
+            if (current.generationInputs == null) prepare(Next.Execute) else execute()
+        }
+
+        suspend fun prepare(next: Next) {
+            check(!state.value.blocked) { "Сначала проверьте состояние рабочей папки." }
             val input = current
-            val path = drafts.project(input).path
+            if (input.project == ":unbound:") return continueAfterPreparation(next)
+            mutable.update { it.copy(runningStage = Stage.Preparation, busy = "Подготовка эксперимента") }
             val proposed = atStage(ExecutionResult.Failure.Stage.Prepare) {
-                withContext(defaultDispatcher) {
-                    experimentPreparation.propose(input, path).getOrThrow()
-                }
+                val path = drafts.project(input).path
+                withContext(defaultDispatcher) { experimentPreparation.propose(input, path).getOrThrow() }
             }
             check(current.sameInputs(input)) {
                 "Эксперимент изменён во время подготовки. Запустите подготовку заново."
             }
-            if (proposed.isNotEmpty()) {
-                mutable.update {
-                    it.copy(preparation = SkillState.Preparation(input.id, proposed, proposed.toSet()))
+            if (proposed.isEmpty()) return continueAfterPreparation(next)
+            mutable.update {
+                it.copy(preparation = SkillState.Preparation(input.id, proposed, proposed.toSet(), next))
+            }
+        }
+
+        private suspend fun continueAfterPreparation(next: Next) {
+            when (next) {
+                Next.Execute -> execute()
+                Next.Generate, Next.Regenerate -> {
+                    val replace = next == Next.Regenerate
+                    val action = if (replace) SkillAction.Regenerate else SkillAction.Generate()
+                    runCatching {
+                        atStage(ExecutionResult.Failure.Stage.Generation) { generation.generatePrepared(replace) }
+                    }.rethrowCancellation().onFailure { mutable.update { it.copy(retry = action) } }.getOrThrow()
                 }
-            } else {
-                execute()
+                Next.Assistant -> error("Подготовка диалога завершается в сессии агента.")
             }
         }
 
@@ -1351,7 +1401,7 @@ internal class SkillStoreImpl(
                 }
             }
             mutable.update { if (it.preparation == pending) it.copy(preparation = null) else it }
-            execute()
+            continueAfterPreparation(pending.next)
         }
 
         // Only preparation is safe to repeat automatically from the error panel, before a run starts.

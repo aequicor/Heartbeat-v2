@@ -37,7 +37,11 @@ internal fun PreparationDialog(state: SkillState, onAction: (SkillAction) -> Uni
         ) {
             SkillButton("Отмена", close, enabled = !busy)
             SkillButton(
-                "Запустить эксперимент",
+                when (pending.next) {
+                    SkillState.Preparation.Next.Execute -> "Запустить эксперимент"
+                    SkillState.Preparation.Next.Assistant -> "Продолжить"
+                    else -> "Сформировать гипотезы"
+                },
                 { onAction(SkillAction.ConfirmPreparation) },
                 primary = true,
                 enabled = !busy,

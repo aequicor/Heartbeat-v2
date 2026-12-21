@@ -8,7 +8,7 @@ import kotlinx.coroutines.CancellationException
 internal interface ProjectSettingsDataSource {
 
     @Throwable(CancellationException::class)
-    suspend fun settings(root: String): ProjectSettings
+    suspend fun settings(root: String, repairPrivateIgnore: Boolean = true): ProjectSettings
 
     @Throwable(CancellationException::class)
     suspend fun saveSettings(root: String, settings: ProjectSettings)

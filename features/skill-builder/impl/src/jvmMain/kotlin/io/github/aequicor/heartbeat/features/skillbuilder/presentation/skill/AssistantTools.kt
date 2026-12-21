@@ -40,6 +40,7 @@ internal class AssistantTools(
     private val trials: AssistantTrials,
     private val state: () -> SkillState,
     private val project: suspend (Experiment) -> String,
+    private val prepare: suspend (AgentDataSource, Experiment, String) -> Unit,
     private val status: (String) -> Unit,
 ) {
 
@@ -90,6 +91,11 @@ internal class AssistantTools(
             }
             val safe = input.copy(generation = base.generationProfile, hypotheses = variants)
             val path = if (base.project == ":unbound:") null else project(base)
+            if (path != null) {
+                status("Подготовка эксперимента")
+                prepare(client, safe.copy(preparation = base.preparationProfile), path)
+                status("Создание гипотез")
+            }
             val generated = hypotheses.generate(safe, null, path).getOrThrow()
             input.withGeneratedHypotheses(generated, safe.generationProfile)
         }

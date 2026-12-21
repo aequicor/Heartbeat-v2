@@ -55,6 +55,7 @@ internal class AssistantCoordinator(
     private val workspace: WorkspaceDataSource,
     private val verification: VerificationInteractor,
     private val project: suspend (Experiment) -> String,
+    private val prepare: suspend (AgentDataSource, Experiment, String) -> Unit,
     private val control: suspend (WizardRun, String?, String?) -> Unit,
     private val refresh: suspend (Experiment) -> Unit,
     factory: (
@@ -94,7 +95,7 @@ internal class AssistantCoordinator(
     }
     private val tools by lazy {
         AssistantTools(dao, workspace, client, hypotheses, CriteriaInteractor(client, journal),
-            trials, { state }, project, ::status)
+            trials, { state }, project, prepare, ::status)
     }
 
     private fun update(fn: (AssistantChat) -> AssistantChat) {
@@ -174,6 +175,8 @@ internal class AssistantCoordinator(
         }
         action is SkillAction.Answer || action is SkillAction.Navigate || action == SkillAction.Stop -> false
         action is SkillAction.LoadReportImages || action is SkillAction.ViewImage -> false
+        action == SkillAction.ConfirmPreparation || action == SkillAction.CancelPreparation ||
+            action is SkillAction.TogglePreparationPath -> false
         else -> chat.running
     }
 

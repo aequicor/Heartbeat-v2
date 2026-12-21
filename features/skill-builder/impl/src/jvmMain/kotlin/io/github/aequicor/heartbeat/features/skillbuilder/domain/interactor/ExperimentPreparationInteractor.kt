@@ -5,9 +5,8 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.Proj
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptContext
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptStage
-import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.forPreparation
-import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.forStage
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.rethrowCancellation
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.forPreparation
 import kotlin.Throws as Throwable
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.serialization.Serializable
@@ -15,8 +14,7 @@ import kotlinx.serialization.json.Json
 
 /** One agent turn prepares the exclusion config, but only the operator confirms what is saved. */
 internal class ExperimentPreparationInteractor(
-    agent: AgentDataSource,
-    journal: GenerationJournal,
+    private val agent: AgentDataSource,
     private val settings: ProjectSettingsDataSource,
 ) {
 
@@ -25,21 +23,21 @@ internal class ExperimentPreparationInteractor(
         const val PreparationPhase = "Подготовка эксперимента"
     }
 
-    private val preparation = PreparationInteractor(agent, journal)
-
     @Throwable(CancellationException::class)
     suspend fun propose(input: Experiment, directory: String): Result<List<String>> = runCatching {
         check(input.prompt.isNotBlank()) { "Укажите задачу." }
-        val existing = settings.settings(directory).exclusions.map { it.path }
+        val existing = settings.settings(directory, repairPrivateIgnore = false).exclusions.map { it.path }
         val context = PromptContext(existingExclusions = existing)
-        val author = input.forPreparation().forStage(PromptStage.Preparation).copy(
+        val author = input.forPreparation().copy(
             hypotheses = listOf(),
             drafts = mapOf(),
         )
         val message = author.render(PromptStage.Preparation, context)
         check(message.body.isNotBlank()) { "Заполните промпт подготовки эксперимента." }
-        val answer = preparation.ask(author, directory, PreparationPhase, message, guardWrites = true)
-            .getOrThrow()
+        val answer = agent.askReader(
+            author, input.preparationProfile, directory, PromptStage.Preparation, PreparationPhase, message,
+            bound = true,
+        )
         val proposed = PreparationResponse.parse(answer)
         val validated = settings.validateExclusions(directory, proposed)
         validated.filterNot { path ->

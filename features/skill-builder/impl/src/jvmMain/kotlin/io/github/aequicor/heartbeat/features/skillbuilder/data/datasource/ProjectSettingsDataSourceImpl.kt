@@ -23,9 +23,8 @@ internal class ProjectSettingsDataSourceImpl(
 
     private val files = SettingsFiles()
 
-    override suspend fun settings(root: String): ProjectSettings = withContext(ioDispatcher) {
-        files.read(canonical(root))
-    }
+    override suspend fun settings(root: String, repairPrivateIgnore: Boolean): ProjectSettings =
+        withContext(ioDispatcher) { files.read(canonical(root), repairPrivateIgnore) }
 
     override suspend fun saveSettings(root: String, settings: ProjectSettings): Unit = withContext(ioDispatcher) {
         files.write(canonical(root), settings)
@@ -76,7 +75,7 @@ internal class ProjectSettingsDataSourceImpl(
             prettyPrintIndent = "  "
         }
 
-        fun read(root: Path): ProjectSettings {
+        fun read(root: Path, repairPrivateIgnore: Boolean = true): ProjectSettings {
             val values = linkedMapOf<String, SnapshotScope>()
             fun merge(paths: List<String>, scope: SnapshotScope) {
                 paths.forEach { path ->
@@ -91,7 +90,7 @@ internal class ProjectSettingsDataSourceImpl(
             )
             val privateDirectory = root.resolve(SettingsDirectory).resolve(PrivateSettingsDirectory)
             val privateFile = privateDirectory.resolve(SettingsFile)
-            if (Files.exists(privateFile, NOFOLLOW_LINKS)) writePrivateIgnore(privateDirectory)
+            if (repairPrivateIgnore && Files.exists(privateFile, NOFOLLOW_LINKS)) writePrivateIgnore(privateDirectory)
             merge(readFile(privateFile), SnapshotScope.Private)
             return ProjectSettings(
                 values.map { (path, scope) -> SnapshotExclusion(path, scope) }.sortedBy { it.path },
