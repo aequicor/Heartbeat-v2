@@ -70,7 +70,30 @@ class ExecutionActivityMapperTest {
         )) {
             val error = ToolOutput.Content(SessionContent.Text(message))
             val tool = ToolCall("id", "tool", ToolCallStatus.FAILED, output = listOf(error))
-            assertEquals(message, tool.activityOutput())
+            assertEquals(message, tool.activityOutput().text)
+        }
+    }
+
+    @Test
+    fun unfinishedCommandIsNotShownAsRunningAfterTheTurn() {
+        val command = "./gradlew :desktopApp:compileKotlinJvm"
+        val tool = ToolCall("gradle", command, ToolCallStatus.IN_PROGRESS, kind = ToolCallKind.EXECUTE)
+        val window = MessageWindow(listOf(tool), MessageWindowCursor(), HistorySyncStatus.LOCAL_ONLY)
+        val state = SessionState(SessionStatus.Running, window)
+        for ((outcome, title) in mapOf(
+            "done" to "Итог не получен",
+            "failed" to "Ошибка сеанса · итог не получен",
+            "cancelled" to "Отменено · итог не получен",
+        )) {
+            val rows = mutableListOf<Activity>()
+            val mapper = ExecutionActivityMapper("run", "Исполнение", "/project", { false }, rows::add)
+            mapper.observe(state, listOf())
+            mapper.finish(state.copy(status = SessionStatus.Idle), outcome)
+            val latest = rows.last()
+            assertEquals(rows.first().id, latest.id)
+            assertEquals(title, latest.title)
+            assertEquals(if (outcome == "done") "" else outcome, latest.status)
+            assertEquals("$ $command", latest.detail)
         }
     }
 

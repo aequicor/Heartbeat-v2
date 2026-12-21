@@ -9,17 +9,69 @@ import kotlin.test.assertTrue
 class CodexWindowsToolsTest {
 
     @Test
-    fun packageToolsAreAnOptionalFallbackOutsideThePrivateNpmDirectory() = fixture { root ->
+    fun realToolsAreAvailableBeforeStoreAliasesWithoutDisplacingExistingInstallations() = fixture { root ->
+        val local = root.resolve("AppData/Local")
+        val aliases = Files.createDirectories(local.resolve("Microsoft/WindowsApps"))
+        val system = root.resolve("Program Files")
+        val chrome = system.tool("Google/Chrome/Application", "chrome.exe")
+        val edge = system.tool("Microsoft/Edge/Application", "msedge.exe")
+        val runtime = root.resolve("CodexPrimaryRuntime")
+        val shell = runtime.tool("dependencies/native/powershell", "pwsh.exe")
+        val python = runtime.tool("dependencies/python", "python.exe")
+        val env = sortedMapOf(
+            String.CASE_INSENSITIVE_ORDER, "Path" to "existing;$aliases;extra",
+            "LocalAppData" to "$local", "ProgramFiles" to "$system",
+        )
+        repeat(2) { addWindowsToolPaths(env, listOf(runtime)) }
+        assertEquals("existing;$chrome;$edge;$shell;$python;$aliases;extra", env["Path"])
+    }
+
+    @Test
+    fun preservesThePythonEncodingChosenByTheOperator() {
+        val child = mutableMapOf("Path" to "existing")
+        prepareWindowsAcpEnvironment("codex-acp", child, mapOf())
+        assertEquals("1", child["PYTHONUTF8"])
+        prepareWindowsAcpEnvironment("codex-acp", child, mapOf("PYTHONUTF8" to "0"))
+        assertEquals("0", child["PYTHONUTF8"])
+    }
+
+    @Test
+    fun packageToolsRemainAvailableAfterPrivateUserInstallations() = fixture { root ->
         val npm = root.resolve("AppData/Roaming/npm")
-        val resources = root.resolve("Program Files/WindowsApps/Codex/app/resources")
-        val env = sortedMapOf(String.CASE_INSENSITIVE_ORDER, "Path" to npm.toString())
-        addWindowsRipgrep(env) { null }
-        addWindowsRipgrep(env) { resources }
-        assertEquals(npm.toString(), env["Path"])
-        Files.createDirectories(resources)
-        Files.createFile(resources.resolve("rg.exe"))
-        repeat(2) { addWindowsRipgrep(env) { resources } }
-        assertEquals("$npm;$resources", env["Path"])
+        val local = root.resolve("AppData/Local")
+        val git = local.tool("Programs/Git/cmd", "git.exe")
+        val desktop = root.resolve("Program Files/WindowsApps/Codex")
+        val runtime = root.resolve("Program Files/WindowsApps/CodexPrimaryRuntime")
+        val env = sortedMapOf(String.CASE_INSENSITIVE_ORDER, "Path" to npm.toString(), "LocalAppData" to "$local")
+        addWindowsToolPaths(env, listOf(desktop, runtime))
+        assertEquals("$npm;$git", env["Path"])
+        val resources = desktop.tool("app/resources", "rg.exe")
+        val fallback = runtime.tool("dependencies/native/git/cmd", "git.exe")
+        repeat(2) { addWindowsToolPaths(env, listOf(desktop, runtime)) }
+        assertEquals("$npm;$git;$resources;$fallback", env["Path"])
+    }
+
+    @Test
+    fun systemGitIsAddedOnlyForCodexAndDoesNotOverrideExplicitPath() = fixture { root ->
+        val git = root.tool("Git/cmd", "git.exe")
+        val original = mapOf("ProgramFiles" to "$root", "ProgramW6432" to "$root", "Path" to "existing")
+        val env = original.toMutableMap()
+        prepareWindowsAcpEnvironment("codex-acp", env, mapOf())
+        assertEquals("existing;$git", env["Path"])
+        prepareWindowsAcpEnvironment("codex-acp", env, mapOf("PATH" to "custom"))
+        assertEquals("custom", env["Path"])
+        val other = original.toMutableMap()
+        prepareWindowsAcpEnvironment("dsh", other, mapOf())
+        assertEquals(original, other)
+    }
+
+    @Test
+    fun missingRelativeOrPathSeparatingToolDirectoriesAreIgnored() = fixture { root ->
+        val local = root.resolve("bad;entry")
+        local.tool("Programs/Git/cmd", "git.exe")
+        val env = sortedMapOf(String.CASE_INSENSITIVE_ORDER, "LOCALAPPDATA" to "$local", "ProgramFiles" to "$root")
+        addWindowsToolPaths(env, listOf(Path.of("relative"), root))
+        assertTrue("PATH" !in env)
     }
 
     @Test
@@ -64,6 +116,12 @@ class CodexWindowsToolsTest {
         assertEquals("custom-gradle", env["GRADLE_USER_HOME"])
         assertEquals("android", env["ANDROID_USER_HOME"])
         assertEquals("-Duser.home=fixed", env["JAVA_TOOL_OPTIONS"])
+    }
+
+    private fun Path.tool(directory: String, name: String): Path {
+        val bin = Files.createDirectories(resolve(directory))
+        Files.createFile(bin.resolve(name))
+        return bin
     }
 
     private fun Path.jdk(name: String, version: String): Path {

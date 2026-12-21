@@ -5,26 +5,19 @@ import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionTimelin
 import io.github.aequicor.heartbeat.features.aiengine.api.session.ToolCallKind
 import io.github.aequicor.heartbeat.features.aiengine.api.session.ToolCallStatus
 import io.github.aequicor.heartbeat.features.aiengine.api.session.ToolOutput
+import io.github.aequicor.heartbeat.features.aiengine.api.session.commandDiagnostics
+import io.github.aequicor.heartbeat.features.aiengine.api.session.safeCommandLine
 
 private const val MaxFiles = 12
 private const val OutputWindow = 8192
-private const val OutputLimit = 4
-private const val DiagnosticLength = 190
 private const val LineWindow = 512
 private val ReadPath = Regex("""^(?:Read file|List files in) '(.+)'$""")
 private val SearchPath = Regex("""^([\p{L}\p{N} _./\\-]{1,240}\.[\w-]{1,12})(?::\d+:|$)""")
-private val Exit = Regex("""(?i)^\[?(?:process exited with code|exit code|код выхода):?\s*(-?\d+)]?$""")
-private val Summary = Regex(
-    """(?i)^(?:BUILD (?:SUCCESSFUL|FAILED)\b|FAILURE: Build failed\b|[0-9]+ tests? (?:completed|passed|failed)\b|""" +
-        """Tests?:\s+\d+|Test Suites:\s+\d+|Tests run:\s+\d+|(?:e|error|fatal|ошибка):\s+|""" +
-        """\S+\.(?:kt|kts|java|tsx?|jsx?):\d+.*(?:error|ошибка)|>\s+Task .* FAILED$)""",
-)
-private val Failure = Regex(
-    """(?iu)(?<![\p{L}\p{N}_])(?:permission denied|no such file or directory|command not found|access denied|""" +
-        """operation not permitted|timed out|AccessDeniedException|CommandNotFoundException|""" +
-        """UnauthorizedAccessException|DirUnauthorizedAccessError|PermissionDenied|""" +
-        """Error loading java\.security file|app runtime provisioning service is unavailable|""" +
-        """не распознано как имя|недостаточно прав|отказано в доступе|файл не найден)""",
+
+internal data class ActivityOutput(
+    val text: String = "",
+    val warning: Boolean = false,
+    val interrupted: Boolean = false,
 )
 
 internal fun ToolCall.activityFiles(directory: String): List<String> = sequence {
@@ -33,28 +26,23 @@ internal fun ToolCall.activityFiles(directory: String): List<String> = sequence 
     output.filterIsInstance<ToolOutput.Diff>().forEach { yield(it.path) }
     ReadPath.matchEntire(title)?.let { yield(it.groupValues[1]) }
     if (kind == ToolCallKind.SEARCH) {
-        yieldAll(outputLines().mapNotNull { SearchPath.find(it)?.groupValues?.get(1) })
+        yieldAll(searchLines().mapNotNull { SearchPath.find(it)?.groupValues?.get(1) })
     }
 }.mapNotNull { it.activityPath(directory) }.distinct().take(MaxFiles).toList()
 
 /** Show diagnostics and receipts only. File bodies, patches, shell transcripts and MCP payloads stay out of the log. */
-internal fun ToolCall.activityOutput(): String {
-    val command = output.filterIsInstance<ToolOutput.Command>().lastOrNull()
-    val terminal = kind == ToolCallKind.EXECUTE || command != null
-    val failed = status == ToolCallStatus.FAILED
-    if (!terminal && !failed) return ""
-    val lines = outputLines()
-    val code = command?.exitCode ?: lines.mapNotNull { Exit.matchEntire(it)?.groupValues?.get(1)?.toIntOrNull() }
-        .firstOrNull()
-    val diagnostics = lines.filter { Summary.containsMatchIn(it) || failed && Failure.containsMatchIn(it) }
-        .map { it.bounded(DiagnosticLength) }.distinct().take(OutputLimit)
-    return buildList {
-        if (code != null) add("Код выхода · $code")
-        addAll(diagnostics)
+internal fun ToolCall.activityOutput(): ActivityOutput {
+    val diagnostics = commandDiagnostics()
+    val text = buildList {
+        diagnostics.exitCode?.let { add("Код выхода · $it") }
+        addAll(diagnostics.messages)
+        if (diagnostics.interruptSent && status == ToolCallStatus.IN_PROGRESS) add("Передано Ctrl+C")
+        if (diagnostics.interrupted) add("Команда прервана через Ctrl+C")
     }.joinToString("\n")
+    return ActivityOutput(text, diagnostics.warning, diagnostics.interrupted)
 }
 
-private fun ToolCall.outputLines(): Sequence<String> = sequence {
+private fun ToolCall.searchLines(): Sequence<String> = sequence {
     for (part in output) {
         when (part) {
             is ToolOutput.Command -> {
@@ -65,5 +53,12 @@ private fun ToolCall.outputLines(): Sequence<String> = sequence {
             else -> Unit
         }
     }
-}.flatMap { it.takeLast(OutputWindow).lineSequence() }
-    .map { it.take(LineWindow).safeLine().trim() }.filter { it.isNotBlank() }
+}.flatMap { it.searchWindow() }
+    .filter { it.length <= LineWindow }.map { it.safeCommandLine().trim() }.filter { it.isNotBlank() }
+
+/** Discard partial lines so a truncated match cannot be mistaken for a file path. */
+private fun String.searchWindow(): Sequence<String> = if (length <= OutputWindow * 2) {
+    lineSequence()
+} else {
+    take(OutputWindow).substringBeforeLast('\n', "").lineSequence() + takeLast(OutputWindow).lineSequence().drop(1)
+}

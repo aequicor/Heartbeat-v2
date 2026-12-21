@@ -14,7 +14,6 @@ internal fun configureCodexTools(
     val env = environment.toSortedMap(String.CASE_INSENSITIVE_ORDER)
     val pinned = overrides.keys.toSortedSet(String.CASE_INSENSITIVE_ORDER)
     val user = absoluteDirectory(env["USERPROFILE"])
-    val temp = absoluteDirectory(env["TEMP"]) ?: absoluteDirectory(env["TMP"])
     val inheritedJava = absoluteDirectory(env["JAVA_HOME"])
     val java = if ("JAVA_HOME" in pinned) inheritedJava else compatibleJdk(inheritedJava, user)
     if (java != null && "JAVA_HOME" !in pinned) env["JAVA_HOME"] = java.toString()
@@ -25,13 +24,59 @@ internal fun configureCodexTools(
         if (bundled != null) directories.add(bundled.toString())
         val path = directories + listOfNotNull(env["PATH"])
         if (path.isNotEmpty()) env["PATH"] = path.joinToString(";")
-        if ("LOCALAPPDATA" in env) addWindowsRipgrep(env) { CodexPackageTools.directory }
+        val packages = if ("LOCALAPPDATA" in env) CodexPackageTools.directories() else listOf()
+        addWindowsToolPaths(env, packages)
+        // Keep non-ASCII project instructions intact when Python writes to a pipe.
+        env.putIfAbsent("PYTHONUTF8", "1")
     }
     // In a Windows sandbox Java can resolve user.home to the drive root. Gradle, Android and
     // Skiko then try to create C:\.gradle, C:\.android and C:\.skiko.
-    if (user != null) env.putIfAbsent("GRADLE_USER_HOME", user.resolve(".gradle").toString())
+    if (user != null) configureCodexGradle(env, pinned, user)
+    val temp = absoluteDirectory(env["TEMP"]) ?: absoluteDirectory(env["TMP"])
     if (temp != null && "JAVA_TOOL_OPTIONS" !in pinned) configureJavaHome(env, temp)
     environment.putAll(env)
+}
+
+// A tool visible under AppData to Heartbeat may be unavailable to the Windows sandbox.
+// Prefer inherited installations, but resolve real binaries before Windows Store execution aliases.
+internal fun addWindowsToolPaths(environment: MutableMap<String, String>, packages: List<Path>) {
+    val path = environment["PATH"].orEmpty()
+    val known = path.split(';').map { it.trim('"') }.toSortedSet(String.CASE_INSENSITIVE_ORDER)
+    val directories = mutableListOf<String>()
+    fun include(directory: Path, executable: String) {
+        val name = directory.toString()
+        if (!directory.isAbsolute || ';' in name) return
+        if (Files.isRegularFile(directory.resolve(executable)) && known.add(name)) {
+            directories.add(name)
+        }
+    }
+    val local = absoluteDirectory(environment["LOCALAPPDATA"])
+    if (local != null) {
+        include(local.resolve("Programs/Git/cmd"), "git.exe")
+        include(local.resolve("Microsoft/WinGet/Links"), "rg.exe")
+        include(local.resolve("Google/Chrome/Application"), "chrome.exe")
+        include(local.resolve("Microsoft/Edge/Application"), "msedge.exe")
+    }
+    for (key in listOf("ProgramFiles", "ProgramW6432", "ProgramFiles(x86)")) {
+        val system = absoluteDirectory(environment[key]) ?: continue
+        include(system.resolve("Git/cmd"), "git.exe")
+        include(system.resolve("PowerShell/7"), "pwsh.exe")
+        include(system.resolve("Google/Chrome/Application"), "chrome.exe")
+        include(system.resolve("Microsoft/Edge/Application"), "msedge.exe")
+    }
+    for (root in packages) {
+        include(root.resolve("app/resources"), "rg.exe")
+        include(root.resolve("dependencies/native/git/cmd"), "git.exe")
+        include(root.resolve("dependencies/native/powershell"), "pwsh.exe")
+        include(root.resolve("dependencies/python"), "python.exe")
+    }
+    if (directories.isNotEmpty()) {
+        val entries = if (path.isBlank()) mutableListOf() else path.split(';').toMutableList()
+        val aliases = local?.resolve("Microsoft/WindowsApps")?.toString()
+        val index = entries.indexOfFirst { it.trim('"').trimEnd('\\', '/').equals(aliases, ignoreCase = true) }
+        entries.addAll(if (index < 0) entries.size else index, directories)
+        environment["PATH"] = entries.joinToString(";")
+    }
 }
 
 private fun configureJavaHome(env: MutableMap<String, String>, temp: Path) {
@@ -43,7 +88,7 @@ private fun configureJavaHome(env: MutableMap<String, String>, temp: Path) {
     env.putIfAbsent("ANDROID_USER_HOME", home.resolve(".android").toString())
 }
 
-private fun absoluteDirectory(value: String?): Path? = try {
+internal fun absoluteDirectory(value: String?): Path? = try {
     value?.let { Path.of(it.trim('"')) }?.takeIf { it.isAbsolute && Files.isDirectory(it) }
 } catch (_: InvalidPathException) {
     null

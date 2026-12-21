@@ -1,5 +1,6 @@
 package io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.activity
 
+import io.github.aequicor.heartbeat.features.aiengine.api.session.safeCommandLine
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource.Companion.AssistantPhase
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.containsSecrets
 
@@ -8,14 +9,6 @@ private const val CommandLength = 320
 private const val PathLength = 180
 private const val Hidden = "[скрыто]"
 
-private val Escape = Regex("""\x1B\[[0-?]*[ -/]*[@-~]|[\p{Cc}&&[^\n\t]]|\p{Cf}""")
-private val Sensitive = Regex(
-    """(?i)\b(?:sk-|gh[pours]_|github_pat_|xox[baprs]-|AKIA)[\w-]+|(?:password|passwd|secret|token|api[_-]?key|""" +
-        """authorization|cookie|credential|bearer|private[_ -]?key|session[_-]?id|signature)\b|""" +
-        """(?:--(?:auth|user|key)|-u)\s+\S+|(?:\.ssh|\.netrc|\.npmrc|\.env|id_rsa|id_ed25519)\b|""" +
-        """\w+://\S*[@?]|\b[\w+-]{48,}={0,2}|(?-i:\b[A-Z_][A-Z0-9_]*=\S+)""",
-)
-private val Home = Regex("""(?:/Users/|/home/|[A-Za-z]:[/\\]Users[/\\])[^/\\\s]+""")
 private val Shell = Regex("""^(?:\S*/)?(?:ba|z|fi)?sh\s+-[a-z]*c\s+""")
 // Drop complete PowerShell environment assignments only. Never display their values, even for JVM flags.
 private val BuildEnvironment = Regex(
@@ -33,10 +26,10 @@ internal fun String.activityMessage(phase: String, reasoning: Boolean): String {
         else -> take(Structured.find(this)?.range?.first ?: length)
     }
     if (visible.contains("-----BEGIN") || containsSecrets(visible)) return Hidden
-    return visible.lineSequence().map { it.safeLine() }.joinToString("\n").trim()
+    return visible.lineSequence().map { it.safeCommandLine() }.joinToString("\n").trim()
 }
 
-internal fun String.activityTitle(): String = lineSequence().first().safeLine().bounded(TitleLength)
+internal fun String.activityTitle(): String = lineSequence().first().safeCommandLine().bounded(TitleLength)
 
 internal fun String.activityCommand(directory: String): String {
     var command = trim().replace(Shell, "").removeSurrounding("'").removeSurrounding("\"")
@@ -47,19 +40,14 @@ internal fun String.activityCommand(directory: String): String {
     if (command.isBlank() && isNotBlank()) return "Настройка окружения"
     val text = command.lineSequence().first().substringBefore("<<").trim()
     val preview = Payload.find(text)?.let { text.take(it.range.last + 1) + "…" } ?: text
-    return preview.replace("$directory/", "").safeLine().bounded(CommandLength)
+    return preview.replace("$directory/", "").safeCommandLine().bounded(CommandLength)
 }
 
 internal fun String.activityPath(directory: String): String? {
     val path = trim().replace('\\', '/').removePrefix(directory.replace('\\', '/') + "/").removePrefix("./")
     val outside = path.startsWith('/') || path.contains(":/") || path.contains("../")
-    val relative = (if (outside) path.substringAfterLast('/') else path).safeLine()
+    val relative = (if (outside) path.substringAfterLast('/') else path).safeCommandLine()
     return relative.takeIf { it.isNotBlank() && it != Hidden && it != "." }?.takeLast(PathLength)
-}
-
-internal fun String.safeLine(): String {
-    val text = replace(Escape, "")
-    return if (containsSecrets(text) || Sensitive.containsMatchIn(text)) Hidden else text.replace(Home, "~")
 }
 
 internal fun String.bounded(limit: Int): String = if (length > limit) take(limit - 1) + "…" else this

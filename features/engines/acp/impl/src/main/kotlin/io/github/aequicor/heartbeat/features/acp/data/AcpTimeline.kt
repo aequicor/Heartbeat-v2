@@ -91,13 +91,13 @@ internal class AcpTimeline {
     fun toolCall(update: SessionUpdate.ToolCall): SessionTimelineItem.ToolCall =
         updateTool(
             update.toolCallId.value, update.title, update.status, update.content, update.kind,
-            update.rawInput, update.locations.takeIf { it.isNotEmpty() },
+            update.rawInput, update.locations.takeIf { it.isNotEmpty() }, update._meta,
         )
 
     fun toolCallUpdate(update: SessionUpdate.ToolCallUpdate): SessionTimelineItem.ToolCall =
         updateTool(
             update.toolCallId.value, update.title, update.status, update.content, update.kind,
-            update.rawInput, update.locations,
+            update.rawInput, update.locations, update._meta,
         )
 
     fun cancelTools() {
@@ -124,6 +124,7 @@ internal class AcpTimeline {
         kind: ToolKind?,
         rawInput: JsonElement?,
         locations: List<ToolCallLocation>?,
+        meta: JsonElement?,
     ): SessionTimelineItem.ToolCall {
         val id = "tool-$toolId"
         val index = items.indexOfFirst { it.id == id }
@@ -133,7 +134,7 @@ internal class AcpTimeline {
         // A supplied rawInput replaces the previous value. Omission and null keep it.
         val hasInput = rawInput != null && rawInput != JsonNull
         val toolStatus = status?.toEngineStatus() ?: old?.status ?: ToolCallStatus.PENDING
-        // Only ACP content is presentation data. rawOutput has no protocol-defined schema or exit status.
+        // Keep opaque rawOutput private. Codex sends terminal updates independently of ACP content.
         val reported = output?.map(ToolCallContent::toToolOutput) ?: old?.output.orEmpty()
         val tool = SessionTimelineItem.ToolCall(
             id,
@@ -152,7 +153,7 @@ internal class AcpTimeline {
                 rawInput.stringField("workdir") ?: rawInput.stringField("cwd")
             } else old?.workingDirectory,
             searchPattern = if (hasInput) rawInput.stringField("pattern") else old?.searchPattern,
-        )
+        ).withTerminalOutput(toolId, meta, old)
         if (old == null) {
             breakMessage()
             items = items + tool

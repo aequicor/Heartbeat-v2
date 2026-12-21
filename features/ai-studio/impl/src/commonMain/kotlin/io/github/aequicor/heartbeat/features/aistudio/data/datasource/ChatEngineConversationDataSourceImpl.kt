@@ -378,11 +378,8 @@ internal fun ToolOutput.display(): String = when (this) {
     }
     is ToolOutput.Diff -> path + "\n" + newText
     is ToolOutput.Terminal -> id
-    is ToolOutput.Command -> listOfNotNull(
-        "stdout " + stdout.trimEnd('\r', '\n').takeUnless { it == "(no output)" }.orEmpty().ifEmpty { "Пусто" },
-        "stderr " + stderr.trimEnd('\r', '\n').ifEmpty { "Пусто" },
-        exitCode?.let { "Код возврата $it" },
-    ).joinToString("\n")
+    // Terminal streams may contain file contents or credentials. Only persist the exit code.
+    is ToolOutput.Command -> exitCode?.let { "Код возврата $it" }.orEmpty()
 }
 
 internal fun List<SessionTimelineItem>.toChatTurn(
@@ -406,7 +403,7 @@ internal fun List<SessionTimelineItem>.toChatTurn(
         val firstTool = events.firstOrNull { it.kind != ChatHistoryEntry.EventKind.Thinking }
         val title = if (firstTool == null) "Размышления" else firstTool.operation.stageTitle()
         steps.add(ChatHistoryEntry.Step(
-            events.first().id, title, "", stageStatus,
+            events.first().id, title, "", events.stageStatus(stageStatus),
             summaries.takeIf { it.isNotEmpty() }?.joinToString("\n\n"), title, events.toList(),
         ))
         events.clear()
@@ -486,6 +483,9 @@ private fun SessionTimelineItem.ToolCall.toToolEvent(
         (content?.value as? SessionContent.Text)?.text?.let(DshReadEnvelope::matchEntire)
     } else null
     val diff = output.toChatToolDiff()
+    if (diff == null && (kind == ToolCallKind.EXECUTE || output.any { it is ToolOutput.Command })) {
+        return toCommandEvent(textOutput, files, turnStatus)
+    }
     val details = diff?.body ?: read?.groupValues?.get(3) ?: textOutput.joinToString("\n", transform = ToolOutput::display)
     val eventKind = when (operation) {
         ChatHistoryEntry.ToolOperation.READ, ChatHistoryEntry.ToolOperation.EDIT,

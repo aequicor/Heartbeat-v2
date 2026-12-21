@@ -114,9 +114,14 @@ internal class ExecutionActivityMapper(
         for ((key, item) in rows.filterValues { it.status in Open }) {
             val resolved = when {
                 item.kind == "request" -> item.copy(title = "Запрос закрыт", status = outcome)
-                item.kind == "tool" && outcome == "done" -> item.copy(
-                    status = "", detail = listOf(item.detail, "Итог не получен").filter(String::isNotBlank)
-                        .joinToString("\n"),
+                item.kind == "tool" -> item.copy(
+                    title = when (outcome) {
+                        "failed" -> "Ошибка сеанса · итог не получен"
+                        "cancelled" -> "Отменено · итог не получен"
+                        else -> "Итог не получен"
+                    },
+                    detail = item.detail.ifBlank { item.title },
+                    status = if (outcome == "done") "" else outcome,
                 )
                 else -> item.copy(status = outcome)
             }

@@ -922,7 +922,12 @@ private val WorkEvent.isCommand: Boolean
     get() = operation == ToolOperation.EXECUTE || (operation == null || operation == ToolOperation.OTHER) && shellName != null
 
 private val WorkEvent.commandPreview: String?
-    get() = command?.lineSequence()?.firstOrNull { it.isNotBlank() }
+    get() {
+        val line = command?.lineSequence()?.firstOrNull { it.isNotBlank() } ?: return null
+        val problem = status == StepStatus.Failed || status == StepStatus.Stopped
+        val caption = summary.takeIf { problem && it.isNotBlank() && it != title && it != line }
+        return if (caption == null) line else "$caption · $line"
+    }
 
 private fun WorkEvent.operationLabel(): String {
     if (isCommand) return shellName?.takeIf { command != null }?.let { "$it ·" } ?: "Команда ·"

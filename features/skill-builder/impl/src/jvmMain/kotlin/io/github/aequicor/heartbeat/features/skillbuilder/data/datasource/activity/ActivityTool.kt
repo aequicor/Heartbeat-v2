@@ -31,10 +31,15 @@ internal fun ToolCall.activity(previous: Activity?, directory: String, phase: St
     val output = activityOutput()
     val detail = buildList {
         if (command.isNotEmpty()) add("$ $command")
-        if (output.isNotEmpty()) add(output)
+        if (output.text.isNotEmpty()) add(output.text)
     }.joinToString("\n").ifBlank { previous?.detail.orEmpty() }
-    val title = caption(files, command)
-    return Activity("", phase, "tool", title.activityTitle(), detail, activityStatus(), files = files)
+    val title = when {
+        output.interrupted -> "Отменено через Ctrl+C"
+        output.warning -> "В выводе есть ошибки"
+        else -> caption(files, command)
+    }
+    val state = if (output.warning) "" else activityStatus()
+    return Activity("", phase, "tool", title.activityTitle(), detail, state, files = files)
 }
 
 private fun ToolCall.activityStatus(): String = when (status) {

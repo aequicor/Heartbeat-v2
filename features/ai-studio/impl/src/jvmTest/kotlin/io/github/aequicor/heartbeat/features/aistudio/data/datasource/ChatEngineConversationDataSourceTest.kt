@@ -15,6 +15,9 @@ import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionState
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionStatus
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionTimelineItem
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionTurn
+import io.github.aequicor.heartbeat.features.aiengine.api.session.ToolCallKind
+import io.github.aequicor.heartbeat.features.aiengine.api.session.ToolCallStatus
+import io.github.aequicor.heartbeat.features.aiengine.api.session.ToolOutput
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.BackgroundChatTurn
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatEngineTurn
 import kotlinx.coroutines.CoroutineStart
@@ -30,6 +33,32 @@ import kotlin.test.assertIs
 
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class ChatEngineConversationDataSourceTest {
+
+    @Test
+    fun chatHistoryOmitsCommandStreamsWithOrWithoutATerminalBlock() {
+        val command = ToolOutput.Command("private file contents", "private diagnostic", null)
+        val running = SessionTimelineItem.ToolCall(
+            "tool", "shell", ToolCallStatus.IN_PROGRESS, listOf(command), ToolCallKind.EXECUTE,
+        )
+        val pending = listOf(running).toChatTurn(ChatEngineTurn.Status.Running)
+        assertEquals("", pending.steps.single().events.single().details)
+
+        val finished = running.copy(status = ToolCallStatus.FAILED, output = listOf(command.copy(exitCode = 1)))
+        val mixed = running.copy(
+            id = "mixed",
+            status = ToolCallStatus.COMPLETED,
+            output = listOf(
+                ToolOutput.Terminal("terminal"),
+                ToolOutput.Content(SessionContent.Text("receipt")),
+                command.copy(exitCode = 0),
+            ),
+        )
+        val completed = listOf(finished, mixed).toChatTurn(ChatEngineTurn.Status.Completed)
+        assertEquals(
+            listOf("Код возврата 1", "terminal\nreceipt\nКод возврата 0"),
+            completed.steps.single().events.map { it.details },
+        )
+    }
 
     @Test
     fun reportsFastEmptyCompletionAndKeepsTheNextAnswerInItsOwnTurn() = runTest {
