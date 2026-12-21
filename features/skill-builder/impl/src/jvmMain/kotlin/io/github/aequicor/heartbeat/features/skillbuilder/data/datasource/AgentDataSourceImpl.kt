@@ -88,7 +88,6 @@ internal class AgentDataSourceImpl(
     private val sent = MutableStateFlow<Set<Pair<String, String>>>(setOf())
 
     private companion object {
-        const val InactivityMillis = 5 * 60 * 1000L
         const val SummaryOnly = "Return only a brief summary in the user's language. " +
             "Do not repeat the task, call tools or modify files. " +
             "If there is no result, explain why."
@@ -364,13 +363,12 @@ internal class AgentDataSourceImpl(
             check(!ended || pending.isEmpty()) { "Доставка ответа не подтверждена. Запуск остановлен." }
             if (ended) return current
             if (pending.any { !it.sending }) {
-                // User think time is not engine inactivity. Resume the engine timeout even if dispatch
-                // returns before the ACP peer publishes a new state.
+                // Show a submitted answer even before the engine acknowledges it.
                 session.state.combine(sent) { state, answers -> state to answers }
                     .first { (state, answers) -> state != current || answers != submitted }
             } else {
-                withTimeoutOrNull(InactivityMillis) { session.state.first { it != current } }
-                    ?: error("Агент не отвечает: нет событий 5 минут. Проверьте сессию.")
+                // Sleep and long tool calls can leave a healthy turn silent. Wait for a state change or cancellation.
+                session.state.first { it != current }
             }
         }
     }

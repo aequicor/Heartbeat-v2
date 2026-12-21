@@ -14,6 +14,7 @@ kotlin {
         implementation(libs.kotlinx.serialization.json)
     }
     sourceSets.jvmTest.dependencies {
+        implementation(libs.kotlinx.coroutines.test)
         val os = when {
             System.getProperty("os.name").startsWith("Windows") -> "windows"
             System.getProperty("os.name").startsWith("Mac") -> "macos"

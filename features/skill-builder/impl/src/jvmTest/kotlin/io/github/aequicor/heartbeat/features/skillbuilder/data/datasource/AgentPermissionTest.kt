@@ -57,13 +57,18 @@ import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 
@@ -573,6 +578,32 @@ class AgentPermissionTest {
     }
 
     @Test
+    fun silentTurnContinuesAfterSleepWithoutResending() = withAgent { engine, ask ->
+        val run = async { ask() }
+        val turn = engine.sent.receive()
+        delay(8.hours)
+        assertTrue(run.isActive)
+        assertEquals(0, engine.closed)
+        engine.complete(turn)
+        assertEquals("done", run.await().text)
+        assertEquals(0, engine.reopened)
+        assertEquals(0, engine.cancellations)
+        assertEquals(listOf(turn.text), engine.prompts)
+    }
+
+    @Test
+    fun silentTurnCanStillBeStoppedAfterSleep() = withAgent { engine, ask ->
+        val run = async { ask() }
+        val turn = engine.sent.receive()
+        delay(8.hours)
+        assertTrue(run.isActive)
+        run.cancelAndJoin()
+        assertEquals(1, engine.cancellations)
+        assertEquals(1, engine.closed)
+        assertEquals(listOf(turn.text), engine.prompts)
+    }
+
+    @Test
     fun transientLossKeepsTheRunningTurnAndWaitsForItsOwnCompletion() = withAgent { engine, ask ->
         val run = async { ask() }
         val turn = engine.sent.receive()
@@ -669,24 +700,23 @@ class AgentPermissionTest {
     private fun withAgent(
         hasChanges: (suspend () -> Boolean)? = null,
         block: suspend CoroutineScope.(TestEngine, suspend () -> AgentDataSource.Reply) -> Unit,
-    ) = runBlocking {
+    ) = runTest(timeout = 10.seconds) {
+        val io = StandardTestDispatcher(testScheduler)
         val folder = Files.createTempDirectory("agent-reconnect").toRealPath()
         val connection = object : DatabaseConnection {
             override val driver = JvmSqlDriverFactory(folder.toString()).create("test.db", HeartbeatDatabase.Schema)
         }
         try {
-            val dao = ExperimentDao(connection, testThreads.io, { _, _, _ -> mapOf() }, { it })
+            val dao = ExperimentDao(connection, io, { _, _, _ -> mapOf() }, { it })
             val engine = TestEngine(scripted = true)
             val agent = AgentDataSourceImpl(engine, dao, {}, { line ->
                 if (line.startsWith("Восстановление связи")) engine.recovering.trySend(line)
-            }, {}, {}, testThreads.io)
+            }, {}, {}, io)
             val input = Experiment("project", engine = engine.key.id)
             dao.save(input)
-            withTimeout(10_000) {
-                block(engine) {
-                    agent.ask(input, folder.toString(), "Исполнение", PromptMessage("ORIGINAL_USER_PROMPT", ""),
-                        hasExecutionChanges = hasChanges)
-                }
+            block(engine) {
+                agent.ask(input, folder.toString(), "Исполнение", PromptMessage("ORIGINAL_USER_PROMPT", ""),
+                    hasExecutionChanges = hasChanges)
             }
         } finally {
             connection.driver.close()
@@ -730,6 +760,7 @@ class AgentPermissionTest {
         val restoredSettings = mutableListOf<String>()
         var dropHistory = false
         var reopened = 0
+        var cancellations = 0
         var closed = 0
         var disposed = 0
 
@@ -844,6 +875,7 @@ class AgentPermissionTest {
                             status = SessionStatus.AwaitingPermission(permissions), turn = turn,
                         )
                     }
+                    SessionEvent.Cancel -> cancellations++
                     is SessionEvent.AnswerPermission -> respond(event, event.requestId)
                     is SessionEvent.CancelPermission -> respond(event, event.requestId)
                     is SessionEvent.AnswerQuestionnaire -> respond(event, event.requestId)
