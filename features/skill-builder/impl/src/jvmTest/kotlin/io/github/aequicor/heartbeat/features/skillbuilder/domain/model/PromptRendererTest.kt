@@ -106,7 +106,7 @@ class PromptRendererTest {
         assertTrue("Use {} for a prompt-only change" in rendered.contract)
         assertTrue("Write rules that transfer" in rendered.contract)
         assertTrue("Inspect the available project with read-only tools" in rendered.contract)
-        assertTrue("attachment names" in rendered.contract)
+        assertTrue("You may reference external skills" in rendered.contract)
         assertTrue("one example, failure or personal preference" in rendered.contract)
         assertTrue("another task in the same class" in rendered.contract)
         assertTrue("AGENTS.md gets only the proposed addition" in rendered.contract)

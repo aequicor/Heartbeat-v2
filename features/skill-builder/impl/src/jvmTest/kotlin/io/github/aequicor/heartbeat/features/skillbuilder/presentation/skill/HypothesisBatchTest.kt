@@ -159,6 +159,16 @@ internal class HypothesisBatchTest : ExperimentFixture() {
     }
 
     @Test
+    fun reviewerCanReferenceAnExternalSkillAndExampleMaterialsAfterReopening() {
+        val url = "https://developer.android.com/agents/skills/jetpack-compose/jetpack-compose-performance/skill"
+        runWithGeneratedFile(
+            ".agents/skills/review-fix/agents/reviewer.md",
+            "Use [Compose performance]($url). Compare clipboard-1.png with [the report](reports/review.md).",
+            examples = "For clipboard-1.png, consider the official skill at $url",
+        )
+    }
+
+    @Test
     fun supportingFilesDoNotNeedSkillMetadata() {
         runWithGeneratedFile(".agents/skills/compose-code-review/scripts/check.sh", "echo check")
     }
@@ -171,7 +181,12 @@ internal class HypothesisBatchTest : ExperimentFixture() {
         runWithGeneratedFile("AGENTS.md", addition)
     }
 
-    private fun runWithGeneratedFile(path: String, content: String, extra: Map<String, String> = emptyMap()) =
+    private fun runWithGeneratedFile(
+        path: String,
+        content: String,
+        extra: Map<String, String> = emptyMap(),
+        examples: String = "",
+    ) =
         withAssistant { connection, dao, agent, project ->
             val files = extra + (path to content)
             agent.generationBatch = """
@@ -181,6 +196,7 @@ internal class HypothesisBatchTest : ExperimentFixture() {
             wizard.dispatch(SkillAction.Load)
             val input = assertNotNull(wizard.state.value.current)
             wizard.dispatch(SkillAction.Edit(input.copy(
+                examples = examples,
                 throughHypothesesEnabled = false, repeats = 1, conflictPolicy = ConflictPolicy.ContinueAndRestore,
             )))
             wizard.dispatch(SkillAction.Regenerate)

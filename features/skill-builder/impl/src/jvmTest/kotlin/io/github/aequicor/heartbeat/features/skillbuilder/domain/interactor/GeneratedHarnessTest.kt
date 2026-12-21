@@ -20,13 +20,13 @@ class GeneratedHarnessTest {
         val before = mapOf("AGENTS.md" to original)
         for (addition in listOf("x".repeat(601), List(7) { "Step $it" }.joinToString("\n"))) {
             val variant = draft.copy(files = mapOf("AGENTS.md" to addition))
-            val prepared = harness.prepare(variant, before, before.keys)
+            val prepared = harness.prepare(variant, before)
             val appended = original + "\r\n" + addition.replace("\n", "\r\n")
             assertEquals(mapOf<String, String?>("AGENTS.md" to appended), prepared.files)
             assertEquals(variant, harness.forRefinement(prepared, original))
-            harness.checkSaved(prepared, before, before.keys)
-            assertEquals(variant, harness.prepare(variant, mapOf(), setOf()))
-            harness.checkSaved(variant, mapOf(), setOf())
+            harness.checkSaved(prepared, before)
+            assertEquals(variant, harness.prepare(variant, mapOf()))
+            harness.checkSaved(variant, mapOf())
         }
     }
 
@@ -35,10 +35,10 @@ class GeneratedHarnessTest {
         val original = "Existing project rule.\r\n".repeat(40)
         val before = mapOf("AGENTS.md" to original)
         val change = draft.copy(files = mapOf("AGENTS.md" to rule, path to skill))
-        val prepared = harness.prepare(change, before, before.keys)
+        val prepared = harness.prepare(change, before)
         assertEquals("$original\r\n$rule", prepared.files["AGENTS.md"])
         assertEquals(change, harness.forRefinement(prepared, original))
-        harness.checkSaved(prepared, before, before.keys)
+        harness.checkSaved(prepared, before)
     }
 
     @Test
@@ -56,8 +56,8 @@ class GeneratedHarnessTest {
         )) {
             val contents = if (guidance == null) files else files + ("AGENTS.md" to guidance)
             val variant = draft.copy(files = contents)
-            assertEquals(variant, harness.prepare(variant, mapOf(), setOf()))
-            harness.checkSaved(variant, mapOf(), setOf())
+            assertEquals(variant, harness.prepare(variant, mapOf()))
+            harness.checkSaved(variant, mapOf())
         }
     }
 
@@ -65,10 +65,20 @@ class GeneratedHarnessTest {
     fun anExistingProjectReferenceDoesNotNeedToBeRepeated() {
         val before = mapOf("AGENTS.md" to "When extracting decisions, read [the guide]($path).")
         val variant = draft.copy(files = mapOf(path to skill))
-        assertEquals(variant, harness.prepare(variant, before, before.keys))
-        harness.checkSaved(variant, before, before.keys)
+        assertEquals(variant, harness.prepare(variant, before))
+        harness.checkSaved(variant, before)
         val removed = variant.copy(files = variant.files + ("AGENTS.md" to null))
-        harness.checkSaved(removed, before, before.keys)
+        harness.checkSaved(removed, before)
+    }
+
+    @Test
+    fun linksAndExampleNamesSurviveRefinementAndReopening() {
+        val before = mapOf("AGENTS.md" to "Project rules.")
+        val references = "See [guide](https://example.org/guide) and [notes](../docs/notes.md) for sample.png."
+        val variant = draft.copy(files = mapOf("AGENTS.md" to references, path to "$skill\n\n$references"))
+        val prepared = harness.prepare(variant, before)
+        assertEquals(variant, harness.forRefinement(prepared, before.getValue("AGENTS.md")))
+        harness.checkSaved(prepared, before)
     }
 
     @Test
@@ -76,9 +86,9 @@ class GeneratedHarnessTest {
         val before = mapOf(path to skill)
         val extension = "$skill\n\nVerify each quotation against the transcript."
         val revised = draft.copy(files = mapOf(path to extension))
-        assertEquals(revised, harness.prepare(revised, before, before.keys))
+        assertEquals(revised, harness.prepare(revised, before))
         val overwrite = draft.copy(files = mapOf(path to skill.replace("Extract", "Ignore")))
-        assertFailsWith<IllegalArgumentException> { harness.prepare(overwrite, before, before.keys) }
+        assertFailsWith<IllegalArgumentException> { harness.prepare(overwrite, before) }
     }
 
     @Test
@@ -108,18 +118,18 @@ class GeneratedHarnessTest {
         """.trimIndent()
         val content = document(header) + "\n\n~~~text\n[TODO: Illustrative placeholder]\n~~~"
         val variant = draft.copy(files = mapOf("AGENTS.md" to rule, path to content))
-        assertEquals(variant, harness.prepare(variant, mapOf(), setOf()))
-        harness.checkSaved(variant, mapOf(), setOf())
+        assertEquals(variant, harness.prepare(variant, mapOf()))
+        harness.checkSaved(variant, mapOf())
         rejectNew(variant.files + (path to "$content\n[TODO: Outside the example]"))
     }
 
     private fun rejectNew(files: Map<String, String?>) {
         val variant = draft.copy(files = files)
         assertFailsWith<IllegalArgumentException>("prepare: $files") {
-            harness.prepare(variant, mapOf(), setOf())
+            harness.prepare(variant, mapOf())
         }
         assertFailsWith<IllegalArgumentException>("checkSaved: $files") {
-            harness.checkSaved(variant, mapOf(), setOf())
+            harness.checkSaved(variant, mapOf())
         }
     }
 

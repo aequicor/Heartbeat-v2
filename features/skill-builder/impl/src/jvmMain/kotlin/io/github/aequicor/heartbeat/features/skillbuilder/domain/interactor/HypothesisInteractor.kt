@@ -153,10 +153,9 @@ internal class HypothesisInteractor(
     ): Result<Unit> = runCatching {
         val generated = variants.filter { it.generatedByAgent && it.files.isNotEmpty() }
         if (generated.isEmpty()) return@runCatching
-        val project = checkedProject(directory, generated)
-        val available = project.files.toSet()
+        val before = reviewedFiles(directory, generated)
         val harness = GeneratedHarness(input, ::validateGeneratedSkill)
-        generated.forEach { harness.checkSaved(it, project.before, available) }
+        generated.forEach { harness.checkSaved(it, before) }
     }.rethrowCancellation()
 
     /** Standalone proposals and in-run refinements share response validation. */
@@ -185,14 +184,15 @@ internal class HypothesisInteractor(
         } else input
     }
 
-    private suspend fun checkedProject(
+    private suspend fun reviewedFiles(
         directory: String,
         proposals: List<Hypothesis>,
-    ): WorkspaceDataSource.Project {
+    ): Map<String, String?> {
         val paths = proposals.flatMapTo(mutableSetOf()) { it.files.keys }
-        val project = workspace.project(directory, index = paths.isNotEmpty(), reviewed = paths)
-        check(project.before.keys.containsAll(paths)) { "Не удалось безопасно прочитать настройки проекта." }
-        return project
+        if (paths.isEmpty()) return emptyMap()
+        val before = workspace.project(directory, index = false, reviewed = paths).before
+        check(before.keys.containsAll(paths)) { "Не удалось безопасно прочитать настройки проекта." }
+        return before
     }
 
     private suspend fun prepareResponse(
@@ -204,13 +204,11 @@ internal class HypothesisInteractor(
         val proposals = domain.proposals(input, response, refine).getOrThrow()
         val generated = proposals.filter { refine == null || it.id == refine }
         generated.forEach { workspace.validate(it.files) }
-        val project = directory?.let { checkedProject(it, generated) }
-        val before = project?.before.orEmpty()
-        val available = project?.files.orEmpty().toSet()
+        val before = directory?.let { reviewedFiles(it, generated) }.orEmpty()
         val harness = GeneratedHarness(input, ::validateGeneratedSkill)
         return proposals.map { proposal ->
             if (refine != null && proposal.id != refine) return@map proposal
-            val prepared = harness.prepare(proposal, before, available)
+            val prepared = harness.prepare(proposal, before)
             workspace.validate(prepared.files)
             prepared
         }

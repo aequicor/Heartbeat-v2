@@ -344,9 +344,9 @@ internal fun hypothesesContract(limit: Int, discussion: Boolean = false): String
         Include an actionable self-check for the execution agent, with visual inspection for visual results
         when possible. State what remains unverified if the check cannot run.
 
-        Write rules that transfer to another task in the same class. Do not copy example-specific answers,
-        attachment names, run history or external links into files. Reference only available project resources
-        or skills in this proposal, and only where needed.
+        Write rules that transfer to another task in the same class. Do not copy example-specific answers
+        or run history into files. You may reference external skills, documentation, project files and user
+        examples when relevant. Distinguish suggested resources from those you verified are available.
 
         Files and contents
         - Use project-relative paths, including nested folders such as .agents/skills/<name>/SKILL.md.
