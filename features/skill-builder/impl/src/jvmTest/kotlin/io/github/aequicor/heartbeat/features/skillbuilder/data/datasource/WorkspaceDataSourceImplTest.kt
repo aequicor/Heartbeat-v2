@@ -151,6 +151,40 @@ class WorkspaceDataSourceImplTest {
     }
 
     @Test
+    fun directoryPatternsApplyToNewFoldersInIndexesSnapshotsAndReviews() = runBlocking {
+        withDirectory("heartbeat-workspace-") { parent ->
+            val project = Files.createDirectory(parent.resolve("project"))
+            val root = project.toString()
+            val source = ProjectSettingsDataSourceImpl(DirectDispatcher)
+            val workspace = WorkspaceDataSourceImpl(DirectDispatcher, source, parent.resolve("tmp"))
+            val settings = ProjectSettings(
+                listOf(
+                    SnapshotExclusion("**/cache", SnapshotScope.Private),
+                    SnapshotExclusion("*/out", SnapshotScope.Public),
+                ),
+            )
+            source.saveSettings(root, settings)
+            assertEquals(settings, source.settings(root))
+            Files.createDirectories(project.resolve("a/b/out"))
+            Files.writeString(project.resolve("a/b/out/source.kt"), "keep")
+            Files.writeString(project.resolve("a/cache"), "same name, ordinary file")
+            val before = workspace.fingerprint(root)
+            val ignored = listOf("cache", "a/out", "a/b/cache")
+            for (path in ignored) Files.writeString(Files.createDirectory(project.resolve(path)).resolve("x"), "skip")
+            assertEquals(before, workspace.fingerprint(root))
+            val files = workspace.project(root, index = true).files
+            assertTrue("a/b/out/source.kt" in files)
+            assertTrue("a/cache" in files)
+            assertTrue(ignored.none { "$it/x" in files })
+            assertFailsWith<IllegalStateException> {
+                workspace.project(root, index = false, reviewed = setOf("a/b/cache/x"))
+            }
+            val saved = source.extendExclusions(root, listOf("a/out", "a/b/cache", "*/out"))
+            assertEquals(settings, saved)
+        }
+    }
+
+    @Test
     fun settingsSeparatePublicAndPrivateExclusions() = runBlocking {
         withDirectory("heartbeat-workspace-") { parent ->
             val project = Files.createDirectories(parent.resolve("project"))

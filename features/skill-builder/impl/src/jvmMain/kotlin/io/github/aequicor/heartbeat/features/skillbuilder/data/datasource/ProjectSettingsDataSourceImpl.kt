@@ -4,8 +4,8 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.Proj
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ProjectSettings
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ProjectSettings.SnapshotExclusion
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ProjectSettings.SnapshotScope
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.SnapshotExclusions
 import java.nio.file.Files
-import java.nio.file.InvalidPathException
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
@@ -43,11 +43,9 @@ internal class ProjectSettingsDataSourceImpl(
     ): ProjectSettings = withContext(ioDispatcher) {
         val directory = canonical(root)
         val before = files.read(directory)
-        val existing = before.exclusions.mapTo(mutableSetOf()) { it.path }
+        val existing = SnapshotExclusions(before.exclusions.mapTo(mutableSetOf()) { it.path })
         val additions = paths.mapNotNull { files.candidatePath(directory, it) }
-            .filterNot { path ->
-                existing.any { old -> path == old || path.startsWith("$old/") || old.startsWith("$path/") }
-            }
+            .filterNot(existing::overlaps)
             .distinct()
             .sorted()
             .map { SnapshotExclusion(it, scope) }
@@ -100,7 +98,7 @@ internal class ProjectSettingsDataSourceImpl(
         fun write(root: Path, settings: ProjectSettings) {
             val resolved = linkedMapOf<String, SnapshotScope>()
             settings.exclusions.forEach { exclusion ->
-                val path = relativePath(exclusion.path)
+                val path = SnapshotExclusions.normalize(exclusion.path)
                 val scope = if (resolved[path] == SnapshotScope.Private) SnapshotScope.Private else exclusion.scope
                 resolved[path] = scope
             }
@@ -129,7 +127,7 @@ internal class ProjectSettingsDataSourceImpl(
             check(settings.snapshotExcludes.size <= SnapshotExclusionLimit) {
                 "Слишком много исключений снимка в настройках мастера."
             }
-            return settings.snapshotExcludes.map(::relativePath)
+            return settings.snapshotExcludes.map(SnapshotExclusions::normalize)
         }
 
         private fun writeFile(file: Path, paths: List<String>, private: Boolean) {
@@ -201,38 +199,17 @@ internal class ProjectSettingsDataSourceImpl(
             }
         }
 
-        private fun relativePath(raw: String): String {
-            val value = raw.trim().trimEnd('/')
-            check(value.isNotEmpty() && value.none(Char::isISOControl)) {
-                "Некорректный путь в исключениях снимка: $raw"
-            }
-            val path = try {
-                Path.of(value)
-            } catch (cause: InvalidPathException) {
-                throw IllegalStateException("Некорректный путь в исключениях снимка: $raw", cause)
-            }
-            check(path.root == null && path.normalize() == path && path.none { it.toString() == ".." }) {
-                "Некорректный путь в исключениях снимка: $raw"
-            }
-            val portable = path.joinToString("/") { it.toString() }
-            check(portable != "AGENTS.md" && portable != "skills" && !portable.startsWith("skills/")) {
-                "Нельзя исключить AGENTS.md или skills из снимка мастера."
-            }
-            check(portable != ".heartbeat" && !portable.startsWith(".heartbeat/")) {
-                "Нельзя исключить служебную папку .heartbeat из снимка мастера."
-            }
-            return portable
-        }
-
         fun candidatePath(root: Path, raw: String): String? {
-            val portable = runCatching { relativePath(raw) }.getOrNull() ?: return null
+            val portable = runCatching { SnapshotExclusions.normalize(raw) }.getOrNull() ?: return null
             var path = root
-            val linked = Path.of(portable).any { part ->
+            for (part in portable.split('/')) {
+                // Never pass wildcard characters to the OS or enumerate matching directories.
+                if (SnapshotExclusions.isPattern(part)) return portable
                 path = path.resolve(part)
-                Files.isSymbolicLink(path)
+                if (Files.isSymbolicLink(path)) return null
             }
             return portable.takeIf {
-                !linked && (Files.isDirectory(path, NOFOLLOW_LINKS) || Files.isRegularFile(path, NOFOLLOW_LINKS))
+                Files.isDirectory(path, NOFOLLOW_LINKS) || Files.isRegularFile(path, NOFOLLOW_LINKS)
             }
         }
     }

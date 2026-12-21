@@ -11,6 +11,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.Proj
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.WorkspaceDataSource
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesis
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.SnapshotExclusions
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.sensitiveName
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.containsSecrets
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.rethrowCancellation
@@ -553,14 +554,18 @@ internal class WorkspaceDataSourceImpl(
             }
         }
 
-        fun isExcluded(relative: Path, configured: Set<String>): Boolean =
-            relative.any { it.toString() in globallyExcluded } ||
-                io.portable(relative).let {
-                    it == ".heartbeat/private" || it.startsWith(".heartbeat/private/")
-                } ||
-                configured.isNotEmpty() && io.portable(relative).let { path ->
-                    configured.any { path == it || path.startsWith("$it/") }
-                }
+        @Volatile
+        private var cached = SnapshotExclusions(emptySet())
+
+        fun isExcluded(relative: Path, configured: Set<String>, directory: Boolean = false): Boolean {
+            if (relative.any { it.toString() in globallyExcluded }) return true
+            val path = io.portable(relative)
+            if (path == ".heartbeat/private" || path.startsWith(".heartbeat/private/")) return true
+            if (configured.isEmpty()) return false
+            val matcher = cached.takeIf { it.rules == configured }
+                ?: SnapshotExclusions(configured).also { cached = it }
+            return matcher.excludes(path, directory)
+        }
 
         fun temporaryBase(root: String?): Path {
             val configured = configuredRoot()
@@ -803,14 +808,15 @@ internal class WorkspaceDataSourceImpl(
             root: Path,
             excluded: Set<String>,
             strict: Boolean = false,
+            relativeTo: Path = root,
             visit: (Path, BasicFileAttributes) -> Unit,
         ) {
             val context = currentCoroutineContext()
             Files.walkFileTree(root, object : SimpleFileVisitor<Path>() {
                 override fun preVisitDirectory(directory: Path, attributes: BasicFileAttributes): FileVisitResult {
                     context.ensureActive()
-                    val relative = root.relativize(directory)
-                    if (directory != root && paths.isExcluded(relative, excluded)) {
+                    val relative = relativeTo.relativize(directory)
+                    if (directory != relativeTo && paths.isExcluded(relative, excluded, directory = true)) {
                         check(!strict) { "В копии появилась посторонняя папка." }
                         return FileVisitResult.SKIP_SUBTREE
                     }
@@ -820,7 +826,7 @@ internal class WorkspaceDataSourceImpl(
 
                 override fun visitFile(file: Path, attributes: BasicFileAttributes): FileVisitResult {
                     context.ensureActive()
-                    if (!paths.isExcluded(root.relativize(file), excluded)) visit(file, attributes)
+                    if (!paths.isExcluded(relativeTo.relativize(file), excluded)) visit(file, attributes)
                     else check(!strict) { "В копии появился посторонний файл." }
                     return FileVisitResult.CONTINUE
                 }
@@ -1085,9 +1091,8 @@ internal class WorkspaceDataSourceImpl(
                     val entry = base.resolve(path)
                     if (!Files.isDirectory(entry, NOFOLLOW_LINKS)) continue
                     check(entry.toRealPath().startsWith(base))
-                    snapshots.walk(entry, emptySet()) { child, attrs ->
-                        val relative = base.relativize(child)
-                        if (attrs.isRegularFile && !paths.isExcluded(relative, excluded)) names.add(io.portable(relative))
+                    snapshots.walk(entry, excluded, relativeTo = base) { child, attrs ->
+                        if (attrs.isRegularFile) names.add(io.portable(base.relativize(child)))
                     }
                 }
             }

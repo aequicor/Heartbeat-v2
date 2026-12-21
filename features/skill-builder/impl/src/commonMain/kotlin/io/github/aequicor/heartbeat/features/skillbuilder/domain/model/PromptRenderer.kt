@@ -61,12 +61,16 @@ internal fun Experiment.renderPrompt(
             }
         }
         append(source, cursor, source.length)
+        if (isNotBlank()) append(values.fileList())
     }
     val limit = if (stage == PromptStage.Criteria) values.capacity else values.hypothesesPerResponse
     val ids = effective.assessmentIds.takeIf { stage == PromptStage.Evaluation }
     val count = ids?.size ?: effective.rubric?.criteria?.size ?: effective.criteria?.size
     val contract = stage.outputContract(limit, count, ids)
-    return PromptMessage(body, contract, values.files.toMap(), substitutions, attachedFiles = values.attachedFiles())
+    return PromptMessage(
+        body, contract, values.files.toMap(), substitutions, attachedFiles = values.attachedFiles,
+        attachmentDescriptionsInBody = stage == PromptStage.Hypotheses || stage == PromptStage.Refinement,
+    )
 }
 
 /** Keep saved text intact. Older templates may omit information needed for a fair comparison. */
@@ -120,6 +124,17 @@ private class PromptValues(
     private val sources by lazy { input.stageAttachments(stage) }
     private val rendered = mutableMapOf<String, String>()
     private val variant = context.variant.takeIf { stage == PromptStage.Execution }
+    val attachedFiles = buildList {
+        addAll(input.detailsFor(stage).files)
+        addAll(input.promptDetails.files)
+        if (stage != PromptStage.Execution) addAll(input.expectedDetails.files)
+    }.distinctBy { it.id }
+    private val positions = when (stage) {
+        PromptStage.Hypotheses, PromptStage.Refinement -> attachedFiles.positionsById()
+        else -> emptyMap()
+    }
+
+    fun fileList(): String = input.hypothesisFileList(positions, rendered.keys)
 
     fun append(body: StringBuilder, key: String, token: String): PromptMessage.Kind {
         val name = stage.canonicalKey(key)
@@ -235,20 +250,10 @@ private class PromptValues(
             if (text.isNotEmpty()) put("text", Json.encodeToJsonElement(text))
             if (paths.isNotEmpty()) put("files", Json.encodeToJsonElement(paths))
             if (scoped.files.isNotEmpty()) put("attachments", buildJsonArray {
-                scoped.files.forEach { add(it.metadataJson()) }
+                scoped.files.forEach { add(it.metadataJson(positions[it.id])) }
             })
         }.toString()
     }
-
-    fun attachedFiles(): List<PromptAttachment> = buildList {
-        addAll(input.detailsFor(stage).files)
-        if (stage == PromptStage.Execution) {
-            addAll(input.promptDetails.files)
-        } else {
-            addAll(input.promptDetails.files)
-            addAll(input.expectedDetails.files)
-        }
-    }.distinctBy { it.id }
 }
 
 private fun Double.valueText(): String {
@@ -273,8 +278,10 @@ private fun PromptStage.outputContract(limit: Int, count: Int?, ids: List<Int>?)
             "even if the expected result, examples or existing criteria use another language. " +
             "Keep JSON keys unchanged. Do not create files."
     PromptStage.Preparation ->
-        "Return only a JSON object with paths, an array of up to 16 distinct existing project-relative paths. " +
-            "Use forward slashes. Omit globs, symlinks, overlapping paths and paths already covered by exclusions. " +
+        "Return only a JSON object with paths, up to 16 distinct project-relative paths or directory patterns. " +
+            "Group repeated disposable directories, e.g. */cache one level below the root or **/cache at any " +
+            "depth including the root. Use /, * and ? within names and ** for whole directory levels. " +
+            "Only propose patterns supported by observed folders. Omit symlinks, overlaps and existing exclusions. " +
             "Only propose irrelevant build output, caches, temporary files or large binary artifacts. " +
             "Protect source, AGENTS.md, skills and .heartbeat. Use the terminal for read-only commands. " +
             "Do not modify files. " +

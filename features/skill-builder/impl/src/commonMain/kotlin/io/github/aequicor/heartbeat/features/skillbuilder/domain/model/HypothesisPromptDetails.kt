@@ -23,7 +23,7 @@ internal fun Experiment.hypothesisChatPrompt(draft: Hypothesis, instruction: Str
     val system = systemOnly.render(PromptStage.Refinement, PromptContext(refinement = draft))
     return system.copy(
         body = buildString {
-            append(system.body)
+            append(system.body.ifBlank { hypothesisFileList(system.attachedFiles.positionsById()) })
             append("\n\n<hypothesis>\n")
             append(draft.promptDetails(refining = true, originalPrompt = prompt))
             append("\n</hypothesis>\n\n<request>\n")

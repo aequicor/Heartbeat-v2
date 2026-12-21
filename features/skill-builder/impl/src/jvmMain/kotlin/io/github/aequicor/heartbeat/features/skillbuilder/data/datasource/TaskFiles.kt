@@ -1,5 +1,6 @@
 package io.github.aequicor.heartbeat.features.skillbuilder.data.datasource
 
+import io.github.aequicor.heartbeat.features.aiengine.api.AiEngineConnection
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionEvent.PromptFile
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.PromptAttachmentDataSource
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
@@ -43,8 +44,8 @@ internal fun PromptMessage.assessmentImages(supported: Boolean): List<PromptFile
     if (supported) frames.map { PromptFile.Image("image/png", it) } else listOf()
 
 /**
- * Legacy text attachments keep their existing transport, while imported files follow the chat
- * transfer contract: embedded resource by default and resource link when deferred or over the limit.
+ * Imported files use the same embedded resource and resource link modes as chat.
+ * The composer selects deferred reading for large imports before dispatch.
  */
 internal suspend fun PromptMessage.promptFiles(
     input: Experiment,
@@ -52,19 +53,27 @@ internal suspend fun PromptMessage.promptFiles(
     embedded: Boolean,
     imagePrompts: Boolean,
     attachments: PromptAttachmentDataSource?,
+    connection: AiEngineConnection = AiEngineConnection.ACP,
 ): List<PromptFile> {
-    val legacy = taskFiles(input, directory, embedded)
-    if (attachedFiles.isEmpty()) return legacy
-    val source = requireNotNull(attachments) { "Вложения недоступны." }
-    return legacy + attachedFiles.map { attachment ->
-        attachment.toPromptFile(source, embedded, imagePrompts)
+    val result = taskFiles(input, directory, embedded) + attachedFiles.map { attachment ->
+        val source = requireNotNull(attachments) { "Вложения недоступны." }
+        attachment.toPromptFile(source, embedded, imagePrompts, attachmentDescriptionsInBody)
     }
+    for (file in result) {
+        if (file is PromptFile.ResourceLink) {
+            require(connection == AiEngineConnection.ACP && file.uri.startsWith("file:", ignoreCase = true)) {
+                "Агент не может открыть ссылку на «${file.name}»."
+            }
+        }
+    }
+    return result
 }
 
 private suspend fun PromptAttachment.toPromptFile(
     source: PromptAttachmentDataSource,
     embedded: Boolean,
     imagePrompts: Boolean,
+    descriptionInBody: Boolean,
 ): PromptFile {
     val uri = source.reference(this)
     require(!containsSecrets(name) && !containsSecrets(description.orEmpty())) {
@@ -107,7 +116,8 @@ private suspend fun PromptAttachment.toPromptFile(
         name = name,
         content = content,
         mimeType = mime,
-        description = description,
+        // ACP converts this field to an extra YAML paragraph for embedded resources only.
+        description = description.takeUnless { descriptionInBody },
     )
 }
 

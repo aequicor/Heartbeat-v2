@@ -18,10 +18,14 @@ internal fun PreparationDialog(state: SkillState, onAction: (SkillAction) -> Uni
     val close = { if (!busy) onAction(SkillAction.CancelPreparation) }
     SkillDialog("Подготовка эксперимента", close) {
         SkillText(
-            "Агент подготовки предложил исключить из снимка и отчёта следующие пути. " +
-                "Отметьте те, которые нужно применить.",
+            "Отметьте пути и шаблоны, которые нужно исключить из снимка и отчёта.",
             size = 13,
         )
+        if (pending.candidates.any { '*' in it || '?' in it }) {
+            SkillText("Шаблон действует и на будущие папки. */out охватывает один уровень, **/out — любую глубину.",
+                size = 13,
+            )
+        }
         pending.candidates.forEach { path ->
             HbCheckbox(
                 label = path,

@@ -61,6 +61,59 @@ class CloudFilesViewTest {
             api.read(-1L, 0, 4096)
             assertTrue(api.status < 0)
             assertEquals(0, api.data.size())
+            // An invalid identity still fails capture, unlike an unsupported directory entry.
+            assertFailsWith<IllegalStateException> { it.changes() }
+        }
+    }
+
+    @Test
+    fun linksAreNotPublishedOrReportedAsDeletions() = withFolders { root, owner ->
+        val outside = Files.createDirectory(owner.resolve("outside"))
+        Files.writeString(outside.resolve("private.txt"), "unrelated")
+        val onlyLinks = Files.createDirectory(root.resolve("links"))
+        val content = Files.writeString(root.resolve("source.kt"), "source")
+        val link = root.resolve("linked")
+        val nested = onlyLinks.resolve("nested")
+        try {
+            linkDirectory(link, outside)
+            linkDirectory(nested, outside)
+            if (root.fileSystem.separator == "/") {
+                Files.createSymbolicLink(root.resolve("broken"), root.resolve("missing"))
+                Files.createSymbolicLink(root.resolve("alias.kt"), content)
+            }
+            val api = Client()
+            val provider = CloudFilesProvider(api, root, owner)
+            api.CfConnectSyncRoot(WString(owner.toString()), provider.table, null, 0, LongByReference())
+            api.list()
+            assertEquals(0, api.status)
+            assertEquals(setOf("source.kt", "links"), api.items.keys)
+            api.list(api.items.getValue("links"))
+            assertEquals(0, api.status)
+            assertEquals(listOf(2 to true, 0 to true), api.batches)
+            assertEquals(listOf(2L, 0L), api.totals)
+            api.read(api.items.getValue("source.kt"), 0, Files.size(content))
+            assertContentEquals(Files.readAllBytes(content), api.data.toByteArray())
+
+            Files.createDirectory(owner.resolve("links"))
+            val changes = provider.changes { dir ->
+                if (dir == owner) mapOf("source.kt" to 1, "links" to 9) else emptyMap()
+            }
+            assertEquals(setOf(Path.of("source.kt")), changes)
+        } finally {
+            Files.deleteIfExists(link)
+            Files.deleteIfExists(nested)
+        }
+    }
+
+    private fun linkDirectory(link: Path, target: Path) {
+        if (link.fileSystem.separator == "/") {
+            Files.createSymbolicLink(link, target)
+        } else {
+            // A local junction works on NTFS without granting symlink privileges to the test runner.
+            val process = ProcessBuilder("cmd.exe", "/d", "/c", "mklink", "/J", link.toString(), target.toString())
+                .redirectErrorStream(true).start()
+            val output = process.inputStream.bufferedReader().use { it.readText() }
+            assertEquals(0, process.waitFor(), output)
         }
     }
 
@@ -106,6 +159,7 @@ class CloudFilesViewTest {
         val data = ByteArrayOutputStream()
         val offsets = mutableListOf<Long>()
         val batches = mutableListOf<Pair<Int, Boolean>>()
+        val totals = mutableListOf<Long>()
         var status = 0
         private lateinit var callbacks: Pointer
 
@@ -178,6 +232,7 @@ class CloudFilesViewTest {
                 }
                 4 -> {
                     val count = parameters.getInt(32)
+                    totals += parameters.getLong(16)
                     batches += count to (parameters.getInt(8) and 2 != 0)
                     repeat(count) {
                         val entry = parameters.getPointer(24).share(it * 88L)

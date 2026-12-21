@@ -12,6 +12,8 @@ public data class PromptMessage(
     val frames: List<String> = listOf(),
     /** Imported file attachments that the agent receives as embedded resources or resource links. */
     val attachedFiles: List<PromptAttachment> = listOf(),
+    /** The hypothesis agent already sees descriptions next to the names in the prompt. */
+    val attachmentDescriptionsInBody: Boolean = false,
 ) {
 
     public enum class Kind { Value, Pending, Unknown, Empty }

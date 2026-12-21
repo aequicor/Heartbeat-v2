@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -14,6 +15,11 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as Colors
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
@@ -40,6 +46,9 @@ internal fun ProjectSettingsDialog(state: SkillState, onAction: (SkillAction) ->
             onAction(SkillAction.AddProjectExclusion(directory.path, scope.value))
         }
     }
+    var publicPattern by remember(project.id) { mutableStateOf("") }
+    var privatePattern by remember(project.id) { mutableStateOf("") }
+    val pending = publicPattern.isNotBlank() || privatePattern.isNotBlank()
     val saving = state.projectSettingsSaving
     val public = state.projectSettings.exclusions.filter { it.scope == SnapshotScope.Public }
     val private = state.projectSettings.exclusions.filter { it.scope == SnapshotScope.Private }
@@ -47,8 +56,8 @@ internal fun ProjectSettingsDialog(state: SkillState, onAction: (SkillAction) ->
         SkillText(project.path, size = 13, color = Tokens.FieldMuted)
         SkillText(
             "Исключённые папки не попадают в снимок восстановления и не откатываются после проверки. " +
-                "Добавляйте их только через выбор каталога: пути проверяются автоматически. " +
-                "Файлы настроек не нужно редактировать вручную. Изменения применяются после нажатия «Сохранить».",
+                "Выберите папку или введите шаблон. */out исключает out на один уровень ниже корня, " +
+                "**/out — на любой глубине, включая корень. В имени * заменяет любую часть, ? — один символ.",
             size = 13, color = Tokens.QueueStatusInk,
         )
         ExclusionSection(
@@ -56,6 +65,9 @@ internal fun ProjectSettingsDialog(state: SkillState, onAction: (SkillAction) ->
             description = "Хранятся в .heartbeat/pub/skill-builder.json и предназначены для Git. " +
                 "Допустимы только переносимые пути без личных данных и ключей.",
             exclusions = public,
+            pattern = publicPattern,
+            onPatternChange = { publicPattern = it },
+            onAdd = { onAction(SkillAction.AddProjectExclusion(it, SnapshotScope.Public)) },
             enabled = !saving,
             onPickDirectory = { pendingScope = SnapshotScope.Public; picker.launch() },
             onRemove = { onAction(SkillAction.RemoveProjectExclusion(it)) },
@@ -65,19 +77,25 @@ internal fun ProjectSettingsDialog(state: SkillState, onAction: (SkillAction) ->
             description = "Хранятся в .heartbeat/private/skill-builder.json. Каталог игнорируется Git " +
                 "и подходит для путей, которые зависят от компьютера.",
             exclusions = private,
+            pattern = privatePattern,
+            onPatternChange = { privatePattern = it },
+            onAdd = { onAction(SkillAction.AddProjectExclusion(it, SnapshotScope.Private)) },
             enabled = !saving,
             onPickDirectory = { pendingScope = SnapshotScope.Private; picker.launch() },
             onRemove = { onAction(SkillAction.RemoveProjectExclusion(it)) },
         )
         val error = state.projectSettingsError ?: pickerError
         if (error != null) SkillText(error, color = Colors.Warning, size = 13)
+        else if (pending) {
+            SkillText("Добавьте шаблон в список или очистите поле.", size = 13, color = Tokens.FieldMuted)
+        }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Layout.Space)) {
             SkillButton("Отмена", { onAction(SkillAction.CloseProjectSettings) }, enabled = !saving)
             SkillButton(
                 if (saving) "Сохранение…" else "Сохранить",
                 { onAction(SkillAction.SaveProjectSettings) },
                 primary = true,
-                enabled = !saving,
+                enabled = !saving && !pending,
             )
         }
     }
@@ -88,6 +106,9 @@ private fun ExclusionSection(
     title: String,
     description: String,
     exclusions: List<SnapshotExclusion>,
+    pattern: String,
+    onPatternChange: (String) -> Unit,
+    onAdd: (String) -> Unit,
     enabled: Boolean,
     onPickDirectory: () -> Unit,
     onRemove: (String) -> Unit,
@@ -98,8 +119,30 @@ private fun ExclusionSection(
             SkillButton("Добавить папку…", onPickDirectory, enabled = enabled)
         }
         SkillText(description, size = 13, color = Tokens.QueueStatusInk)
-        if (exclusions.isEmpty()) {
-            SkillText("Пока ничего не исключено.", size = 13, color = Tokens.FieldMuted)
+        val normalized = pattern.trim().replace('\\', '/').trimEnd('/')
+        val listed = exclusions.any { it.path == normalized }
+        LaunchedEffect(exclusions) {
+            if (listed) onPatternChange("")
+        }
+        val add = { if (listed) onPatternChange("") else onAdd(pattern) }
+        val canAdd = enabled && pattern.isNotBlank()
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(Layout.Space),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SkillField(
+                pattern, "Шаблон папки, например **/cache", onPatternChange,
+                modifier = Modifier.weight(1f).onPreviewKeyEvent {
+                    if (canAdd && it.type == KeyEventType.KeyDown && it.key == Key.Enter) {
+                        add()
+                        true
+                    } else false
+                },
+                enabled = enabled,
+                tools = null,
+            )
+            SkillButton("Добавить", add, enabled = canAdd)
         }
         exclusions.forEach { exclusion ->
             Row(

@@ -35,6 +35,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesi
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ProjectSettings
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ProjectSettings.SnapshotExclusion
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptStage
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.SnapshotExclusions
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Subagent
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.canResumeWith
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.followSourcePrompt
@@ -2000,7 +2001,8 @@ private fun settingsError(cause: Throwable): String {
 
 private fun exclusionPath(root: String, raw: String): String {
     val value = raw.trim()
-    check(value.isNotEmpty()) { "Выберите папку для исключения." }
+    if (SnapshotExclusions.isPattern(value)) return SnapshotExclusions.normalize(value)
+    check(value.isNotEmpty()) { "Выберите папку или укажите шаблон." }
     check(value.none(Char::isISOControl)) { "Путь содержит недопустимые символы." }
     val path = try {
         Path.of(value)
@@ -2019,11 +2021,7 @@ private fun exclusionPath(root: String, raw: String): String {
     check(Files.isDirectory(selected, NOFOLLOW_LINKS)) { "Выберите папку, а не файл." }
     val relative = directory.relativize(selected)
     check(!relative.isAbsolute && relative.none { it.toString() == ".." }) { "Выберите папку внутри проекта." }
-    val portable = relative.joinToString("/") { it.toString() }
-    check(portable != "AGENTS.md" && portable != "skills" && !portable.startsWith("skills/")) {
-        "Нельзя исключить AGENTS.md или skills."
-    }
-    return portable
+    return SnapshotExclusions.normalize(relative.joinToString("/") { it.toString() })
 }
 
 private fun SkillState.loaded(stage: Stage, result: SkillState.Choices): SkillState {

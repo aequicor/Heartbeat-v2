@@ -1,6 +1,7 @@
 package io.github.aequicor.heartbeat.features.skillbuilder.domain.model
 
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment.Details
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -55,7 +56,38 @@ internal fun Map<String, Details>.transport(): Details {
     return Details(values, files)
 }
 
-internal fun PromptAttachment.metadataJson(): JsonObject = buildJsonObject {
+/** Number files in the same order as the outgoing ACP blocks, even when names coincide. */
+internal fun List<PromptAttachment>.positionsById(): Map<String, Int> =
+    mapIndexed { index, file -> file.id to index + 1 }.toMap()
+
+internal fun Experiment.hypothesisFileList(
+    positions: Map<String, Int>,
+    renderedFields: Set<String> = emptySet(),
+): String = buildString {
+    if (positions.isEmpty()) return@buildString
+    fun group(field: String, tag: String, details: Details) {
+        if (field in renderedFields || details.files.isEmpty()) return
+        append("\n\n<$tag>\n")
+        for (file in details.files.distinctBy { it.id }) {
+            append(positions.getValue(file.id)).append(". ").append(quoted(file.name))
+            if (file.deferred) append(" (deferred)")
+            append('\n')
+            file.description?.takeIf(String::isNotBlank)?.let {
+                append("   description: ").append(quoted(it)).append('\n')
+            }
+        }
+        append("</$tag>")
+    }
+    group(PromptAttachments.Stage, "hypothesis_attachments", hypothesisDetails)
+    group(PromptAttachments.Prompt, "task_attachments", promptDetails)
+    group(PromptAttachments.Expected, "expected_attachments", expectedDetails)
+}
+
+// User-supplied metadata must stay on one line and cannot close the surrounding section.
+private fun quoted(value: String): String = Json.encodeToString(value).replace("<", "\\u003c")
+
+internal fun PromptAttachment.metadataJson(position: Int? = null): JsonObject = buildJsonObject {
+    if (position != null) put("position", position)
     put("name", name)
     mimeType?.takeIf(String::isNotBlank)?.let { put("mimeType", it) }
     put("sizeBytes", sizeBytes)

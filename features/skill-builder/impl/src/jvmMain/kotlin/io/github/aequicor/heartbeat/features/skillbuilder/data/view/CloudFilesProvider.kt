@@ -26,6 +26,8 @@ internal class CloudFilesProvider(
         fun invoke(info: Pointer, parameters: Pointer)
     }
 
+    private class Child(val name: String, val attrs: BasicFileAttributes)
+
     private val index = CloudFilesIndex(root)
     private val identities = ConcurrentHashMap<Long, Path>()
     private val sequence = AtomicLong()
@@ -54,9 +56,9 @@ internal class CloudFilesProvider(
         setInt(48, -1) // CF_CALLBACK_REGISTRATION_END
     }
 
-    fun changes(): Set<Path> {
+    fun changes(list: (Path) -> Map<String, Int> = { CloudFilesIndex.entries(api, it) }): Set<Path> {
         failure.get()?.let { throw IllegalStateException("Ошибка временной папки CfAPI.", it) }
-        return index.changes { CloudFilesIndex.entries(api, it) }
+        return index.changes(list)
     }
 
     // CF_CALLBACK_INFO -> CF_OPERATION_INFO, 64-bit cfapi.h. Never trust a client-supplied path
@@ -103,7 +105,18 @@ internal class CloudFilesProvider(
 
     private fun populate(request: Pointer, folder: Path, relative: Path) {
         check(Files.isDirectory(folder, NOFOLLOW_LINKS))
-        val files = Files.list(folder).use { it.toList() }
+        // Filter before counting batches or assigning identities. An unpublished link must never
+        // enter the index, otherwise its absence in the virtual folder looks like a deletion.
+        val files = Files.newDirectoryStream(folder).use { children ->
+            children.mapNotNull { path ->
+                val attrs = Files.readAttributes(path, BasicFileAttributes::class.java, NOFOLLOW_LINKS)
+                if (attrs.isSymbolicLink || attrs.isOther || !(attrs.isDirectory || attrs.isRegularFile)) {
+                    null
+                } else {
+                    Child(path.fileName.toString(), attrs)
+                }
+            }
+        }
         val names = linkedSetOf<String>()
         // A single enumeration can contain thousands of children. Release native storage per batch.
         var start = 0
@@ -111,12 +124,12 @@ internal class CloudFilesProvider(
             val end = minOf(files.size, start + BatchSize)
             val batch = files.subList(start, end)
             val final = end == files.size
-            val bytes = batch.sumOf { EntrySize + 8 + (it.fileName.toString().length + 1L) * 2 }
+            val bytes = batch.sumOf { EntrySize + 8 + (it.name.length + 1L) * 2 }
             Memory(maxOf(1L, bytes)).use { entries ->
                 entries.clear()
                 var next = batch.size * (EntrySize + 8)
-                batch.forEachIndexed { i, path ->
-                    val name = path.fileName.toString()
+                batch.forEachIndexed { i, child ->
+                    val name = child.name
                     names.add(name)
                     val handle = sequence.incrementAndGet()
                     identities[handle] = relative.resolve(name)
@@ -124,7 +137,7 @@ internal class CloudFilesProvider(
                     id.setLong(0, handle)
                     val utf16 = (name + '\u0000').toByteArray(Charsets.UTF_16LE)
                     entries.write(next, utf16, 0, utf16.size)
-                    placeholder(entries.share(i * EntrySize), path, entries.share(next), id)
+                    placeholder(entries.share(i * EntrySize), child.attrs, entries.share(next), id)
                     next += utf16.size
                 }
                 operationParameters().use { response ->
@@ -144,11 +157,7 @@ internal class CloudFilesProvider(
     }
 
     /** CF_PLACEHOLDER_CREATE_INFO, with CF_FS_METADATA embedded at byte 8. */
-    private fun placeholder(entry: Pointer, path: Path, name: Pointer, id: Pointer) {
-        val attrs = Files.readAttributes(path, BasicFileAttributes::class.java, NOFOLLOW_LINKS)
-        check((attrs.isDirectory || attrs.isRegularFile) && !attrs.isSymbolicLink && !attrs.isOther) {
-            "CfAPI не поддерживает ссылки в папке исполнения."
-        }
+    private fun placeholder(entry: Pointer, attrs: BasicFileAttributes, name: Pointer, id: Pointer) {
         entry.setPointer(0, name)
         entry.setLong(8, ticks(attrs.creationTime().toMillis()))
         entry.setLong(16, ticks(attrs.lastAccessTime().toMillis()))

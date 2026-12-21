@@ -6,6 +6,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ConflictP
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.EngineProfile
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesis
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ProjectSettings.SnapshotScope
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptAttachment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.inputsChangedSinceGeneration
 import java.nio.file.Files
@@ -23,6 +24,33 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 
 internal class HypothesisBatchTest : ExperimentFixture() {
+
+    @Test
+    fun projectSettingsAndPreparationShareDirectoryPatterns() =
+        withAssistant { connection, dao, agent, project ->
+            val wizard = store(connection, dao, agent)
+            wizard.dispatch(SkillAction.Load)
+            wizard.dispatch(SkillAction.OpenProjectSettings)
+            wizard.dispatch(SkillAction.AddProjectExclusion("../*/cache", SnapshotScope.Public))
+            assertNotNull(wizard.state.value.projectSettingsError)
+            wizard.dispatch(SkillAction.AddProjectExclusion("**/cache/", SnapshotScope.Private))
+            assertNull(wizard.state.value.projectSettingsError)
+            wizard.dispatch(SkillAction.SaveProjectSettings)
+            wizard.dispatch(SkillAction.OpenProjectSettings)
+            val rule = wizard.state.value.projectSettings.exclusions.single()
+            assertEquals("**/cache", rule.path)
+            assertEquals(SnapshotScope.Private, rule.scope)
+            wizard.dispatch(SkillAction.CloseProjectSettings)
+            Files.createDirectories(project.resolve("app/cache"))
+            Files.createDirectories(project.resolve("app/out"))
+            agent.preparationReply = """{"paths":["app/cache","*/out","../*/secret","skills/*"]}"""
+            wizard.dispatch(SkillAction.Regenerate)
+            assertEquals(listOf("*/out"), wizard.state.value.preparation?.candidates)
+            wizard.dispatch(SkillAction.ConfirmPreparation)
+            val public = Files.readString(project.resolve(".heartbeat/pub/skill-builder.json"))
+            assertTrue("*/out" in public)
+            assertFalse("cache" in public)
+        }
 
     @Test
     fun preparationInProjectWaitsForConfirmationBeforeGeneratingWithoutAJournal() =

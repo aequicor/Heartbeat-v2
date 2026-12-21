@@ -5,6 +5,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.Proj
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptContext
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptStage
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.SnapshotExclusions
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.rethrowCancellation
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.forPreparation
 import kotlin.Throws as Throwable
@@ -40,9 +41,8 @@ internal class ExperimentPreparationInteractor(
         )
         val proposed = PreparationResponse.parse(answer)
         val validated = settings.validateExclusions(directory, proposed)
-        validated.filterNot { path ->
-            existing.any { old -> path == old || path.startsWith("$old/") || old.startsWith("$path/") }
-        }.take(MaxPreparationPaths)
+        val rules = SnapshotExclusions(existing.toSet())
+        validated.filterNot(rules::overlaps).take(MaxPreparationPaths)
     }.rethrowCancellation()
 }
 

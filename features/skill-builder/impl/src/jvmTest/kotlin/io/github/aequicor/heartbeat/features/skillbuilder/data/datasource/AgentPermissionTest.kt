@@ -34,19 +34,27 @@ import io.github.aequicor.heartbeat.features.skillbuilder.data.dao.ExperimentDao
 import io.github.aequicor.heartbeat.features.skillbuilder.db.HeartbeatDatabase
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource.Companion.DraftPhase
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.ExperimentInteractor
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.HypothesisInteractor
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.AgentRequest
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.EngineProfile
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionSnapshot
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptAttachment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptMessage
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptStage
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.forRole
+import java.net.URI
 import java.nio.file.Files
 import java.nio.file.Path
+import kotlin.io.encoding.Base64
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
@@ -62,6 +70,92 @@ import kotlinx.serialization.json.Json
 class AgentPermissionTest {
 
     private val testThreads = SkillTestDispatchers()
+
+    @Test
+    fun hypothesisAgentReceivesExpectedImagesAndDocumentsAfterReload() = runBlocking {
+        val folder = Files.createTempDirectory("agent-expected-").toRealPath()
+        val connection = object : DatabaseConnection {
+            override val driver = JvmSqlDriverFactory(folder.toString()).create("test.db", HeartbeatDatabase.Schema)
+        }
+        try {
+            val project = Files.createDirectory(folder.resolve("project"))
+            val engine = TestEngine(scripted = true, attachmentsSupported = true)
+            val io = testThreads.io
+            val dao = ExperimentDao(connection, io, { _, _, _ -> mapOf() }, { it })
+            val agent = AgentDataSourceImpl(
+                engine, dao, {}, {}, {}, {}, io,
+                attachmentFiles = PromptAttachmentDataSourceImpl(folder.toString(), io),
+            )
+            val workspace = WorkspaceDataSourceImpl(io, ProjectSettingsDataSourceImpl(io), folder.resolve("tmp"))
+            val author = HypothesisInteractor(agent, workspace, ExperimentInteractor())
+            val png = Base64.decode(
+                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+            )
+            fun attach(name: String, bytes: ByteArray, deferred: Boolean): PromptAttachment {
+                val path = "skill-builder/образец 1/$name"
+                val file = folder.resolve("attachments").resolve(path)
+                Files.createDirectories(file.parent)
+                Files.write(file, bytes)
+                return PromptAttachment(
+                    name = name, mimeType = if (name.endsWith(".png")) "image/png" else "text/plain",
+                    sizeBytes = bytes.size.toLong(), managedPath = path, deferred = deferred,
+                    description = "Образец для $name",
+                )
+            }
+            val expected = listOf(
+                attach("inline.png", png, false),
+                attach("readme.txt", "Пример".encodeToByteArray(), false),
+                attach("later.png", png, true),
+                attach("later.txt", "отложенный текст".encodeToByteArray(), true),
+            )
+            val input = Experiment(
+                "project", engine = engine.key.id, prompt = "Review", expected = "Как на образце",
+                expectedDetails = Experiment.Details(files = expected),
+            )
+            dao.save(input.copy(templates = input.prompts))
+            val saved = dao.list().single()
+            assertTrue(saved.render(PromptStage.Execution).attachedFiles.isEmpty())
+            withTimeout(10_000) {
+                val run = async { author.generate(saved, null, project.toString()).getOrThrow() }
+                val turn = engine.sent.receive()
+                assertTrue("<expected_attachments>" in turn.text)
+                val names = turn.text.substringAfter("<expected_attachments>")
+                    .substringBefore("</expected_attachments>")
+                expected.forEachIndexed { index, file ->
+                    assertTrue("${index + 1}. \"${file.name}\"" in names)
+                    assertEquals(1, names.split("description: \"${file.description}\"").size - 1)
+                    assertFalse(file.managedPath in turn.text)
+                }
+                assertEquals(4, turn.promptFiles.size)
+                val image = assertIs<SessionEvent.PromptFile.Resource>(turn.promptFiles[0])
+                assertEquals("image/png", image.mimeType)
+                assertNull(image.description)
+                val binary = assertIs<SessionEvent.PromptFile.Resource.Content.Binary>(image.content)
+                assertContentEquals(png, Base64.decode(binary.base64))
+                val text = assertIs<SessionEvent.PromptFile.Resource>(turn.promptFiles[1])
+                assertEquals("Пример", assertIs<SessionEvent.PromptFile.Resource.Content.Text>(text.content).value)
+                for (i in 2..3) {
+                    val link = assertIs<SessionEvent.PromptFile.ResourceLink>(turn.promptFiles[i])
+                    assertEquals(expected[i].name, link.name)
+                    assertEquals(expected[i].mimeType, link.mimeType)
+                    assertEquals(expected[i].description, link.description)
+                    val path = Path.of(URI(link.uri))
+                    assertEquals(folder.resolve("attachments").resolve(expected[i].managedPath), path)
+                    val original = if (i == 2) png else "отложенный текст".encodeToByteArray()
+                    assertContentEquals(original, Files.readAllBytes(path))
+                    assertEquals(expected[i].sizeBytes, link.sizeBytes)
+                }
+                assertFalse("отложенный текст" in turn.text)
+                val reply = """[{"name":"А","prompt":"Review in detail","files":{}}]"""
+                val message = SessionTimelineItem.AgentMessage("r", listOf(SessionContent.Text(reply)))
+                engine.completeWith(turn, listOf(message))
+                assertEquals(1, run.await().size)
+            }
+        } finally {
+            connection.driver.close()
+            folder.toFile().deleteRecursively()
+        }
+    }
 
     @Test
     fun hypothesisTurnKeepsDeferredTextOutsideTheProjectAndRemovesItAfterwards() = runBlocking {
@@ -608,7 +702,10 @@ class AgentPermissionTest {
         override val description = "Local test"
     }
 
-    private class TestEngine(private val scripted: Boolean = false) : AiEngine, AiEngineFacade {
+    private class TestEngine(
+        private val scripted: Boolean = false,
+        private val attachmentsSupported: Boolean = false,
+    ) : AiEngine, AiEngineFacade {
 
         override val key = TestKey
         override val state = MutableStateFlow<AiEngineState>(AiEngineState.Ready)
@@ -696,6 +793,8 @@ class AgentPermissionTest {
 
         private inner class TestSession(override val key: SessionKey) : Session {
 
+            override val supportsEmbeddedResources = attachmentsSupported
+            override val supportsImagePrompts = attachmentsSupported
             private val window = MessageWindow(listOf(), MessageWindowCursor(), HistorySyncStatus.LOCAL_ONLY)
             override val state = MutableStateFlow(SessionState(SessionStatus.Idle, window, settings(reset = false)))
             private val grant = PermissionOption("yes", "Grant", "allow_once")

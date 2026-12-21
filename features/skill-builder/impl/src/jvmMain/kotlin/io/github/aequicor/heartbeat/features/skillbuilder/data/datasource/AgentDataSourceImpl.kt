@@ -265,7 +265,7 @@ internal class AgentDataSourceImpl(
                     }
                     val files = prompt.promptFiles(
                         input, directory, session.supportsEmbeddedResources, session.supportsImagePrompts,
-                        attachmentFiles,
+                        attachmentFiles, session.key.engine.connection,
                     ) +
                         prompt.assessmentImages(session.supportsImagePrompts)
                     val request = SessionEvent.SendPrompt(

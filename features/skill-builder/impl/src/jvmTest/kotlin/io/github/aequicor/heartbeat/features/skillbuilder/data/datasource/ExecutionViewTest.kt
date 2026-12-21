@@ -114,6 +114,10 @@ class ExecutionViewTest {
             val root = Files.createDirectory(temp.resolve("source"))
             val source = Files.writeString(root.resolve("logic.kt"), "before")
             Files.writeString(root.resolve("unrelated.kt"), "must not appear as deleted")
+            val settings = Files.createDirectories(root.resolve(".heartbeat/pub"))
+            Files.writeString(settings.resolve("skill-builder.json"), """{"snapshotExcludes":["*/out"]}""")
+            val output = Files.createDirectories(root.resolve("app/out"))
+            Files.writeString(output.resolve("ignore.kt"), "generated")
             if (root.fileSystem.separator == "/") {
                 // A full fingerprint or backup would reject this unrelated link.
                 Files.createSymbolicLink(root.resolve("unused"), root.resolve("absent"))
@@ -124,7 +128,10 @@ class ExecutionViewTest {
             ) { _, owner ->
                 object : ExecutionView {
                     override val directory = Files.createDirectory(owner.resolve("upper"))
-                    override fun changes() = setOf(Path.of("logic.kt"), Path.of("build/generated.kt"))
+                    override fun changes() = setOf(
+                        Path.of("logic.kt"), Path.of("build/generated.kt"),
+                        Path.of("app"), Path.of("app/out/ignore.kt"),
+                    )
                     override fun close() { closed = true }
                 }
             }
