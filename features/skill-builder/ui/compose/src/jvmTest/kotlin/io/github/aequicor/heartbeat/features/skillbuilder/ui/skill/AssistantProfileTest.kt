@@ -4,15 +4,20 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.asSkiaBitmap
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import io.github.aequicor.heartbeat.designsystem.components.HbAuroraFont
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
@@ -75,6 +80,53 @@ class AssistantProfileTest {
         runOnIdle { current = state }
         onNodeWithContentDescription(settings).assertIsEnabled()
         onNodeWithText("Параметры агентов").assertIsEnabled()
+    }
+
+    @Test
+    fun sameModelUnderAnotherProviderHasItsOwnRoute() = runDesktopComposeUiTest(950, 700) {
+        val first = """["account","flash"]"""
+        val second = """["gateway","flash"]"""
+        val profile = agent.copy(model = first)
+        val grouped = choices.getValue(Stage.Assistant).copy(
+            profile = profile, models = mapOf(first to "Flash", second to "Flash"),
+            modelProviders = mapOf(first to "Account", second to "Gateway"),
+        )
+        val current = state.copy(choices = choices + (Stage.Assistant to grouped))
+        val actions = mutableListOf<SkillAction>()
+        setContent {
+            HbTheme { EngineSelectors(current, input, Stage.Assistant) { actions += it } }
+        }
+        onNodeWithText("Account · Flash").assertIsDisplayed()
+        onNodeWithContentDescription("Агент эксперимента · Модель").performClick()
+        onNodeWithText("Account").assertIsDisplayed()
+        onNodeWithText("Gateway").assertIsDisplayed()
+        onAllNodesWithText("Flash")[1].performClick()
+        runOnIdle {
+            val next = profile.copy(model = second, effort = "")
+            assertEquals(SkillAction.Configure(Stage.Assistant, next), actions.single())
+        }
+    }
+
+    @Test
+    fun keyboardSkipsProviderHeadings() = runDesktopComposeUiTest(480, 700) {
+        val grouped = choices.getValue(Stage.Assistant).copy(
+            models = mapOf("flash" to "Flash", "pro" to "Pro", "external" to "Other"),
+            modelProviders = mapOf("flash" to "Account", "pro" to "Account", "external" to "Gateway"),
+        )
+        val current = state.copy(choices = choices + (Stage.Assistant to grouped))
+        val actions = mutableListOf<SkillAction>()
+        setContent {
+            HbTheme { EngineSelectors(current, input, Stage.Assistant) { actions += it } }
+        }
+        onNodeWithContentDescription("Агент эксперимента · Модель").performClick()
+        onNodeWithText("Account").assertIsDisplayed()
+        onNodeWithText("Flash").performKeyInput { pressKey(Key.DirectionDown) }
+        onNodeWithText("Pro").performKeyInput { pressKey(Key.DirectionDown) }
+        onNodeWithText("Other").performKeyInput { pressKey(Key.Enter) }
+        runOnIdle {
+            val next = agent.copy(model = "external", effort = "")
+            assertEquals(SkillAction.Configure(Stage.Assistant, next), actions.single())
+        }
     }
 
     @Test

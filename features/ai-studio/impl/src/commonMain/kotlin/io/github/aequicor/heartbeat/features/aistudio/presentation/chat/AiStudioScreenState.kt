@@ -204,7 +204,10 @@ public data class AiStudioScreenState(
     ) {
 
         @Serializable
-        public data class Choice(val id: String, val name: String)
+        public data class Choice(val id: String, val name: String, val provider: String? = null) {
+
+            public val label: String get() = provider?.let { "$it · $name" } ?: name
+        }
 
         @Serializable
         public data class Selection(val engine: Choice, val model: Choice?, val level: Choice?)

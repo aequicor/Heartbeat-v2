@@ -140,7 +140,7 @@ private fun ProfileFields(
                 if (!compact) engine(Modifier.weight(EngineWeight))
                 ProfileField(role, "Модель", models, profile.model, enabled, {
                     if (it != profile.model) onChange(profile.copy(model = it, effort = ""))
-                }, Modifier.weight(1f), focus)
+                }, Modifier.weight(1f), focus, state.choices[stage]?.modelProviders.orEmpty())
                 ProfileField(role, "Усилие", efforts, profile.effort, enabled, {
                     onChange(profile.copy(effort = it))
                 }, Modifier.weight(EffortWeight))
@@ -159,6 +159,7 @@ private fun ProfileField(
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier,
     focus: FocusRequester? = null,
+    groups: Map<String, String> = emptyMap(),
 ) {
     val label = "$role · $title"
     val placeholder = selected.ifBlank { if (values.isEmpty()) "Недоступно" else "Выберите…" }
@@ -169,12 +170,14 @@ private fun ProfileField(
             if (enabled && values.isNotEmpty()) {
                 HbAuroraFieldSelect(
                     values.keys.toList(), selected.takeIf { it in values }, onSelect, label, trigger.fillMaxWidth(),
-                    placeholder = placeholder, optionLabel = { values.getValue(it) },
+                    placeholder = placeholder, optionGroup = groups::get, optionLabel = values::getValue,
                 )
             } else {
                 HbSelect(
                     values.keys.toList(), selected.takeIf { it in values }, onSelect, Modifier.fillMaxWidth(),
-                    label, placeholder, optionLabel = { values.getValue(it) }, enabled = false,
+                    label, placeholder, optionLabel = { id ->
+                        groups[id]?.let { "$it · ${values.getValue(id)}" } ?: values.getValue(id)
+                    }, enabled = false,
                 )
             }
         }

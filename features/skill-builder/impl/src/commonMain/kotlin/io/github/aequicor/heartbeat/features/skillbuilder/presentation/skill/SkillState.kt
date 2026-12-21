@@ -248,7 +248,13 @@ public data class SkillState(
         val warning: String? = null,
         val supportsMode: Boolean = false,
         internal val supportsWrite: Boolean = false,
+        val modelProviders: Map<String, String> = emptyMap(),
     ) {
+
+        public fun modelLabel(id: String): String? {
+            val name = models[id] ?: return null
+            return modelProviders[id]?.let { "$it · $name" } ?: name
+        }
 
         val isReady: Boolean get() = !supportsMode || profile.mode.isNotBlank()
     }

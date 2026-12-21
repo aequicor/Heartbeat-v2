@@ -86,7 +86,10 @@ fun <T> HbSelect(
     )
 }
 
-/** Aurora desktop field with a menu the width of the anchor and a full-size chevron. */
+/**
+ * Aurora desktop field with a menu the width of the anchor and a full-size chevron.
+ * [optionGroup] labels consecutive options with a shared heading and qualifies the selected value.
+ */
 @Composable
 fun <T> HbAuroraFieldSelect(
     options: List<T>,
@@ -95,12 +98,13 @@ fun <T> HbAuroraFieldSelect(
     label: String,
     modifier: Modifier = Modifier,
     placeholder: String = "",
+    optionGroup: ((T) -> String?)? = null,
     optionLabel: (T) -> String,
 ) {
     var width by remember { mutableStateOf(0.dp) }
     val density = LocalDensity.current
     val anchor = modifier.onSizeChanged { width = with(density) { it.width.toDp() } }
-    SelectField(options, selected, onSelect, label, placeholder, optionLabel, true, { it }, width, anchor)
+    SelectField(options, selected, onSelect, label, placeholder, optionLabel, true, { it }, width, anchor, optionGroup)
 }
 
 @Composable
@@ -115,6 +119,7 @@ private fun <T> SelectField(
     optionKey: (T) -> Any?,
     anchorWidth: Dp,
     modifier: Modifier = Modifier,
+    optionGroup: ((T) -> String?)? = null,
 ) {
     var expanded by remember { mutableStateOf(false) }
     var activeKey by remember { mutableStateOf<HbOptionIdentity?>(null) }
@@ -144,7 +149,10 @@ private fun <T> SelectField(
         triggerRequester.requestFocus()
     }
 
-    val valueLabel = selected?.let(optionLabel)
+    val valueLabel = selected?.let { option ->
+        val name = optionLabel(option)
+        optionGroup?.invoke(option)?.let { "$it · $name" } ?: name
+    }
     Box(modifier = modifier) {
         SelectTrigger(
             aurora = anchorWidth != Dp.Unspecified,
@@ -170,6 +178,7 @@ private fun <T> SelectField(
                 selected = selected,
                 activeIndex = active,
                 optionLabel = optionLabel,
+                optionGroup = optionGroup,
                 noOptionsText = noOptionsText,
                 optionKey = optionKey,
                 offset = popupOffset,
@@ -193,6 +202,7 @@ private fun <T> SelectPopup(
     selected: T?,
     activeIndex: Int,
     optionLabel: (T) -> String,
+    optionGroup: ((T) -> String?)?,
     noOptionsText: String,
     optionKey: (T) -> Any?,
     offset: Int,
@@ -215,6 +225,7 @@ private fun <T> SelectPopup(
             onSelect = onSelect,
             onActiveChange = onActiveChange,
             onDismiss = onClose,
+            optionGroup = optionGroup,
             emptyText = noOptionsText,
             optionKey = optionKey,
         )

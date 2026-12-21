@@ -36,6 +36,24 @@ class EngineCatalogTest {
     private val testThreads = SkillTestDispatchers()
 
     @Test
+    fun modelRoutesKeepTheirProviderEvenWhenDisplayNamesMatch() {
+        val first = """["account","flash"]"""
+        val second = """["gateway","flash"]"""
+        val models = SessionSettings.Selector("model", second, listOf(
+            SessionSettings.Choice(first, "Flash", group = "account", groupName = "Account"),
+            SessionSettings.Choice(second, "Flash", group = "gateway", groupName = ""),
+            SessionSettings.Choice("other", "Other"),
+        ))
+        val settings = AgentDataSource.Settings(SessionSettings(model = models), false)
+        val choices = settings.choices(Experiment("project").executionProfile, bound = true)
+        assertEquals(second, choices.profile.model)
+        assertEquals(listOf(first, second, "other"), choices.models.keys.toList())
+        assertEquals("Account · Flash", choices.modelLabel(first))
+        assertEquals("gateway · Flash", choices.modelLabel(second))
+        assertEquals("Other", choices.modelLabel("other"))
+    }
+
+    @Test
     fun addedEngineAppearsInAgentSettingsWithoutReloading() = runBlocking {
         val temp = Files.createTempDirectory("skill-engines-").toRealPath()
         val connection = object : DatabaseConnection {

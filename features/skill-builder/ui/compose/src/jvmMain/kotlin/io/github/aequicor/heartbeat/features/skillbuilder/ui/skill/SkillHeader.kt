@@ -323,7 +323,7 @@ private fun HeaderProfile(
     val profile = stage.profile(input)
     val choices = state.choices[stage]?.takeIf { it.profile.engine == profile.engine }
     val engine = state.engines[profile.engine]?.removePrefix("ChatGPT / ") ?: "Выбрать движок"
-    val model = choices?.models?.get(profile.model) ?: profile.model.modelLabel().ifBlank { "Авто" }
+    val model = choices?.modelLabel(profile.model) ?: profile.model.modelLabel().ifBlank { "Авто" }
     val effort = choices?.efforts?.get(profile.effort) ?: profile.effort.ifBlank { "Авто" }.effortLabel()
     val label = "Параметры агентов · $role · $engine · $model · $effort"
     val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)

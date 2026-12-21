@@ -146,7 +146,7 @@ private fun AssistantHeader(state: SkillState, onClose: () -> Unit) {
     val profile = state.current?.assistantProfile ?: return
     val choices = state.choices[Stage.Assistant]?.takeIf { it.profile.engine == profile.engine }
     val engine = (state.engines[profile.engine] ?: profile.engine).removePrefix("ChatGPT / ")
-    val model = choices?.models?.get(profile.model) ?: profile.model.modelLabel()
+    val model = choices?.modelLabel(profile.model) ?: profile.model.modelLabel()
     val effort = choices?.efforts?.get(profile.effort) ?: profile.effort.ifBlank { "Авто" }.effortLabel()
     val caption = model.ifBlank { engine }.ifBlank { "Авто" }
     val label = listOf(engine, model, effort).filter { it.isNotBlank() }.joinToString(" · ")

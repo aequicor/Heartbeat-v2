@@ -2079,6 +2079,10 @@ internal fun AgentDataSource.Settings.choices(requested: EngineProfile, bound: B
             )
         },
         warning, supportsMode, bound && supportsProjectWrite,
+        modelProviders = selectors.model?.choices.orEmpty().mapNotNull { choice ->
+            val provider = choice.groupName?.takeIf { it.isNotBlank() } ?: choice.group
+            provider?.takeIf { it.isNotBlank() }?.let { choice.id to it }
+        }.toMap(),
     )
 }
 

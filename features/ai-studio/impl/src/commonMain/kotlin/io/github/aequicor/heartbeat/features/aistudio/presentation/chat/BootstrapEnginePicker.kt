@@ -325,8 +325,8 @@ internal class BootstrapEnginePicker(
         return ChatEnginePickerState(
             engines = state.engines.map { it.display() },
             confirmed = existingConfiguration ?: state.confirmed?.display()?.let(configurationLabels), step = displayedStep,
-            engine = editing?.engine?.display(), models = state.options?.model?.choices?.map { it.display() },
-            model = editing?.model?.display(),
+            engine = editing?.engine?.display(), models = state.options?.model?.choices?.map { it.modelChoice() },
+            model = editing?.model?.modelChoice(),
             levels = state.options?.reasoning?.choices?.takeUnless { fixedReasoning }?.map { it.display() },
             level = editing?.level?.display(),
             loading = applying || (state.busy && !showingModelsDuringReasoningLoad) ||
@@ -361,4 +361,9 @@ internal class BootstrapEnginePicker(
 
 private fun ChatEngineOptions.Choice.display() = Choice(id, name)
 
-private fun ChatDraftState.Selection.display() = Selection(engine.display(), model?.display(), level?.display())
+private fun ChatEngineOptions.Choice.modelChoice(): Choice {
+    val provider = groupName?.takeIf { it.isNotBlank() } ?: group?.takeIf { it.isNotBlank() }
+    return Choice(id, name, provider)
+}
+
+private fun ChatDraftState.Selection.display() = Selection(engine.display(), model?.modelChoice(), level?.display())

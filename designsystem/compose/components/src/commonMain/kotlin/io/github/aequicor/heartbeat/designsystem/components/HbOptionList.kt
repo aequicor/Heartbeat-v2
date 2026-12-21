@@ -33,6 +33,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.semantics.CollectionInfo
 import androidx.compose.ui.semantics.collectionInfo
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
@@ -73,6 +74,7 @@ internal fun <T> HbOptionList(
     emptyText: String? = null,
     focusOnOpen: Boolean = true,
     optionKey: (T) -> Any? = { it },
+    optionGroup: ((T) -> String?)? = null,
 ) {
     val colors = HbTheme.colors
     val active = activeIndex.coerceIn(0, (options.size - 1).coerceAtLeast(0))
@@ -113,6 +115,17 @@ internal fun <T> HbOptionList(
                     items = options,
                     key = { index, _ -> listKeys[index] },
                 ) { index, option ->
+                    // Keep headings outside the set of selectable indices and keyboard targets.
+                    val group = optionGroup?.invoke(option)
+                    if (group != null && (index == 0 || group != optionGroup(options[index - 1]))) {
+                        BasicText(
+                            text = group,
+                            style = HbTypography.Detail,
+                            color = { colors.text.secondary },
+                            modifier = Modifier.padding(horizontal = HbSpacing.S, vertical = HbSpacing.Xs)
+                                .semantics { heading() },
+                        )
+                    }
                     OptionRow(
                         option = option,
                         selected = option == selected,

@@ -25,6 +25,8 @@ import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -114,7 +116,13 @@ internal fun AuroraChatEngineParameters(
                 key(parameter) {
                     val selected = current?.choice(parameter)
                     val value = selected?.let { choice ->
-                        live?.choices?.firstOrNull { it.id == choice.id }?.name ?: choice.name
+                        val option = live?.choices?.firstOrNull { it.id == choice.id }
+                        val name = option?.name ?: choice.name
+                        if (parameter == Step.Model) {
+                            val provider = option?.groupName?.takeIf { it.isNotBlank() }
+                                ?: option?.group?.takeIf { it.isNotBlank() } ?: choice.provider
+                            provider?.let { "$it · $name" } ?: name
+                        } else name
                     }
                     val label = value ?: parameter.label
                     if (parameter != Step.Engine && !touch) {
@@ -246,7 +254,7 @@ private fun Selection.choice(step: Step): Choice? = when (step) {
 private fun ChatEnginePickerState.menuSubtitle(step: Step): String? = when (step) {
     Step.Engine -> confirmed?.engine?.name?.let { "Сейчас · $it" }
     Step.Model -> engine?.name
-    Step.Reasoning -> listOfNotNull(engine?.name, model?.name).joinToString(" · ")
+    Step.Reasoning -> listOfNotNull(engine?.name, model?.label).joinToString(" · ")
 }
 
 @Composable
@@ -262,7 +270,7 @@ private fun engineMenuWidth(
         state.failure != null ->
             if (state.failure == Failure.ApplyConfiguration) state.levels.orEmpty().map(Choice::name) else emptyList()
         step == Step.Engine -> state.engines.map(Choice::name)
-        step == Step.Model -> state.models.orEmpty().map(Choice::name)
+        step == Step.Model -> state.models.orEmpty().flatMap { listOfNotNull(it.provider, it.name) }
         else -> state.levels.orEmpty().map(Choice::name)
     }
     val rowWidth = names.maxOfOrNull { measurer.measure(it, style = HbTypography.Label, maxLines = 1).size.width }
@@ -400,9 +408,18 @@ private fun EngineMenu(
 
 @Composable
 private fun MenuChoices(choices: List<Choice>, selected: Choice?, height: Dp, onSelect: (String) -> Unit) {
-    for (choice in choices) key(choice.id) {
+    for ((index, choice) in choices.withIndex()) key(choice.id) {
+        val provider = choice.provider
+        if (provider != null && choices.getOrNull(index - 1)?.provider != provider) {
+            AuroraHeaderText(
+                provider,
+                Modifier.padding(horizontal = Layout.ContentInset + Layout.SmallGap, vertical = Layout.SmallGap)
+                    .semantics { heading() },
+                color = Colors.Muted, style = HbTypography.Caption, maxLines = Int.MAX_VALUE,
+            )
+        }
         val checked = selected?.id == choice.id
-        AuroraHeaderButton(choice.name, { onSelect(choice.id) }, Modifier.fillMaxWidth(), height = height,
+        AuroraHeaderButton(choice.label, { onSelect(choice.id) }, Modifier.fillMaxWidth(), height = height,
             radius = Dp.Hairline,
             fill = if (checked) Colors.Current else Color.Transparent,
             hoverFill = if (checked) Colors.Current else Colors.NavigationHover,
