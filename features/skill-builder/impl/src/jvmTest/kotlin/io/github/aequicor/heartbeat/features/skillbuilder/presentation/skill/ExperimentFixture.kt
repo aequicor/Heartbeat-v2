@@ -123,6 +123,7 @@ internal open class ExperimentFixture {
         var plans = 0
         var generations = 0
         var generationBatch: String? = null
+        var onGeneration: (suspend (Experiment, String, PromptMessage) -> Unit)? = null
         var lastGenerationFiles = listOf<PromptAttachment>()
 
         override val engines = mapOf("test" to "Local", "side" to "Side")
@@ -208,6 +209,10 @@ internal open class ExperimentFixture {
                     Reply(assistantScript?.invoke() ?: draftReply)
                 }
                 "Гипотезы" -> {
+                    assertFalse(input.writeInProject)
+                    assertNull(snapshot)
+                    assertNull(execution)
+                    onGeneration?.invoke(input, directory, prompt)
                     generations++
                     lastGenerationFiles = prompt.attachedFiles
                     generationBatch?.let { return Reply(it) }

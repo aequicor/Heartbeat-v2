@@ -122,13 +122,7 @@ internal class WorkspaceDataSourceImpl(
             check(directory.isNotBlank()) { "Выберите проект с рабочей папкой" }
             val root = Path.of(directory).toRealPath()
             check(Files.isDirectory(root))
-            val files = if (index) snapshots.tree(root, settingsSource.exclusions(root.toString())).asSequence()
-                .filter { Files.isRegularFile(it, NOFOLLOW_LINKS) }
-                .map(root::relativize)
-                .filterNot { relative -> relative.any { paths.sensitiveName(it.toString()) } }
-                .map(io::portable)
-                .filterNot { path -> path.any(Char::isISOControl) }
-                .toList() else listOf()
+            val files = if (index) snapshots.fileIndex(root, settingsSource.exclusions(root.toString())) else listOf()
             WorkspaceDataSource.Project(root.toString(), files, artifacts.settings(root, reviewed))
         }
 
@@ -665,6 +659,20 @@ internal class WorkspaceDataSourceImpl(
             }
         }
 
+        /** Reading file names does not allocate a recovery snapshot or consume its entry budget. */
+        suspend fun fileIndex(root: Path, excluded: Set<String>): List<String> {
+            val files = mutableListOf<String>()
+            walkProject(root, excluded, strict = false) { file, attributes ->
+                if (!attributes.isRegularFile) return@walkProject
+                val relative = root.relativize(file)
+                if (relative.any { paths.sensitiveName(it.toString()) }) return@walkProject
+                val name = io.portable(relative)
+                if (name.none(Char::isISOControl)) files.add(name)
+            }
+            files.sort()
+            return files
+        }
+
         suspend fun tree(root: Path, excluded: Set<String> = setOf(), strict: Boolean = false): List<Path> {
             val result = mutableListOf<Path>()
             walk(root, excluded, strict) { file, _ -> result.add(file) }
@@ -677,12 +685,20 @@ internal class WorkspaceDataSourceImpl(
             strict: Boolean = false,
             visit: (Path, BasicFileAttributes) -> Unit,
         ) {
-            val context = currentCoroutineContext()
             var count = 0
-            fun accept(file: Path, attributes: BasicFileAttributes) {
+            walkProject(root, excluded, strict) { file, attributes ->
                 check(++count <= SnapshotEntryLimit) { "Слишком много файлов для журнала восстановления" }
                 visit(file, attributes)
             }
+        }
+
+        private suspend fun walkProject(
+            root: Path,
+            excluded: Set<String>,
+            strict: Boolean,
+            visit: (Path, BasicFileAttributes) -> Unit,
+        ) {
+            val context = currentCoroutineContext()
             Files.walkFileTree(root, object : SimpleFileVisitor<Path>() {
                 override fun preVisitDirectory(directory: Path, attributes: BasicFileAttributes): FileVisitResult {
                     context.ensureActive()
@@ -691,13 +707,13 @@ internal class WorkspaceDataSourceImpl(
                         check(!strict) { "В копии появилась посторонняя папка." }
                         return FileVisitResult.SKIP_SUBTREE
                     }
-                    accept(directory, attributes)
+                    visit(directory, attributes)
                     return FileVisitResult.CONTINUE
                 }
 
                 override fun visitFile(file: Path, attributes: BasicFileAttributes): FileVisitResult {
                     context.ensureActive()
-                    if (!paths.isExcluded(root.relativize(file), excluded)) accept(file, attributes)
+                    if (!paths.isExcluded(root.relativize(file), excluded)) visit(file, attributes)
                     else check(!strict) { "В копии появился посторонний файл." }
                     return FileVisitResult.CONTINUE
                 }

@@ -77,6 +77,7 @@ internal interface AgentDataSource {
 
     companion object {
 
+        const val HypothesisPhase = "Гипотезы"
         const val DraftPhase = "Обсуждение гипотезы"
         const val AssistantPhase = "Агент эксперимента"
     }

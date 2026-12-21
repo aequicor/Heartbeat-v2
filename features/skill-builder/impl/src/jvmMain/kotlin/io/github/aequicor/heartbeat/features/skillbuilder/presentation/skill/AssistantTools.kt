@@ -75,12 +75,12 @@ internal class AssistantTools(
         }
     }
 
-    private suspend fun generate(step: WizardReply, base: Experiment): Experiment = author(base) { path ->
+    private suspend fun generate(step: WizardReply, base: Experiment): Experiment {
         check(!state().seriesRunning) { "Дождитесь окончания текущей серии." }
         val input = step.draft
-        if (step.kind == WizardKind.GenerateCriteria) {
+        return if (step.kind == WizardKind.GenerateCriteria) {
             val safe = input.withCriteriaProfile(base.criteriaProfile)
-            val generated = criteria.generate(safe, path, step.append).getOrThrow()
+            val generated = author(base) { path -> criteria.generate(safe, path, step.append).getOrThrow() }
             RubricInteractor().applyGenerated(input, generated.criteria, step.append).getOrThrow()
                 .copy(taskChecks = listOf())
         } else {
@@ -89,6 +89,7 @@ internal class AssistantTools(
                 "Сначала завершите открытые черновики гипотез."
             }
             val safe = input.copy(generation = base.generationProfile, hypotheses = variants)
+            val path = if (base.project == ":unbound:") null else project(base)
             val generated = hypotheses.generate(safe, null, path).getOrThrow()
             input.withGeneratedHypotheses(generated, safe.generationProfile)
         }

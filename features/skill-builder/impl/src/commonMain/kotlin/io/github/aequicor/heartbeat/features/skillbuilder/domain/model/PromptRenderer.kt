@@ -324,7 +324,8 @@ internal fun hypothesesContract(limit: Int, discussion: Boolean = false): String
     }
     return """
         $format No code fences or commentary outside the JSON. Escape line breaks and quotes inside strings.
-        Inspect the available project with read-only tools. Do not execute the task or write files.
+        Inspect the available project with read-only tools. Use the terminal for read-only commands when useful.
+        Do not execute the task, modify files or run commands that change the project.
 
         Each proposed hypothesis has exactly these fields.
         - name is a short title.

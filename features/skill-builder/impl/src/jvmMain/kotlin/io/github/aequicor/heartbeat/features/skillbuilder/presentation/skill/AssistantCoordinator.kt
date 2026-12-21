@@ -81,7 +81,7 @@ internal class AssistantCoordinator(
         }, {}, ::activity, {})
     }
     private val journal = GenerationJournal(dao, workspace)
-    private val hypotheses by lazy { HypothesisInteractor(client, workspace, ExperimentInteractor(), journal) }
+    private val hypotheses by lazy { HypothesisInteractor(client, workspace, ExperimentInteractor()) }
     private val trials by lazy {
         val runner = ExecutionInteractor(
             dao, client, workspace, verification,

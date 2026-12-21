@@ -3,6 +3,7 @@ package io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.WizardKind
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.WizardReply
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ConflictPolicy
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.EngineProfile
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesis
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptAttachment
@@ -19,6 +20,67 @@ import kotlin.test.assertTrue
 import kotlinx.serialization.json.Json
 
 internal class HypothesisBatchTest : ExperimentFixture() {
+
+    @Test
+    fun generationReadsTheProjectWithoutInstallingRulesOrOpeningARecoveryJournal() =
+        withAssistant { connection, dao, agent, project ->
+            val rules = Files.writeString(project.resolve("AGENTS.md"), "Original rules.")
+            val input = dao.list().single()
+            val saved = EngineProfile("side", "model", "high", "workspace-write")
+            agent.assistantModes = listOf("read-only", "workspace-write")
+            dao.save(input.copy(revision = input.revision + 1, generation = saved))
+            val wizard = store(connection, dao, agent)
+            wizard.dispatch(SkillAction.Load)
+            agent.generationBatch = """[{"name":"Check","prompt":"$original","files":{"AGENTS.md":"Read panel.kt"}}]"""
+            agent.onGeneration = { reader, directory, _ ->
+                assertEquals(project.toString(), directory)
+                assertEquals("read-only", reader.executionMode)
+                assertEquals(saved.model, reader.model)
+                assertEquals(saved.effort, reader.effort)
+                assertNull(dao.guardFor(directory))
+            }
+
+            wizard.dispatch(SkillAction.Regenerate)
+            assertNull(wizard.state.value.failure)
+            val result = dao.list().single()
+            assertEquals(saved, result.generationProfile)
+            assertEquals("Original rules.\n\nRead panel.kt", result.hypotheses.single().files["AGENTS.md"])
+            assertEquals("Original rules.", Files.readString(rules))
+            assertNull(dao.guardFor(project.toString()))
+            assertNull(dao.currentRun(input.id))
+            assertEquals(1, agent.generations)
+        }
+
+    @Test
+    fun generationWithoutAModeSelectorKeepsTheProjectAndTerminalWithoutCopyingLargeFiles() =
+        withAssistant { connection, dao, agent, project ->
+            val large = project.resolve("asset.bin")
+            java.io.RandomAccessFile(large.toFile(), "rw").use { it.setLength(17L * 1024 * 1024) }
+            val wizard = store(connection, dao, agent)
+            agent.onGeneration = { _, directory, prompt ->
+                assertEquals(project.toString(), directory)
+                assertTrue(Files.exists(Path.of(directory, "asset.bin")))
+                assertNull(dao.guardFor(directory))
+                assertTrue("terminal for read-only commands" in prompt.contract)
+                val command = if (System.getProperty("os.name").startsWith("Windows")) {
+                    listOf("cmd.exe", "/d", "/c", "type", "panel.kt")
+                } else listOf("cat", "panel.kt")
+                val process = ProcessBuilder(command).directory(Path.of(directory).toFile()).start()
+                assertEquals("initial", process.inputStream.bufferedReader().use { it.readText() })
+                assertEquals(0, process.waitFor())
+            }
+            val initial = wizard.generateOneCard()
+            var step = 0
+            agent.assistantScript = {
+                if (step++ == 0) """{"kind":"GenerateHypotheses","message":"Добавлю вариант","append":true}"""
+                else """{"kind":"Proposal","message":"Ещё один вариант"}"""
+            }
+            wizard.dispatch(SkillAction.Assistant.Send(initial.id, "Добавь ещё одну гипотезу"))
+            wizard.proposal()
+            assertEquals(2, agent.generations)
+            assertFalse(Files.exists(project.resolve("AGENTS.md")))
+            assertEquals(initial, dao.list().single())
+        }
 
     @Test
     fun standaloneGeneratedSkillRunsAfterReopeningWithoutProjectRules() {

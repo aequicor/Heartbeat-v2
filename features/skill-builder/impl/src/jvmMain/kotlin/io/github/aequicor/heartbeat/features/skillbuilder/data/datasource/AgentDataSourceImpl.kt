@@ -34,6 +34,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.data.recovery.safeToCo
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource.Companion.AssistantPhase
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource.Companion.DraftPhase
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource.Companion.HypothesisPhase
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.PromptAttachmentDataSource
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.AgentRequest as Request
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
@@ -249,7 +250,8 @@ internal class AgentDataSourceImpl(
                     )
                     verifyTurnSettings(session.state.value, settings)
                     log("$phase · ${dao.recordProfile(token, key, settings)}")
-                    val message = prompt.text
+                    val authoring = phase == HypothesisPhase || phase == DraftPhase
+                    val message = turn.staged.prepare(input, prompt, outsideProject = authoring)
                     check(!containsSecrets(message)) { "В запросе обнаружены секретные данные" }
                     if (phase == "Оценка") {
                         progress(ExecutionResult.Activity(
@@ -257,7 +259,6 @@ internal class AgentDataSourceImpl(
                             detail = message.redactSecrets(), status = "done",
                         ))
                     }
-                    turn.staged.prepare(input, prompt.files)
                     check(!discussion || prompt.frames.isEmpty() || session.supportsImagePrompts) {
                         "Движок не поддерживает изображения. Выберите другой движок или уберите снимок."
                     }
@@ -554,18 +555,31 @@ internal class AgentDataSourceImpl(
 
         private val created = mutableMapOf<Path, AttachmentIdentity>()
 
-        suspend fun prepare(input: Experiment, files: Map<String, String>): Unit = withContext(ioDispatcher) {
-            if (files.isEmpty()) return@withContext
-            check(Files.isDirectory(directory, NOFOLLOW_LINKS))
-            files.forEach { (name, generated) ->
-                require(name in input.deferred && isDeferredFile(generated))
-                val content = input.attachments.getValue(name)
-                check(!containsSecrets(content)) { "Во вложении обнаружены секретные данные" }
-                val copy = Files.createFile(directory.resolve(generated))
-                val identity = Files.readAttributes(copy, BasicFileAttributes::class.java, NOFOLLOW_LINKS)
-                created[copy] = AttachmentIdentity(identity.fileKey(), content.toByteArray())
-                Files.writeString(copy, content, NOFOLLOW_LINKS)
+        suspend fun prepare(input: Experiment, prompt: PromptMessage, outsideProject: Boolean): String =
+            withContext(ioDispatcher) {
+                var message = prompt.text
+                if (prompt.files.isEmpty()) return@withContext message
+                check(Files.isDirectory(directory, NOFOLLOW_LINKS))
+                prompt.files.forEach { (name, generated) ->
+                    require(name in input.deferred && isDeferredFile(generated))
+                    val content = input.attachments.getValue(name)
+                    check(!containsSecrets(content)) { "Во вложении обнаружены секретные данные" }
+                    val copy = if (outsideProject) externalFile() else Files.createFile(directory.resolve(generated))
+                    val identity = Files.readAttributes(copy, BasicFileAttributes::class.java, NOFOLLOW_LINKS)
+                    created[copy] = AttachmentIdentity(identity.fileKey(), content.toByteArray())
+                    Files.writeString(copy, content, NOFOLLOW_LINKS)
+                    if (outsideProject) {
+                        message = message.replace(Json.encodeToString(generated), Json.encodeToString(copy.toString()))
+                    }
+                }
+                message
             }
+
+        // Keep deferred text out of both the project and the inline prompt, even with a project-local tmpdir.
+        private fun externalFile(): Path {
+            val temp = Path.of(System.getProperty("java.io.tmpdir")).toRealPath()
+            val parent = if (temp.startsWith(directory)) checkNotNull(directory.parent) else temp
+            return Files.createTempFile(parent, ".attachment-", ".txt")
         }
 
         suspend fun remove() = withContext(ioDispatcher) {

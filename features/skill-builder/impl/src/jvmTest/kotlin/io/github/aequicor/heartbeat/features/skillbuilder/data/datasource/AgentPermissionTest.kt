@@ -57,10 +57,46 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.Json
 
 class AgentPermissionTest {
 
     private val testThreads = SkillTestDispatchers()
+
+    @Test
+    fun hypothesisTurnKeepsDeferredTextOutsideTheProjectAndRemovesItAfterwards() = runBlocking {
+        val folder = Files.createTempDirectory("agent-hypothesis-").toRealPath()
+        val connection = object : DatabaseConnection {
+            override val driver = JvmSqlDriverFactory(folder.toString()).create("test.db", HeartbeatDatabase.Schema)
+        }
+        try {
+            val project = Files.createDirectory(folder.resolve("project"))
+            val engine = TestEngine(scripted = true)
+            val dao = ExperimentDao(connection, testThreads.io, { _, _, _ -> mapOf() }, { it })
+            val agent = AgentDataSourceImpl(engine, dao, {}, {}, {}, {}, testThreads.io)
+            val input = Experiment(
+                "project", engine = engine.key.id,
+                attachments = mapOf("note" to "Legacy text"), deferred = setOf("note"),
+            )
+            dao.save(input)
+            val name = ".attachment-${java.util.UUID.randomUUID()}.txt"
+            val prompt = PromptMessage(Json.encodeToString(name), "", mapOf("note" to name))
+            withTimeout(10_000) {
+                val run = async { agent.ask(input, project.toString(), AgentDataSource.HypothesisPhase, prompt) }
+                val turn = engine.sent.receive()
+                val file = Path.of(Json.decodeFromString<String>(turn.text))
+                assertFalse(file.startsWith(project))
+                assertTrue(Files.list(project).use { it.findAny().isEmpty })
+                assertEquals("Legacy text", Files.readString(file))
+                engine.complete(turn)
+                assertEquals("done", run.await().text)
+                assertTrue(Files.notExists(file))
+            }
+        } finally {
+            connection.driver.close()
+            folder.toFile().deleteRecursively()
+        }
+    }
 
     @Test
     fun chatCannotFallBackToTheSharedEngineOrUseAnOrdinaryDraft() = runBlocking {

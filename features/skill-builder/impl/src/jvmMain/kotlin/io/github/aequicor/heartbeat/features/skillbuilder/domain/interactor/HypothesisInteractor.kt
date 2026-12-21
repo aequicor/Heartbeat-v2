@@ -2,6 +2,7 @@ package io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor
 
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource.Companion.DraftPhase
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource.Companion.HypothesisPhase
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.WorkspaceDataSource
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.CandidateArchive
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionSnapshot
@@ -12,11 +13,11 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptSta
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.forGeneration
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.forStage
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.hypothesisChatPrompt
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.isReadMode
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.withExecution
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.rethrowCancellation
 import kotlin.Throws as Throwable
 import kotlin.coroutines.cancellation.CancellationException
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -30,24 +31,20 @@ internal class HypothesisInteractor(
     private val agent: AgentDataSource,
     private val workspace: WorkspaceDataSource,
     private val domain: ExperimentInteractor,
-    journal: GenerationJournal,
 ) {
-
-    private val preparation = PreparationInteractor(agent, journal)
 
     @Throwable(CancellationException::class)
     suspend fun discuss(
         input: Experiment,
         draft: Hypothesis,
-        directory: String,
+        directory: String?,
         instruction: String,
     ): Result<Hypothesis> = runCatching {
         val context = preparedInput(input.copy(hypotheses = listOf(draft), drafts = mapOf()), draft.id, directory)
         val prepared = context.hypotheses.first { it.id == draft.id }
         val prompt = context.hypothesisChatPrompt(prepared, hypothesisChatRequest(instruction, draft.draft))
         val request = prompt.copy(frames = draft.images.values.toList())
-        val reply = agent.ask(context.forGeneration().forStage(PromptStage.Refinement), directory, DraftPhase, request)
-        val text = reply.text.trim()
+        val text = askReader(context, directory, PromptStage.Refinement, DraftPhase, request).trim()
         val answer = discussionAnswer(text)
         val next = if (answer != null) draft else prepareResponse(context, directory, text, draft.id).single()
         val message = answer ?: next.description.ifBlank { "Подготовил изменения. Проверьте их перед сохранением." }
@@ -112,19 +109,41 @@ internal class HypothesisInteractor(
         directory: String?,
     ): Result<List<Hypothesis>> = runCatching {
         check(input.prompt.isNotBlank())
-        val generator = input.forGeneration().forStage(PromptStage.Hypotheses)
-        check(!generator.writeInProject || directory != null) { "Для записи выберите папку проекта." }
-        val folder = directory ?: workspace.temporary()
-        try {
-            author(input, refine, directory) { prompt ->
-                preparation.ask(
-                    generator, folder, "Гипотезы", prompt, guardWrites = directory != null,
-                ).getOrThrow()
-            }
-        } finally {
-            if (directory == null) withContext(NonCancellable) { workspace.clean(folder) }
+        author(input, refine, directory) { prompt ->
+            askReader(input, directory, PromptStage.Hypotheses, HypothesisPhase, prompt)
         }
     }.rethrowCancellation()
+
+    /** Keep the normal engine and its terminal. Prefer read access without changing the saved profile. */
+    private suspend fun askReader(
+        input: Experiment,
+        directory: String?,
+        stage: PromptStage,
+        phase: String,
+        prompt: PromptMessage,
+    ): String {
+        val saved = input.generationProfile
+        val reader = input.withExecution(saved.copy(mode = "")).forStage(stage)
+        suspend fun submit(path: String): String {
+            val settings = agent.discover(reader, path)
+            val selector = settings.selectors.securityMode
+            val mode = when {
+                selector == null -> ""
+                selector.current.isReadMode() && selector.currentConfirmed -> selector.current
+                selector.choices.any { it.id == "default" } -> "default"
+                directory != null && selector.choices.any { it.id == saved.mode } -> saved.mode
+                else -> error("Выберите доступ в параметрах агента гипотез.")
+            }
+            val profile = settings.resolved(saved).copy(mode = mode)
+            check(profile.options.keys.containsAll(saved.options.keys)) {
+                "Проверьте параметры агента гипотез."
+            }
+            val author = reader.withExecution(profile).copy(writeInProject = false)
+            return agent.ask(author, path, phase, prompt).text
+        }
+        return if (directory != null) submit(directory)
+        else workspace.isolated(null, copyProject = false) { submit(it) }
+    }
 
     @Throwable(CancellationException::class)
     suspend fun checkSaved(
@@ -140,7 +159,7 @@ internal class HypothesisInteractor(
         generated.forEach { harness.checkSaved(it, project.before, available) }
     }.rethrowCancellation()
 
-    /** Both editor paths submit the same draft and validate the same response. Only journal ownership differs. */
+    /** Standalone proposals and in-run refinements share response validation. */
     private suspend fun author(
         input: Experiment,
         refine: String?,
@@ -171,7 +190,7 @@ internal class HypothesisInteractor(
         proposals: List<Hypothesis>,
     ): WorkspaceDataSource.Project {
         val paths = proposals.flatMapTo(mutableSetOf()) { it.files.keys }
-        val project = workspace.project(directory, index = true, reviewed = paths)
+        val project = workspace.project(directory, index = paths.isNotEmpty(), reviewed = paths)
         check(project.before.keys.containsAll(paths)) { "Не удалось безопасно прочитать настройки проекта." }
         return project
     }

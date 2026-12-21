@@ -38,7 +38,6 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptSta
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Subagent
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.canResumeWith
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.followSourcePrompt
-import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.forGeneration
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.forOriginalTask
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.freezeTransfer
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.generationInputsAfterEdit
@@ -127,7 +126,7 @@ internal class SkillStoreImpl(
     private val criteria = CriteriaInteractor(agent, generationJournal)
     private val experimentPreparation = ExperimentPreparationInteractor(agent, generationJournal, settingsSource)
     private val rubric = RubricInteractor()
-    private val hypotheses = HypothesisInteractor(agent, workspace, domain, generationJournal)
+    private val hypotheses = HypothesisInteractor(agent, workspace, domain)
     private val verification = VerificationInteractor(workspace, checks, checkCatalog, taskChecks, ::log)
     private val runner = ExecutionInteractor(
         dao, agent, workspace, verification,
@@ -834,27 +833,16 @@ internal class SkillStoreImpl(
             context: String,
             instruction: String,
         ): Hypothesis {
-            val bound = input.project != ":unbound:"
-            suspend fun ask(directory: String): Hypothesis {
-                val requested = input.generationProfile
-                val settings = client.discover(input.forGeneration(), directory).choices(requested, bound)
-                check(settings.isReady && settings.profile.options.keys.containsAll(requested.options.keys)) {
-                    settings.warning ?: "Проверьте параметры агента гипотез."
-                }
-                val author = HypothesisInteractor(client, workspace, domain, generationJournal)
-                return author.discuss(input.copy(generation = settings.profile), base.copy(draft = context),
-                    directory, instruction).getOrThrow()
-            }
-            if (bound) {
-                val path = catalog.directoryFor(input.project).getOrThrow()
-                return workspace.isolated(path, copyProject = true, forDraft = true) { ask(it) }
-            }
-            val folder = workspace.temporary()
-            return try {
-                ask(folder)
-            } finally {
-                withContext(NonCancellable) { workspace.clean(folder) }
-            }
+            val author = HypothesisInteractor(client, workspace, domain)
+            suspend fun ask(directory: String?): Hypothesis =
+                author.discuss(input, base.copy(draft = context), directory, instruction).getOrThrow()
+
+            if (input.project == ":unbound:") return ask(null)
+            val path = drafts.project(input).path
+            // A concurrent trial may have installed another variant. Discuss only its saved baseline.
+            return if (state.value.seriesRunning) {
+                workspace.isolated(path, copyProject = true, forDraft = true) { ask(it) }
+            } else ask(path)
         }
     }
 
@@ -1238,19 +1226,12 @@ internal class SkillStoreImpl(
 
         suspend fun generate(replace: Boolean) {
             check(!state.value.blocked) { "Сначала проверьте состояние рабочей папки." }
-            profiles.prepare(Stage.Generation)
             val input = current
             val source = if (replace) input.copy(hypotheses = listOf()) else input
             val next = withContext(defaultDispatcher) {
                 val path = if (input.project == ":unbound:") null else drafts.project(input).path
-                try {
-                    val generated = hypotheses.generate(source, null, path).getOrThrow()
-                    input.withGeneratedHypotheses(generated)
-                } finally {
-                    if (path != null && input.generationProfile.requiresGuard) {
-                        withContext(NonCancellable) { execution.afterGeneration(path) }
-                    }
-                }
+                val generated = hypotheses.generate(source, null, path).getOrThrow()
+                input.withGeneratedHypotheses(generated)
             }
             lock.withLock {
                 check(current.sameInputs(input)) { "Эксперимент изменён во время генерации. Текущие правки сохранены." }
