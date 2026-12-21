@@ -39,7 +39,7 @@ internal class AssistantTrials(
         hypotheses.checkSaved(input, input.selected, path).getOrThrow()
         input.selected.forEach { workspace.validate(it.files) }
         val initial = ExecutionSnapshot(
-            input.forSnapshot(), workspace.fingerprint(path), rubric = input.rubric,
+            input.forSnapshot(), workspace.executionFingerprint(path), rubric = input.rubric,
             usesVariantPrompt = true,
             independentTask = if (input.transferId == null) null else input.freezeTransfer(dao.list()),
         )
@@ -75,7 +75,7 @@ internal class AssistantTrials(
         }
         val active = if (cursor.refine) checkNotNull(dao.trial(snapshot.id)) else snapshot
         status("Проверка · ${variant?.name ?: "Исходное окружение"} · повтор ${cursor.number}")
-        val trial = workspace.variant(folder, variant?.files.orEmpty())
+        val trial = workspace.variant(folder, variant?.files.orEmpty(), status)
         val result = runner.execute(active, trial, variant, cursor.number).getOrThrow()
         status("Восстановление рабочей папки")
         agent.verifyRelease(snapshot.id)
@@ -84,7 +84,7 @@ internal class AssistantTrials(
     }
 
     suspend fun publish(input: Experiment, path: String, trial: ExecutionSnapshot, applyId: String?) {
-        check(trial.completeTrial() && trial.fingerprint == workspace.fingerprint(path)) {
+        check(trial.completeTrial() && trial.fingerprint == workspace.executionFingerprint(path, trial.fingerprint)) {
             "Условия проверки изменились. Повторите проверку."
         }
         if (trial.independentTask != null) {

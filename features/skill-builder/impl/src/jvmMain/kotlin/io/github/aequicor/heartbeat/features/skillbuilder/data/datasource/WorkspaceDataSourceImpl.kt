@@ -14,6 +14,9 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesi
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.sensitiveName
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.containsSecrets
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.rethrowCancellation
+import io.github.aequicor.heartbeat.features.skillbuilder.data.view.ExecutionView
+import io.github.aequicor.heartbeat.features.skillbuilder.data.view.CloudFilesView
+import io.github.aequicor.heartbeat.features.skillbuilder.data.view.UnionView
 import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
 import java.nio.channels.OverlappingFileLockException
@@ -56,6 +59,7 @@ internal class WorkspaceDataSourceImpl(
     private val ioDispatcher: CoroutineDispatcher,
     private val settingsSource: ProjectSettingsDataSource,
     private val temporaryRoot: Path = Path.of(System.getProperty("java.io.tmpdir")),
+    private val openView: (Path, Path) -> ExecutionView? = { source, owner -> ExecutionView.open(source, owner) },
 ) : WorkspaceDataSource {
 
     private companion object {
@@ -91,6 +95,8 @@ internal class WorkspaceDataSourceImpl(
         val consumed = AtomicBoolean()
     }
 
+    private val activeViews = ConcurrentHashMap<Path, ExecutionView>()
+    private val activeTrials = ConcurrentHashMap<Path, ViewTrial>()
     private val copies = ConcurrentHashMap<Path, CopyLease>()
     // Coordinate the copy with installing the first variant and deleting the backup, never with the agent turn.
     private val draftCopyLock = Mutex()
@@ -135,6 +141,38 @@ internal class WorkspaceDataSourceImpl(
     override suspend fun fingerprint(path: String): String = withContext(ioDispatcher) {
         val root = Path.of(path)
         snapshots.digest(root, excluded = settingsSource.exclusions(root.toString()))
+    }
+
+    override suspend fun executionFingerprint(path: String, previous: String?): String = withContext(ioDispatcher) {
+        if (previous != null && !previous.startsWith("view:")) return@withContext fingerprint(path)
+        val root = Path.of(path)
+        val key = checkNotNull(root.directoryKey()) { "Рабочая папка недоступна." }
+        val identity = MessageDigest.getInstance("SHA-256")
+        identity.update("$root/$key".toByteArray())
+        // The lower layer is live. Identify the checkout and its Git revision without indexing its files.
+        fun include(relative: Path): String? {
+            val file = root.resolve(relative)
+            if (!Files.isRegularFile(file, NOFOLLOW_LINKS) || !file.toRealPath().startsWith(root)) return null
+            val bytes = io.readBytes(file, ConfigurationContentLimit)
+            identity.update(relative.toString().toByteArray())
+            identity.update(0.toByte())
+            identity.update(bytes)
+            identity.update(0.toByte())
+            return bytes.toString(Charsets.UTF_8).trim()
+        }
+        val head = include(Path.of(".git/HEAD"))
+        if (head != null && head.startsWith("ref: refs/")) {
+            val ref = Path.of(".git").resolve(head.removePrefix("ref: ")).normalize()
+            if (ref.startsWith(".git/refs") && include(ref) == null) {
+                val packed = root.resolve(".git/packed-refs")
+                if (Files.isRegularFile(packed, NOFOLLOW_LINKS)) {
+                    identity.update(Files.getLastModifiedTime(packed).toString().toByteArray())
+                }
+            }
+        }
+        include(Path.of(".heartbeat/pub/skill-builder.json"))
+        include(Path.of(".heartbeat/private/skill-builder.json"))
+        "view:" + HexFormat.of().formatHex(identity.digest())
     }
 
     override suspend fun temporary(root: String?): String = withContext(ioDispatcher) {
@@ -236,6 +274,13 @@ internal class WorkspaceDataSourceImpl(
         val directory = Path.of(root)
         check(!target.toRealPath().startsWith(directory.toRealPath())) { "Журнал должен быть вне проекта" }
         val configured = settingsSource.exclusions(directory.toString())
+        if (fingerprint.startsWith("view:")) {
+            check(!keep && executionFingerprint(root) == fingerprint) { "Рабочая папка изменилась." }
+            val journal = paths.journal(target)
+            paths.writeJournal(target, journal.copy(root = root, fingerprint = fingerprint, operation = "run",
+                excluded = configured.toList()))
+            return@withContext
+        }
         check(snapshots.digest(directory, excluded = configured) == fingerprint) { "Изменения в рабочей папке" }
         val omitted = snapshots.backup(directory, target.resolve("baseline"), configured)
         check(snapshots.digest(directory, excluded = configured) == fingerprint) {
@@ -250,11 +295,13 @@ internal class WorkspaceDataSourceImpl(
     override suspend fun variant(
         folder: String,
         files: Map<String, String?>,
+        onPreparing: (String) -> Unit,
     ): WorkspaceDataSource.Trial = withContext(ioDispatcher) {
         val owner = paths.owned(folder)
         val value = paths.journal(owner)
         check(value.operation == "run" && value.edits.isEmpty()) { "Предыдущий повтор ещё не восстановлен." }
         val root = checkNotNull(value.root)
+        if (value.isView()) return@withContext openTrial(owner, value, files, onPreparing)
         val previous = artifacts.settings(owner.resolve("baseline"), files.keys)
         check(files.keys.none { it in value.omitted }) { "Недоступен исходный файл настроек." }
         installConfiguration(folder, root, checkNotNull(value.fingerprint), files, previous, "trial")
@@ -270,6 +317,11 @@ internal class WorkspaceDataSourceImpl(
         val value = paths.journal(owner)
         check(value.operation == "trial" && value.root == root) {
             "Прерванное исполнение недоступно. Запустите серию заново."
+        }
+        if (value.isView()) {
+            return@withContext checkNotNull(activeTrials[owner]) {
+                "Временное окружение закрыто. Повторите исполнение."
+            }
         }
         ProjectTrial(owner, root, files)
     }
@@ -308,9 +360,12 @@ internal class WorkspaceDataSourceImpl(
             val journal = paths.journal(target)
             val excluded = journal.excluded.toSet()
             paths.checkIncluded(files.keys, excluded)
-            check(snapshots.digest(Path.of(root), excluded = excluded) == fingerprint) {
-                "Изменения в рабочей папке"
-            }
+            val digest = snapshots.digest(Path.of(root), excluded = excluded)
+            if (fingerprint.startsWith("view:")) {
+                check(operation == "apply" && executionFingerprint(root) == fingerprint) {
+                    "Рабочая папка изменилась после исполнения."
+                }
+            } else check(digest == fingerprint) { "Изменения в рабочей папке" }
             val owner = journal.owner
             val changes = files.entries.mapIndexed { index, (name, text) ->
                 val path = paths.safeTarget(Path.of(root), name)
@@ -324,7 +379,8 @@ internal class WorkspaceDataSourceImpl(
                     if (text == null) null else paths.stagingName(name, owner, index))
             }.toMap()
             paths.writeJournal(target, journal.copy(root = root, fingerprint = fingerprint,
-                operation = operation, changes = changes, directories = files.keys.flatMap { name ->
+                operation = operation, changes = changes, applicationBaseline = digest,
+                directories = files.keys.flatMap { name ->
                     generateSequence(Path.of(name).parent) { it.parent }.map(io::portable).toList()
                 }.distinct().filter { !Files.exists(Path.of(root).resolve(it), NOFOLLOW_LINKS) }))
             changes.forEach { (name, change) ->
@@ -350,6 +406,7 @@ internal class WorkspaceDataSourceImpl(
     override suspend fun clean(folder: String): Unit = withContext(ioDispatcher) {
         val owner = paths.owned(folder)
         draftCopyLock.withLock { draftBaselines.values.remove(owner) }
+        discardView(owner)
         io.removeTree(owner)
     }
 
@@ -460,7 +517,27 @@ internal class WorkspaceDataSourceImpl(
 
         fun removeTree(path: Path) {
             if (!Files.exists(path, NOFOLLOW_LINKS)) return
-            Files.walk(path).use { paths -> paths.sorted(Comparator.reverseOrder()).forEach(Files::delete) }
+            Files.walkFileTree(path, object : SimpleFileVisitor<Path>() {
+                override fun preVisitDirectory(dir: Path, attrs: BasicFileAttributes): FileVisitResult {
+                    // Windows junctions may appear as directories. Never recurse into their targets.
+                    if (dir.toRealPath() != dir) {
+                        Files.delete(dir)
+                        return FileVisitResult.SKIP_SUBTREE
+                    }
+                    return FileVisitResult.CONTINUE
+                }
+
+                override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
+                    Files.delete(file)
+                    return FileVisitResult.CONTINUE
+                }
+
+                override fun postVisitDirectory(dir: Path, error: java.io.IOException?): FileVisitResult {
+                    if (error != null) throw error
+                    Files.delete(dir)
+                    return FileVisitResult.CONTINUE
+                }
+            })
         }
     }
 
@@ -491,7 +568,8 @@ internal class WorkspaceDataSourceImpl(
             if (project == null) return configured
             // Clones require the same volume. A dev run may also place java.io.tmpdir inside the project.
             val outside = !configured.startsWith(project)
-            if (outside && Files.getFileStore(configured) == Files.getFileStore(project)) return configured
+            if (outside && (configured.fileSystem.separator == "\\" ||
+                    Files.getFileStore(configured) == Files.getFileStore(project))) return configured
             val sibling = project.parent?.resolve(JournalDirectory)
             if (sibling != null && !sibling.startsWith(project) && !Files.isSymbolicLink(sibling)) {
                 val base = runCatching { Files.createDirectories(sibling).toRealPath() }.getOrNull()
@@ -567,7 +645,8 @@ internal class WorkspaceDataSourceImpl(
         suspend fun verifyAppliedBaseline(root: Path, value: WorkspaceJournalEntity) {
             val overrides = value.changes.mapKeys { root.resolve(it.key) }.mapValues { it.value.before }
             val directories = value.directories.map { root.resolve(it) }.toSet()
-            check(digest(root, overrides, directories, excluded = value.excluded.toSet()) == value.fingerprint) {
+            val expected = value.applicationBaseline ?: value.fingerprint
+            check(digest(root, overrides, directories, excluded = value.excluded.toSet()) == expected) {
                 "Посторонние изменения в рабочей папке. Применение не подтверждено"
             }
         }
@@ -847,6 +926,172 @@ internal class WorkspaceDataSourceImpl(
                     } else text.takeLast(SecretContext)
                 }
             }
+        }
+    }
+
+    private fun WorkspaceJournalEntity.isView(): Boolean = fingerprint?.startsWith("view:") == true
+
+    private suspend fun openTrial(
+        owner: Path,
+        journal: WorkspaceJournalEntity,
+        files: Map<String, String?>,
+        onPreparing: (String) -> Unit,
+    ): WorkspaceDataSource.Trial {
+        val root = Path.of(checkNotNull(journal.root))
+        val excluded = journal.excluded.toSet()
+        validate(files)
+        paths.checkIncluded(files.keys, excluded)
+        check(executionFingerprint(root.toString()) == journal.fingerprint) { "Рабочая папка изменилась." }
+        check(owner !in activeViews.keys)
+        paths.writeJournal(owner, journal.copy(operation = "trial"))
+        val original = artifacts.settings(root, files.keys)
+        check(original.keys == files.keys) { "Недоступен исходный файл настроек." }
+        val mounted = openView(root, owner)
+        val view = mounted ?: run {
+            check(root.fileSystem.separator != "\\") { "Не удалось подключить временную папку CfAPI." }
+            onPreparing("unionfs недоступен. Создаём отдельную копию проекта.")
+            materialize(root, owner, excluded)
+        }
+        activeViews[owner] = view
+        if (mounted != null) {
+            val provider = if (mounted is CloudFilesView) "CfAPI" else "unionfs"
+            onPreparing("Виртуальная папка · $provider")
+        }
+        val directory = view.directory
+        check(directory.startsWith(owner) && directory != owner && directory.toRealPath() == directory)
+        files.forEach { (name, text) ->
+            val target = paths.safeTarget(directory, name)
+            if (text == null) {
+                Files.delete(target)
+            } else {
+                Files.createDirectories(target.parent)
+                io.replace(target, text.toByteArray())
+            }
+        }
+        check(artifacts.settings(directory, files.keys) == files) { "Не удалось установить настройки гипотезы." }
+        return ViewTrial(owner, root, view, files, excluded, original).also { activeTrials[owner] = it }
+    }
+
+    /** Without a mount driver do one independent copy. Never run an isolated worker in the source folder. */
+    private suspend fun materialize(source: Path, owner: Path, excluded: Set<String>): ExecutionView {
+        val destination = Files.createDirectory(owner.resolve("copy"))
+        val posix = Files.getFileStore(source).supportsFileAttributeView("posix")
+        suspend fun copy(from: Path, to: Path, skip: Set<String>) {
+            snapshots.walk(from, skip) { file, attrs ->
+                val target = to.resolve(from.relativize(file))
+                when {
+                    attrs.isDirectory -> Files.createDirectories(target)
+                    attrs.isRegularFile -> {
+                        RecoveryFileCopy.copy(file, target)
+                        if (posix) Files.setPosixFilePermissions(target, Files.getPosixFilePermissions(file))
+                        Files.setLastModifiedTime(target, attrs.lastModifiedTime())
+                    }
+                    else -> error("Символические ссылки не поддерживаются в копии проекта.")
+                }
+            }
+        }
+        copy(source, destination, excluded)
+        val git = source.resolve(".git")
+        if (Files.isDirectory(git, NOFOLLOW_LINKS)) copy(git, destination.resolve(".git"), emptySet())
+        return object : ExecutionView {
+            override val directory = destination
+            override fun changes(): Set<Path>? = null
+            override fun close() = Unit
+        }
+    }
+
+    private fun discardView(owner: Path) {
+        activeTrials.remove(owner)
+        val view = activeViews[owner]
+        view?.close()
+        if (view != null) activeViews.remove(owner, view)
+        if (owner.fileSystem.separator == "\\") {
+            if (view !is CloudFilesView) CloudFilesView.detach(owner)
+            io.removeTree(owner.resolve("cf-view"))
+        } else {
+            UnionView.detach(owner)
+            for (name in listOf("upper", "copy")) io.removeTree(owner.resolve(name))
+        }
+    }
+
+    private inner class ViewTrial(
+        private val owner: Path,
+        private val source: Path,
+        private val view: ExecutionView,
+        private val files: Map<String, String?>,
+        private val excluded: Set<String>,
+        private val original: Map<String, String?>,
+    ) : WorkspaceDataSource.Trial {
+
+        override val directory = view.directory.toString()
+        override val sourceDirectory = source.toString()
+        private val edits = ConcurrentHashMap.newKeySet<Path>()
+        private var lastPreview: ExecutionResult.Artifacts? = null
+
+        override suspend fun edited(paths: Set<String>) {
+            paths.mapTo(edits) { Path.of(it) }
+        }
+
+        override suspend fun originalTest(path: String): String? = withContext(ioDispatcher) {
+            if (isTestPath(path)) source.checkText(path) else null
+        }
+
+        override suspend fun compareCopy(directory: String): ExecutionResult.Artifacts = withContext(ioDispatcher) {
+            val copy = Path.of(directory)
+            val lease = checkNotNull(copies[copy])
+            check(lease.source == view.directory && copy.directoryKey() == lease.key)
+            val names = snapshots.changedPaths(copy, view.directory, lease.excluded, lease.omitted)
+            check(names.none { it in files || it.substringAfterLast('/') in setOf("AGENTS.md", "SKILL.md") })
+            artifacts.capture(copy, view.directory, emptyMap(), names)
+        }
+
+        override suspend fun capture(): ExecutionResult.Artifacts = withContext(ioDispatcher) {
+            val changed = view.changes()
+            if (changed == null) {
+                val names = snapshots.changedPaths(view.directory, source, excluded, emptySet())
+                read(names)
+            } else read(candidates(changed + edits))
+        }
+
+        override suspend fun captureAll() = capture()
+        override suspend fun captureRecorded() = capture()
+        override suspend fun markRestore() = Unit
+
+        override suspend fun preview(refresh: Boolean): ExecutionResult.Artifacts? = withContext(ioDispatcher) {
+            runCatching {
+                val candidates = candidates(view.changes().orEmpty() + edits)
+                if (candidates.isEmpty()) return@runCatching null
+                read(candidates).takeUnless { it == lastPreview }?.also { lastPreview = it }
+            }.rethrowCancellation().getOrNull()
+        }
+
+        private suspend fun read(names: Collection<String>): ExecutionResult.Artifacts {
+            check(activeViews[owner] === view && view.directory.toRealPath() == view.directory)
+            val report = artifacts.capture(view.directory, source, files, names.filterNot(::isDeferredFile))
+            check(report.configurationBefore == original) { "Файлы гипотезы изменены в исходном проекте." }
+            return report
+        }
+
+        /** Only a directory deletion or rename needs enumeration under that affected path. */
+        private suspend fun candidates(changes: Set<Path>): Set<String> {
+            val names = sortedSetOf<String>()
+            for (path in changes) {
+                currentCoroutineContext().ensureActive()
+                if (path.root != null || path.toString().isBlank() || path != path.normalize() ||
+                    path.startsWith("..") || paths.isExcluded(path, excluded)
+                ) continue
+                names.add(io.portable(path))
+                for (base in listOf(source, view.directory)) {
+                    val entry = base.resolve(path)
+                    if (!Files.isDirectory(entry, NOFOLLOW_LINKS)) continue
+                    check(entry.toRealPath().startsWith(base))
+                    snapshots.walk(entry, emptySet()) { child, attrs ->
+                        val relative = base.relativize(child)
+                        if (attrs.isRegularFile && !paths.isExcluded(relative, excluded)) names.add(io.portable(relative))
+                    }
+                }
+            }
+            return names
         }
     }
 
@@ -1209,6 +1454,12 @@ internal class WorkspaceDataSourceImpl(
         ) {
             val owner = paths.owned(folder)
             val value = paths.journal(owner)
+            if (value.isView() && value.operation in setOf("run", "trial")) {
+                check(value.fingerprint == fingerprint && value.root == root)
+                discardView(owner)
+                paths.writeJournal(owner, value.copy(operation = "run"))
+                return
+            }
             check(value.root == root && value.fingerprint == fingerprint) { "Неизвестное состояние рабочей папки" }
             val directory = Path.of(root)
             check(directory.toRealPath() == directory) { "Рабочая папка была заменена." }
@@ -1252,7 +1503,9 @@ internal class WorkspaceDataSourceImpl(
             if (value.operation == "trial") restoreTrial(owner, directory, value)
             else if (value.operation == "apply") undoConfiguration(directory, value)
             else check(value.operation == "run")
-            if (snapshots.digest(directory, excluded = value.excluded.toSet()) != fingerprint) {
+            if (value.isView() && value.applicationBaseline == null && value.changes.isEmpty()) return
+            val expected = value.applicationBaseline ?: fingerprint
+            if (snapshots.digest(directory, excluded = value.excluded.toSet()) != expected) {
                 error(
                     "Проект изменён вне прогона. Посторонние правки сохранены, запуск остановлен." +
                         changedSuffix(owner, directory, value),
@@ -1269,6 +1522,10 @@ internal class WorkspaceDataSourceImpl(
             val value = paths.journal(owner)
             check(value.root == root && value.fingerprint == fingerprint) {
                 "Состояние рабочей папки изменилось. Повторите проверку."
+            }
+            if (value.isView()) {
+                recover(folder, root, fingerprint, applied = false, intermediate = false)
+                return
             }
             val directory = Path.of(root)
             check(directory.toRealPath() == directory) { "Рабочая папка была заменена." }

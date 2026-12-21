@@ -4,7 +4,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Execution
 import kotlin.Throws as Throwable
 import kotlinx.coroutines.CancellationException
 
-/** Runs use the selected project. Only the undo journal and evidence live outside it. */
+/** Each execution receives its own view. Explicit keep/apply operations use the checkout. */
 @Suppress("TooManyFunctions") // One contract owns project snapshots, trials, recovery and apply.
 internal interface WorkspaceDataSource {
 
@@ -15,6 +15,10 @@ internal interface WorkspaceDataSource {
 
     @Throwable(CancellationException::class)
     suspend fun fingerprint(path: String): String
+
+    /** Old journals and in-place runs require a full digest. Isolated runs identify the source directory. */
+    @Throwable(CancellationException::class)
+    suspend fun executionFingerprint(path: String, previous: String? = null): String = fingerprint(path)
 
     /**
      * Creates a private working folder. When [root] is supplied, the folder is placed outside that
@@ -51,7 +55,11 @@ internal interface WorkspaceDataSource {
     )
 
     @Throwable(CancellationException::class)
-    suspend fun variant(folder: String, files: Map<String, String?>): Trial
+    suspend fun variant(
+        folder: String,
+        files: Map<String, String?>,
+        onPreparing: (String) -> Unit = {},
+    ): Trial
 
     /** Reopens a stopped trial so its captured tree can be evaluated. */
     @Throwable(CancellationException::class)
@@ -60,6 +68,7 @@ internal interface WorkspaceDataSource {
     interface Trial {
 
         val directory: String
+        val sourceDirectory: String get() = directory
 
         @Throwable(CancellationException::class)
         suspend fun edited(paths: Set<String>)

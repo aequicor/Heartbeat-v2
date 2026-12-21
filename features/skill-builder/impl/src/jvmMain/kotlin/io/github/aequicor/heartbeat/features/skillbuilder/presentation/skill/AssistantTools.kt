@@ -151,7 +151,7 @@ internal class AssistantTools(
 
     private suspend fun usable(snapshot: ExecutionSnapshot?, draft: Experiment, skip: Set<String>): Boolean =
         snapshot != null && snapshot.completeTrial() && snapshot.inputs.sameInputs(draft.selectedForTrial(skip)) &&
-            snapshot.fingerprint == workspace.fingerprint(project(draft))
+            snapshot.fingerprint == workspace.executionFingerprint(project(draft), snapshot.fingerprint)
 
     private fun validateIntent(
         action: WizardRun,
@@ -201,7 +201,7 @@ internal class AssistantTools(
         val view = AssistantDiff.review(input, draftReply, skip, matching ?: fromReport)
         val fingerprint = matching?.fingerprint ?: if (action == WizardRun.Start) {
             check(input.project != ":unbound:") { "Выберите папку проекта для запуска." }
-            workspace.fingerprint(project(input))
+            workspace.executionFingerprint(project(input))
         } else null
         // Keep the original generation inputs through review, unless all newly generated cards were excluded.
         val marker = draft.generationInputs?.takeIf {

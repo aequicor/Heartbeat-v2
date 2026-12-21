@@ -76,7 +76,7 @@ internal class HypothesisInteractor(
         val draft = parent.copy(draft = request)
         val input = snapshot.inputs.copy(hypotheses = listOf(draft))
         val trial = workspace.variant(folder, mapOf())
-        val next = author(input, draft.id, trial.directory) { prompt ->
+        val next = author(input, draft.id, trial.sourceDirectory) { prompt ->
             onPrompt(prompt.text)
             val response = agent.ask(
                 input.forGeneration().forStage(PromptStage.Refinement),
@@ -88,7 +88,7 @@ internal class HypothesisInteractor(
                 trial::edited,
             )
             agent.verifyRelease(snapshot.id)
-            workspace.recover(folder, trial.directory, snapshot.fingerprint, applied = false, intermediate = true)
+            workspace.recover(folder, trial.sourceDirectory, snapshot.fingerprint, applied = false, intermediate = true)
             response.text
         }.single()
         // Keep a short exchange, never a recursive copy of the whole evaluation history.

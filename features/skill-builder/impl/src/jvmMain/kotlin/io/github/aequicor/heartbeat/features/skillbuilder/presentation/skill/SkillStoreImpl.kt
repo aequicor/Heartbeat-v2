@@ -1449,7 +1449,7 @@ internal class SkillStoreImpl(
             if (checkpoint != null) showActive(checkpoint, Phase.Prepare)
             val path = drafts.project(current).path
             check(dao.currentRun(current.id) == snapshot) { "Серия изменилась. Откройте эксперимент заново." }
-            check(workspace.fingerprint(path) == snapshot.fingerprint) {
+            check(workspace.executionFingerprint(path, snapshot.fingerprint) == snapshot.fingerprint) {
                 "Папка изменилась. Верните исходные файлы или начните новую серию. Результаты сохранены."
             }
             // Keep the exact original profiles, rubric, scenarios and commands, without resolving new defaults.
@@ -1614,10 +1614,12 @@ internal class SkillStoreImpl(
             val saved = snapshot.savedAssessment(variant, number)
             val result = withContext(defaultDispatcher) {
                 if (saved != null) {
-                    check(workspace.fingerprint(path) == snapshot.fingerprint) { "Папка изменилась перед оценкой." }
+                    check(workspace.executionFingerprint(path, snapshot.fingerprint) == snapshot.fingerprint) {
+                        "Папка изменилась перед оценкой."
+                    }
                     evaluateSaved(snapshot, saved, path)
                 } else {
-                    val trial = workspace.variant(folder, variant?.files.orEmpty())
+                    val trial = workspace.variant(folder, variant?.files.orEmpty(), ::log)
                     mutable.update { it.copy(phase = Phase.Execute) }
                     runner.execute(snapshot, trial, variant, number).getOrThrow()
                 }
@@ -1731,7 +1733,9 @@ internal class SkillStoreImpl(
         }
 
         private suspend fun prepareRun(input: Experiment, path: String): ExecutionSnapshot {
-            val fingerprint = workspace.fingerprint(path)
+            val fingerprint = if (input.conflictPolicy == ConflictPolicy.ContinueAndKeep) {
+                workspace.fingerprint(path)
+            } else workspace.executionFingerprint(path)
             return ExecutionSnapshot(
                 input.forSnapshot().copy(taskChecks = listOf()), fingerprint, rubric = input.rubric,
                 availableChecks = null, usesVariantPrompt = true, repairCompilation = false,
@@ -1931,15 +1935,19 @@ internal class SkillStoreImpl(
                     "run", "generate" -> agent.verifyRecovery(snapshot.id)
                 }
                 if (guard.operation == "run") {
-                    // A disconnected writer might have edited this checkout after the application stopped.
-                    check(workspace.fingerprint(path) == snapshot.fingerprint) {
-                        "Запуск прерван. Проверьте изменения и выберите способ восстановления папки."
+                    // A disconnected in-place writer might have edited the checkout after the application stopped.
+                    if (!snapshot.fingerprint.startsWith("view:")) {
+                        check(workspace.fingerprint(path) == snapshot.fingerprint) {
+                            "Запуск прерван. Проверьте изменения и выберите способ восстановления папки."
+                        }
                     }
                     confirmSavedResult(snapshot)
                 }
                 val applied = guard.operation.startsWith("apply:") &&
                     guard.operation.removePrefix("apply:") in snapshot.applied
-                if (guard.operation != "run") workspace.recover(guard.journal, path, snapshot.fingerprint, applied)
+                if (guard.operation != "run" || snapshot.fingerprint.startsWith("view:")) {
+                    workspace.recover(guard.journal, path, snapshot.fingerprint, applied)
+                }
                 dao.release(snapshot.id)
                 refresh()
             }

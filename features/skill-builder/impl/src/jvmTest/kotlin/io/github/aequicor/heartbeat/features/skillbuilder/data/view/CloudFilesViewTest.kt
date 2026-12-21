@@ -1,0 +1,210 @@
+package io.github.aequicor.heartbeat.features.skillbuilder.data.view
+
+import com.sun.jna.Function
+import com.sun.jna.Memory
+import com.sun.jna.Pointer
+import com.sun.jna.WString
+import com.sun.jna.ptr.LongByReference
+import java.io.ByteArrayOutputStream
+import java.nio.file.Files
+import java.nio.file.Path
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+/** Invoke the JNA callback pointers exactly as a 64-bit Cloud Files client would. */
+class CloudFilesViewTest {
+
+    @Test
+    fun directoriesArePopulatedOnDemandAndLargeFilesStreamInChunks() = withFolders { root, owner ->
+        val files = Files.createDirectory(root.resolve("папка"))
+        val bytes = ByteArray(1024 * 1024 + 93) { (it % 253).toByte() }
+        val target = Files.write(files.resolve("source.dat"), bytes)
+        val api = Client()
+        val view = CloudFilesView.connect(api, root, owner)
+        try {
+            assertEquals(listOf("register", "connect"), api.events)
+            assertTrue(api.items.isEmpty())
+            api.list()
+            assertEquals(setOf("папка"), api.items.keys)
+            assertTrue(api.data.size() == 0)
+            api.list(api.items.getValue("папка"))
+            val id = api.items.getValue("source.dat")
+            assertFalse(api.items.containsKey("later.kt"))
+            api.read(id, 0, bytes.size.toLong())
+            assertContentEquals(bytes, api.data.toByteArray())
+            assertEquals(listOf(0L, 1048576L), api.offsets)
+            assertContentEquals(bytes, Files.readAllBytes(target))
+            api.read(id, 4096, 4096)
+            assertContentEquals(bytes.copyOfRange(4096, 8192), api.data.toByteArray())
+        } finally {
+            view.close()
+            view.close()
+        }
+        assertEquals(listOf("register", "connect", "disconnect", "unregister"), api.events)
+    }
+
+    @Test
+    fun multipleBatchesAndEmptyDirectoriesCompleteTheListing() = withFolders { root, owner ->
+        repeat(257) { Files.createFile(root.resolve("child-$it")) }
+        Files.createDirectory(root.resolve("empty"))
+        val api = Client()
+        CloudFilesView.connect(api, root, owner).use {
+            api.list()
+            assertEquals(258, api.items.size)
+            assertEquals(listOf(256 to false, 2 to true), api.batches)
+            api.list(api.items.getValue("empty"))
+            assertEquals(0 to true, api.batches.last())
+            api.read(-1L, 0, 4096)
+            assertTrue(api.status < 0)
+            assertEquals(0, api.data.size())
+        }
+    }
+
+    @Test
+    fun noAlternateWorkspaceWhenRegistrationOrConnectionFails() = withFolders { root, owner ->
+        for (stage in listOf("register", "connect")) {
+            val api = Client(stage)
+            val error = assertFailsWith<IllegalStateException> { CloudFilesView.connect(api, root, owner) }
+            assertTrue("CfAPI" in error.message.orEmpty())
+            assertEquals(
+                if (stage == "register") listOf("register") else listOf("register", "connect", "unregister"),
+                api.events,
+            )
+            assertTrue(Files.list(owner).use { it.findAny().isEmpty })
+        }
+    }
+
+    @Test
+    fun onlyPopulatedDirectoriesAreCheckedForChanges() = withFolders { root, _ ->
+        val index = CloudFilesIndex(root)
+        Files.createDirectory(root.resolve("untouched"))
+        index.populated(Path.of(""), setOf("untouched", "edited.kt", "deleted.kt", "same.kt"))
+        val changed = index.changes {
+            assertEquals(root, it)
+            mapOf("untouched" to 9, "edited.kt" to 1, "same.kt" to 9, "new.kt" to 0)
+        }
+        assertEquals(setOf(Path.of("edited.kt"), Path.of("deleted.kt"), Path.of("new.kt")), changed)
+    }
+
+    private inline fun withFolders(block: (Path, Path) -> Unit) {
+        val temp = Files.createTempDirectory("heartbeat-cfapi").toRealPath()
+        try {
+            block(Files.createDirectory(temp.resolve("project")), Files.createDirectory(temp.resolve("journal")))
+        } finally {
+            temp.toFile().deleteRecursively()
+        }
+    }
+
+    private class Client(val fail: String = "") : CloudFilesApi {
+
+        val events = mutableListOf<String>()
+        val items = mutableMapOf<String, Long>()
+        val data = ByteArrayOutputStream()
+        val offsets = mutableListOf<Long>()
+        val batches = mutableListOf<Pair<Int, Boolean>>()
+        var status = 0
+        private lateinit var callbacks: Pointer
+
+        private fun event(stage: String): Int {
+            events += stage
+            return if (stage == fail) -2147024891 else 0
+        }
+
+        override fun CfRegisterSyncRoot(path: WString, registration: Pointer, policies: Pointer, flags: Int): Int {
+            assertEquals(72, registration.getInt(0))
+            assertEquals(24, policies.getInt(0))
+            assertEquals(2, policies.getInt(4))
+            assertEquals(2, policies.getInt(8))
+            return event("register")
+        }
+
+        override fun CfConnectSyncRoot(
+            path: WString,
+            callbacks: Pointer,
+            context: Pointer?,
+            flags: Int,
+            key: LongByReference,
+        ): Int {
+            this.callbacks = callbacks
+            key.value = 91L
+            return event("connect")
+        }
+
+        fun list(id: Long? = null) = invoke(24, id, 0, 0)
+
+        fun read(id: Long, at: Long, length: Long) {
+            data.reset()
+            invoke(8, id, at, length)
+        }
+
+        private fun invoke(callback: Long, id: Long?, at: Long, length: Long) {
+            Memory(152).use { info ->
+                info.clear()
+                info.setInt(0, 152)
+                info.setLong(8, 91L)
+                info.setLong(48, 42L)
+                info.setLong(72, if (id == null) 42L else 43L)
+                info.setLong(112, 100L)
+                info.setLong(144, 11L)
+                Memory(40).use { params ->
+                    if (id != null) {
+                        params.setLong(32, id)
+                        info.setPointer(88, params.share(32))
+                        info.setInt(96, 8)
+                    }
+                    params.setLong(16, at)
+                    params.setLong(24, length)
+                    Function.getFunction(callbacks.getPointer(callback)).invokeVoid(arrayOf(info, params))
+                }
+            }
+        }
+
+        override fun CfExecute(info: Pointer, parameters: Pointer): Int {
+            assertEquals(48, info.getInt(0))
+            assertEquals(91L, info.getLong(8))
+            assertEquals(100L, info.getLong(16))
+            assertEquals(11L, info.getLong(40))
+            assertEquals(40, parameters.getInt(0))
+            status = parameters.getInt(12)
+            if (status < 0) return 0
+            when (info.getInt(4)) {
+                0 -> {
+                    offsets.add(parameters.getLong(24))
+                    data.write(parameters.getPointer(16).getByteArray(0, parameters.getLong(32).toInt()))
+                }
+                4 -> {
+                    val count = parameters.getInt(32)
+                    batches += count to (parameters.getInt(8) and 2 != 0)
+                    repeat(count) {
+                        val entry = parameters.getPointer(24).share(it * 88L)
+                        val name = entry.getPointer(0)
+                        var size = 0
+                        while (name.getShort(size.toLong()).toInt() != 0) size += 2
+                        val text = name.getByteArray(0, size).toString(Charsets.UTF_16LE)
+                        items[text] = entry.getPointer(56).getLong(0)
+                    }
+                    parameters.setInt(36, count)
+                }
+                else -> error("Unexpected operation")
+            }
+            return 0
+        }
+
+        override fun CfDisconnectSyncRoot(key: Long): Int {
+            assertEquals(91L, key)
+            return event("disconnect")
+        }
+
+        override fun CfUnregisterSyncRoot(path: WString) = event("unregister")
+
+        override fun CfGetSyncRootInfoByPath(
+            path: WString, type: Int, info: Pointer, size: Int, returned: Pointer?,
+        ): Int = error("Unexpected recovery")
+
+        override fun CfGetPlaceholderStateFromFindData(data: Pointer): Int = error("Unexpected scan")
+    }
+}
