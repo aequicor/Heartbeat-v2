@@ -57,9 +57,9 @@ internal class CloudFilesView private constructor(
         live[directory] = this
     }
 
-    override fun changes(): Set<Path> {
+    override fun changes(includeDirectory: (Path) -> Boolean): Set<Path> {
         check(connected)
-        return provider.changes()
+        return provider.changes(includeDirectory)
     }
 
     @Synchronized

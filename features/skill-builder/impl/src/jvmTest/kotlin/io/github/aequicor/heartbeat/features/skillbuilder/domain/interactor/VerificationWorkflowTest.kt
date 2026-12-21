@@ -8,6 +8,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.Agen
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource.Reply
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.CheckDataSource
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.ExperimentDataSource
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.WorkspaceDataSource
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.AgentRequest
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Criterion
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
@@ -46,6 +47,7 @@ class VerificationWorkflowTest {
     private var proposal: String? = null
     private var includeSecondSource = false
     private var noFinalText = false
+    private var reviewOnly = false
     private var kotlinRepair = false
     private val trigger = "shared/src/commonMain/kotlin/ru/aequicor/uikit/components/dropdown/AuroraDropdownTrigger.kt"
     private val badLine = "                StateDescription = value"
@@ -56,6 +58,41 @@ class VerificationWorkflowTest {
     private val frames = mutableListOf<List<String>>()
     private val storedImages = mutableListOf<Map<String, String>>()
     private var evaluation = """{"rows":[{"id":1,"level":3,"evidence":"done"}],"regressions":[]}"""
+
+    @Test
+    fun completedReviewWithoutFileChangesReachesAssessment() = runBlocking {
+        reviewOnly = true
+        val result = execute(CheckDataSource { _, _ -> CheckDataSource.Outcome(0, "ok") })
+        assertEquals(listOf("Исполнение", "Оценка"), promptLog.map { it.first })
+        assertEquals("Review complete", result.response)
+        assertTrue(checkNotNull(result.artifacts).changedFiles.isEmpty())
+        assertNull(result.failure)
+    }
+
+    @Test
+    fun captureErrorKeepsTheWorkerReplyWithoutRepeatingTheScanOrAssessingAnEmptyDiff() = runBlocking {
+        reviewOnly = true
+        var scans = 0
+        val checker = CheckDataSource { _, _ -> error("Checks must not run without evidence") }
+        val failure = assertFailsWith<StructuredFailureException> {
+            execute(checker, wrap = { trial ->
+                object : WorkspaceDataSource.Trial by trial {
+                    override suspend fun capture(): ExecutionResult.Artifacts {
+                        scans++
+                        error("CfAPI не удалось получить список файлов (Win32 5). Папка «app/src».")
+                    }
+                }
+            })
+        }
+        assertEquals(1, scans)
+        assertEquals(ExecutionResult.Failure.Stage.Capture, failure.failure.stage)
+        assertEquals(listOf("Исполнение"), promptLog.map { it.first })
+        val saved = records.single()
+        assertEquals("Review complete", saved.response)
+        assertTrue("Win32 5" in saved.failure?.message.orEmpty())
+        assertFalse(saved.assessmentReady)
+        assertTrue(saved.artifacts?.missing.orEmpty().isNotEmpty())
+    }
 
     @Test
     fun completedFileEditsReachAssessmentWithoutAFinalWorkerMessage() = runBlocking {
@@ -549,7 +586,11 @@ class VerificationWorkflowTest {
         return row
     }
 
-    private suspend fun execute(checker: CheckDataSource, secondModule: Boolean = false): ExecutionResult {
+    private suspend fun execute(
+        checker: CheckDataSource,
+        secondModule: Boolean = false,
+        wrap: (WorkspaceDataSource.Trial) -> WorkspaceDataSource.Trial = { it },
+    ): ExecutionResult {
         val root = Files.createTempDirectory("heartbeat-verification-").toRealPath()
         val directory = root.toString()
         val folder = workspace.temporary(directory)
@@ -593,7 +634,7 @@ class VerificationWorkflowTest {
             workspace.prepare(folder, directory, hash, transactional = true)
             try {
                 val trial = workspace.variant(folder, candidate.files)
-                return runner.execute(snapshot, trial, candidate, 1).getOrThrow()
+                return runner.execute(snapshot, wrap(trial), candidate, 1).getOrThrow()
             } finally {
                 workspace.recover(folder, directory, hash, applied = false)
                 assertEquals(hash, workspace.fingerprint(directory))
@@ -690,6 +731,7 @@ class VerificationWorkflowTest {
             assertEquals("main-task", prompt.text)
             assertTrue(prompt.contract.isEmpty())
             assertEquals("original", Files.readString(path.resolve("task.txt")))
+            if (reviewOnly) return Reply("Review complete")
             if (kotlinRepair) {
                 val source = path.resolve(trigger)
                 val code = "package sample\nimport androidx.compose.ui.semantics.SemanticsPropertyReceiver\n" +

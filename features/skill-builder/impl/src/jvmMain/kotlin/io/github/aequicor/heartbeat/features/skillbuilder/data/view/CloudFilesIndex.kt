@@ -1,5 +1,6 @@
 package io.github.aequicor.heartbeat.features.skillbuilder.data.view
 
+import com.sun.jna.Native
 import com.sun.jna.platform.win32.Kernel32
 import com.sun.jna.platform.win32.WinBase
 import com.sun.jna.platform.win32.WinError
@@ -22,14 +23,18 @@ internal class CloudFilesIndex(private val root: Path) {
         renamed.add(relative)
     }
 
-    internal fun changes(list: (Path) -> Map<String, Int>): Set<Path> = buildSet {
+    internal fun changes(
+        includeDirectory: (Path) -> Boolean = { true },
+        list: (Path) -> Map<String, Int>,
+    ): Set<Path> = buildSet {
         addAll(renamed)
         for ((relative, original) in listed.entries.toList()) {
+            if (!includeDirectory(relative)) continue
             val folder = root.resolve(relative)
             if (!Files.isDirectory(folder, NOFOLLOW_LINKS)) continue
             check(folder.toRealPath().startsWith(root))
             val entries = list(folder)
-            for (name in original - entries.keys) add(relative.resolve(name))
+            for (name in original) if (name !in entries) add(relative.resolve(name))
             for ((name, state) in entries) {
                 check(state != -1) { "CfAPI не удалось прочитать состояние файла." }
                 if (name !in original || state and InSync == 0 && state and Directory == 0) {
@@ -44,10 +49,23 @@ internal class CloudFilesIndex(private val root: Path) {
         private const val InSync = 8
         private const val SyncRoot = 2
         private const val Directory = 0x10000
+        private const val FileNameOffset = 44L // WIN32_FIND_DATAW.cFileName
+
+        // Use the extended Win32 namespace even if longPathAware is absent from the JVM manifest.
+        internal fun nativePath(path: String): String = when {
+            path.startsWith("\\\\?\\") -> path
+            path.startsWith("\\\\") -> "\\\\?\\UNC\\" + path.drop(2)
+            else -> "\\\\?\\$path"
+        }
+
+        internal fun listingError(relative: Path, code: Int): IllegalStateException {
+            val folder = relative.toString().ifEmpty { "." }
+            return IllegalStateException("CfAPI не удалось получить список файлов (Win32 $code). Папка «$folder».")
+        }
 
         fun isSyncRoot(api: CloudFilesApi, dir: Path): Boolean {
             val data = WinBase.WIN32_FIND_DATA()
-            val handle = Kernel32.INSTANCE.FindFirstFile(dir.toString(), data.pointer)
+            val handle = Kernel32.INSTANCE.FindFirstFile(nativePath(dir.toString()), data.pointer)
             check(handle != WinBase.INVALID_HANDLE_VALUE) { "CfAPI не удалось проверить временную папку." }
             return try {
                 val state = api.CfGetPlaceholderStateFromFindData(data.pointer)
@@ -58,26 +76,26 @@ internal class CloudFilesIndex(private val root: Path) {
             }
         }
 
-        fun entries(api: CloudFilesApi, dir: Path): Map<String, Int> = buildMap {
+        fun entries(api: CloudFilesApi, root: Path, dir: Path): Map<String, Int> = buildMap {
             val kernel = Kernel32.INSTANCE
             val data = WinBase.WIN32_FIND_DATA()
-            val handle = kernel.FindFirstFile(dir.toString() + "\\*", data.pointer)
+            val handle = kernel.FindFirstFile(nativePath(dir.toString()) + "\\*", data.pointer)
             if (handle == WinBase.INVALID_HANDLE_VALUE) {
-                check(kernel.GetLastError() == WinError.ERROR_FILE_NOT_FOUND) {
-                    "CfAPI не удалось получить список файлов."
-                }
-                return@buildMap
+                val code = Native.getLastError()
+                if (code == WinError.ERROR_FILE_NOT_FOUND) return@buildMap
+                throw listingError(root.relativize(dir), code)
             }
             try {
                 do {
-                    data.read()
-                    val name = data.fileName
+                    // Read just cFileName and dwFileAttributes from WIN32_FIND_DATAW, not all timestamps.
+                    val name = data.pointer.getWideString(FileNameOffset)
                     if (name == "." || name == "..") continue
                     val state = api.CfGetPlaceholderStateFromFindData(data.pointer)
-                    val folder = data.dwFileAttributes and 0x10 != 0
+                    val folder = data.pointer.getInt(0) and 0x10 != 0
                     put(name, if (folder) state or Directory else state)
                 } while (kernel.FindNextFile(handle, data.pointer))
-                check(kernel.GetLastError() == WinError.ERROR_NO_MORE_FILES)
+                val code = Native.getLastError()
+                if (code != WinError.ERROR_NO_MORE_FILES) throw listingError(root.relativize(dir), code)
             } finally {
                 kernel.FindClose(handle)
             }

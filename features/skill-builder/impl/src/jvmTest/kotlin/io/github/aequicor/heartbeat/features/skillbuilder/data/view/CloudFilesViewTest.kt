@@ -132,6 +132,36 @@ class CloudFilesViewTest {
     }
 
     @Test
+    fun nativeSearchSupportsLongWindowsPathsAndKeepsExistingPrefixes() {
+        val path = "C:\\cf-view\\" + "module\\".repeat(45) + "исходники"
+        val extended = "\\\\?\\$path"
+        assertEquals(extended, CloudFilesIndex.nativePath(path))
+        assertEquals(extended, CloudFilesIndex.nativePath(extended))
+        assertEquals("\\\\?\\UNC\\host\\share\\src", CloudFilesIndex.nativePath("\\\\host\\share\\src"))
+    }
+
+    @Test
+    fun excludedDirectoriesAreNotOpenedAndIncludedErrorsIdentifyTheFolder() = withFolders { root, _ ->
+        val index = CloudFilesIndex(root)
+        val cache = Path.of(".git/objects")
+        val sources = Path.of("app/src")
+        for (dir in listOf(cache, sources)) {
+            Files.createDirectories(root.resolve(dir))
+            index.populated(dir, setOf("file"))
+        }
+        val changed = index.changes({ it != cache }) { folder ->
+            assertEquals(root.resolve(sources), folder)
+            mapOf("file" to 9)
+        }
+        assertTrue(changed.isEmpty())
+        val failure = assertFailsWith<IllegalStateException> {
+            index.changes({ it != cache }) { throw CloudFilesIndex.listingError(root.relativize(it), 5) }
+        }
+        assertTrue("Win32 5" in failure.message.orEmpty())
+        assertTrue(sources.toString() in failure.message.orEmpty())
+    }
+
+    @Test
     fun onlyPopulatedDirectoriesAreCheckedForChanges() = withFolders { root, _ ->
         val index = CloudFilesIndex(root)
         Files.createDirectory(root.resolve("untouched"))

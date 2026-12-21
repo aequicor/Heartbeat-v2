@@ -56,9 +56,12 @@ internal class CloudFilesProvider(
         setInt(48, -1) // CF_CALLBACK_REGISTRATION_END
     }
 
-    fun changes(list: (Path) -> Map<String, Int> = { CloudFilesIndex.entries(api, it) }): Set<Path> {
+    fun changes(
+        includeDirectory: (Path) -> Boolean = { true },
+        list: (Path) -> Map<String, Int> = { CloudFilesIndex.entries(api, root, it) },
+    ): Set<Path> {
         failure.get()?.let { throw IllegalStateException("Ошибка временной папки CfAPI.", it) }
-        return index.changes(list)
+        return index.changes(includeDirectory, list)
     }
 
     // CF_CALLBACK_INFO -> CF_OPERATION_INFO, 64-bit cfapi.h. Never trust a client-supplied path

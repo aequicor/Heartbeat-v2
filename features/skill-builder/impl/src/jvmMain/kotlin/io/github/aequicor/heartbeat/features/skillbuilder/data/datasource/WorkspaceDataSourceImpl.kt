@@ -1001,7 +1001,7 @@ internal class WorkspaceDataSourceImpl(
         if (Files.isDirectory(git, NOFOLLOW_LINKS)) copy(git, destination.resolve(".git"), emptySet())
         return object : ExecutionView {
             override val directory = destination
-            override fun changes(): Set<Path>? = null
+            override fun changes(includeDirectory: (Path) -> Boolean): Set<Path>? = null
             override fun close() = Unit
         }
     }
@@ -1032,6 +1032,7 @@ internal class WorkspaceDataSourceImpl(
         override val directory = view.directory.toString()
         override val sourceDirectory = source.toString()
         private val edits = ConcurrentHashMap.newKeySet<Path>()
+        private var previewChanges = emptySet<Path>()
         private var lastPreview: ExecutionResult.Artifacts? = null
 
         override suspend fun edited(paths: Set<String>) {
@@ -1051,8 +1052,17 @@ internal class WorkspaceDataSourceImpl(
             artifacts.capture(copy, view.directory, emptyMap(), names)
         }
 
+        private suspend fun changes(): Set<Path>? {
+            val context = currentCoroutineContext()
+            return view.changes { relative ->
+                // The preview watcher is cancelled before final capture. Stop its scan at the next folder.
+                context.ensureActive()
+                relative.toString().isEmpty() || !paths.isExcluded(relative, excluded, directory = true)
+            }
+        }
+
         override suspend fun capture(): ExecutionResult.Artifacts = withContext(ioDispatcher) {
-            val changed = view.changes()
+            val changed = changes()
             if (changed == null) {
                 val names = snapshots.changedPaths(view.directory, source, excluded, emptySet())
                 read(names)
@@ -1065,7 +1075,8 @@ internal class WorkspaceDataSourceImpl(
 
         override suspend fun preview(refresh: Boolean): ExecutionResult.Artifacts? = withContext(ioDispatcher) {
             runCatching {
-                val candidates = candidates(view.changes().orEmpty() + edits)
+                if (refresh) previewChanges = changes().orEmpty()
+                val candidates = candidates(previewChanges + edits)
                 if (candidates.isEmpty()) return@runCatching null
                 read(candidates).takeUnless { it == lastPreview }?.also { lastPreview = it }
             }.rethrowCancellation().getOrNull()

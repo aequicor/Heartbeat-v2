@@ -21,6 +21,8 @@ class ExecutionViewTest {
         try {
             val root = Files.createDirectory(temp.resolve("source"))
             val source = Files.writeString(root.resolve("file.kt"), "uncommitted")
+            val deep = Path.of("src/" + "long-module-name/".repeat(17) + "исходники")
+            Files.writeString(Files.createDirectories(root.resolve(deep)).resolve("Review.kt"), "read only")
             val deleted = Files.writeString(root.resolve("old.kt"), "before")
             val rules = Files.writeString(root.resolve("AGENTS.md"), "original")
             val excluded = Files.createDirectory(root.resolve("build"))
@@ -49,6 +51,9 @@ class ExecutionViewTest {
             assertFalse(Files.exists(view))
             val next = workspace.variant(folder, emptyMap())
             assertEquals("uncommitted", Files.readString(Path.of(next.directory, "file.kt")))
+            val nested = Path.of(next.directory).resolve(deep)
+            assertTrue(nested.toString().length > 260)
+            assertEquals("read only", Files.readString(nested.resolve("Review.kt")))
             assertTrue(next.capture().changedFiles.isEmpty())
             Files.writeString(source, "external edit")
             val restarted = WorkspaceDataSourceImpl(Dispatchers.IO, settings, temp)
@@ -123,15 +128,25 @@ class ExecutionViewTest {
                 Files.createSymbolicLink(root.resolve("unused"), root.resolve("absent"))
             }
             var closed = false
+            var scans = 0
             val workspace = WorkspaceDataSourceImpl(
                 Dispatchers.IO, ProjectSettingsDataSourceImpl(Dispatchers.IO), temp,
             ) { _, owner ->
                 object : ExecutionView {
                     override val directory = Files.createDirectory(owner.resolve("upper"))
-                    override fun changes() = setOf(
-                        Path.of("logic.kt"), Path.of("build/generated.kt"),
-                        Path.of("app"), Path.of("app/out/ignore.kt"),
-                    )
+                    override fun changes(includeDirectory: (Path) -> Boolean): Set<Path> {
+                        scans++
+                        assertTrue(includeDirectory(Path.of("")))
+                        assertTrue(includeDirectory(Path.of("app/src")))
+                        assertFalse(includeDirectory(Path.of(".git/objects")))
+                        assertFalse(includeDirectory(Path.of("app/build")))
+                        assertFalse(includeDirectory(Path.of("app/out")))
+                        return setOf(
+                            Path.of("logic.kt"), Path.of("build/generated.kt"),
+                            Path.of("app"), Path.of("app/out/ignore.kt"),
+                        )
+                    }
+
                     override fun close() { closed = true }
                 }
             }
@@ -142,7 +157,13 @@ class ExecutionViewTest {
             assertFalse(Files.exists(Path.of(folder, "baseline")))
             val trial = workspace.variant(folder, emptyMap())
             Files.writeString(Path.of(trial.directory, "logic.kt"), "after")
+            trial.edited(setOf("logic.kt"))
+            assertEquals(listOf("logic.kt"), trial.preview(refresh = false)?.changedFiles)
+            assertEquals(0, scans)
+            trial.preview()
+            assertEquals(1, scans)
             assertEquals(listOf("logic.kt"), trial.captureAll().changedFiles)
+            assertEquals(2, scans)
             assertEquals("before", Files.readString(source))
             workspace.recover(folder, trial.sourceDirectory, key, false, intermediate = true)
             assertTrue(closed)

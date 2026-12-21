@@ -10,7 +10,8 @@ internal interface ExecutionView : AutoCloseable {
 
     val directory: Path
 
-    fun changes(): Set<Path>?
+    /** Indexed views can prune excluded directories before opening them. Paths are relative to the view. */
+    fun changes(includeDirectory: (Path) -> Boolean = { true }): Set<Path>?
 
     override fun close()
 

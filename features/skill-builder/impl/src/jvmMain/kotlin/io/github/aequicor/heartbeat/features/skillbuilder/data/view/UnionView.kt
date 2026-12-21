@@ -16,7 +16,7 @@ internal class UnionView private constructor(
 
     override val directory: Path = owner.resolve("mount")
 
-    override fun changes(): Set<Path> {
+    override fun changes(includeDirectory: (Path) -> Boolean): Set<Path> {
         check(child.isAlive) { "Виртуальная папка отключена." }
         return changedPaths(owner.resolve("upper"))
     }

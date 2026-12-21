@@ -137,6 +137,7 @@ internal class SkillStoreImpl(
             log = { state.value.log },
             activity = { state.value.activity },
             preview = { artifacts -> mutable.update { it.copy(liveArtifacts = artifacts) } },
+            onCapture = { log("Исполнитель завершил работу. Проверяем изменения файлов.") },
             onMissing = { ids -> log("Дооценка · критерии № ${ids.joinToString()}") },
         ),
     ) { number ->

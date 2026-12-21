@@ -45,6 +45,7 @@ internal class ExecutionInteractor(
         val activity: () -> List<ExecutionResult.Activity> = { listOf() },
         val preview: (ExecutionResult.Artifacts) -> Unit = {},
         val onMissing: (List<Int>) -> Unit = {},
+        val onCapture: () -> Unit = {},
     )
 
     private val transfer = TransferInteractor(workspace, agent)
@@ -83,11 +84,17 @@ internal class ExecutionInteractor(
             val worker = withLivePreview(trial) { edited ->
                 agent.ask(
                     executor, trial.directory, "Исполнение", prompt, snapshot.id, id, edited,
-                    hasExecutionChanges = { trial.capture().reviewDiff.isNotBlank() },
+                    hasExecutionChanges = {
+                        stage = ExecutionResult.Failure.Stage.Capture
+                        val changed = trial.capture().reviewDiff.isNotBlank()
+                        stage = ExecutionResult.Failure.Stage.Execute
+                        changed
+                    },
                 )
             }
             response = worker.text
             stage = ExecutionResult.Failure.Stage.Capture
+            events.onCapture()
             artifacts = trial.capture()
             events.preview(artifacts)
             val evidence = if (snapshot.availableChecks != null) {
@@ -145,12 +152,12 @@ internal class ExecutionInteractor(
             throw cause.asStructuredFailure(failure)
         } finally {
             if (!finished) withContext(NonCancellable) {
+                // An interrupted worker may have partial edits. A failed capture already tried to read them.
+                if (artifacts == null && stage != ExecutionResult.Failure.Stage.Capture) {
+                    artifacts = runCatching { trial.capture() }.rethrowCancellation().getOrNull()
+                }
                 if (artifacts == null) {
-                    artifacts = runCatching {
-                        trial.capture()
-                    }.rethrowCancellation().getOrElse {
-                        ExecutionResult.Artifacts(missing = listOf("Захват артефактов прерван или недоступен."))
-                    }
+                    artifacts = ExecutionResult.Artifacts(missing = listOf("Захват артефактов прерван или недоступен."))
                 }
                 val count = snapshot.rubric.criteria.size
                 val captured = checkpoint ?: ExecutionResult(
