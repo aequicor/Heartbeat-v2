@@ -105,9 +105,14 @@ internal object WizardAgentProtocol {
         remove("hypothesesPerGeneration")?.let { put("limit", it) }
     }
 
-    private fun JsonObject.delegatedTasks(): List<String> {
-        val tasks = strings("tasks")?.map(String::trim) ?: return listOf()
-        require(tasks.isNotEmpty() && tasks.none(String::isBlank) && tasks.distinct().size == tasks.size) {
+    private fun JsonObject.delegatedTasks(): List<DelegatedTask> {
+        val tasks = arrayField("tasks")?.map { item ->
+            if (item is JsonObject) {
+                item.allowOnly("task", "effort")
+                DelegatedTask(item.textField("task").orEmpty().trim(), item.textField("effort").orEmpty().trim())
+            } else DelegatedTask(item.wizardString().trim())
+        } ?: return listOf()
+        require(tasks.isNotEmpty() && tasks.none { it.task.isBlank() } && tasks.distinct().size == tasks.size) {
             "Перечислите разные непустые задания для субагентов."
         }
         return tasks
@@ -116,7 +121,7 @@ internal object WizardAgentProtocol {
     private fun JsonObject.checkShape(kind: WizardKind) {
         when (kind) {
             WizardKind.Answer -> allowOnly("kind", "message")
-            WizardKind.Delegate -> allowOnly("kind", "message", "tasks")
+            WizardKind.Delegate -> allowOnly("kind", "message", "tasks", "target")
             WizardKind.Question -> allowOnly("kind", "message", "options")
             WizardKind.Read -> allowOnly("kind", "message", "target")
             WizardKind.GenerateHypotheses, WizardKind.GenerateCriteria ->

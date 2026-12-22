@@ -12,6 +12,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.Task
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.WorkspaceDataSource
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.ApplyInteractor
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.CriteriaInteractor
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.SharedPreparationInteractor
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.ExecutionInteractor
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.ExperimentInteractor
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.ExperimentPreparationInteractor
@@ -1847,6 +1848,9 @@ internal class SkillStoreImpl(
                 input.forSnapshot().copy(taskChecks = listOf()), fingerprint, rubric = input.rubric,
                 availableChecks = null, usesVariantPrompt = true, repairCompilation = false,
                 independentTask = if (input.transferId == null) null else input.freezeTransfer(dao.list()),
+                preparation = withContext(defaultDispatcher) {
+                    SharedPreparationInteractor(agent).prepare(input, path).getOrThrow()
+                },
             )
         }
 

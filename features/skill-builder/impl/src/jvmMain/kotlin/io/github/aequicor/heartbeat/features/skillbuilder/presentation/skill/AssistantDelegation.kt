@@ -2,7 +2,9 @@ package io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill
 
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource.Companion.AssistantPhase
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.DelegatedTask
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.AgentRequest
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.EngineProfile
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Subagent
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Subagent.Activity
@@ -40,28 +42,43 @@ internal class AssistantDelegation(
     }
 
     suspend fun run(
-        tasks: List<String>,
-        analyze: suspend (String, AgentDataSource) -> String,
+        tasks: List<DelegatedTask>,
+        analyze: suspend Worker.() -> String,
     ): List<Map<String, String>> = coroutineScope {
         tasks.map { task ->
             async {
-                slots.withPermit { Worker(task.redactSecrets()).execute(analyze) }
+                slots.withPermit { Worker(task).execute(analyze) }
             }
         }.awaitAll()
     }
 
-    private inner class Worker(private val task: String) {
+    inner class Worker(assignment: DelegatedTask) {
+
+        val task = assignment.task.redactSecrets()
+        val effort = assignment.effort
 
         private var child = Subagent(
             id = Uuid.random().toString(),
             title = task.lineSequence().first().take(TitleLimit),
             description = task,
             activity = Activity.Running,
+            effortOverridden = effort.isNotBlank(),
         )
-        private val client = lazy { create(::receive, ::capture) }
+        private val source = lazy { create(::receive, ::capture) }
+        val client: AgentDataSource get() = source.value
+
+        @Synchronized
+        fun confirmed(profile: EngineProfile) {
+            // The transcript needs only the verified public settings, never engine-specific options.
+            child = child.copy(profile = EngineProfile(
+                profile.engine.redactSecrets(), profile.model.redactSecrets(), profile.effort.redactSecrets(),
+                profile.mode.redactSecrets(),
+            ))
+            publish(child.event(AssistantPhase))
+        }
 
         private fun receive(entries: List<AgentRequest>) {
-            pending(client.value, entries)
+            pending(client, entries)
             report(if (entries.any { !it.acknowledged }) Activity.RequiresAction else Activity.Running)
         }
 
@@ -78,10 +95,10 @@ internal class AssistantDelegation(
             publish(child.event(AssistantPhase))
         }
 
-        suspend fun execute(analyze: suspend (String, AgentDataSource) -> String): Map<String, String> {
+        suspend fun execute(analyze: suspend Worker.() -> String): Map<String, String> {
             report()
             try {
-                val result = runCatching { analyze(task, client.value).redactSecrets() }.rethrowCancellation()
+                val result = runCatching { analyze().redactSecrets() }.rethrowCancellation()
                 currentCoroutineContext().ensureActive()
                 val error = result.exceptionOrNull()
                 if (error != null) {
@@ -92,12 +109,12 @@ internal class AssistantDelegation(
                 }
                 val answer = result.getOrThrow()
                 report(Activity.Idle, answer)
-                return mapOf("task" to task, "answer" to answer)
+                return mapOf("task" to task, "effort" to child.profile?.effort.orEmpty(), "answer" to answer)
             } catch (cancelled: CancellationException) {
                 report(Activity.Cancelled)
                 throw cancelled
             } finally {
-                if (client.isInitialized()) pending(client.value, listOf())
+                if (source.isInitialized()) pending(client, listOf())
             }
         }
     }

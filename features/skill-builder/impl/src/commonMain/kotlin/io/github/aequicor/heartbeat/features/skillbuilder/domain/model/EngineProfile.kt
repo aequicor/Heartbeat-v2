@@ -9,6 +9,8 @@ public data class EngineProfile(
     val effort: String = "",
     val mode: String = "",
     val options: Map<String, String> = mapOf(),
+    /** Used by the experiment assistant only. An empty value inherits the assistant's effort. */
+    val subagentEffort: String = "",
 ) {
 
     internal val requiresGuard: Boolean get() = mode.isNotBlank() && !mode.isReadMode()

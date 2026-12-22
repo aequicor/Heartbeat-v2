@@ -25,7 +25,8 @@ internal class WizardDraft(
         changes.allowOnly(
             "name", "prompt", "expected", "examples", "rules", "platform", "limit", "hypothesesPerGeneration",
             "repeats", "criteriaLimit",
-            "skipBaseline", "throughHypothesesEnabled", "throughRepeatLimit", "conflictPolicy", "transferId",
+            "skipBaseline", "sharedPreparation", "throughHypothesesEnabled", "throughRepeatLimit",
+            "conflictPolicy", "transferId",
             "templates", "profiles", "attachments", "hypotheses", "criteria",
         )
         val fields = input.copy(
@@ -55,6 +56,7 @@ internal class WizardDraft(
         repeats = changes.integerField("repeats") ?: repeats,
         criteriaLimit = changes.integerField("criteriaLimit") ?: criteriaLimit,
         skipBaseline = changes.booleanField("skipBaseline") ?: skipBaseline,
+        sharedPreparation = changes.booleanField("sharedPreparation") ?: sharedPreparation,
         throughHypothesesEnabled = changes.booleanField("throughHypothesesEnabled") ?: throughHypothesesEnabled,
         throughRepeatLimit = changes.integerField("throughRepeatLimit") ?: throughRepeatLimit,
         conflictPolicy = changes.choice<ConflictPolicy>("conflictPolicy") ?: conflictPolicy,

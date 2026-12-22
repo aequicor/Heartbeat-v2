@@ -75,6 +75,7 @@ internal fun EngineSelectors(
             if (loading) SkillText("Загрузка…", size = LabelSize, color = Tokens.FieldMuted)
         }
         ProfileFields(state, stage, profile, role, enabled, ::change)
+        SubagentEffort(stage, choices, enabled, ::change)
         val modes = modeChoices(choices?.modes.orEmpty(), profile.mode)
         if (choices?.supportsMode != false) {
             ProfileField(role, "Режим безопасности", modes, profile.mode, enabled, {
@@ -139,13 +140,35 @@ private fun ProfileFields(
             Row(horizontalArrangement = Arrangement.spacedBy(Layout.ChromeInset)) {
                 if (!compact) engine(Modifier.weight(EngineWeight))
                 ProfileField(role, "Модель", models, profile.model, enabled, {
-                    if (it != profile.model) onChange(profile.copy(model = it, effort = ""))
+                    if (it != profile.model) onChange(profile.copy(model = it, effort = "", subagentEffort = ""))
                 }, Modifier.weight(1f), focus, state.choices[stage]?.modelProviders.orEmpty())
                 ProfileField(role, "Усилие", efforts, profile.effort, enabled, {
                     onChange(profile.copy(effort = it))
                 }, Modifier.weight(EffortWeight))
             }
         }
+    }
+}
+
+@Composable
+private fun SubagentEffort(
+    stage: Stage,
+    choices: SkillState.Choices?,
+    enabled: Boolean,
+    onChange: (EngineProfile) -> Unit,
+) {
+    if (stage != Stage.Assistant || choices == null) return
+    val profile = choices.profile
+    val levels = choices.efforts
+    val inherit = levels[profile.effort]?.let { "Как у основного агента · $it" } ?: "Как у основного агента"
+    val values = mapOf("" to inherit) + levels
+    ProfileField(
+        Stage.Assistant.label, "Усилие субагентов", values, profile.subagentEffort,
+        enabled && (levels.isNotEmpty() || !choices.validSubagentEffort),
+        { onChange(profile.copy(subagentEffort = it)) },
+    )
+    if (!choices.validSubagentEffort) {
+        SkillText("Выберите доступное усилие субагентов.", size = DisclosureSize, color = Colors.Warning)
     }
 }
 
@@ -159,7 +182,7 @@ private fun ProfileField(
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier,
     focus: FocusRequester? = null,
-    groups: Map<String, String> = emptyMap(),
+    groups: Map<String, String> = mapOf(),
 ) {
     val label = "$role · $title"
     val placeholder = selected.ifBlank { if (values.isEmpty()) "Недоступно" else "Выберите…" }
