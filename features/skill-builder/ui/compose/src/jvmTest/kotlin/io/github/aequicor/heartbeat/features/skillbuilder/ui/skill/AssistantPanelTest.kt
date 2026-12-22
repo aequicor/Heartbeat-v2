@@ -250,6 +250,34 @@ class AssistantPanelTest {
     }
 
     @Test
+    fun failedMessageCanBeEditedAndResentWithOnlyTheDeferredImage() = runDesktopComposeUiTest(1024, 840) {
+        val files = listOf("11.png", "12.png").map {
+            PromptAttachment(name = it, managedPath = "skill-builder/a/$it", mimeType = "image/png")
+        }
+        val request = AssistantMessage(text = "Повтори", user = true, files = files)
+        var current by mutableStateOf(state.copy(assistant = AssistantChat(unsent = request)))
+        val actions = mutableListOf<SkillAction>()
+        setContent {
+            HbTheme {
+                AssistantLayout(current, dispatchers, { action ->
+                    if (action == Assistant.Toggle) current = current.copy(assistantOpen = false)
+                    else actions += action
+                }, {}) {}
+            }
+        }
+        onNodeWithContentDescription("Удалить вложение 11.png").performClick()
+        onNodeWithContentDescription("Изменить вложение 12.png").performClick()
+        onNodeWithText("Отложенное чтение · выкл").performClick()
+        onNodeWithText("Сохранить").performClick()
+        onNodeWithContentDescription("Закрыть чат").performClick()
+        runOnIdle { current = current.copy(assistantOpen = true) }
+        onNodeWithContentDescription("Удалить вложение 11.png").assertDoesNotExist()
+        onNodeWithContentDescription("Отправить сообщение").performClick()
+        val corrected = files.last().copy(deferred = true)
+        assertEquals(Assistant.Send(input.id, "Повтори", listOf(corrected)), actions.single())
+    }
+
+    @Test
     fun attachmentOnlyMessageIsBoundToCurrentExperiment() = runDesktopComposeUiTest(426, 460) {
         val file = PromptAttachment(name = "report.md", managedPath = "skill-builder/a/report.md")
         val draft = AssistantDraft().apply { files = listOf(file) }

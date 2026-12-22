@@ -252,6 +252,19 @@ internal class HypothesisBatchTest : ExperimentFixture() {
     }
 
     @Test
+    fun skillWithCommandExamplesOrWithoutFrontMatterRunsAfterReopening() {
+        val path = ".agents/skills/commit-review/SKILL.md"
+        runWithGeneratedFile(path, """
+            ---
+            name: commit-review
+            description: Perform a review for requests like "do code review. commit: <sha>".
+            ---
+            Review the requested change.
+        """.trimIndent())
+        runWithGeneratedFile(path, "# Review\n\nCheck commit <sha>.")
+    }
+
+    @Test
     fun nestedProjectSkillRunsAfterReopening() {
         val skill = """
             ---

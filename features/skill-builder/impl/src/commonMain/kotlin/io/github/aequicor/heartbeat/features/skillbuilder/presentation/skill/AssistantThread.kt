@@ -12,6 +12,7 @@ internal data class AssistantThread(
     val pending: AssistantPlan? = null,
     val discussion: Discussion? = null,
     val reports: Map<String, AssistantReport> = mapOf(),
+    val unsent: AssistantMessage? = null,
 ) {
 
     /** A strategy question pauses the same branch, including work already performed before it. */
@@ -25,6 +26,17 @@ internal data class AssistantThread(
     )
 
     val context: List<AssistantMessage> get() = messages.filterNot { it.rejected }
+
+    /** Older versions appended every failed send to history and resent all of its files on every turn. */
+    fun recoverUnansweredFiles(): AssistantThread {
+        val tail = messages.takeLastWhile { it.user && !it.rejected }
+        if (tail.none { it.files.isNotEmpty() }) return this
+        val draft = tail.last().copy(
+            text = tail.map { it.text }.filter(String::isNotBlank).joinToString("\n"),
+            files = tail.flatMap { it.files }.distinctBy { it.id },
+        )
+        return copy(messages = messages.dropLast(tail.size), unsent = draft)
+    }
 
     /** A chat profile may be changed in Settings while an unrelated proposal is being reviewed. */
     fun withCurrentProfile(input: Experiment): AssistantThread {
@@ -50,15 +62,17 @@ internal data class AssistantThread(
             it.title + "\n" + it.before + " → " + it.after
         }
         val result = listOfNotNull(archive, plan.view.evidence).joinToString("\n\n")
-        return AssistantThread(history + AssistantMessage(text = result, rejected = true), reports = reports)
+        return AssistantThread(
+            history + AssistantMessage(text = result, rejected = true), reports = reports, unsent = unsent,
+        )
     }
 
     fun complete(message: AssistantMessage, run: ExecutionSnapshot? = null): AssistantThread {
         val owner = pending?.base?.id
-        if (run == null || owner == null) return AssistantThread(messages + message, reports = reports)
+        if (run == null || owner == null) return AssistantThread(messages + message, reports = reports, unsent = unsent)
         val sources = AssistantSources(owner)
         sources.capture(run)
-        return AssistantThread(messages + sources.cite(message), reports = reports + sources.reports)
+        return AssistantThread(messages + sources.cite(message), reports = reports + sources.reports, unsent = unsent)
     }
 }
 

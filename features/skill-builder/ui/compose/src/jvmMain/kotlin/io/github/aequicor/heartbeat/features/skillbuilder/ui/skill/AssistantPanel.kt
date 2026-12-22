@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
@@ -99,6 +100,10 @@ internal fun AssistantLayout(
 ) {
     val id = state.current?.id
     val draft = remember(id) { AssistantDraft() }
+    val unsent = state.assistant.unsent
+    LaunchedEffect(id, unsent?.id) {
+        if (unsent != null) draft.restore(unsent)
+    }
     val edit = remember(id, state.assistant.proposal?.id) { AssistantDraft.Review() }
     val toggle = { onAction(Assistant.Toggle) }
     val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)

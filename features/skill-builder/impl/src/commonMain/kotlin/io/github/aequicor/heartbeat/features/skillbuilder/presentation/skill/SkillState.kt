@@ -85,6 +85,7 @@ public data class SkillState(
         val requests: List<AgentRequest> = listOf(),
         val receipt: Pair<String, String>? = null,
         val reports: Map<String, AssistantReport> = mapOf(),
+        val unsent: AssistantMessage? = null,
     )
 
     /** Frozen source for a chat citation. Never resolves through the currently selected variant. */

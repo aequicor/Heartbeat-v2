@@ -8,6 +8,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Execution
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Gate
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesis
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptAttachment
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.test.Test
@@ -16,8 +17,74 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.serialization.json.Json
 
 internal class AssistantExperimentTest : ExperimentFixture() {
+
+    private fun image(name: String) = PromptAttachment(
+        name = name, managedPath = "skill-builder/assistant/$name", mimeType = "image/png",
+    )
+
+    @Test
+    fun failedImageCanBeRemovedBeforeContinuingTheConversation() = withAssistant { connection, dao, agent, _ ->
+        val wizard = store(connection, dao, agent)
+        wizard.dispatch(SkillAction.Load)
+        val id = assertNotNull(wizard.state.value.current).id
+        agent.draftReply = """{"kind":"Answer","message":"Принято"}"""
+        wizard.dispatch(SkillAction.Assistant.Send(id, "Сохрани контекст"))
+        val history = wizard.state.value.assistant.messages
+        val file = image("unsupported.png")
+        agent.onAssistantPrompt = { _, _, prompt ->
+            require(prompt.attachedFiles.isEmpty()) { "Агент не поддерживает встроенные вложения." }
+        }
+        wizard.dispatch(SkillAction.Assistant.Send(id, "Проверь снимок", listOf(file)))
+        val failed = wizard.state.value.assistant
+        assertNotNull(failed.error)
+        assertEquals(history, failed.messages)
+        assertEquals(listOf(file), failed.unsent?.files)
+        assertEquals("Проверь снимок", failed.unsent?.text)
+        wizard.dispatch(SkillAction.Assistant.Send(id, "Продолжай без снимка"))
+        val sent = wizard.state.value.assistant
+        assertNull(sent.error)
+        assertNull(sent.unsent)
+        assertEquals(history, sent.messages.take(history.size))
+        assertEquals(history.size + 2, sent.messages.size)
+        assertTrue("Сохрани контекст" in agent.lastDraftPrompt)
+        assertFalse("Проверь снимок" in agent.lastDraftPrompt)
+        assertFalse(file.name in agent.lastDraftPrompt)
+    }
+
+    @Test
+    fun oldUnansweredImagesAndFollowupTextBecomeOneEditableDraft() = withAssistant { connection, dao, agent, _ ->
+        val input = dao.list().single()
+        val files = listOf(image("11.png"), image("12.png"))
+        val history = listOf(AssistantMessage(text = "Изменения применены."))
+        val messages = history + files.map { AssistantMessage(text = "", user = true, files = listOf(it)) } +
+            AssistantMessage(text = "продолжай", user = true)
+        dao.saveAssistant(input.id, Json.encodeToString(AssistantThread(messages)))
+        repeat(2) {
+            val opened = store(connection, dao, agent)
+            opened.dispatch(SkillAction.Load)
+            val chat = opened.state.value.assistant
+            assertEquals(history, chat.messages)
+            assertEquals(files, chat.unsent?.files)
+            assertEquals("продолжай", chat.unsent?.text)
+        }
+        val corrected = files.last().copy(deferred = true)
+        agent.onAssistantPrompt = { _, _, prompt -> assertEquals(listOf(corrected), prompt.attachedFiles) }
+        agent.draftReply = """{"kind":"Answer","message":"Принято"}"""
+        val reopened = store(connection, dao, agent)
+        reopened.dispatch(SkillAction.Load)
+        reopened.dispatch(SkillAction.Assistant.Send(input.id, "продолжай", listOf(corrected)))
+        assertNull(reopened.state.value.assistant.error)
+        val result = store(connection, dao, agent)
+        result.dispatch(SkillAction.Load)
+        val saved = result.state.value.assistant
+        assertNull(saved.unsent)
+        assertEquals(listOf(corrected), saved.messages.flatMap { it.files })
+        assertEquals(3, saved.messages.size)
+        assertEquals("Принято", saved.messages.last().text)
+    }
 
     @Test
     fun assistantEditAndRejectionDoNotRunAnythingAndApprovalExecutesOnlyTheReviewedDiff() =

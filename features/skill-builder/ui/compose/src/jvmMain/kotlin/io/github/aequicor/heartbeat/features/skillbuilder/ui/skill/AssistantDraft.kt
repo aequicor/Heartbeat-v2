@@ -13,8 +13,16 @@ internal class AssistantDraft {
 
     var text by mutableStateOf("")
     var files by mutableStateOf<List<PromptAttachment>>(listOf())
+    private var restoredId: String? = null
 
     val hasContent: Boolean get() = text.isNotBlank() || files.isNotEmpty()
+
+    fun restore(message: SkillState.AssistantMessage) {
+        if (restoredId == message.id) return
+        restoredId = message.id
+        text = listOf(message.text, text).filter(String::isNotBlank).joinToString("\n")
+        files = (message.files + files).distinctBy { it.id }
+    }
 
     fun clear() {
         text = ""

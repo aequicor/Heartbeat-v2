@@ -78,7 +78,7 @@ internal fun AssistantTimeline(
             if (message.rejected) {
                 RejectedBranch(group, dispatchers, snapshot, chat.reports)
             } else {
-                val showOptions = message.id == latest && available
+                val showOptions = message.id == latest && available && chat.unsent == null
                 AssistantEntry(message, dispatchers, snapshot, chat.reports, showOptions) { answer ->
                     onAction(Assistant.Send(current.id, answer))
                 }

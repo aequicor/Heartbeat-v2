@@ -36,7 +36,7 @@ internal class AssistantTrials(
         require(input.executionVariants.isNotEmpty()) { "Нет вариантов для проверки." }
         require(input.rubric.criteria.isNotEmpty()) { "Подготовьте критерии перед запуском." }
         require(input.hasRunPrompt(PromptStage.Evaluation)) { "Заполните инструкцию оценщика." }
-        hypotheses.checkSaved(input, input.selected, path).getOrThrow()
+        hypotheses.checkSaved(input.selected, path).getOrThrow()
         input.selected.forEach { workspace.validate(it.files) }
         val initial = ExecutionSnapshot(
             input.forSnapshot(), workspace.executionFingerprint(path), rubric = input.rubric,
@@ -71,7 +71,7 @@ internal class AssistantTrials(
         } else cursor.variant
         if (variant != null) {
             workspace.validate(variant.files)
-            hypotheses.checkSaved(snapshot.inputs, listOf(variant), path).getOrThrow()
+            hypotheses.checkSaved(listOf(variant), path).getOrThrow()
         }
         val active = if (cursor.refine) checkNotNull(dao.trial(snapshot.id)) else snapshot
         status("Проверка · ${variant?.name ?: "Исходное окружение"} · повтор ${cursor.number}")
@@ -98,7 +98,7 @@ internal class AssistantTrials(
         val result = trial.results.single { it.id == applyId }
         val application = ApplyInteractor(workspace)
         val variant = application.preview(trial.inputs, trial, result).getOrThrow()
-        hypotheses.checkSaved(input, listOf(variant), path).getOrThrow()
+        hypotheses.checkSaved(listOf(variant), path).getOrThrow()
         guarded(trial, path, variant.id) { folder ->
             application.confirm(folder, path, trial, result).getOrThrow()
             currentCoroutineContext().ensureActive()

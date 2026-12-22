@@ -1435,7 +1435,7 @@ internal class SkillStoreImpl(
 
         suspend fun execute() {
             val path = drafts.project(current).path
-            withContext(defaultDispatcher) { hypotheses.checkSaved(current, current.selected, path).getOrThrow() }
+            withContext(defaultDispatcher) { hypotheses.checkSaved(current.selected, path).getOrThrow() }
             check(current.hasRunPrompt(PromptStage.Evaluation)) {
                 "Заполните инструкцию оценщика."
             }
@@ -1585,7 +1585,7 @@ internal class SkillStoreImpl(
                 val variant = if (cursor.refine) prepareRefinement(cursor, folder) else cursor.variant
                 if (variant != null) {
                     workspace.validate(variant.files)
-                    hypotheses.checkSaved(frozen, listOf(variant), path).getOrThrow()
+                    hypotheses.checkSaved(listOf(variant), path).getOrThrow()
                 }
                 executeRepeat(folder, path, variant, cursor.number)
                 val snapshot = checkNotNull(state.value.run)
@@ -2012,7 +2012,7 @@ internal class SkillStoreImpl(
                 application.preview(current, snapshot, result).getOrThrow()
             }
             val directory = drafts.project(current).path
-            withContext(defaultDispatcher) { hypotheses.checkSaved(current, listOf(variant), directory).getOrThrow() }
+            withContext(defaultDispatcher) { hypotheses.checkSaved(listOf(variant), directory).getOrThrow() }
             guarded(snapshot, directory, variant.id) { folder ->
                 val updated = withContext(defaultDispatcher) {
                     application.confirm(folder, directory, snapshot, result).getOrThrow()

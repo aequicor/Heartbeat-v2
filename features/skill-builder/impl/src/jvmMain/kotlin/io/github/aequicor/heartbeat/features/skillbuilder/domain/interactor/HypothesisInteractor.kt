@@ -128,15 +128,11 @@ internal class HypothesisInteractor(
 
     @Throwable(CancellationException::class)
     suspend fun checkSaved(
-        input: Experiment,
         variants: List<Hypothesis>,
         directory: String,
     ): Result<Unit> = runCatching {
         val generated = variants.filter { it.generatedByAgent && it.files.isNotEmpty() }
-        if (generated.isEmpty()) return@runCatching
-        val before = reviewedFiles(directory, generated)
-        val harness = GeneratedHarness(input, ::validateGeneratedSkill)
-        generated.forEach { harness.checkSaved(it, before) }
+        if (generated.isNotEmpty()) reviewedFiles(directory, generated)
     }.rethrowCancellation()
 
     /** Standalone proposals and in-run refinements share response validation. */
@@ -159,7 +155,7 @@ internal class HypothesisInteractor(
         return if (directory != null && draft != null && "AGENTS.md" in draft.files) {
             val original = workspace.project(directory, index = false, reviewed = setOf("AGENTS.md")).before
             check("AGENTS.md" in original) { "Не удалось безопасно прочитать AGENTS.md." }
-            val harness = GeneratedHarness(input, ::validateGeneratedSkill)
+            val harness = GeneratedHarness(input)
             val changes = harness.forRefinement(draft, original["AGENTS.md"].orEmpty())
             input.copy(hypotheses = listOf(changes))
         } else input
@@ -186,7 +182,7 @@ internal class HypothesisInteractor(
         val generated = proposals.filter { refine == null || it.id == refine }
         generated.forEach { workspace.validate(it.files) }
         val before = directory?.let { reviewedFiles(it, generated) }.orEmpty()
-        val harness = GeneratedHarness(input, ::validateGeneratedSkill)
+        val harness = GeneratedHarness(input)
         return proposals.map { proposal ->
             if (refine != null && proposal.id != refine) return@map proposal
             val prepared = harness.prepare(proposal, before)

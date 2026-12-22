@@ -4,13 +4,9 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experimen
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesis
 
 private const val ProjectRules = "AGENTS.md"
-private val CodeFence = Regex("""[ \t]*(?:(?:[-+*]|\d+[.)])[ \t]+)?(\x60{3,}|~{3,})(.*)""")
 
 /** Checks machine-authored additions while preserving the project's existing instructions. */
-internal class GeneratedHarness(
-    input: Experiment,
-    private val validateSkill: (path: String, content: String) -> Unit,
-) {
+internal class GeneratedHarness(input: Experiment) {
 
     private val originalPrompt = input.prompt
 
@@ -25,31 +21,20 @@ internal class GeneratedHarness(
             "Агент не изменил ни промпт, ни инструкции. Повторите генерацию."
         }
         val files = variant.files.mapValues { (path, proposed) ->
-            require(!proposed.isNullOrBlank()) { "Агент предложил удалить или очистить $path. Доработайте гипотезу." }
-            if (path != ProjectRules && !path.endsWith("/SKILL.md")) return@mapValues proposed
             val original = before[path].orEmpty()
-            val delta = proposed.afterOriginal(original)
-            val addition = (delta ?: proposed).trim()
-            require(addition.isNotBlank()) { "В $path нет нового правила. Доработайте гипотезу." }
-            require(path == ProjectRules || original.isBlank() || delta != null) {
-                "Агент предложил перезаписать $path. Сохраните прежние инструкции или выберите новое имя навыка."
+            if (path == "SKILL.md" || path.endsWith("/SKILL.md")) {
+                require(proposed != null && (original.isBlank() || proposed.afterOriginal(original) != null)) {
+                    "Агент предложил перезаписать $path. Сохраните прежние инструкции или выберите новое имя навыка."
+                }
+                return@mapValues proposed
             }
-            if (path == ProjectRules || original.isNotBlank()) appendRules(original, addition) else proposed
+            require(!proposed.isNullOrBlank()) { "Агент предложил удалить или очистить $path. Доработайте гипотезу." }
+            if (path != ProjectRules) return@mapValues proposed
+            val addition = (proposed.afterOriginal(original) ?: proposed).trim()
+            require(addition.isNotBlank()) { "В $path нет нового правила. Доработайте гипотезу." }
+            appendRules(original, addition)
         }
-        checkSkills(files, before)
         return variant.copy(files = files)
-    }
-
-    /** An old generated file must still be valid when reopened, but never rewrite saved evidence. */
-    fun checkSaved(variant: Hypothesis, before: Map<String, String?>) {
-        checkSkills(variant.files, before)
-    }
-
-    private fun checkSkills(files: Map<String, String?>, before: Map<String, String?>) {
-        for ((path, text) in files) {
-            if (!path.endsWith("/SKILL.md") || text == null || text == before[path]) continue
-            validateSkill(path, text)
-        }
     }
 
     /** A shared prefix of the first line does not mean the model echoed the original file. */
@@ -70,20 +55,5 @@ internal class GeneratedHarness(
             else -> newline + newline
         }
         return original + separator + addition.lines().joinToString(newline)
-    }
-}
-
-/** Ignore fenced examples when checking for unfinished instructions. */
-internal fun Sequence<String>.outsideCodeFences(): Sequence<String> = sequence {
-    var fence: String? = null
-    for (line in this@outsideCodeFences) {
-        val match = CodeFence.matchEntire(line)
-        if (match != null) {
-            val (marker, rest) = match.destructured
-            if (fence == null) fence = marker
-            else if (marker.startsWith(fence) && rest.isBlank()) fence = null
-        } else if (fence == null) {
-            yield(line)
-        }
     }
 }

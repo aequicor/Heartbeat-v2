@@ -122,7 +122,7 @@ internal class AssistantCoordinator(
     suspend fun load(input: Experiment, run: ExecutionSnapshot?): AssistantChat {
         val saved = dao.readAssistant(input.id)
         val original = if (saved == null) AssistantThread() else Json.decodeFromString<AssistantThread>(saved)
-        thread = original.restoreSources(input.id, run).restoreLanguage()
+        thread = original.restoreSources(input.id, run).restoreLanguage().recoverUnansweredFiles()
         val plan = thread.pending
         if (plan != null && committed(plan, input, run)) {
             val published = run.takeIf { plan.reply.run == WizardRun.Publish }
@@ -130,7 +130,10 @@ internal class AssistantCoordinator(
             thread = thread.complete(AssistantMessage(text = text), published)
         }
         if (thread != original) dao.saveAssistant(input.id, Json.encodeToString(thread))
-        return AssistantChat(messages = thread.messages, proposal = thread.pending?.view, reports = thread.reports)
+        return AssistantChat(
+            messages = thread.messages, proposal = thread.pending?.view,
+            reports = thread.reports, unsent = thread.unsent,
+        )
     }
 
     private fun committed(plan: AssistantPlan, input: Experiment, run: ExecutionSnapshot?): Boolean {
@@ -155,7 +158,12 @@ internal class AssistantCoordinator(
         withContext(NonCancellable) {
             dao.saveAssistant(id, Json.encodeToString(value))
             thread = value
-            update { it.copy(messages = value.messages, proposal = value.pending?.view, reports = value.reports) }
+            update {
+                it.copy(
+                    messages = value.messages, proposal = value.pending?.view,
+                    reports = value.reports, unsent = value.unsent,
+                )
+            }
         }
     }
 
@@ -274,7 +282,17 @@ internal class AssistantCoordinator(
 
     private suspend fun send(input: Experiment, action: Assistant.Send) {
         val request = AssistantMessage(text = action.text.trim(), user = true, files = action.files)
-        save(input.id, thread.copy(messages = thread.messages + request))
+        save(input.id, thread.copy(messages = thread.messages + request, unsent = null))
+        try {
+            respond(input, request)
+        } finally {
+            if (request.files.isNotEmpty() && thread.messages.lastOrNull()?.id == request.id) {
+                save(input.id, thread.recoverUnansweredFiles())
+            }
+        }
+    }
+
+    private suspend fun respond(input: Experiment, request: AssistantMessage) {
         val outcome = tools.respond(input, thread, request)
         currentCoroutineContext().ensureActive()
         check(state.current?.sameInputs(input) == true) { "Настройки изменились во время ответа." }

@@ -30,7 +30,6 @@ kotlin {
         implementation(project(":di:api"))
         implementation(libs.jna)
         implementation(libs.windows.jna)
-        implementation(libs.snakeyaml)
         implementation(libs.jetbrains.markdown)
         implementation(libs.skiko.awt)
     }
