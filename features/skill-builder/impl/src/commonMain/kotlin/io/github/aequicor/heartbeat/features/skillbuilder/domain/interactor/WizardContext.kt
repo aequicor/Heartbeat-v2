@@ -267,6 +267,9 @@ private fun ExecutionSnapshot.result(resultId: String): JsonObject? {
     return buildJsonObject {
         put("snapshot", id)
         put("result", row.overview(this@result))
+        put("weightedPoints", weightedPoints(row))
+        val observations = jsonChecks(row.response).mapValues { it.value.observation }
+        if (observations.isNotEmpty()) put("mechanicalChecks", Json.encodeToJsonElement(observations))
         put("response", row.response)
         put("expected", inputs.expected)
         put("report", row.reportMarkdown)
@@ -282,6 +285,24 @@ private fun ExecutionSnapshot.result(resultId: String): JsonObject? {
         put("configurationBefore", Json.encodeToJsonElement(row.artifacts?.configurationBefore))
         put("files", Json.encodeToJsonElement(variantFor(row)?.files))
         put("implementationDiff", row.artifacts?.compactDiff ?: row.artifacts?.implementationDiff)
+    }
+}
+
+/** Use the saved rubric even when the draft has changed. An unknown score is not zero. */
+private fun ExecutionSnapshot.weightedPoints(row: ExecutionResult): JsonObject = buildJsonObject {
+    val criteria = rubric.criteria
+    if (criteria.isEmpty() || row.scores.size != criteria.size) return@buildJsonObject
+    val points = RubricScoring.weightedPoints(rubric, row.scores)
+    put("byCriterion", Json.encodeToJsonElement(points))
+    put("weights", Json.encodeToJsonElement(criteria.map { it.weight }))
+    put("maxLevels", Json.encodeToJsonElement(criteria.map { it.levels.size }))
+    val groups = criteria.indices.groupBy { if (criteria[it].gate == null) "optional" else "required" }
+    for ((name, indices) in groups) {
+        val earned = indices.mapNotNull { points[it] }
+        put(name, buildJsonObject {
+            put("earned", earned.sum().takeIf { earned.size == indices.size })
+            put("possible", indices.sumOf { criteria[it].weight })
+        })
     }
 }
 

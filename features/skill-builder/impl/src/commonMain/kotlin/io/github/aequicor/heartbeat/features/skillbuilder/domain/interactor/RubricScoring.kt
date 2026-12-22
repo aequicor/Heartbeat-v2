@@ -28,13 +28,11 @@ internal object RubricScoring {
             CriterionLevels.value(criterion.levels.size, level)
         }
         val totalWeight = rubric.criteria.sumOf { it.weight }
-        val known = scores.map { it ?: 0.0 }
-        val weightedScore = if (scores.any { it == null } || totalWeight <= 0.0) {
+        val points = weightedPoints(rubric, scores)
+        val weightedScore = if (points.any { it == null } || totalWeight <= 0.0) {
             null
         } else {
-            100.0 * rubric.criteria.indices.sumOf { index ->
-                rubric.criteria[index].weight * known[index]
-            } / totalWeight
+            100.0 * points.sumOf { checkNotNull(it) } / totalWeight
         }
         val mandatory = rubric.criteria.indices.filter { rubric.criteria[it].gate != null }
         val gate = when {
@@ -49,4 +47,7 @@ internal object RubricScoring {
         }
         return RubricScore(scores, weightedScore, gate)
     }
+
+    fun weightedPoints(rubric: Rubric, scores: List<Double?>): List<Double?> =
+        rubric.criteria.mapIndexed { index, criterion -> scores.getOrNull(index)?.times(criterion.weight) }
 }

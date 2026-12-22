@@ -68,6 +68,12 @@ internal fun HypothesisChat(
     val history = rememberLazyListState()
     val events = chat?.events.orEmpty()
     val conversation = draft.conversation
+    val showChild = key(draft.id) {
+        rememberSubagentViewer {
+            val archive = conversation.asReversed().asSequence().flatMap { it.activity }
+            (events.asSequence() + archive).mapNotNull { it.subagent }
+        }
+    }
     val status = draftChatStatus(chat)
     LaunchedEffect(conversation.size, events.size, status) {
         if (conversation.isNotEmpty() || status != null) {
@@ -85,7 +91,8 @@ internal fun HypothesisChat(
             itemsIndexed(conversation, key = { index, _ -> "exchange-$index-${conversation.size}" }) { _, exchange ->
                 Column(verticalArrangement = Arrangement.spacedBy(Layout.PaneGap)) {
                     UserMessage(exchange.instruction)
-                    exchange.activity.forEach { event ->
+                    SubagentBlock(exchange.activity.mapNotNull { it.subagent })
+                    exchange.activity.filter { it.subagent == null }.forEach { event ->
                         key(event.phase, event.id) { ProgressEvent(event, heading = false) {} }
                     }
                     if (exchange.response.isNotBlank()) {
@@ -97,7 +104,10 @@ internal fun HypothesisChat(
             }
             if (active && draft.draft != null) item { UserMessage(chat.instruction) }
             if (active || chat?.error != null) {
-                items(events, key = { it.id }) { event -> ProgressEvent(event, heading = false) {} }
+                item { SubagentList(events.mapNotNull { it.subagent }, showChild) }
+                items(events.filter { it.subagent == null }, key = { it.id }) { event ->
+                    ProgressEvent(event, heading = false) {}
+                }
             }
             if (status != null) item {
                 ChatStatus(status, active, !chat?.requests.isNullOrEmpty(), onRequests)

@@ -106,7 +106,7 @@ internal object WizardAgentProtocol {
 
     private fun JsonObject.checkShape(kind: WizardKind) {
         when (kind) {
-            WizardKind.Answer -> allowOnly("kind", "message")
+            WizardKind.Answer, WizardKind.Delegate -> allowOnly("kind", "message")
             WizardKind.Question -> allowOnly("kind", "message", "options")
             WizardKind.Read -> allowOnly("kind", "message", "target")
             WizardKind.GenerateHypotheses, WizardKind.GenerateCriteria ->

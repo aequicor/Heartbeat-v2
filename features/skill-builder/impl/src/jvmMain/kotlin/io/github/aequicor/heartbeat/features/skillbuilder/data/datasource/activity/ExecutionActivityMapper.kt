@@ -5,6 +5,7 @@ import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionState
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionTimelineItem
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionTurn
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource.Companion.AssistantPhase
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource.Companion.SubagentPhase
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.AgentRequest
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult.Activity
 import java.lang.ref.WeakReference
@@ -59,7 +60,7 @@ internal class ExecutionActivityMapper(
 
     private fun items(state: SessionState) {
         val all = state.messages.items
-        val items = if (phase == AssistantPhase) {
+        val items = if (phase == AssistantPhase || phase == SubagentPhase) {
             all.drop(all.indexOfLast { it is SessionTimelineItem.UserMessage } + 1)
         } else all
         val streaming = state.turn?.status == SessionTurn.Status.Running
@@ -81,7 +82,7 @@ internal class ExecutionActivityMapper(
         val status = if (streaming) "running" else "done"
         if (observed[key]?.get() === item && rows[key]?.status == status) return
         observed[key] = WeakReference(item)
-        val separator = if (phase == AssistantPhase) "" else "\n"
+        val separator = if (phase == AssistantPhase || phase == SubagentPhase) "" else "\n"
         val text = item.content.filterIsInstance<SessionContent.Text>().joinToString(separator) { it.text }
             .activityMessage(phase, reasoning)
         if (text.isNotBlank()) {

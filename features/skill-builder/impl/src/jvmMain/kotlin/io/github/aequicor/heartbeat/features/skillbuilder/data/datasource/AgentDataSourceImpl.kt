@@ -34,6 +34,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.data.recovery.interrup
 import io.github.aequicor.heartbeat.features.skillbuilder.data.recovery.safeToContinue
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource.Companion.AssistantPhase
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource.Companion.SubagentPhase
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource.Companion.DraftPhase
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource.Companion.HypothesisPhase
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource.Companion.PreparationPhase
@@ -54,6 +55,7 @@ import kotlin.uuid.Uuid
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -210,7 +212,7 @@ internal class AgentDataSourceImpl(
         check(prompt.body.isNotBlank()) { "Заполните шаблон этапа «$phase» во входных параметрах." }
         val key = facade.engineKey(input)
         val write = input.writeInProject
-        val discussion = phase == DraftPhase || phase == AssistantPhase
+        val discussion = phase == DraftPhase || phase.isAssistantDiscussion()
         verifyAssistantAccess(phase, write, directory)
         if (isolatedReview) check(snapshot != null && execution != null) {
             "Для изолированной проверки нужен запуск и повтор исполнения."
@@ -231,16 +233,8 @@ internal class AgentDataSourceImpl(
         val turn = TurnResources(session, token, Path.of(directory), edits, activity)
         active = turn
         return coroutineScope {
-            val subagentJob = launch {
-                turn.sessions.collectLatest { connected ->
-                    publishSubagents(listOf())
-                    (connected as? SessionSubagents)?.subagents?.collect { list ->
-                        publishSubagents(list.map { child -> child.toSubagent(directory) })
-                    }
-                }
-            }
             try {
-                turn.use(engine, guarded = execution != null) {
+                turn.use(engine, guarded = execution != null, phase = phase) {
                     dao.access { bindSession(token, input.id, snapshot.takeIf { execution != null }, execution, phase) }
                     if (execution != null) checkNotNull(snapshot)
                     if (input.project != ":unbound:" || write) {
@@ -287,7 +281,6 @@ internal class AgentDataSourceImpl(
                     }
                 }
             } finally {
-                subagentJob.cancel()
                 publishSubagents(listOf())
             }
         }
@@ -428,13 +421,39 @@ internal class AgentDataSourceImpl(
             }
         }
 
-        suspend fun <T> use(engine: AiEngine, guarded: Boolean, action: suspend () -> T): T {
+        private fun children(rows: List<SessionSubagents.Subagent>, phase: String, outcome: String? = null) {
+            val snapshots = rows.map { it.toSubagent(directory.toString()) }
+            publishSubagents(snapshots)
+            for (child in snapshots) {
+                val pending = child.activity == Subagent.Activity.Running ||
+                    child.activity == Subagent.Activity.RequiresAction
+                val status = when {
+                    !pending || outcome == null -> child.activity
+                    outcome == "cancelled" -> Subagent.Activity.Cancelled
+                    outcome == "failed" -> Subagent.Activity.Failed
+                    else -> Subagent.Activity.Unknown
+                }
+                progress(child.copy(activity = status).event(phase))
+            }
+        }
+
+        suspend fun <T> use(
+            engine: AiEngine,
+            guarded: Boolean,
+            phase: String,
+            action: suspend () -> T,
+        ): T = coroutineScope {
+            val observer = launch {
+                sessions.collectLatest { connected ->
+                    (connected as? SessionSubagents)?.subagents?.collect { children(it, phase) }
+                }
+            }
             var failure: Throwable? = null
             var outcome = "failed"
             try {
                 val result = action()
                 outcome = "done"
-                return result
+                result
             } catch (cancelled: CancellationException) {
                 outcome = "cancelled"
                 failure = cancelled
@@ -444,7 +463,11 @@ internal class AgentDataSourceImpl(
                 throw cause
             } finally {
                 withContext(NonCancellable) {
+                    observer.cancelAndJoin()
+                    // Disconnect resets ACP child states. Capture the final list before releasing the session.
+                    val finalChildren = (session as? SessionSubagents)?.subagents?.value.orEmpty()
                     val cleanup = runCatching { release(engine, guarded && outcome == "done") }.rethrowCancellation()
+                    children(finalChildren, phase, outcome)
                     activity.finish(session.state.value, outcome)
                     if (failure == null) cleanup.getOrThrow()
                     else cleanup.exceptionOrNull()?.also { failure.addSuppressed(it) }
@@ -750,8 +773,10 @@ private fun SessionState.visibleAnswer(): String =
 
 private val EditingKinds = setOf(ToolCallKind.EDIT, ToolCallKind.DELETE, ToolCallKind.MOVE)
 
+private fun String.isAssistantDiscussion(): Boolean = this == AssistantPhase || this == SubagentPhase
+
 private suspend fun verifyAssistantAccess(phase: String, write: Boolean, directory: String) {
-    if (phase != AssistantPhase) return
+    if (!phase.isAssistantDiscussion()) return
     check(!write && DraftEngineLease.isAnalysis(directory)) {
         "Для диалога требуется отдельная сессия без терминала."
     }

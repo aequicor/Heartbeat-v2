@@ -102,6 +102,7 @@ public data class SkillState(
         val receipt: Pair<String, String>? = null,
         val reports: Map<String, AssistantReport> = mapOf(),
         val unsent: AssistantMessage? = null,
+        internal val pendingReset: String? = null,
     )
 
     /** Frozen source for a chat citation. Never resolves through the currently selected variant. */
@@ -127,6 +128,7 @@ public data class SkillState(
         val activity: List<ExecutionResult.Activity> = listOf(),
         val reportId: String? = null,
         val reportIds: List<String> = listOf(),
+        internal val appliedDiff: String = "",
     )
 
     @Serializable

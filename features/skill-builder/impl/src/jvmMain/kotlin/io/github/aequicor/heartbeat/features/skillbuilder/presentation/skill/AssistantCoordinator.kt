@@ -74,6 +74,7 @@ internal class AssistantCoordinator(
     @Volatile
     private var turn: Job? = null
 
+    private val delegation = AssistantDelegation(::activity)
     private val client by lazy {
         factory({ requests ->
             val receipt = requests.singleOrNull()?.takeIf { it.acknowledged }
@@ -81,7 +82,7 @@ internal class AssistantCoordinator(
                 if (receipt == null) it.copy(requests = requests)
                 else it.copy(receipt = receipt.session to receipt.id)
             }
-        }, {}, ::activity, {})
+        }, {}, { event -> if (!delegation.capture(event)) activity(event) }, {})
     }
     private val journal = GenerationJournal(dao, workspace)
     private val hypotheses by lazy { HypothesisInteractor(client, workspace, ExperimentInteractor()) }
@@ -99,7 +100,7 @@ internal class AssistantCoordinator(
     }
     private val tools by lazy {
         AssistantTools(dao, workspace, client, hypotheses, CriteriaInteractor(client, journal),
-            trials, { state }, project, prepare, ::status)
+            trials, { state }, project, prepare, ::status, delegation)
     }
 
     private fun update(fn: (AssistantChat) -> AssistantChat) {
@@ -135,7 +136,7 @@ internal class AssistantCoordinator(
         }
         if (thread != original) dao.saveAssistant(input.id, Json.encodeToString(thread))
         return AssistantChat(
-            messages = thread.messages, proposal = thread.pending?.view,
+            messages = thread.visibleMessages, proposal = thread.pending?.view,
             reports = thread.reports, unsent = thread.unsent,
         )
     }
@@ -173,7 +174,7 @@ internal class AssistantCoordinator(
             thread = value
             update {
                 it.copy(
-                    messages = value.messages, proposal = value.pending?.view,
+                    messages = value.visibleMessages, proposal = value.pending?.view,
                     reports = value.reports, unsent = value.unsent,
                 )
             }
@@ -185,6 +186,11 @@ internal class AssistantCoordinator(
     }
 
     suspend fun handles(action: SkillAction): Boolean = when {
+        chat.pendingReset != null -> {
+            if (action is SkillAction.ConfirmCriteria) confirmReset(action.confirm)
+            true
+        }
+        action is Assistant && state.pendingCriteria != null -> true
         action is Assistant -> {
             if (state.preparation == null || action == Assistant.Toggle || action == Assistant.Stop) dispatch(action)
             else update { it.copy(error = "Подтвердите или отмените подготовку эксперимента.") }
@@ -199,6 +205,22 @@ internal class AssistantCoordinator(
         action == SkillAction.ConfirmPreparation || action == SkillAction.CancelPreparation ||
             action is SkillAction.TogglePreparationPath -> false
         else -> chat.running
+    }
+
+    private suspend fun confirmReset(confirmed: Boolean) {
+        val id = chat.pendingReset ?: return
+        mutable.update { it.copy(pendingCriteria = null, assistant = it.assistant.copy(pendingReset = null)) }
+        if (confirmed) work(Assistant.Approve(id), resetConfirmed = true)
+    }
+
+    private fun requestReset(id: String): Boolean {
+        val plan = thread.pending ?: return false
+        if (plan.view.id != id || !plan.view.clearsHistory || state.history.isEmpty()) return false
+        if (plan.reply.run != WizardRun.Start && plan.reply.run != WizardRun.Publish) return false
+        mutable.update {
+            it.copy(pendingCriteria = plan.reply.draft, assistant = it.assistant.copy(pendingReset = id))
+        }
+        return true
     }
 
     private suspend fun dispatch(action: Assistant) {
@@ -220,10 +242,11 @@ internal class AssistantCoordinator(
         return ready && !blocked && !invalid
     }
 
-    private suspend fun work(action: Assistant) = coroutineScope {
+    private suspend fun work(action: Assistant, resetConfirmed: Boolean = false) = coroutineScope {
         val job = lock.withLock {
             val input = state.current ?: return@coroutineScope
             if (!canStart(action, input)) return@coroutineScope
+            if (!resetConfirmed && action is Assistant.Approve && requestReset(action.id)) return@coroutineScope
             update { it.copy(running = true, error = null, status = "Готовлю ответ…", activity = listOf()) }
             launch(dispatcher, start = CoroutineStart.LAZY) {
                 runCatching { handle(input, action) }.onFailure { cause ->
@@ -299,6 +322,11 @@ internal class AssistantCoordinator(
         try {
             respond(input, request)
         } finally {
+            val children = chat.activity.filter { it.subagent != null }
+            if (children.isNotEmpty() && thread.messages.lastOrNull()?.id == request.id) {
+                val saved = request.copy(activity = children)
+                save(input.id, thread.copy(messages = thread.messages.dropLast(1) + saved))
+            }
             if (request.files.isNotEmpty() && thread.messages.lastOrNull()?.id == request.id) {
                 save(input.id, thread.recoverUnansweredFiles())
             }
@@ -391,12 +419,14 @@ internal class AssistantCoordinator(
         val pending = withContext(NonCancellable) {
             dao.save(saved)
             refresh(saved)
+            val retained = if (plan.view.clearsHistory) thread.withoutReports() else thread
+            val receipt = AssistantMessage(text = "Версия сохранена.", appliedDiff = plan.view.appliedDiff())
             val remaining = plan.copy(
                 base = saved.forSnapshot(), reply = reply, runId = state.run?.id,
+                firstMessage = retained.messages.size,
                 view = AssistantDiff.review(saved, reply, plan.skipped, null),
             )
-            val retained = if (plan.view.clearsHistory) thread.withoutReports() else thread
-            save(saved.id, retained.copy(pending = remaining))
+            save(saved.id, retained.copy(messages = retained.messages + receipt, pending = remaining))
             remaining
         }
         acceptSeries(saved, pending)

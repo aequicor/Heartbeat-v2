@@ -171,9 +171,11 @@ internal class WizardDraft(
                 val initial = previous ?: Criterion(title = "", generatedByAgent = true)
                 edit.allowOnly("id", "title", "description", "levels", "weight", "gate")
                 val updated = initial.copy(
-                    title = edit.textField("title")?.trim() ?: initial.title,
-                    description = edit.textField("description")?.trim() ?: initial.description,
-                    levels = edit.strings("levels")?.map { it.trim() } ?: initial.levels,
+                    title = edit.textField("title").criterionText(initial.title),
+                    description = edit.textField("description").criterionText(initial.description),
+                    levels = edit.strings("levels")?.mapIndexed { index, text ->
+                        text.criterionText(initial.levels.getOrNull(index).orEmpty())
+                    } ?: initial.levels,
                     weight = edit.weightField() ?: initial.weight,
                     gate = edit.nullableInt("gate", initial.gate),
                 )
@@ -182,6 +184,10 @@ internal class WizardDraft(
         }
         return criteria
     }
+
+    // Echoing an existing field must not turn its surrounding whitespace into a rubric change.
+    private fun String?.criterionText(previous: String): String =
+        if (this == null || this == previous) previous else trim()
 
     private fun instructions(original: PromptTemplates, edit: JsonObject): PromptTemplates {
         edit.allowOnly("hypotheses", "hypothesesSystem", "criteria", "refinement", "preparation", "evaluation")

@@ -1,6 +1,9 @@
 package io.github.aequicor.heartbeat.features.skillbuilder.domain.model
 
-/** Live view of a child session launched by the executing agent. */
+import kotlinx.serialization.Serializable
+
+/** A child session snapshot stored with its parent's turn or execution. */
+@Serializable
 public data class Subagent(
     val id: String,
     val title: String,
@@ -9,5 +12,9 @@ public data class Subagent(
     val events: List<ExecutionResult.Activity> = listOf(),
 ) {
 
-    public enum class Activity { Running, RequiresAction, Idle, Unknown }
+    public enum class Activity { Running, RequiresAction, Idle, Unknown, Failed, Cancelled }
+
+    internal fun event(phase: String): ExecutionResult.Activity = ExecutionResult.Activity(
+        id = "subagent:$id", phase = phase, kind = "subagent", title = title, subagent = this,
+    )
 }

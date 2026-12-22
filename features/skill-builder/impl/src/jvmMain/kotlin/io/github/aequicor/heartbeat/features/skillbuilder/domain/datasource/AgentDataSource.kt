@@ -81,6 +81,7 @@ internal interface AgentDataSource {
         const val HypothesisPhase = "Гипотезы"
         const val DraftPhase = "Обсуждение гипотезы"
         const val AssistantPhase = "Агент эксперимента"
+        const val SubagentPhase = "Субагент эксперимента"
     }
 }
 

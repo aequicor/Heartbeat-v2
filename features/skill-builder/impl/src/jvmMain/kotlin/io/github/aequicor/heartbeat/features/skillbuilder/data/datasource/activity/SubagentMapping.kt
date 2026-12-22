@@ -5,13 +5,14 @@ import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionSubagen
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionTimelineItem
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Subagent
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.redactSecrets
 
 private const val EventLimit = 200
 
 internal fun SessionSubagents.Subagent.toSubagent(directory: String): Subagent = Subagent(
     id = id,
-    title = title?.takeIf(String::isNotBlank) ?: "Субагент",
-    description = description,
+    title = title?.takeIf(String::isNotBlank)?.redactSecrets() ?: "Субагент",
+    description = description?.redactSecrets(),
     activity = when (activity) {
         SessionSubagents.Activity.Running -> Subagent.Activity.Running
         SessionSubagents.Activity.RequiresAction -> Subagent.Activity.RequiresAction
@@ -23,7 +24,7 @@ internal fun SessionSubagents.Subagent.toSubagent(directory: String): Subagent =
             is SessionTimelineItem.ToolCall -> if (item.isReasoningMarker()) null else {
                 item.activity(previous = null, directory, "Субагент")
             }
-            is SessionTimelineItem.AgentMessage -> message(
+            is SessionTimelineItem.AgentMessage -> if (item.reasoning) null else message(
                 item, "Агент", running = activity == SessionSubagents.Activity.Running,
             )
             is SessionTimelineItem.UserMessage -> message(item, "Запрос", running = false)
@@ -46,7 +47,7 @@ private fun message(
         is SessionTimelineItem.AgentMessage -> item.content
         is SessionTimelineItem.UserMessage -> item.content
         else -> listOf()
-    }.filterIsInstance<SessionContent.Text>().joinToString("\n") { it.text }
+    }.filterIsInstance<SessionContent.Text>().joinToString("\n") { it.text }.redactSecrets()
     return ExecutionResult.Activity(
         id = id,
         phase = "Субагент",

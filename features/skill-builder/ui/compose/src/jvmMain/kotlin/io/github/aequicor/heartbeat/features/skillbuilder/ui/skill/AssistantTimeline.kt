@@ -64,6 +64,12 @@ internal fun AssistantTimeline(
     val status = state.assistantStatus()
     val count = messages.size + listOf(empty, events.isNotEmpty(), proposal != null, status != null).count { it }
     val history = rememberAssistantHistory(chat, events, count)
+    val showChild = key(current.id) {
+        rememberSubagentViewer {
+            val archive = chat.messages.asReversed().asSequence().flatMap { it.activity }
+            (events.asSequence() + archive).mapNotNull { it.subagent }
+        }
+    }
     LazyColumn(
         modifier.fillMaxWidth(), state = history,
         contentPadding = PaddingValues(start = Layout.PaneGap, end = Layout.PaneGap, top = Layout.PaneGap),
@@ -84,7 +90,10 @@ internal fun AssistantTimeline(
                 }
             }
         }
-        if (events.isNotEmpty()) item { AgentActivity(events, live = chat.running) }
+        if (events.isNotEmpty()) item {
+            SubagentList(events.mapNotNull { it.subagent }, showChild)
+            AgentActivity(events, live = chat.running)
+        }
         if (proposal != null) item(key = "review-${proposal.id}") {
             val reply = chat.messages.lastOrNull { !it.user && !it.rejected }
             val showSummary = proposal.summary.isNotBlank() && proposal.summary != reply?.text
@@ -152,7 +161,10 @@ private fun AssistantEntry(
         horizontalAlignment = if (message.user) Alignment.End else Alignment.Start,
     ) {
         Column(bubble, verticalArrangement = Arrangement.spacedBy(Layout.Space)) {
-            if (message.activity.isNotEmpty()) AgentActivity(message.activity, live = false)
+            if (message.activity.isNotEmpty()) {
+                SubagentBlock(message.activity.mapNotNull { it.subagent })
+                AgentActivity(message.activity, live = false)
+            }
             if (message.text.isNotBlank()) SelectionContainer { SkillMarkdown(message.text) }
             message.files.forEach { SentFile(it, dispatchers) }
             val sources = remember(message.reportId, message.reportIds) {
@@ -232,7 +244,9 @@ private fun ReportSourceDialog(title: String, report: AssistantReport, onClose: 
 }
 
 @Composable
-private fun AgentActivity(events: List<Activity>, live: Boolean) {
+private fun AgentActivity(rows: List<Activity>, live: Boolean) {
+    val events = rows.filter { it.subagent == null }
+    if (events.isEmpty()) return
     var expanded by rememberSaveable { mutableStateOf(false) }
     val last = events.last()
     val title = if (live) "Ход работы" else "Ход работы · ${events.size}"

@@ -49,7 +49,6 @@ import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
 import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as Tokens
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult.Activity
-import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Subagent
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 
@@ -67,13 +66,16 @@ internal fun ProgressTimeline(
     modifier: Modifier = Modifier,
     onStop: (() -> Unit)? = null,
 ) {
-    val events = feed.eventsFor(stage)
+    val rows = feed.eventsFor(stage)
+    val events = rows.filter { it.subagent == null }
+    val children = rows.mapNotNull { it.subagent }.ifEmpty {
+        if (!feed.stageTabs || feed.evaluating == (stage == WorkStage.Assessment)) feed.subagents else listOf()
+    }
     val list = key(stage) { rememberLazyListState() }
     val scope = rememberCoroutineScope()
     val threshold = with(LocalDensity.current) { Tokens.QueueRowHeight.roundToPx() }
     val atEnd by remember(list, threshold) { derivedStateOf { list.nearEnd(threshold) } }
     var follow by rememberSaveable { mutableStateOf(feed.live) }
-    var selectedSubagent by remember { mutableStateOf<Subagent?>(null) }
     val end = events.size + when (stage) {
         WorkStage.Assessment -> 1
         WorkStage.Execution, null -> 2
@@ -89,7 +91,7 @@ internal fun ProgressTimeline(
     }
     Column(modifier) {
         ProgressStatus(feed, onRequests, onStop)
-        if (feed.subagents.isNotEmpty()) SubagentStrip(feed.subagents) { selectedSubagent = it }
+        SubagentBlock(children, Modifier.padding(horizontal = Layout.ContentInset, vertical = Layout.SmallGap))
         Box(Modifier.weight(1f).fillMaxWidth()) {
             LazyColumn(
                 Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(Layout.ContentInset),
@@ -118,51 +120,6 @@ internal fun ProgressTimeline(
             }
         }
     }
-    val subagent = selectedSubagent
-    if (subagent != null) SubagentDialog(subagent) { selectedSubagent = null }
-}
-
-@Composable
-private fun SubagentStrip(subagents: List<Subagent>, onOpen: (Subagent) -> Unit) {
-    Column(
-        Modifier.fillMaxWidth().padding(horizontal = Layout.ContentInset, vertical = Layout.SmallGap),
-        verticalArrangement = Arrangement.spacedBy(Layout.SmallGap),
-    ) {
-        SkillText("Субагенты", bold = true, size = CaptionSize)
-        subagents.forEach { subagent ->
-            SkillButton(
-                "${subagent.title} · ${subagent.status()}",
-                { onOpen(subagent) },
-                Modifier.fillMaxWidth(),
-            )
-        }
-    }
-}
-
-@Composable
-private fun SubagentDialog(subagent: Subagent, onClose: () -> Unit) {
-    SkillDialog("Субагент · ${subagent.title}", onClose) {
-        SkillText(subagent.description ?: subagent.status(), size = CaptionSize, color = Tokens.FieldMuted)
-        if (subagent.events.isEmpty()) {
-            SkillText("События субагента ещё не получены.", size = CaptionSize, color = Tokens.FieldMuted)
-        } else {
-            SelectionContainer {
-                Column(verticalArrangement = Arrangement.spacedBy(Layout.ContentInset)) {
-                    subagent.events.forEach { event ->
-                        SkillText(event.title, bold = true, size = CaptionSize)
-                        if (event.detail.isNotBlank()) SkillCode(event.detail)
-                    }
-                }
-            }
-        }
-    }
-}
-
-private fun Subagent.status(): String = when (activity) {
-    Subagent.Activity.Running -> "выполняется"
-    Subagent.Activity.RequiresAction -> "нужен ответ"
-    Subagent.Activity.Idle -> "завершён"
-    Subagent.Activity.Unknown -> "состояние неизвестно"
 }
 
 private fun LazyListState.nearEnd(threshold: Int): Boolean {

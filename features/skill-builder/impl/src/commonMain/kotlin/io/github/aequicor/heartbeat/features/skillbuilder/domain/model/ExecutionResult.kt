@@ -91,6 +91,7 @@ public data class ExecutionResult(
         val status: String = "",
         val time: String = "",
         val files: List<String> = listOf(),
+        val subagent: Subagent? = null,
     )
 
     @Serializable

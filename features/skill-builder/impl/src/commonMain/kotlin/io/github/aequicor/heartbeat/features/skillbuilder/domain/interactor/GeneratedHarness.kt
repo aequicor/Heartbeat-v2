@@ -6,9 +6,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesi
 private const val ProjectRules = "AGENTS.md"
 
 /** Checks machine-authored additions while preserving the project's existing instructions. */
-internal class GeneratedHarness(input: Experiment) {
-
-    private val originalPrompt = input.prompt
+internal class GeneratedHarness(private val input: Experiment) {
 
     /** A project file may be much larger than the proposal and can contain unrelated project-specific guidance. */
     fun forRefinement(variant: Hypothesis, original: String): Hypothesis {
@@ -17,9 +15,6 @@ internal class GeneratedHarness(input: Experiment) {
     }
 
     fun prepare(variant: Hypothesis, before: Map<String, String?>): Hypothesis {
-        require(variant.files.isNotEmpty() || variant.prompt.isNotBlank() && variant.prompt != originalPrompt) {
-            "Агент не изменил ни промпт, ни инструкции. Повторите генерацию."
-        }
         val files = variant.files.mapValues { (path, proposed) ->
             val original = before[path].orEmpty()
             if (path == "SKILL.md" || path.endsWith("/SKILL.md")) {
@@ -34,7 +29,18 @@ internal class GeneratedHarness(input: Experiment) {
             require(addition.isNotBlank()) { "В $path нет нового правила. Доработайте гипотезу." }
             appendRules(original, addition)
         }
-        return variant.copy(files = files)
+        val prepared = variant.copy(files = files)
+        // Refinements retain the selected parent's id. Only a new card starts from the experiment prompt.
+        val parent = input.hypotheses.singleOrNull { it.id == variant.id }
+        val changedPrompt = prepared.prompt.isNotBlank() && prepared.prompt != (parent?.prompt ?: input.prompt)
+        val original = before[ProjectRules].orEmpty()
+        val changedFiles = forRefinement(prepared, original).files != parent?.let {
+            forRefinement(it, original).files
+        }.orEmpty()
+        require(changedPrompt || changedFiles) {
+            "Агент не изменил ни промпт, ни инструкции. Повторите генерацию."
+        }
+        return prepared
     }
 
     /** A shared prefix of the first line does not mean the model echoed the original file. */

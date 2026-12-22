@@ -12,6 +12,7 @@ import kotlinx.serialization.json.longOrNull
 
 private const val MaxInputSize = 32_000
 private const val MaxDelimiters = 128
+private const val MaxSequenceDetails = 64
 private const val MaxExactInteger = 1_000_000_000_000L
 private val CountLabels = listOf(
     setOf("0", "нет", "ноль", "ни", "none", "no", "zero"),
@@ -83,14 +84,7 @@ private fun Criterion.arrayCheck(key: String, target: JsonArray, value: JsonArra
             levels.first().lowercase().mentions("отлича", "different", "missing") &&
             middle.mentions("те же", "same ") &&
             middle.mentions("другом порядке", "different order", "reordered") -> {
-            val same = target.groupingBy { it }.eachCount() == value.groupingBy { it }.eachCount()
-            val level = when {
-                target == value -> 3
-                same -> 2
-                else -> 1
-            }
-            val exact = target == value
-            JsonComparison(level, "$key same items including multiplicities = $same, exact sequence = $exact")
+            sequenceCheck(key, target, value)
         }
         count && sameTarget && rule.mentions("по индексу", "by index", "by position") -> {
             val indices = target.indices.filter { target[it] == value.getOrNull(it) }
@@ -104,6 +98,29 @@ private fun Criterion.arrayCheck(key: String, target: JsonArray, value: JsonArra
         }
         else -> null
     }
+}
+
+private fun sequenceCheck(key: String, target: JsonArray, value: JsonArray): JsonComparison {
+    val expected = target.groupingBy { it }.eachCount()
+    val actual = value.groupingBy { it }.eachCount()
+    val same = expected == actual
+    val exact = target == value
+    val level = when {
+        exact -> 3
+        same -> 2
+        else -> 1
+    }
+    val observation = buildString {
+        append("$key same items including multiplicities = $same, exact sequence = $exact")
+        if (!exact && target.size <= MaxSequenceDetails) {
+            val common = expected.keys.filter { it in actual }
+            val aligned = target.indices.filter { target[it] == value.getOrNull(it) }
+            append(", distinct values in both arrays regardless of position = ${JsonArray(common)}")
+            append(", values at matching positions = ${JsonArray(aligned.map { target[it] })}")
+            append(", matching zero-based indices = $aligned")
+        }
+    }
+    return JsonComparison(level, observation)
 }
 
 private fun Criterion.checksSingleLineObject(expected: JsonObject): Boolean {

@@ -3,6 +3,8 @@ package io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.AssistantLanguage
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionSnapshot
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesis
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.redactSecrets
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState.AssistantReport
 import kotlinx.serialization.Serializable
 
@@ -26,6 +28,11 @@ internal data class AssistantThread(
     )
 
     val context: List<AssistantMessage> get() = messages.filterNot { it.rejected }
+
+    // Keep historical file contents out of future model prompts and language normalization.
+    val visibleMessages: List<AssistantMessage> get() = messages.map { item ->
+        if (item.appliedDiff.isEmpty()) item else item.copy(text = item.text + "\n\n" + item.appliedDiff)
+    }
 
     /** Older versions appended every failed send to history and resent all of its files on every turn. */
     fun recoverUnansweredFiles(): AssistantThread {
@@ -68,13 +75,24 @@ internal data class AssistantThread(
     }
 
     fun complete(message: AssistantMessage, run: ExecutionSnapshot? = null): AssistantThread {
-        val owner = pending?.base?.id
-        if (run == null || owner == null) return AssistantThread(messages + message, reports = reports, unsent = unsent)
-        val sources = AssistantSources(owner)
-        sources.capture(run)
-        return AssistantThread(messages + sources.cite(message), reports = reports + sources.reports, unsent = unsent)
+        val receipt = message.copy(appliedDiff = pending?.view?.appliedDiff().orEmpty())
+        val sources = pending?.let { AssistantSources(it.base.id) }
+        sources?.capture(run)
+        val confirmation = if (run == null || sources == null) receipt else sources.cite(receipt)
+        return AssistantThread(messages + confirmation, reports = reports + sources?.reports.orEmpty(), unsent = unsent)
     }
 }
+
+/** Archive only the reviewed display values. The editor and executable proposal are transient. */
+internal fun AssistantProposal.appliedDiff(): String = changes
+    .filter { !it.action || it.id == "apply" }
+    .joinToString("\n\n") { change ->
+        val lines = Hypothesis.diff(change.before, change.after).joinToString("\n") { (sign, line) ->
+            "$sign " + line.removeSuffix("\n").removeSuffix("\r")
+        }
+        val title = change.title.replace('\n', ' ')
+        "```diff\n  $title\n$lines\n```"
+    }.redactSecrets()
 
 /** Only prose is translated. Never rewrite a user's text, report evidence, or executable edits. */
 internal fun AssistantThread.restoreLanguage(): AssistantThread {
