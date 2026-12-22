@@ -18,6 +18,7 @@ public data class ExecutionSnapshot(
     val repairCompilation: Boolean = false,
     /** Older snapshots either used the source verbatim or a legacy execution template. */
     val usesVariantPrompt: Boolean = false,
+    val preparation: SharedPreparation? = null,
 ) {
 
     internal val usesDirectPrompt: Boolean get() = usesOriginalPrompt || usesVariantPrompt
@@ -127,7 +128,9 @@ public data class ExecutionSnapshot(
 }
 
 internal fun ExecutionSnapshot.taskMessage(variant: Hypothesis?, preview: Boolean): PromptMessage =
-    inputs.taskMessage(variant.takeIf { usesVariantPrompt }, preview)
+    inputs.taskMessage(variant.takeIf { usesVariantPrompt }, preview).let { prompt ->
+        preparation?.attach(prompt, variant?.files.orEmpty().keys) ?: prompt
+    }
 
 internal fun ExecutionSnapshot.verifiedChecks(result: ExecutionResult): Boolean {
     if (result.artifacts?.omittedFiles == true || result.artifacts?.compactOmitted == true) return false

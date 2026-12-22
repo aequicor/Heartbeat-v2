@@ -55,7 +55,17 @@ internal suspend fun AgentDataSource.askReader(
     phase: String,
     prompt: PromptMessage,
     bound: Boolean,
-): String {
+): String = askReaderReply(input, saved, directory, stage, phase, prompt, bound).text
+
+internal suspend fun AgentDataSource.askReaderReply(
+    input: Experiment,
+    saved: EngineProfile,
+    directory: String,
+    stage: PromptStage,
+    phase: String,
+    prompt: PromptMessage,
+    bound: Boolean,
+): AgentDataSource.Reply {
     val reader = input.withExecution(saved.copy(mode = "")).forStage(stage)
     val settings = discover(reader, directory)
     val selector = settings.selectors.securityMode
@@ -69,5 +79,5 @@ internal suspend fun AgentDataSource.askReader(
     }
     val profile = settings.resolved(saved).copy(mode = mode)
     check(profile.options.keys.containsAll(saved.options.keys)) { "Проверьте параметры агента." }
-    return ask(reader.withExecution(profile).copy(writeInProject = false), directory, phase, prompt).text
+    return ask(reader.withExecution(profile).copy(writeInProject = false), directory, phase, prompt)
 }

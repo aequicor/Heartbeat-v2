@@ -40,6 +40,8 @@ public data class Experiment(
     private val legacyCopyPermission: Boolean = false,
     val writeInProject: Boolean = false,
     val skipBaseline: Boolean = false,
+    /** Share factual project research between fresh execution sessions in this series. */
+    val sharedPreparation: Boolean = false,
     val conflictPolicy: ConflictPolicy = ConflictPolicy.Stop,
     val platform: String = "",
     val engine: String = "",

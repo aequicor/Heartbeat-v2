@@ -134,6 +134,7 @@ internal class WizardContext(
             put("criteriaLimit", criteriaLimit)
             put("repeats", repeats)
             put("skipBaseline", skipBaseline)
+            put("sharedPreparation", sharedPreparation)
             put("throughHypothesesEnabled", throughHypothesesEnabled)
             put("throughRepeatLimit", throughRepeatLimit)
             put("conflictPolicy", conflictPolicy.name)

@@ -90,7 +90,7 @@ internal class AssistantCoordinator(
                 },
             ),
         ) { number -> status("Оценка · повтор $number") }
-        AssistantTrials(dao, workspace, client, runner, hypotheses, ::status)
+        AssistantTrials(dao, workspace, client, runner, hypotheses, ::status, dispatcher)
     }
     private val tools by lazy {
         AssistantTools(dao, workspace, client, hypotheses, CriteriaInteractor(client, journal),

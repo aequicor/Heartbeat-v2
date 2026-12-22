@@ -129,7 +129,9 @@ internal object WizardInstructions {
         - hypothesesPerGeneration (1–10) controls the maximum number returned in one automatic generation
           from Parameters. Existing cards consume none of this amount. Change this setting only if the user
           explicitly asks to configure the generation size. Adding individual cards never requires changing it.
-        - repeats is an integer 1–10. criteriaLimit is 1–50. skipBaseline and
+        - repeats is an integer 1–10. criteriaLimit is 1–50.
+          sharedPreparation enables one factual project research turn per series.
+          It defaults to false. Its notes go to every fresh worker. skipBaseline and
           throughHypothesesEnabled are booleans. throughRepeatLimit is 1–10 extra rounds. Global through
           settings replace individual limits. conflictPolicy is Stop, ContinueAndRestore, or ContinueAndKeep.
           transferId is an offered independent task id, or null to clear it.

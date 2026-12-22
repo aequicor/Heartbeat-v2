@@ -4,6 +4,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Criterion
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionSnapshot
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Rubric
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.SharedPreparation
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -23,13 +24,14 @@ internal data class FrozenInputsEntity(
     val independentTask: Experiment? = null,
     val repairCompilation: Boolean = false,
     val usesVariantPrompt: Boolean = false,
+    val preparation: SharedPreparation? = null,
 ) {
 
     fun toDomain(fingerprint: String, id: String): ExecutionSnapshot =
         ExecutionSnapshot(
             experiment, fingerprint, id, rubric = rubric, availableChecks = availableChecks,
             usesOriginalPrompt = usesOriginalPrompt, independentTask = independentTask,
-            repairCompilation = repairCompilation, usesVariantPrompt = usesVariantPrompt,
+            repairCompilation = repairCompilation, usesVariantPrompt = usesVariantPrompt, preparation = preparation,
         )
 
     companion object {
@@ -40,6 +42,7 @@ internal data class FrozenInputsEntity(
                 usesOriginalPrompt = snapshot.usesOriginalPrompt,
                 independentTask = snapshot.independentTask?.forSnapshot(),
                 repairCompilation = snapshot.repairCompilation, usesVariantPrompt = snapshot.usesVariantPrompt,
+                preparation = snapshot.preparation,
             )
 
         private const val LegacyRepeats = 2

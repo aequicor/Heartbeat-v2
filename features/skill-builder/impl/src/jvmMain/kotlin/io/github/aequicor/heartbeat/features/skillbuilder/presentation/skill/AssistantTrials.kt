@@ -4,6 +4,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.Agen
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.ExperimentDataSource
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.WorkspaceDataSource
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.ApplyInteractor
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.SharedPreparationInteractor
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.ExecutionInteractor
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.HypothesisInteractor
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ConflictPolicy
@@ -16,6 +17,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.freezeTra
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.hasRunPrompt
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.nextVersion
 import kotlin.uuid.Uuid
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -30,6 +32,7 @@ internal class AssistantTrials(
     private val runner: ExecutionInteractor,
     private val hypotheses: HypothesisInteractor,
     private val status: (String) -> Unit,
+    private val defaultDispatcher: CoroutineDispatcher,
 ) {
 
     suspend fun run(input: Experiment, path: String): ExecutionSnapshot {
@@ -42,6 +45,9 @@ internal class AssistantTrials(
         val initial = ExecutionSnapshot(
             input.forSnapshot(), workspace.executionFingerprint(path), rubric = input.rubric,
             usesVariantPrompt = true,
+            preparation = withContext(defaultDispatcher) {
+                SharedPreparationInteractor(agent).prepare(input, path).getOrThrow()
+            },
             independentTask = if (input.transferId == null) null else input.freezeTransfer(dao.list()),
         )
         status("Подготовка пробной серии")
