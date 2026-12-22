@@ -263,14 +263,14 @@ class VerificationSettingsTest {
     }
 
     @Test
-    fun existingRunStillRequiresConfirmationBeforeReplacement() = runDesktopComposeUiTest(900, 680) {
+    fun existingRunConfirmsThatEarlierResultsRemainAvailable() = runDesktopComposeUiTest(900, 680) {
         val actions = mutableListOf<SkillAction>()
         val saved = state.copy(run = ExecutionSnapshot(input, "snapshot"))
         setContent {
             HbTheme { ExecutionQueue(saved, input, { actions += it }, {}) }
         }
         onNode(hasText("Запустить") and hasClickAction()).performClick()
-        onNodeWithText("Новый запуск заменит результаты предыдущего.").assertExists()
+        onNodeWithText("Начать новую серию? Предыдущие результаты останутся в истории.").assertExists()
         onNodeWithText("./gradlew assemble").assertDoesNotExist()
         onNode(hasText("Отмена") and hasClickAction()).performClick()
         waitForIdle()

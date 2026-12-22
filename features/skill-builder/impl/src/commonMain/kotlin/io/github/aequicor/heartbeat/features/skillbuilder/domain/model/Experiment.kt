@@ -83,6 +83,9 @@ public data class Experiment(
     internal val restoreSelection: Set<String> = setOf(),
     /** Side chat only. Experiments saved before this role existed used the hypotheses agent. */
     val assistant: EngineProfile? = null,
+    /** Other saved revisions. The selected revision stays on the card for legacy readers. */
+    val versionHistory: Map<String, List<Hypothesis>> = mapOf(),
+    internal val quickHypothesisId: String? = null,
 ) {
 
     @Serializable
@@ -167,7 +170,9 @@ public data class Experiment(
         return copy(promptDetails = details, attachments = legacy, deferred = deferred.intersect(legacy.keys))
     }
 
-    val selected: List<Hypothesis> get() = hypotheses.filter { it.selected }
+    val selected: List<Hypothesis>
+        get() = if (quickHypothesisId == null) hypotheses.filter { it.selected }
+        else hypotheses.filter { it.id == quickHypothesisId }.map { it.copy(selected = true) }
 
     /** The profile of the side chat does not participate in execution, evaluation or resumption. */
     public fun sameInputs(other: Experiment?): Boolean =
@@ -177,9 +182,13 @@ public data class Experiment(
     internal fun forSnapshot(): Experiment {
         val hasMessages = hypotheses.any { it.draft != null }
         val hasPendingEdits = drafts.isNotEmpty() || proposals.isNotEmpty() || hasMessages
-        if (!hasPendingEdits && resumeSnapshotId == null && generationInputs == null) return this
+        val hasMetadata = versionHistory.isNotEmpty() || resumeSnapshotId != null || generationInputs != null
+        if (!hasPendingEdits && !hasMetadata) {
+            return this
+        }
         return copy(
             resumeSnapshotId = null,
+            versionHistory = mapOf(),
             drafts = mapOf(),
             proposals = mapOf(),
             hypotheses = if (hasMessages) hypotheses.map { it.copy(draft = null) } else hypotheses,

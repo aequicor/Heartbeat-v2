@@ -25,10 +25,11 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesi
 @Composable
 internal fun SkillApplyPreview(
     hypothesis: Hypothesis,
-    result: ExecutionResult,
+    result: ExecutionResult?,
     enabled: Boolean,
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
+    before: Map<String, String?> = result?.artifacts?.configurationBefore.orEmpty(),
 ) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(
@@ -38,17 +39,17 @@ internal fun SkillApplyPreview(
                     .DocumentListIndent),
             verticalArrangement = Arrangement.spacedBy(Layout.PaneGap),
         ) {
-            SkillText("Применить гипотезу «${hypothesis.name}»?", bold = true, size = 18)
+            SkillText("Применить гипотезу «${hypothesis.name}» · v${hypothesis.version}?", bold = true, size = 18)
             Column(
                 Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(Layout.ContentInset),
             ) {
-                SkillApplyChanges(hypothesis, result)
+                FileChanges(hypothesis, before)
                 SkillText(
                     "Мастер сохранит показанные настройки в проекте. Правки агента из прогона останутся в отчёте.",
                     size = 13,
                 )
-                if (result.regressions.isNotEmpty()) {
+                if (result != null && result.regressions.isNotEmpty()) {
                     Column(
                         Modifier.fillMaxWidth().background(SkillTokens.NoticeSurface, RoundedCornerShape(Layout
                             .ControlGap)).padding(Layout.PaneGap),
@@ -74,8 +75,12 @@ internal fun SkillApplyPreview(
 
 @Composable
 internal fun SkillApplyChanges(hypothesis: Hypothesis, result: ExecutionResult) {
+    FileChanges(hypothesis, result.artifacts?.configurationBefore.orEmpty())
+}
+
+@Composable
+private fun FileChanges(hypothesis: Hypothesis, before: Map<String, String?>) {
     DiffPreview(Arrangement.spacedBy(Layout.ContentInset)) {
-        val before = result.artifacts?.configurationBefore.orEmpty()
         val changes = HypothesisChanges(hypothesis, before)
         changes.files.forEach { (path, content) ->
             PromptChanges(before[path], content, path, path in before)

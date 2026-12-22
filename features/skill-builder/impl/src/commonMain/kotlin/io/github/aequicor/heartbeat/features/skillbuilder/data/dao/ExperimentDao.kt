@@ -12,6 +12,8 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experimen
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesis
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.canResumeWith
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.completeTrial
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.sameCriteria
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.withRunVersions
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -42,11 +44,23 @@ internal class ExperimentDao(
     }
 
     override suspend fun list(): List<Experiment> = access {
-        pruneSnapshots()
         experiments().executeAsList().map { row ->
-            FrozenInputsEntity.decodeExperiment(row.inputs).copy(
+            val input = FrozenInputsEntity.decodeExperiment(row.inputs).copy(
                 hypotheses = variants(row.id).executeAsList().map { Json.decodeFromString<Hypothesis>(it) },
             )
+            // Older builds saved through refinements only in the execution evidence. Keep the
+            // selected card unchanged so a paused legacy run can still resume with its original inputs.
+            if (input.hypotheses.none { it.throughRepeatLimit != null && it.id !in input.versionHistory }) input
+            else {
+                val latest = publishedSeries(row.id).executeAsList().firstOrNull()
+                val variants = latest?.let { readRows(it) }.orEmpty().mapNotNull { it.variant }.groupBy { it.id }
+                val recovered = input.hypotheses.filterNot { it.id in input.versionHistory }.mapNotNull { card ->
+                    val prior = variants[card.id].orEmpty().distinctBy { it.version }
+                        .filter { it.version != card.version }
+                    if (prior.isEmpty()) null else card.id to prior
+                }
+                input.copy(versionHistory = input.versionHistory + recovered)
+            }
         }
     }
 
@@ -64,6 +78,13 @@ internal class ExperimentDao(
             createExperiment(value.id, value.project, value.name, value.revision, inputs)
         } else {
             check(old.revision + 1 == value.revision) { "Эксперимент изменён. Откройте его заново." }
+            val previous = FrozenInputsEntity.decodeExperiment(old.inputs)
+            if (!previous.rubric.sameCriteria(value.rubric)) {
+                check(!guardedExperiment(value.id).executeAsOne() || receipt != null) {
+                    "Завершите исполнение перед изменением критериев."
+                }
+                clearHistory(value.id)
+            }
             editExperiment(value.name, value.revision, inputs, value.id)
             clearVariants(value.id)
         }
@@ -115,6 +136,19 @@ internal class ExperimentDao(
                 appliedResults = appliedResults(row.id).executeAsList(),
             )
         }
+    }
+
+    override suspend fun history(id: String): List<ExecutionSnapshot> = access {
+        publishedSeries(id).executeAsList().mapNotNull { readSnapshot(it) }
+    }
+
+    override suspend fun beginVersionApply(snapshot: ExecutionSnapshot, path: String, folder: String): Unit = access {
+        reserve(snapshot, path, folder, generation = true)
+        check(markVersionGuard("version", snapshot.id, "generate").value == 1L)
+    }
+
+    override suspend fun confirmVersionApply(snapshot: String): Unit = access {
+        check(markVersionGuard("version-applied", snapshot, "version").value == 1L)
     }
 
     override suspend fun snapshot(id: String): ExecutionSnapshot? = access { readSnapshot(id) }
@@ -172,7 +206,6 @@ internal class ExperimentDao(
         generation: Boolean,
     ): Unit = access {
         reserve(snapshot, path, folder, generation)
-        if (!generation) replacePreviousRun(snapshot.inputs.id, snapshot.id)
     }
 
     override suspend fun beginTrial(snapshot: ExecutionSnapshot, path: String, folder: String): Unit = access {
@@ -242,14 +275,13 @@ internal class ExperimentDao(
             checkNotNull(snapshot.applicableVariant(result)) { "Результат не подходит для применения." }
         }
         // One commit is the recovery decision for the file journal. Preserve the tested selection and report IDs.
-        persistExperiment(value, result?.let { snapshot to it })
+        persistExperiment(value.withRunVersions(snapshot), result?.let { snapshot to it })
         val skipped = value.selected.map { it.id }.toSet() - snapshot.inputs.selected.map { it.id }.toSet()
         val publishedInputs = snapshot.inputs.copy(revision = value.revision, restoreSelection = skipped)
         val promoted = snapshot.copy(inputs = publishedInputs)
         val frozen = Json.encodeToString(FrozenInputsEntity.from(promoted))
         check(publishSnapshot(value.revision, frozen, snapshot.id).value == 1L)
         check(unmarkTrial(snapshot.id).value == 1L)
-        replacePreviousRun(value.id, snapshot.id)
     }
 
     private fun SkillQueries.checkedTrialPath(snapshot: ExecutionSnapshot): String {
@@ -309,10 +341,22 @@ internal class ExperimentDao(
         val transient = isGenerationGuard(snapshot).executeAsOne()
         releaseGuard(snapshot)
         if (transient) forgetGeneration(snapshot)
-        pruneSnapshots()
+    }
+
+    override suspend fun saveRefinement(value: Experiment, snapshot: String, initial: ExecutionResult): Unit = access {
+        check(value.resumeSnapshotId == snapshot && activeSnapshot(value.id).executeAsOne().id == snapshot)
+        check(initial.variant != null && value.hypotheses.any {
+            it.id == initial.environment && it.version == initial.variant.version
+        })
+        persistExperiment(value, null)
+        reserveRepeat(snapshot, initial)
     }
 
     override suspend fun start(snapshot: String, initial: ExecutionResult): Unit = access {
+        reserveRepeat(snapshot, initial)
+    }
+
+    private fun SkillQueries.reserveRepeat(snapshot: String, initial: ExecutionResult) {
         val rows = slots(snapshot).executeAsList()
         val slot = rows.singleOrNull {
             it.environment_key == initial.environment && it.repeat_number == initial.number.toLong()

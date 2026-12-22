@@ -8,6 +8,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesi
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptAttachment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptTemplates
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.followSourcePrompt
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.versionsOf
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.withExecution
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -117,7 +118,13 @@ internal class WizardDraft(
                 }
                 variants.remove(previous)
             } else {
-                val edited = editVariant(previous ?: newHypothesis().copy(generatedByAgent = true), edit)
+                val source = edit.integerField("version")?.let { number ->
+                    val current = requireNotNull(previous) { "Укажите гипотезу для выбора версии." }
+                    requireNotNull(versionsOf(current.id).singleOrNull { it.version == number }) {
+                        "Версия гипотезы не найдена."
+                    }.copy(selected = current.selected, throughRepeatLimit = current.throughRepeatLimit)
+                } ?: previous
+                val edited = editVariant(source ?: newHypothesis().copy(generatedByAgent = true), edit)
                 if (previous == null) variants.add(edited) else variants[variants.indexOf(previous)] = edited
             }
         }
@@ -125,7 +132,9 @@ internal class WizardDraft(
     }
 
     private fun editVariant(previous: Hypothesis, edit: JsonObject): Hypothesis {
-        edit.allowOnly("id", "name", "description", "prompt", "files", "dropFiles", "selected", "throughRepeatLimit")
+        edit.allowOnly(
+            "id", "version", "name", "description", "prompt", "files", "dropFiles", "selected", "throughRepeatLimit",
+        )
         fun path(raw: String) = requireNotNull(Hypothesis.filePath(raw)) { "Недопустимый путь к файлу гипотезы." }
         val updates = mutableMapOf<String, String?>()
         for ((raw, value) in edit.child("files").orEmpty()) {

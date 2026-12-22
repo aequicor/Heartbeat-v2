@@ -8,7 +8,7 @@ internal fun ExecutionSnapshot.canResumeWith(current: Experiment?): Boolean = wh
     inputs.sameInputs(current) -> true
     current.resumeSnapshotId != id || current.revision <= inputs.revision -> false
     current.hypotheses.map { it.id } != inputs.hypotheses.map { it.id } -> false
-    current.selected.map { it.id } != inputs.selected.map { it.id } -> false
+    current.selected.map { it.id } != inputs.forEditing().selected.map { it.id } -> false
     else -> inputs.sameInputs(current.copy(revision = inputs.revision, hypotheses = inputs.hypotheses))
 }
 

@@ -195,7 +195,7 @@ internal fun SkillCriteria(
     if (target != null) {
         SkillDialog("Удалить критерий?", { deleting = null }) {
             SkillText(
-                "Критерий «${target.title}» будет удалён. Завершённые серии не изменятся.",
+                "Критерий «${target.title}» будет удалён.",
                 size = BodySize,
                 color = Muted,
             )

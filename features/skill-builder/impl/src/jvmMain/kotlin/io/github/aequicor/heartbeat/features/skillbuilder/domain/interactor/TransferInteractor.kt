@@ -71,8 +71,8 @@ internal class TransferInteractor(
             return progress.include(reply.text)
         }
         val initial = review(null)
-        val missing = progress.missing
-        val final = if (missing.isNotEmpty() && initial.compilerError == null) review(missing) else initial
+        val missing = progress.followUpIds
+        val final = if (missing != null && initial.compilerError == null) review(missing) else initial
         Check(task.rubric.transferOutcome(progress, final.compilerError), charges.toList())
     }.rethrowCancellation()
 

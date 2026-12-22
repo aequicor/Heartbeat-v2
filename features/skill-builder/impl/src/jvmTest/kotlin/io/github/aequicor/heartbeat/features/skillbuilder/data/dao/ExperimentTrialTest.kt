@@ -8,11 +8,13 @@ import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.Worksp
 import io.github.aequicor.heartbeat.features.skillbuilder.db.HeartbeatDatabase
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.ApplyInteractor
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ConflictPolicy
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Criterion
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.EngineProfile
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionSnapshot
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesis
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Rubric
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.completeTrial
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.forEditing
 import java.nio.file.Files
@@ -112,6 +114,30 @@ class ExperimentTrialTest {
     }
 
     @Test
+    fun legacyRefinementsAreAvailableAfterReopenAndCriteriaReset() = withDatabase { directory ->
+        val first = Hypothesis("A", "first", throughRepeatLimit = 1)
+        val second = first.copy(version = 2, prompt = "second", parentVersion = 1)
+        val input = original.copy(hypotheses = listOf(first), skipBaseline = true)
+        val run = ExecutionSnapshot(input, "hash", usesVariantPrompt = true)
+        open(directory) {
+            save(input)
+            begin(run, folder, "legacy")
+            evaluate(run, "first", first)
+            evaluate(run, "second", second, number = 2)
+            release(run.id)
+        }
+        open(directory) {
+            val loaded = list().single()
+            assertEquals(first, loaded.hypotheses.single())
+            assertEquals(listOf(second), loaded.versionHistory[first.id])
+            val criterion = Criterion(title = "new criterion")
+            save(loaded.copy(revision = 1, rubric = Rubric(listOf(criterion))))
+            assertNull(currentRun(input.id))
+            assertEquals(listOf(second), list().single().versionHistory[first.id])
+        }
+    }
+
+    @Test
     fun promotionRetainsEveryReviewedRepeatAndReEnablesOneTimeSkips() = withDatabase { directory ->
         val card = Hypothesis("A", "first", throughRepeatLimit = 1)
         val skipped = Hypothesis("B", "skip", selected = false)
@@ -136,7 +162,11 @@ class ExperimentTrialTest {
             assertFailsWith<IllegalStateException> { publishTrial(saved, reviewed) }
         }
         open(directory) {
-            assertEquals(saved, list().single())
+            val reopened = list().single()
+            assertEquals(saved.copy(
+                hypotheses = listOf(card.copy(version = 2, prompt = "second"), skipped.copy(selected = true)),
+                versionHistory = mapOf(card.id to listOf(card)),
+            ), reopened)
             assertNull(trial(series.id))
             val published = assertNotNull(currentRun(input.id))
             assertEquals(series.id, published.id)
@@ -293,7 +323,7 @@ class ExperimentTrialTest {
                 assertNull(guardFor(path))
                 assertEquals("after", Files.readString(file))
                 assertEquals(saved, list().single())
-                assertNull(snapshot(old.id))
+                assertEquals(listOf(published.id, old.id), history(original.id).map { it.id })
                 assertEquals(published, currentRun(input.id))
             }
         } finally {

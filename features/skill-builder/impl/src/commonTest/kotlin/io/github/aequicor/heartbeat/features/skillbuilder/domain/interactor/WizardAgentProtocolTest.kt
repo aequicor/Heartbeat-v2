@@ -274,6 +274,26 @@ class WizardAgentProtocolTest {
     }
 
     @Test
+    fun earlierResponsesAndScoresAreVisibleWhenComparingSeries() {
+        val answer = "42".repeat(200)
+        val result = ExecutionResult("v1-result", "b", 1, response = answer, weightedScore = 50.0)
+        val first = ExecutionSnapshot(original, "base", results = listOf(result), usesVariantPrompt = true)
+        val latest = ExecutionSnapshot(original, "base", results = listOf(result.copy(id = "v2", response = "SUM=42")))
+        val other = first.copy(inputs = original.copy(id = "foreign"), results = listOf(result.copy(id = "unrelated")))
+        val prompt = protocol.prompt(original, latest, "Сравни", earlier = listOf(first, other)).body
+        assertTrue(first.id in prompt && result.id in prompt && "50.0" in prompt && "SUM=42" in prompt)
+        assertTrue(answer.take(100) in prompt && answer !in prompt)
+        assertFalse("unrelated" in prompt)
+        val read = WizardReply(WizardKind.Read, "Ответ", original, target = result.id)
+        assertTrue(answer in protocol.read(read, original, latest, earlier = listOf(first)))
+        assertTrue("\"seriesCount\":2" in prompt && "\"executionCount\":2" in prompt)
+        assertTrue("\"requiredForAdmission\":false" in prompt)
+        val rubric = Rubric(listOf(Criterion(title = "Optional"), Criterion(title = "Required", gate = 2)))
+        val page = protocol.read(read, original, latest, earlier = listOf(first.copy(rubric = rubric)))
+        assertTrue("""\"requiredLevels\":[null,2]""" in page)
+    }
+
+    @Test
     fun contextOmitsDiscardedTurnsManagedPathsAndOtherExperiments() {
         val attachment = PromptAttachment("ref", "rows.csv", managedPath = "skill-builder/p/ref/rows.csv")
         val prior = original.hypotheses.first()

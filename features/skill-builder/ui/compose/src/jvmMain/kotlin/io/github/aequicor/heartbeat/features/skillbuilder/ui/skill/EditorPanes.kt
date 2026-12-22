@@ -101,6 +101,7 @@ internal fun DraftHeader(
     changed: Boolean,
     onDiscard: () -> Unit,
     onClose: () -> Unit,
+    version: Int = 1,
 ) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = Layout.ContentInset, vertical = Layout.Space),
@@ -108,7 +109,7 @@ internal fun DraftHeader(
         horizontalArrangement = Arrangement.spacedBy(Layout.Space),
     ) {
         val title = confirmed?.name ?: "Новая гипотеза"
-        SkillText(title, Modifier.weight(1f), bold = true)
+        SkillText("$title · Черновик v$version", Modifier.weight(1f), bold = true)
         if (working) WorkingRobot()
         if (changed) SkillButton("Удалить черновик", onDiscard)
         SkillIcon(HbIconGlyph.Close, "Закрыть", onClose)

@@ -47,6 +47,9 @@ class RunCheckpointTest {
         assertEquals(RunCheckpoint(second, 3, false), run.copy(results = prior + pending).nextCheckpoint())
         assertEquals(RunCheckpoint(second, 4, false), run.copy(results = prior + row(second, 3)).nextCheckpoint())
         assertNull(run.copy(results = prior + pending.copy(variant = second.copy(version = 8))).nextCheckpoint())
+        val branch = second.copy(version = 8, refinedAfter = first.version)
+        val continued = run.copy(results = prior + pending.copy(variant = branch))
+        assertEquals(RunCheckpoint(branch, 3, false), continued.nextCheckpoint())
     }
 
     @Test

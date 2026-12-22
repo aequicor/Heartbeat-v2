@@ -49,6 +49,58 @@ class BlindAssessmentTest {
     private val run = ExecutionSnapshot(input, "fingerprint", results = listOf(old), rubric = frozen)
 
     @Test
+    fun computesJsonFactsFromTheSavedReplyWithoutGivingCreditForPartialMatches() {
+        val rubric = Rubric(
+            listOf(
+                Criterion(title = "Order", description = "Compare accepted with [2,4,1,7,9]",
+                    levels = listOf("Different items", "Same items in a different order", "Exact")),
+                Criterion(title = "Pairs", description = "Count exact pairs 5:Y, 6:XZ, 3:X, 8:Y once each",
+                    levels = listOf("None", "One", "Two", "Three", "All")),
+                Criterion(title = "Stock", description = "Compare stock to [0,0,1] by index",
+                    levels = listOf("None", "One", "Two", "All")),
+                Criterion(title = "Format", levels = listOf(
+                    "Missing", "Extra text", "Single line JSON with accepted, pairs, stock and no extra keys",
+                )),
+            ),
+        )
+        val reference = """{"accepted":[2,4,1,7,9],"pairs":["5:Y","6:XZ","3:X","8:Y"],"stock":[0,0,1]}"""
+        val answer = """{"accepted":[2,5,6,3,9],"pairs":["6:YZ","3:XZ","8:Y","8:Y"],"stock":[0,0,0]}"""
+        val snapshot = run.copy(inputs = input.copy(expected = "Эталон $reference"), rubric = rubric)
+        val prompt = snapshot.evaluationPrompt(context, executorResponse = "Расчёт\n$answer")
+        val facts = prompt.body.substringAfter("Mechanical checks")
+        assertEquals(listOf(1, 2, 3, 2), snapshot.jsonChecks("Расчёт\n$answer").values.map { it.level })
+        assertTrue("single-line object alone = false" in facts)
+        assertTrue("same items including multiplicities = false" in facts)
+        assertTrue("""distinct exact matches = 1 ["8:Y"]""" in facts)
+        assertTrue("equal positions = 2" in facts)
+        assertFalse("LEAK" in facts)
+        assertEquals(prompt, snapshot.evaluationPrompt(context, executorResponse = "Расчёт\n$answer"))
+        val retry = snapshot.evaluationPrompt(context, executorResponse = answer, assessmentIds = listOf(2))
+        assertTrue("Criterion 2:" in retry.body)
+        assertFalse("Criterion 3:" in retry.body)
+        assertTrue(snapshot.jsonChecks("No object").isEmpty())
+    }
+
+    @Test
+    fun jsonComparisonDistinguishesOrderAndMultiplicityAndSkipsAmbiguousObjects() {
+        val reference = """{"ids":[1,1,2],"n":35}"""
+        val criteria = listOf(
+            Criterion(title = "IDs", description = "Сравни ids с [1,1,2]",
+                levels = listOf("Состав отличается", "Те же элементы в другом порядке", "Точное совпадение")),
+            Criterion(title = "Число", description = "Сравни n с 35",
+                levels = listOf("Разница более чем на 1", "Ровно 34 или 36", "Ровно 35")),
+            Criterion(title = "Subjective", description = "Check ids with [1,1,2] for usefulness"),
+        )
+        val snapshot = run.copy(inputs = input.copy(expected = reference), rubric = Rubric(criteria))
+        fun compare(response: String) = snapshot.jsonChecks(response).values.map { it.level }
+        assertEquals(listOf(2, 2), compare("""{"ids":[1,2,1],"n":36}"""))
+        assertEquals(listOf(3, 3), compare(reference))
+        assertEquals(listOf(1, 1), compare("""{"ids":[1,2,2],"n":38}"""))
+        assertTrue(compare("$reference\n$reference").isEmpty())
+        assertTrue(compare("{broken}").isEmpty())
+    }
+
+    @Test
     fun currentReplyIsEvidenceEvenForSavedTemplatesWithoutAPlaceholder() {
         val answer = "Finding #1\n" + "Я".repeat(7600) + "\nend of review"
         for (source in listOf("CUSTOM", "CUSTOM \${execution.response}", "CUSTOM \${response}")) {

@@ -76,7 +76,7 @@ internal fun Hypotheses(
     }
     val editing = automatic?.parent ?: editor
     if (editing != null) {
-        val original = automatic?.parent ?: input.drafts[editing.id] ?: editing
+        val original = automatic?.parent ?: (input.drafts[editing.id] ?: editing).asDraftIn(input)
         val before = if (automatic == null) state.before else state.before + state.run?.results
             ?.lastOrNull { it.variant == automatic.parent }?.artifacts?.configurationBefore.orEmpty()
         HypothesisEditor(
@@ -153,10 +153,10 @@ private fun HypothesisList(
         SkillText("Гипотез пока нет. Можно проверить исходное окружение.")
     }
     input.hypotheses.forEachIndexed { index, h ->
-        key(h.id) {
+        key(h.id, h.version) {
             val previous = state.run?.inputs?.hypotheses?.firstOrNull { it.id == h.id }
             HypothesisCard(h, input, state.before, previous, state.reviewingDrafts, index == 0, state.chats[h.id],
-                { onAction(SkillAction.Edit(input.withCardEdit(h, it))) }, onEdit, { onDelete(h) })
+                state, onAction, { onAction(SkillAction.Edit(input.withCardEdit(h, it))) }, onEdit, { onDelete(h) })
         }
     }
     val confirmed = input.hypotheses.map { it.id }.toSet()
@@ -197,6 +197,8 @@ private fun HypothesisCard(
     nextRun: Boolean,
     initiallyExpanded: Boolean,
     chat: SkillState.DraftChat?,
+    state: SkillState,
+    onAction: (SkillAction) -> Unit,
     onSave: (Hypothesis) -> Unit,
     onEdit: (Hypothesis) -> Unit,
     onDelete: () -> Unit,
@@ -224,6 +226,7 @@ private fun HypothesisCard(
                 Modifier.padding(start = SkillTokens.HypothesisTextIndent),
                 verticalArrangement = Arrangement.spacedBy(Layout.ControlGap),
             ) {
+                VersionActions(input, h, state, onAction)
                 HypothesisDescription(h.description)
                 HypothesisBadges(h, changes)
                 ThroughHypothesisSetting(h, input.throughRepeatLimit, onSave)
@@ -299,7 +302,8 @@ private fun HypothesisMenu(
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Layout.Space)) {
         SkillButton("Редактировать", { onEdit(h); onClose() })
         SkillButton("Клонировать", {
-            onEdit(h.copy(id = Uuid.random().toString(), name = "${h.name} · Копия", generatedByAgent = false))
+            onEdit(h.copy(id = Uuid.random().toString(), name = "${h.name} · Копия",
+                generatedByAgent = false, version = 1, parentVersion = null))
             onClose()
         })
         SkillButton("Удалить", { onDelete(); onClose() })

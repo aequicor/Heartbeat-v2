@@ -36,7 +36,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.Agen
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource.Companion.AssistantPhase
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource.Companion.DraftPhase
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource.Companion.HypothesisPhase
-import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.ExperimentPreparationInteractor.Companion.PreparationPhase
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource.Companion.PreparationPhase
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.PromptAttachmentDataSource
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.AgentRequest as Request
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult

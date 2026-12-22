@@ -164,6 +164,7 @@ DELETE FROM skill_snapshot WHERE experiment_id = ?
 -- A legacy run with an outstanding journal must remain reachable until recovery releases its guard.
 activeSnapshot:
 SELECT * FROM skill_snapshot WHERE experiment_id = ?
+    AND id NOT IN (SELECT snapshot_id FROM skill_workspace_guard WHERE operation IN ('version', 'version-applied'))
     AND id NOT IN (SELECT snapshot_id FROM skill_trial)
 ORDER BY id IN (SELECT snapshot_id FROM skill_workspace_guard) DESC, rowid DESC
 LIMIT 1;
@@ -178,24 +179,20 @@ SELECT EXISTS (
     WHERE snapshot.experiment_id = ?
 );
 
--- The desktop driver enables foreign keys. Deleting the parent cascades to its results,
--- application receipts, run-owned sessions, and their events (including private screenshots).
-pruneSnapshots:
-DELETE FROM skill_snapshot
-WHERE rowid NOT IN (
-    SELECT MAX(rowid) FROM skill_snapshot
-    WHERE id NOT IN (SELECT snapshot_id FROM skill_workspace_guard WHERE operation = 'generate')
-      AND id NOT IN (SELECT snapshot_id FROM skill_trial)
-    GROUP BY experiment_id
-)
-  AND id NOT IN (SELECT snapshot_id FROM skill_trial)
-  AND id NOT IN (SELECT snapshot_id FROM skill_workspace_guard);
+publishedSeries:
+SELECT id FROM skill_snapshot WHERE experiment_id = ?
+    AND id NOT IN (SELECT snapshot_id FROM skill_trial)
+    AND id NOT IN (SELECT snapshot_id FROM skill_workspace_guard
+        WHERE operation IN ('generate', 'version', 'version-applied'))
+ORDER BY rowid DESC;
 
-replacePreviousRun:
-DELETE FROM skill_snapshot
-WHERE experiment_id = :experiment AND id <> :currentId
-  AND id NOT IN (SELECT snapshot_id FROM skill_trial)
-  AND id NOT IN (SELECT snapshot_id FROM skill_workspace_guard);
+clearHistory:
+DELETE FROM skill_snapshot WHERE experiment_id = ?
+    AND id NOT IN (SELECT snapshot_id FROM skill_trial)
+    AND id NOT IN (SELECT snapshot_id FROM skill_workspace_guard);
+
+markVersionGuard:
+UPDATE skill_workspace_guard SET operation = :next WHERE snapshot_id = :snapshot AND operation = :expected;
 
 acquire:
 INSERT INTO skill_workspace_guard VALUES (?, ?, ?, ?, ?);
@@ -204,7 +201,8 @@ guard:
 SELECT * FROM skill_workspace_guard WHERE canonical_path = ?;
 
 isGenerationGuard:
-SELECT EXISTS (SELECT 1 FROM skill_workspace_guard WHERE snapshot_id = ? AND operation = 'generate');
+SELECT EXISTS (SELECT 1 FROM skill_workspace_guard
+    WHERE snapshot_id = ? AND operation IN ('generate', 'version', 'version-applied'));
 
 forgetGeneration:
 DELETE FROM skill_snapshot WHERE id = ?;

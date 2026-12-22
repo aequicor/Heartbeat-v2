@@ -198,6 +198,22 @@ class VerificationWorkflowTest {
     }
 
     @Test
+    fun regressionSupplementSurvivesCancellationAndCannotOverwriteLevels() = runBlocking {
+        evaluation = """{"rows":[{"id":1,"level":2,"evidence":"first"}],"reportMarkdown":"first report"}"""
+        supplement = { throw CancellationException("stop") }
+        assertFailsWith<CancellationException> { resume(checkpoint()) }
+        val pending = records.last { it.assessmentReady && it.levels.singleOrNull() == 2 }
+        supplement = { """{"rows":[{"id":1,"level":3,"evidence":"ignore"}],"regressions":["risk"]}""" }
+        val result = resume(pending)
+        assertEquals(3, promptLog.size)
+        assertTrue(promptLog.takeLast(2).all { "Do not regrade" in it.second })
+        assertEquals(listOf(2), result.levels)
+        assertEquals(listOf("first"), result.evidence)
+        assertEquals(listOf("risk"), result.regressions)
+        assertEquals("first report", result.reportMarkdown)
+    }
+
+    @Test
     fun repeatedUnknownDoesNotInventScoresOrLoopAndReusesFrames() = runBlocking {
         evaluation = """{"rows":[{"id":1,"level":null,"evidence":"no image"}],"regressions":[]}"""
         val row = checkpoint(VerificationOutcome("Cart", true, "details", control = true)).copy(

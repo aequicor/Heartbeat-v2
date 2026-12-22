@@ -8,6 +8,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.SkillB
 import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.WorkspaceDataSourceImpl
 import io.github.aequicor.heartbeat.features.skillbuilder.data.mapper.ReportImageMapper
 import io.github.aequicor.heartbeat.features.skillbuilder.db.HeartbeatDatabase
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.WizardContext
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ConflictPolicy
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Criterion
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.EngineProfile
@@ -222,7 +223,20 @@ internal class AutomaticExperimentTest : ExperimentFixture() {
         assertEquals(fingerprint, shared.fingerprint(project.toString()))
     }
 
-    private fun runSeries(rewrite: Boolean, through: Boolean = true) = runBlocking {
+    @Test
+    fun quickRunOfOlderVersionResumesAndSavesRefinementAboveLatest() =
+        runSeries(rewrite = true, quick = true)
+
+    @Test
+    fun retriesMalformedRefinementWithoutRepeatingTheWorkerOrSavingAnExtraVersion() =
+        runSeries(rewrite = true, quick = true, malformed = true)
+
+    private fun runSeries(
+        rewrite: Boolean,
+        through: Boolean = true,
+        quick: Boolean = false,
+        malformed: Boolean = false,
+    ) = runBlocking {
         val temp = Files.createTempDirectory("skill-chain-").toRealPath()
         val connection = object : DatabaseConnection {
             override val driver = JvmSqlDriverFactory(temp.toString()).create("auto.db", HeartbeatDatabase.Schema)
@@ -235,6 +249,7 @@ internal class AutomaticExperimentTest : ExperimentFixture() {
             catalog.open(project.toString()).getOrThrow()
             val dao = ExperimentDao(connection, io, ReportImageMapper::capture, { it })
             val agent = RecordedAgent(dao, rewrite)
+            agent.malformedRefinement = malformed
             val store = store(connection, dao, agent)
             store.dispatch(SkillAction.Load)
             val input = checkNotNull(store.state.value.current)
@@ -244,7 +259,12 @@ internal class AutomaticExperimentTest : ExperimentFixture() {
                 conflictPolicy = ConflictPolicy.ContinueAndRestore,
             )))
             generateAndReviewSetup(store, dao, agent)
-            store.dispatch(SkillAction.RunExperiment)
+            if (quick) {
+                val card = dao.list().single().hypotheses.single()
+                store.dispatch(SkillAction.Commit(input.id, card.copy(prompt = "Другая версия")))
+                store.dispatch(SkillAction.SelectVersion(card.id, 1))
+                store.dispatch(SkillAction.RunVersion(card.id, 1))
+            } else store.dispatch(SkillAction.RunExperiment)
             val stopped = store.state.value
             assertEquals(1, agent.preparations)
             assertTrue(stopped.canResumeRun, stopped.failure.toString())
@@ -260,6 +280,7 @@ internal class AutomaticExperimentTest : ExperimentFixture() {
             assertTrue(resumed.state.value.canResumeRun)
             resumed.dispatch(SkillAction.ResumeRun)
             verifyResumed(resumed, first, rewrite, through, agent, project, dao)
+            if (malformed) assertEquals(2, agent.refinements)
         } finally {
             connection.driver.close()
             temp.toFile().deleteRecursively()
@@ -310,6 +331,22 @@ internal class AutomaticExperimentTest : ExperimentFixture() {
         assertEquals(expected.size, report.completed)
         assertEquals(expected.size, agent.workers)
         assertEquals(expected, agent.prompts)
+        if (rewrite && through) {
+            val stored = dao.list().single()
+            val selected = stored.hypotheses.single()
+            val expectedVersions = if (report.inputs.quickHypothesisId == null) listOf(2, 1) else listOf(3, 2, 1)
+            assertEquals(expectedVersions.first(), selected.version)
+            assertEquals(expectedVersions, selected.versionsIn(stored).map { it.version })
+            assertEquals(1, selected.parentVersion)
+            val context = WizardContext(stored, report, null)
+            val history = context.read("history")
+            assertTrue("${selected.id}:v1" in history)
+            assertTrue("${selected.id}:v${selected.version}" in history)
+            report.results.forEach { result ->
+                val details = context.read(result.id)
+                assertTrue("scores" in details && "report" in details && "evidence" in details)
+            }
+        }
         assertEquals(original, report.inputs.prompt)
         assertEquals(agent.prompts, report.results.map { report.executionPrompt(it).text })
         assertEquals(1, agent.plans)

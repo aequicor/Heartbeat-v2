@@ -6,7 +6,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.Ski
 
 @Composable
 internal fun ConfirmNewRun(onClose: () -> Unit, onStart: () -> Unit) {
-    SkillDialog("Новый запуск заменит результаты предыдущего.", onClose) {
+    SkillDialog("Начать новую серию? Предыдущие результаты останутся в истории.", onClose) {
         SkillButton("Запустить", {
             onClose()
             onStart()

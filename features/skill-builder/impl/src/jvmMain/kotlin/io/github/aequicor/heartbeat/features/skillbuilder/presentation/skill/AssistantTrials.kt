@@ -14,6 +14,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptSta
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.completeTrial
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.freezeTransfer
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.hasRunPrompt
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.nextVersion
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
@@ -53,19 +54,32 @@ internal class AssistantTrials(
             while (true) {
                 currentCoroutineContext().ensureActive()
                 val cursor = snapshot.nextCheckpoint() ?: break
-                repeat(snapshot, cursor, folder, path)
+                repeat(snapshot, cursor, folder, path, input)
                 snapshot = checkNotNull(dao.trial(initial.id)) { "Пробная серия недоступна." }
             }
-            check(snapshot.completeTrial()) { "Серия не завершена. Основной отчёт сохранён." }
+            check(snapshot.completeTrial()) {
+                val incomplete = snapshot.results.firstOrNull {
+                    it.verification == ExecutionResult.Verification.Unavailable
+                }
+                val reason = incomplete?.checks?.lastOrNull() ?: "Серия не завершена."
+                "$reason Основной отчёт сохранён."
+            }
         }
         return checkNotNull(dao.trial(initial.id))
     }
 
-    private suspend fun repeat(snapshot: ExecutionSnapshot, cursor: RunCheckpoint, folder: String, path: String) {
+    private suspend fun repeat(
+        snapshot: ExecutionSnapshot,
+        cursor: RunCheckpoint,
+        folder: String,
+        path: String,
+        input: Experiment,
+    ) {
         val variant = if (cursor.refine) {
             status("Доработка сквозной гипотезы")
-            val next = hypotheses.refineForRun(snapshot, checkNotNull(cursor.variant), folder, { _, _ -> }, {})
+            val generated = hypotheses.refineForRun(snapshot, checkNotNull(cursor.variant), folder, { _, _ -> }, {})
                 .getOrThrow()
+            val next = generated.copy(version = maxOf(generated.version, input.nextVersion(generated.id)))
             dao.start(snapshot.id, ExecutionResult(Uuid.random().toString(), next.id, cursor.number, variant = next))
             next
         } else cursor.variant

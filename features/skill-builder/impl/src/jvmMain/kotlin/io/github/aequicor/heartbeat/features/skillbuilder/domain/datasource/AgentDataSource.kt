@@ -3,8 +3,8 @@ package io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionSettings
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.AgentRequest
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.EngineProfile
-import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptMessage
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.isReadMode
 import kotlinx.coroutines.flow.Flow
@@ -77,6 +77,7 @@ internal interface AgentDataSource {
 
     companion object {
 
+        const val PreparationPhase = "Подготовка эксперимента"
         const val HypothesisPhase = "Гипотезы"
         const val DraftPhase = "Обсуждение гипотезы"
         const val AssistantPhase = "Агент эксперимента"

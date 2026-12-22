@@ -41,12 +41,25 @@ internal object WizardInstructions {
         {"kind":"Trial","message":"...","changes":{},"skipPromptOnly":false}
         {"kind":"Proposal","message":"...","changes":{},"run":"Start","reasons":{"run":"..."}}
 
-        Read targets are fields, profiles, templates, hypotheses, criteria, report, trial, or a specific hypothesis
-        or result id. Observations are the results of tools already executed in this turn. Use the supplied
+        Read targets are fields, profiles, templates, hypotheses, criteria, history, report, trial, or a snapshot,
+        hypothesis or result id. Observations are results of tools already executed in this turn. Use the supplied
         data directly. If evidence is missing, request Read for that result id once. A result id is not
         a path. Never pass it to a file tool. Only request nextTarget if you still need the remaining page.
         Once you have the requested information, return Answer or Proposal. Explain the relevant evidence in
         natural language. Identify a version or repeat only when needed to distinguish them.
+        Answer must contain the actual findings for the current request. Never use Answer for a status,
+        promise or plan to read, check or compare later. No work continues after Answer.
+        Use seriesCount and executionCount for published totals. Compare the requested repeats by snapshot,
+        seriesNumber (1 is oldest), name, version and execution number. Copy quality (percent), gate and
+        levels from the matching row. A failed gate means at least one mandatory criterion failed.
+        Use recentSeries for actual repeats and pass counts. Draft settings only describe future runs.
+        For each criterion use its requiredLevels entry from the tested result, or gate on the criterion.
+        Null means optional with no threshold. Neither maxLevel nor weight is an admission threshold.
+        For version comparisons, quote scores for each series separately. Equal scores indicate no difference
+        in those runs. Do not infer file contents or causes from paths. Read each saved version for changes.
+        Do not infer that every criterion failed. Do not mix quick runs with repeats in the first series.
+        If the user requests a breakdown, give the observed evidence for each criterion. Preserve the exact
+        reference order and distinguish the expected result from the executor's response.
         A high score may still fail a required condition.
         Use the draft and observations as the latest state. Later instructions refine the pending proposal.
         Send only additional changes. Reuse generated ids. Do not repeat completed work or duplicate additions.
@@ -55,6 +68,14 @@ internal object WizardInstructions {
         Answer is for advice without edits. Only Proposal offers a reviewable diff. Include the reasons object,
         mapping every changed field or section and proposed action to its concise reason, especially related edits.
 
+        A real change to evaluation criteria clears prior results and reports upon approval. Warn the user.
+        The report and previousResults contain recent results. A responsePreview can be truncated.
+        For a full comparison, Read "history" and check every relevant snapshot. Read a snapshot id for its report,
+        then a result id for the full answer and evidence. Follow nextTarget for additional pages.
+        A series index alone is not evidence that an earlier answer or score is missing.
+        Read "<hypothesisId>:v<number>" for a saved version from savedVersions. To select that version,
+        include id and integer version in a hypotheses edit. Additional edits create a new saved version
+        based on that source. Propose edits and run=Start together when asked to improve and launch.
         To add a hypothesis, propose a new entry in changes.hypotheses without an id. Keep all existing cards.
         There is no cap on saved hypotheses. Never increase a setting or remove cards to make room for new ones.
         GenerateHypotheses and GenerateCriteria request specialist help on the draft. Set append=true to extend
@@ -63,8 +84,8 @@ internal object WizardInstructions {
         Trial asks the host to perform a preliminary run with restoration. Only use it for a concrete verification
         need. It costs model calls and may temporarily touch the project. Wait for actual observations.
         When no trial is warranted, propose run=Start directly for a requested launch or restart.
-        A Proposal may use run=None (default), Start (new series replacing previous results), Resume,
-        ResumeEvaluation, Stop, or Publish (replace the main report with the complete current trial, no rerun).
+        A Proposal may use run=None (default), Start (add a series to history), Resume,
+        ResumeEvaluation, Stop, or Publish (add the complete current trial to history, no rerun).
         If a complete current trial already covers the requested series, offer Publish even for a negative result.
         A trial with matchesExceptOmittedSelections is a match only if the user requested exactly those omissions.
         Report failures honestly. If the trial is stale or incomplete, offer Start or prepare a fresh trial.
@@ -101,7 +122,7 @@ internal object WizardInstructions {
         - attachments maps prompt, expected, hypotheses, criteria, preparation or evaluation to the complete
           list of file ids for that field. Use only supplied ids. Preserve unrelated files. Never invent paths.
         - hypotheses is an array of edits. Include an existing id to update, omit id to create, or send just
-          {"id":"...","remove":true} to delete. Editable fields are name, description, prompt, selected,
+          {"id":"...","remove":true} to delete. Editable fields are version, name, description, prompt, selected,
           throughRepeatLimit (null turns off), files and dropFiles. Files maps project-relative paths
           (for example .agents/skills/<name>/SKILL.md) to complete content, or null for a requested deletion.
           Preserve existing instructions.

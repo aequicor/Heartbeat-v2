@@ -48,6 +48,52 @@ class WorkInProgressTest {
     )
 
     @Test
+    fun versionsMenuAndQuickLaunchAddressTheSavedCard() = runDesktopComposeUiTest(1050, 760) {
+        val actions = mutableListOf<SkillAction>()
+        val selected = hypothesis.copy(version = 2, parentVersion = 1)
+        val editing = input.copy(
+            hypotheses = listOf(selected),
+            versionHistory = mapOf(selected.id to listOf(hypothesis)),
+        )
+        val visible = state.copy(step = Step.Hypotheses, current = editing, experiments = listOf(editing))
+        setContent { HbTheme { SkillScreen(visible, dispatchers) { actions += it } } }
+        onNodeWithText("Версия 2").performScrollTo().performClick()
+        onNodeWithText("v1 · Гипотеза A").performClick()
+        assertEquals(SkillAction.SelectVersion(selected.id, 1), actions.last())
+        onNodeWithText("▶  Запустить").performClick()
+        assertEquals(SkillAction.RunVersion(selected.id, 2), actions.last())
+        onNodeWithText("Применить").performClick()
+        assertEquals(SkillAction.PreviewVersion(selected.id, 2), actions.last())
+    }
+
+    @Test
+    fun criteriaWarningShowsTheEntireCountAndSupportsCancel() = runDesktopComposeUiTest(1050, 760) {
+        val actions = mutableListOf<SkillAction>()
+        val run = ExecutionSnapshot(input, "project", results = listOf(result))
+        val visible = state.copy(
+            step = Step.Criteria, run = run, earlierRuns = listOf(run.copy(id = "older")),
+            pendingCriteria = input.copy(rubric = Rubric()),
+        )
+        setContent { HbTheme { SkillScreen(visible, dispatchers) { actions += it } } }
+        onNodeWithText("Будет удалено исполнений: 2.", substring = true).assertExists()
+        onNodeWithText("Отмена").performClick()
+        assertEquals(SkillAction.ConfirmCriteria(false), actions.last())
+    }
+
+    @Test
+    fun comparisonCanReopenAnEarlierReport() = runDesktopComposeUiTest(1050, 760) {
+        val previous = ExecutionSnapshot(
+            input, "project", results = listOf(result), rubric = input.rubric, usesOriginalPrompt = true,
+        )
+        val latest = previous.copy(id = "new", results = listOf(result.copy(id = "latest")))
+        val visible = state.copy(step = Step.Comparison, run = latest, earlierRuns = listOf(previous))
+        setContent { HbTheme { SkillScreen(visible, dispatchers) {} } }
+        onNodeWithText("Серия 2 из 2").performClick()
+        onNodeWithText("Серия 1 · Гипотеза A v1 · исполнений: 1").performClick()
+        onNodeWithText("Серия 1 из 2").assertExists()
+    }
+
+    @Test
     fun tabsAndInputsStayAvailableWhileWorkRuns() = runDesktopComposeUiTest(1240, 900) {
         val actions = mutableListOf<SkillAction>()
         val busy = state.copy(step = Step.Inputs, busy = "Исполнение · Гипотеза A")

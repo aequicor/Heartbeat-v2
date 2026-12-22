@@ -4,10 +4,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Execution
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionSnapshot
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState.AssistantReport
 
-/**
- * The master rotates the active series, including the SQL rows for its results. Capture what
- * the report dialog needs while the result is still available. No file paths, logs or sessions.
- */
+/** Keep chat citations independent of the selected series. No file paths, logs or sessions. */
 internal class AssistantSources(private val experimentId: String) {
 
     private val captured = linkedMapOf<String, AssistantReport>()

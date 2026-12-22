@@ -32,7 +32,24 @@ public data class Hypothesis(
     val parentVersion: Int? = null,
     val images: Map<String, String> = mapOf(),
     val fileAttachments: List<PromptAttachment> = listOf(),
+    /** The previous execution can differ from the candidate chosen as the parent. */
+    internal val refinedAfter: Int? = null,
 ) {
+
+    public fun versionsIn(input: Experiment): List<Hypothesis> =
+        (input.versionHistory[id].orEmpty() + this).sortedByDescending { it.version }
+
+    public fun asDraftIn(input: Experiment): Hypothesis {
+        val card = input.hypotheses.singleOrNull { it.id == id } ?: return this
+        val draft = input.drafts[id]
+        return if (draft != null && card.versionsIn(input).none { it.version == draft.version }) {
+            copy(version = draft.version, parentVersion = draft.parentVersion)
+        } else {
+            val number = input.nextVersion(id)
+            val source = (draft ?: this).version.takeIf { it < number } ?: parentVersion ?: card.version
+            copy(version = number, parentVersion = source, refinedAfter = null)
+        }
+    }
 
     public companion object {
 

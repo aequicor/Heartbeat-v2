@@ -33,6 +33,9 @@ public data class SkillState(
     val profileSaveError: String? = null,
     val runningStage: Stage? = null,
     val run: ExecutionSnapshot? = null,
+    val earlierRuns: List<ExecutionSnapshot> = listOf(),
+    val pendingCriteria: Experiment? = null,
+    val versionPreview: VersionPreview? = null,
     val step: Step = Step.Inputs,
     val pinnedStep: Step? = null,
     val seriesRunning: Boolean = false,
@@ -72,6 +75,19 @@ public data class SkillState(
     val assistantOpen: Boolean = false,
     val assistant: AssistantChat = AssistantChat(),
 ) {
+
+    public data class VersionPreview(
+        val experiment: String,
+        val revision: Long,
+        val variant: Hypothesis,
+        val fingerprint: String,
+        val before: Map<String, String?>,
+    )
+
+    public val history: List<ExecutionSnapshot>
+        get() = listOfNotNull(run) + earlierRuns.filter { it.id != run?.id && it.inputs.id == current?.id }
+
+    public val executionCount: Int get() = history.sumOf { it.results.size }
 
     val configuring: Stage? get() = loadingProfiles.firstOrNull()
 
@@ -119,6 +135,7 @@ public data class SkillState(
         val changes: List<AssistantChange>,
         val summary: String,
         val evidence: String? = null,
+        val clearsHistory: Boolean = false,
     )
 
     @Serializable
@@ -180,6 +197,7 @@ public data class SkillState(
         val candidates: List<String>,
         val selected: Set<String>,
         val next: Next = Next.Execute,
+        val quickId: String? = null,
     ) {
 
         public enum class Next { Generate, Regenerate, Execute, Assistant }
@@ -249,7 +267,7 @@ public data class SkillState(
         val warning: String? = null,
         val supportsMode: Boolean = false,
         internal val supportsWrite: Boolean = false,
-        val modelProviders: Map<String, String> = emptyMap(),
+        val modelProviders: Map<String, String> = mapOf(),
     ) {
 
         public fun modelLabel(id: String): String? {

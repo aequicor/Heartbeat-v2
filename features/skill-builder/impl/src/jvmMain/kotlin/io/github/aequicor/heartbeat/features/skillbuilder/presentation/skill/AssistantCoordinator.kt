@@ -20,6 +20,8 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Subagent
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.followSourcePrompt
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.generationInputsAfterEdit
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.isSeedDraft
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.sameCriteria
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.versionEditsFrom
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.redactSecrets
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillAction.Assistant
 import kotlin.coroutines.cancellation.CancellationException
@@ -88,7 +90,9 @@ internal class AssistantCoordinator(
             dao, client, workspace, verification,
             ExecutionInteractor.Events(
                 activity = { chat.activity },
-                onMissing = { status("Дополнительная оценка критериев") },
+                onMissing = { ids ->
+                    status(if (ids.isEmpty()) "Уточнение регрессий" else "Дополнительная оценка критериев")
+                },
             ),
         ) { number -> status("Оценка · повтор $number") }
         AssistantTrials(dao, workspace, client, runner, hypotheses, ::status)
@@ -152,6 +156,15 @@ internal class AssistantCoordinator(
         val installed = applied == null || run != null && applied in run.appliedResults
         return updated && sameVersion && installed
     }
+
+    suspend fun clearReports(id: String) {
+        save(id, thread.withoutReports())
+    }
+
+    private fun AssistantThread.withoutReports(): AssistantThread = copy(
+        reports = mapOf(), pending = null, discussion = null,
+        messages = messages.map { it.copy(reportId = null, reportIds = listOf()) },
+    )
 
     private suspend fun save(id: String, value: AssistantThread) {
         check(state.current?.id == id) { "Эксперимент изменился." }
@@ -315,12 +328,38 @@ internal class AssistantCoordinator(
         check(original == base && dao.currentRun(base.id)?.id == plan.runId) {
             "Эксперимент изменился. Обновите предложение."
         }
-        val changed = base.followSourcePromptForDraft(reply.draft)
+        val changed = base.followSourcePromptForDraft(reply.draft).versionEditsFrom(base)
+        val reset = !base.rubric.sameCriteria(changed.rubric)
+        check(!reset || plan.view.clearsHistory) { "Подтвердите изменение критериев заново." }
         check(changed.hypotheses.map { it.id }.containsAll(
             base.hypotheses.filter { it.id in base.drafts || it.id in base.proposals }.map { it.id },
         )) { "Сначала завершите открытые черновики." }
+        applyApproved(base, changed, plan)
+        withContext(NonCancellable) {
+            val latest = dao.list().single { it.id == base.id }
+            refresh(latest)
+            val text = when (reply.run) {
+                WizardRun.Start, WizardRun.Publish -> "Изменения приняты. Отчёт сохранён."
+                WizardRun.Stop -> "Серия остановлена."
+                else -> "Изменения применены."
+            }
+            val published = state.run.takeIf { reply.run == WizardRun.Start || reply.run == WizardRun.Publish }
+            val confirmation = AssistantMessage(text = text, activity = chat.activity)
+            val retained = if (reset) thread.withoutReports().copy(pending = thread.pending) else thread
+            save(base.id, retained.complete(confirmation, published))
+        }
+    }
+
+    private suspend fun applyApproved(base: Experiment, changed: Experiment, plan: AssistantPlan) {
+        val reply = plan.reply
         when (reply.run) {
-            WizardRun.Start, WizardRun.Publish -> acceptSeries(changed, plan)
+            WizardRun.Start -> {
+                val savesVersion = changed.hypotheses.any { next ->
+                    base.hypotheses.none { it.id == next.id && it.version == next.version }
+                }
+                if (savesVersion) startSavedVersion(changed, plan) else acceptSeries(changed, plan)
+            }
+            WizardRun.Publish -> acceptSeries(changed, plan)
             WizardRun.None -> {
                 if (reply.applyResult != null) {
                     control(reply.run, plan.runId, reply.applyResult)
@@ -333,18 +372,6 @@ internal class AssistantCoordinator(
             }
             else -> control(reply.run, plan.runId, null)
         }
-        withContext(NonCancellable) {
-            val latest = dao.list().single { it.id == base.id }
-            refresh(latest)
-            val text = when (reply.run) {
-                WizardRun.Start, WizardRun.Publish -> "Изменения приняты. Отчёт сохранён."
-                WizardRun.Stop -> "Серия остановлена."
-                else -> "Изменения применены."
-            }
-            val published = state.run.takeIf { reply.run == WizardRun.Start || reply.run == WizardRun.Publish }
-            val confirmation = AssistantMessage(text = text, activity = chat.activity)
-            save(base.id, thread.complete(confirmation, published))
-        }
     }
 
     private fun Experiment.followSourcePromptForDraft(candidate: Experiment): Experiment {
@@ -355,6 +382,24 @@ internal class AssistantCoordinator(
             proposals = retained.proposals,
             generationInputs = candidate.generationInputsAfterEdit(this),
         )
+    }
+
+    /** Commit the approved edit before execution. A failed run can be retried without another version. */
+    private suspend fun startSavedVersion(changed: Experiment, plan: AssistantPlan) {
+        val saved = changed.copy(revision = changed.revision + 1)
+        val reply = plan.reply.copy(draft = saved.forSnapshot())
+        val pending = withContext(NonCancellable) {
+            dao.save(saved)
+            refresh(saved)
+            val remaining = plan.copy(
+                base = saved.forSnapshot(), reply = reply, runId = state.run?.id,
+                view = AssistantDiff.review(saved, reply, plan.skipped, null),
+            )
+            val retained = if (plan.view.clearsHistory) thread.withoutReports() else thread
+            save(saved.id, retained.copy(pending = remaining))
+            remaining
+        }
+        acceptSeries(saved, pending)
     }
 
     private suspend fun acceptSeries(changed: Experiment, plan: AssistantPlan) {

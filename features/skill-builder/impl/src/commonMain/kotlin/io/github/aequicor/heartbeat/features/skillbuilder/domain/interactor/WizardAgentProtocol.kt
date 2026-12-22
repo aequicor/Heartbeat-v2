@@ -23,8 +23,9 @@ internal object WizardAgentProtocol {
         engines: Map<String, String> = mapOf(),
         files: List<PromptAttachment> = listOf(),
         transfers: List<Experiment> = listOf(),
+        earlier: List<ExecutionSnapshot> = listOf(),
     ): PromptMessage {
-        val context = WizardContext(input, run, trial)
+        val context = WizardContext(input, run, trial, earlier)
         return PromptMessage(
             body = context.message(instruction, history, observations, engines, files, transfers),
             contract = WizardInstructions.contract,
@@ -37,9 +38,10 @@ internal object WizardAgentProtocol {
         input: Experiment,
         run: ExecutionSnapshot?,
         trial: ExecutionSnapshot? = null,
+        earlier: List<ExecutionSnapshot> = listOf(),
     ): String {
         require(reply.kind == WizardKind.Read)
-        return WizardContext(input, run, trial).read(requireNotNull(reply.target))
+        return WizardContext(input, run, trial, earlier).read(requireNotNull(reply.target))
     }
 
     fun validate(

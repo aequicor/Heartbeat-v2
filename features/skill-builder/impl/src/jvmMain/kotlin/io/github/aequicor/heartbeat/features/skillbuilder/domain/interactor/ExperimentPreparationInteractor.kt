@@ -1,13 +1,14 @@
 package io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor
 
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource.Companion.PreparationPhase
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.ProjectSettingsDataSource
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptContext
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptStage
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.SnapshotExclusions
-import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.rethrowCancellation
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.forPreparation
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.rethrowCancellation
 import kotlin.Throws as Throwable
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.serialization.Serializable
@@ -18,11 +19,6 @@ internal class ExperimentPreparationInteractor(
     private val agent: AgentDataSource,
     private val settings: ProjectSettingsDataSource,
 ) {
-
-    companion object {
-
-        const val PreparationPhase = "Подготовка эксперимента"
-    }
 
     @Throwable(CancellationException::class)
     suspend fun propose(input: Experiment, directory: String): Result<List<String>> = runCatching {

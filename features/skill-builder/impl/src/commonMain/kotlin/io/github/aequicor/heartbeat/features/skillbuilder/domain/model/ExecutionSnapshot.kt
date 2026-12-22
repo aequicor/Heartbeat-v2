@@ -137,10 +137,14 @@ internal fun ExecutionSnapshot.verifiedChecks(result: ExecutionResult): Boolean 
 }
 
 /** Restore the editable selection without altering which variants were actually evaluated. */
-internal fun Experiment.forEditing(): Experiment = if (restoreSelection.isEmpty()) this else copy(
-    hypotheses = hypotheses.map { if (it.id in restoreSelection) it.copy(selected = true) else it },
-    restoreSelection = setOf(),
-)
+internal fun Experiment.forEditing(): Experiment {
+    if (restoreSelection.isEmpty() && quickHypothesisId == null) return this
+    return copy(
+        quickHypothesisId = null,
+        hypotheses = hypotheses.map { if (it.id in restoreSelection) it.copy(selected = true) else it },
+        restoreSelection = setOf(),
+    )
+}
 
 /** Published trials must contain every planned repeat in order, including all through-hypothesis rounds. */
 internal fun ExecutionSnapshot.completeTrial(): Boolean {
@@ -168,7 +172,7 @@ private fun ExecutionSnapshot.validTrialRows(
         val previous = rows.getOrNull(index - 1)?.variant ?: original
         val actual = variantFor(rows[index])
         val boundary = index > 0 && index % inputs.repeats == 0
-        val refined = boundary && actual?.version == previous.version + 1
+        val refined = boundary && actual?.follows(previous) == true
         actual == previous || refined
     }
 }

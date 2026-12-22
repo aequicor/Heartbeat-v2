@@ -4,6 +4,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.Wiza
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.WizardRun
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionSnapshot
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.sameCriteria
 import kotlin.uuid.Uuid
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -47,7 +48,7 @@ internal object AssistantDiff {
     private val criterionFields = setOf("title", "description", "levels", "weight", "gate")
     private val systemFields = setOf(
         "drafts", "proposals", "resumeSnapshotId", "generationInputs", "transferRevision",
-        "revision", "id", "project", "hypotheses", "rubric", "restoreSelection",
+        "versionHistory", "quickHypothesisId", "revision", "id", "project", "hypotheses", "rubric", "restoreSelection",
     )
 
     private fun fields(input: Experiment): Map<String, JsonElement> = buildMap {
@@ -133,7 +134,10 @@ internal object AssistantDiff {
         if (reply.applyResult != null) changes.add(applicationChange(reply, checkNotNull(source)))
         require(changes.isNotEmpty()) { "В предложении нет изменений." }
         val evidence = if (reply.run == WizardRun.Publish) source?.let(::trialEvidence) else null
-        return AssistantProposal(Uuid.random().toString(), changes, reply.message, evidence)
+        return AssistantProposal(
+            Uuid.random().toString(), changes, reply.message, evidence,
+            clearsHistory = !base.rubric.sameCriteria(reply.draft.rubric),
+        )
     }
 
     private fun fieldChanges(base: Experiment, reply: WizardReply): MutableList<AssistantChange> {
@@ -141,10 +145,16 @@ internal object AssistantDiff {
         val next = fields(reply.draft)
         return (old.keys + next.keys).mapNotNull { key ->
             val value = next[key]
-            if (old[key] == value) return@mapNotNull null
             val kind = key.substringBefore('/')
+            val id = key.substringAfter('/')
+            val previous = base.hypotheses.firstOrNull { it.id == id }?.version
+            val nextVersion = reply.draft.hypotheses.firstOrNull { it.id == id }?.version
+            val version = if (kind == "hypotheses" && previous != nextVersion && nextVersion != null) {
+                " · v$nextVersion"
+            } else ""
+            if (old[key] == value && version.isEmpty()) return@mapNotNull null
             AssistantChange(
-                key, label(key, value ?: old[key]), describe(displayFields(old[key], key)),
+                key, label(key, value ?: old[key]) + version, describe(displayFields(old[key], key)),
                 describe(displayFields(value, key)),
                 reason = reply.reasons[key] ?: reply.reasons[kind].orEmpty(),
                 editor = editor(value),
@@ -156,7 +166,7 @@ internal object AssistantDiff {
 
     private fun runChange(reply: WizardReply, skipped: Set<String>): AssistantChange {
         val text = when (reply.run) {
-            WizardRun.Start -> "Запустить эксперимент и заменить предыдущий отчёт"
+            WizardRun.Start -> "Запустить эксперимент и добавить отчёт в историю"
             WizardRun.Publish -> "Сделать готовый отчёт основным · без повторного запуска"
             WizardRun.Resume -> "Продолжить серию"
             WizardRun.ResumeEvaluation -> "Продолжить оценку"
@@ -165,7 +175,7 @@ internal object AssistantDiff {
         }
         val scope = if (reply.run == WizardRun.Start || reply.run == WizardRun.Publish) {
             reply.draft.executionVariants.filterNot { it?.id in skipped }
-                .joinToString { it?.name ?: "Исходное окружение" }
+                .joinToString { card -> card?.let { "${it.name} · v${it.version}" } ?: "Исходное окружение" }
         } else ""
         val reason = listOfNotNull(reply.reasons["run"], scope.takeIf { it.isNotEmpty() }).joinToString(" · ")
         return AssistantChange("run", "Действие", "", text, reason, action = true)

@@ -4,10 +4,12 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.EnginePro
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionSnapshot
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Gate
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesis
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptAttachment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.completeTrial
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.metadataJson
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.versionsOf
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.redactSecrets
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -32,9 +34,11 @@ internal class WizardContext(
     private val input: Experiment,
     run: ExecutionSnapshot?,
     trial: ExecutionSnapshot?,
+    earlier: List<ExecutionSnapshot> = listOf(),
 ) {
 
     private val report = run?.takeIf { it.belongsToInput() }
+    private val series = (listOfNotNull(report) + earlier.filter { it.belongsToInput() }).distinctBy { it.id }
     private val preview = trial?.takeIf { it.belongsToInput() }
 
     private fun ExecutionSnapshot.belongsToInput(): Boolean =
@@ -56,6 +60,23 @@ internal class WizardContext(
             put("criteria", criteria(compact = true))
             put("hypotheses", variants())
             put("report", report?.summary(compact = true) ?: JsonNull)
+            put("seriesCount", series.size)
+            if (report != null) put("currentSeriesNumber", series.size)
+            put("executionCount", series.sumOf { it.results.size })
+            put("recentSeries", JsonArray(series.take(SummaryResults).mapIndexed { index, snapshot ->
+                buildJsonObject {
+                    put("seriesNumber", series.size - index)
+                    put("snapshot", snapshot.id)
+                    put("configuredRepeats", snapshot.inputs.repeats)
+                    put("executions", snapshot.results.size)
+                    put("passed", snapshot.results.count { it.gate == Gate.Passed })
+                }
+            }))
+            val previous = series.asSequence().mapIndexed { index, run -> run to series.size - index }
+                .filter { (run, _) -> run.id != report?.id }
+                .flatMap { (run, number) -> run.results.asSequence().map { it.overview(run, number) } }
+                .take(SummaryResults)
+            put("previousResults", JsonArray(previous.toList()))
             put("trial", preview?.summary(compact = true) ?: JsonNull)
             put("chatAttachments", files.references())
             put("activeHistory", history.redactSecrets().takeLast(RecentContextSize))
@@ -75,12 +96,29 @@ internal class WizardContext(
             "criteria" -> criteria(compact = false)
             "hypotheses" -> variants()
             "report" -> report?.summary(compact = false)
+            "history" -> JsonArray(series.map { snapshot ->
+                buildJsonObject {
+                    put("snapshot", snapshot.id)
+                    put("executions", snapshot.results.size)
+                    put("versions", Json.encodeToJsonElement(snapshot.results.mapNotNull {
+                        snapshot.variantFor(it)?.let { variant -> "${variant.id}:v${variant.version}" }
+                    }.distinct()))
+                }
+            })
             "trial" -> preview?.summary(compact = false)
-            else -> input.hypotheses.singleOrNull { it.id == key }?.details()
-                ?: preview?.result(key) ?: report?.result(key)
+            else -> resolveId(key)
         }
         return source?.page(key, target.substringAfter('@', "0")) ?: Missing
     }
+
+    private fun resolveId(key: String): JsonElement? =
+        input.hypotheses.singleOrNull { it.id == key }?.details()
+            ?: input.hypotheses.firstNotNullOfOrNull { card ->
+                input.versionsOf(card.id).firstOrNull { "${it.id}:v${it.version}" == key }?.details()
+            }
+            ?: preview?.result(key)
+            ?: series.firstOrNull { it.id == key }?.summary(compact = false)
+            ?: series.firstNotNullOfOrNull { it.result(key) }
 
     private fun fields(compact: Boolean): JsonObject = buildJsonObject {
         with(input) {
@@ -138,6 +176,8 @@ internal class WizardContext(
                 put("title", criterion.title)
                 put("weight", criterion.weight)
                 put("gate", criterion.gate)
+                put("requiredForAdmission", criterion.gate != null)
+                put("maxLevel", criterion.levels.size)
             }
         })
     }
@@ -149,6 +189,8 @@ internal class WizardContext(
         put("name", name)
         put("selected", selected)
         put("version", version)
+        put("parentVersion", parentVersion)
+        put("savedVersions", Json.encodeToJsonElement(input.versionsOf(id).map { it.version }))
         put("throughRepeatLimit", throughRepeatLimit)
         put("changesPrompt", prompt.isNotBlank() && prompt != input.prompt)
         put("hasOpenDraft", id in input.drafts)
@@ -200,14 +242,18 @@ private fun JsonElement.page(key: String, offset: String): String {
     }.toString()
 }
 
-private fun ExecutionResult.overview(snapshot: ExecutionSnapshot): JsonObject = buildJsonObject {
+private fun ExecutionResult.overview(snapshot: ExecutionSnapshot, seriesNumber: Int? = null) = buildJsonObject {
+    if (seriesNumber != null) put("seriesNumber", seriesNumber)
     val variant = snapshot.variantFor(this@overview)
     put("id", id)
+    put("snapshot", snapshot.id)
+    put("responsePreview", response.redactSecrets().take(SummaryNote))
     put("hypothesisId", environment)
     put("name", variant?.name ?: environment)
     put("version", variant?.version)
     put("execution", number)
     put("quality", quality)
+    put("levels", Json.encodeToJsonElement(levels))
     put("restored", restored)
     put("gate", gate?.name)
     put("verification", verification.name)
@@ -221,9 +267,11 @@ private fun ExecutionSnapshot.result(resultId: String): JsonObject? {
     return buildJsonObject {
         put("snapshot", id)
         put("result", row.overview(this@result))
+        put("response", row.response)
         put("expected", inputs.expected)
         put("report", row.reportMarkdown)
         put("criteria", Json.encodeToJsonElement(criteria))
+        put("requiredLevels", Json.encodeToJsonElement(rubric.criteria.map { it.gate }))
         put("levels", Json.encodeToJsonElement(row.levels))
         put("scores", Json.encodeToJsonElement(row.scores))
         put("evidence", Json.encodeToJsonElement(row.evidence))

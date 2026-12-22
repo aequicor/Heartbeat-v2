@@ -75,30 +75,54 @@ internal class HypothesisInteractor(
         val request = snapshot.refinementFeedback(parent) + "\n" + archive.feedback()
         val draft = parent.copy(draft = request)
         val input = snapshot.inputs.copy(hypotheses = listOf(draft))
-        val trial = workspace.variant(folder, mapOf())
-        val next = author(input, draft.id, trial.sourceDirectory) { prompt ->
-            onPrompt(prompt.text)
-            val response = agent.ask(
-                input.forGeneration().forStage(PromptStage.Refinement),
-                trial.directory,
-                "Доработка гипотезы",
-                prompt,
-                snapshot.id,
-                snapshot.results.last { it.environment == draft.id }.id,
-                trial::edited,
-            )
-            agent.verifyRelease(snapshot.id)
-            workspace.recover(folder, trial.sourceDirectory, snapshot.fingerprint, applied = false, intermediate = true)
-            response.text
-        }.single()
+        val execution = snapshot.results.last { it.environment == draft.id }.id
+        // Only a decoding failure after release and restoration is retryable. Never replay the worker.
+        val next = try {
+            refineOnce(input, draft, folder, snapshot, execution, onPrompt, retry = false)
+        } catch (_: ExperimentInteractor.UnreadableProposal) {
+            refineOnce(input, draft, folder, snapshot, execution, onPrompt, retry = true)
+        }
         // Keep a short exchange, never a recursive copy of the whole evaluation history.
         next.copy(
             conversation = parent.conversation + Hypothesis.Exchange(feedback, next.description),
             fileAttachments = parent.fileAttachments,
             version = previous.version + 1,
             parentVersion = parent.version,
+            refinedAfter = previous.version,
         )
     }.rethrowCancellation()
+
+    private suspend fun refineOnce(
+        input: Experiment,
+        draft: Hypothesis,
+        folder: String,
+        snapshot: ExecutionSnapshot,
+        execution: String,
+        onPrompt: (String) -> Unit,
+        retry: Boolean,
+    ): Hypothesis {
+        val trial = workspace.variant(folder, mapOf())
+        return author(input, draft.id, trial.sourceDirectory) { prompt ->
+            val request = if (!retry) prompt else prompt.copy(
+                contract = prompt.contract + "\nThe previous reply was not a decodable JSON array. " +
+                    "Return one valid array containing exactly one object with name, description, prompt and files. " +
+                    "Keep all four fields inside that same object. No Markdown fences.",
+            )
+            onPrompt(request.text)
+            val response = agent.ask(
+                input.forGeneration().forStage(PromptStage.Refinement),
+                trial.directory,
+                "Доработка гипотезы",
+                request,
+                snapshot.id,
+                execution,
+                trial::edited,
+            )
+            agent.verifyRelease(snapshot.id)
+            workspace.recover(folder, trial.sourceDirectory, snapshot.fingerprint, applied = false, intermediate = true)
+            response.text
+        }.single()
+    }
 
     @Throwable(CancellationException::class)
     suspend fun generate(

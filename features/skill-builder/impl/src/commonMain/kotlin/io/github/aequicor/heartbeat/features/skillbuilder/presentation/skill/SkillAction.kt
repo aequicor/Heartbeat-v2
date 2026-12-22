@@ -28,6 +28,12 @@ public sealed interface SkillAction {
         ) : Assistant
     }
 
+    public data class SelectVersion(val id: String, val version: Int) : SkillAction
+    public data class RunVersion(val id: String, val version: Int) : SkillAction
+    public data class PreviewVersion(val id: String, val version: Int) : SkillAction
+    public data class ApplyVersion(val confirm: Boolean) : SkillAction
+    public data class ConfirmCriteria(val confirm: Boolean) : SkillAction
+
     public data object IndexFiles : SkillAction
     public data object OpenSettings : SkillAction
     public data object CancelSettings : SkillAction

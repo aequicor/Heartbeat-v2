@@ -5,6 +5,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Execution
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesis
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.canResumeWith
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.follows
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.isCompleteMatch
 
 /** One cursor for the live queue and for a restored queue. Only a verified, contiguous prefix is reusable. */
@@ -65,7 +66,7 @@ private fun ExecutionSnapshot.nextInEnvironment(
         rows.isNotEmpty() && variantFor(rows.last()) == null -> null
         pending?.variant == null -> RunCheckpoint(previous, next, needsRefinement)
         exact == null -> null
-        needsRefinement && exact.version != previous.version + 1 -> null
+        needsRefinement && !exact.follows(previous) -> null
         !needsRefinement && exact != previous -> null
         else -> RunCheckpoint(exact, next, refine = false)
     }

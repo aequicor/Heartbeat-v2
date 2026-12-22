@@ -25,6 +25,14 @@ internal interface ExperimentDataSource {
 
     suspend fun currentRun(id: String): ExecutionSnapshot?
 
+    suspend fun history(id: String): List<ExecutionSnapshot>
+
+    suspend fun beginVersionApply(snapshot: ExecutionSnapshot, path: String, folder: String)
+
+    suspend fun confirmVersionApply(snapshot: String)
+
+    suspend fun saveRefinement(value: Experiment, snapshot: String, initial: ExecutionResult)
+
     suspend fun snapshot(id: String): ExecutionSnapshot?
 
     suspend fun begin(snapshot: ExecutionSnapshot, path: String, folder: String, generation: Boolean = false)

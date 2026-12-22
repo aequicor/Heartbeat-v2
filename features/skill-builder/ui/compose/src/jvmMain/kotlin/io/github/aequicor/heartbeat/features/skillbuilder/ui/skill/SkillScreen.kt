@@ -40,6 +40,21 @@ internal fun SkillScreen(
         // Keep the editor open while the underlying wizard advances between automatic rounds.
         val visible = if (state.reviewingDrafts) state.copy(step = Step.Hypotheses, automaticEdit = null) else state
         SkillWorkspace(visible, dispatchers, onAction)
+        state.versionPreview?.let { preview ->
+            SkillApplyPreview(
+                preview.variant, null, state.busy == null && !state.blocked,
+                { onAction(SkillAction.ApplyVersion(false)) }, { onAction(SkillAction.ApplyVersion(true)) },
+                preview.before,
+            )
+        }
+        if (state.pendingCriteria != null) {
+            val cancel = { onAction(SkillAction.ConfirmCriteria(false)) }
+            SkillDialog("Изменить критерии и очистить отчёт?", cancel) {
+                SkillText("Будет удалено исполнений: ${state.executionCount}. Версии гипотез сохранятся.")
+                SkillButton("Отмена", cancel)
+                SkillButton("Изменить и очистить", { onAction(SkillAction.ConfirmCriteria(true)) }, primary = true)
+            }
+        }
     }
 }
 

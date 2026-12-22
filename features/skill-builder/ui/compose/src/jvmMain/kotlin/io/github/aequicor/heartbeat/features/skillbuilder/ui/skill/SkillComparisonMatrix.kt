@@ -58,7 +58,8 @@ import java.util.Locale
 internal val ExecutionVersion.title: String
     get() {
         val name = hypothesis?.name ?: "Исходное окружение"
-        return if (number == null) name else "Версия $number · $name"
+        val revision = number ?: hypothesis?.version?.takeIf { it > 1 }
+        return if (revision == null) name else "Версия $revision · $name"
     }
 
 @Composable

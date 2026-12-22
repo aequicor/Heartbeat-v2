@@ -56,10 +56,29 @@ internal fun SkillComparison(
     dispatchers: SkillDispatchers,
     onAction: (SkillAction) -> Unit,
 ) {
-    val snapshot = state.run
-    val focused = snapshot?.results?.firstOrNull { it.id == state.comparedResult }
+    var seriesId by remember(state.run?.id) { mutableStateOf<String?>(null) }
+    val history = state.history
+    val snapshot = history.firstOrNull { it.id == seriesId } ?: state.run
+    val latest = snapshot?.id == state.run?.id
+    val viewing = if (latest) state else state.copy(run = snapshot, earlierRuns = listOf(), blocked = true)
     val finished = state.busy == null && !state.blocked
-    val summary = remember(snapshot, finished) { state.recommendation }
+    val summary = remember(snapshot, finished, latest) {
+        if (latest) state.recommendation else viewing.copy(blocked = state.blocked).recommendation
+    }
+    ComparisonSeries(state, viewing, summary, dispatchers, onAction) { seriesId = it }
+}
+
+@Composable
+private fun ComparisonSeries(
+    state: SkillState,
+    viewing: SkillState,
+    summary: SkillState.SeriesRecommendation?,
+    dispatchers: SkillDispatchers,
+    onAction: (SkillAction) -> Unit,
+    onSeries: (String) -> Unit,
+) {
+    val snapshot = viewing.run
+    val focused = snapshot?.results?.firstOrNull { it.id == state.comparedResult }
     // Track the user's choice separately. Automatic focus may change when the final result arrives.
     var selected by remember(snapshot?.id) { mutableStateOf<Pair<String, Int?>?>(null) }
     val column = remember(snapshot, selected, focused, summary) {
@@ -71,7 +90,7 @@ internal fun SkillComparison(
     val result = column?.results?.getOrNull(repeat - 1)
     val hypothesis = result?.variant ?: column?.hypothesis
     val current = snapshot != null && snapshot.inputs.sameInputs(state.current)
-    val eligible = canApplySkillResult(state, snapshot, result, hypothesis)
+    val eligible = snapshot?.id == state.run?.id && canApplySkillResult(state, snapshot, result, hypothesis)
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         val scroll = key(snapshot?.id) { rememberLazyListState() }
         val changes = key(result?.id) { rememberImplementationDiff(result?.artifacts) }
@@ -85,7 +104,8 @@ internal fun SkillComparison(
             ),
         ) {
             item {
-                ComparisonSummary(state, summary, column, current, { selected = it.key }, onAction)
+                SeriesChoice(state.history, snapshot, onSeries)
+                ComparisonSummary(viewing, summary, column, current, { selected = it.key }, onAction)
                 if (result?.restored == true && hypothesis != null &&
                     state.current?.hypotheses?.any { it.id == hypothesis.id } == true
                 ) {
@@ -125,7 +145,7 @@ private fun RefinementActions(
 ) {
     val draft = state.current?.drafts?.containsKey(hypothesis.id) == true
     Column(Modifier.padding(bottom = Layout.PaneGap), verticalArrangement = Arrangement.spacedBy(Layout.Space)) {
-        SkillText("Выбрано · ${hypothesis.name} · исполнение №${result.number}", size = 13)
+        SkillText("Выбрано · ${hypothesis.name} · v${hypothesis.version} · исполнение №${result.number}", size = 13)
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(Layout.Space),
             verticalArrangement = Arrangement.spacedBy(Layout.Space),
@@ -262,9 +282,9 @@ private fun ComparisonPreview(
 ) {
     if (!visible) return
     if (snapshot == null || hypothesis == null || result == null) return
-    SkillApplyPreview(hypothesis, result, enabled, onDismiss) {
+    SkillApplyPreview(hypothesis, result, enabled, onDismiss, {
         onConfirm(snapshot.id to result.id)
-    }
+    })
 }
 
 @Composable

@@ -13,15 +13,33 @@ import kotlinx.serialization.json.doubleOrNull
 private val LegacyScores = setOf(0.0, 0.5, 1.0)
 private val LegacyLevels = mapOf(0.0 to 1, 0.5 to 2, 1.0 to 3)
 private const val LegacyLevelsCount = 3
+private const val MissingRegressions =
+    "Оценщик должен перечислить регрессии в массиве regressions или вернуть пустой массив."
 
 /** Разбирает уровень каждого критерия по его собственной шкале; старый балл принимается для трёх уровней. */
-internal class AssessmentResponse(text: String, private val counts: List<Int>, through: Boolean = false) {
+internal class AssessmentResponse(
+    text: String,
+    private val counts: List<Int>,
+    through: Boolean = false,
+    comparisons: Map<Int, JsonComparison> = emptyMap(),
+) {
 
     private val envelope = runCatching { Json.parseToJsonElement(text.jsonBody()) as? JsonObject }
         .rethrowCancellation().getOrNull()
     private val entries = envelope?.get("rows") as? JsonArray
     private val rows = entries.orEmpty().map { Row(it as? JsonObject) }
     private val ordered = rows.sortedBy { it.id }
+
+    val reportMarkdown = envelope?.get("reportMarkdown").text.orEmpty()
+    val hasRegressions = envelope?.get("regressions").isStringArray()
+    private val stated = reportMarkdown.statedLevels(counts)
+    val conflicts = rows.mapNotNull { row ->
+        val id = row.id ?: return@mapNotNull null
+        val count = counts.getOrNull(id - 1) ?: return@mapNotNull null
+        val level = row.levelFor(count) ?: return@mapNotNull null
+        val checked = comparisons[id]
+        id.takeIf { stated[id]?.any { it != level } == true || (checked != null && checked.level != level) }
+    }.toSet()
 
     val problem: String? = when {
         envelope == null -> "Не удалось прочитать ответ оценщика в формате JSON."
@@ -33,10 +51,12 @@ internal class AssessmentResponse(text: String, private val counts: List<Int>, t
             "Оценщик повторил номер критерия. Для каждого нужен один уровень."
         through && rows.any { it.reason == null } ->
             "Для сквозной проверки нужны обоснования всех уровней."
-        through && !envelope["regressions"].isStringArray() ->
-            "Оценщик должен перечислить регрессии в массиве regressions или вернуть пустой массив."
+        conflicts.isNotEmpty() -> "Уровни и проверяемые данные расходятся для критериев № ${conflicts.joinToString()}."
+        through && !hasRegressions -> MissingRegressions
         else -> null
     }
+
+    val hasFullRowCount: Boolean get() = entries != null && rows.size == counts.size
 
     private val effective = if (problem == null) {
         ordered.mapIndexed { index, row -> row.levelFor(counts[index]) }
@@ -55,14 +75,13 @@ internal class AssessmentResponse(text: String, private val counts: List<Int>, t
         val count = row.id?.let { counts.getOrNull(it - 1) }
         if (count == null) row.reason.orEmpty() else row.evidence(count)
     }
-    val reportMarkdown = envelope?.get("reportMarkdown").text.orEmpty()
     val checks = envelope?.get("checks").strings()
     val regressions = envelope?.get("regressions").strings()
     val compilerError = if (envelope?.get("compilation").text == "failed") {
         envelope?.get("compilerError").text ?: if (through) "Оценщик сообщил об ошибке компиляции." else null
     } else null
 
-    val hasAssessmentFields: Boolean get() = entries != null && envelope?.get("regressions").isStringArray()
+    val hasAssessmentFields: Boolean get() = entries != null && hasRegressions
 
     /** Only unique, justified levels are reusable. Never infer a criterion from the row position. */
     fun fillMissing(accepted: MutableList<Int?>, reasons: MutableList<String>) {
@@ -70,11 +89,13 @@ internal class AssessmentResponse(text: String, private val counts: List<Int>, t
         val grouped = rows.groupBy { it.id }
         for (index in counts.indices) {
             if (accepted[index] != null) continue
-            val matches = grouped[index + 1]
+            val conflict = index + 1 in conflicts
+            val matches = grouped[index + 1].takeUnless { conflict }
             val row = matches?.singleOrNull()
             val count = counts[index]
             accepted[index] = row?.levelFor(count)?.takeIf { row.reason != null }
             reasons[index] = when {
+                conflict -> checkNotNull(problem)
                 row != null -> row.evidence(count)
                 reasons[index].isNotBlank() -> reasons[index]
                 matches != null -> "Оценщик повторил номер критерия."
@@ -116,6 +137,32 @@ internal class AssessmentResponse(text: String, private val counts: List<Int>, t
                 levelField == null && scoreField != null &&
                 (legacyScore == null || count != LegacyLevelsCount)
     }
+}
+
+// Only explicit verdicts are a consistency check. Never derive a grade from prose or a threshold.
+private val CriterionHeading = Regex("""^(?:критерий|criterion)\s+№?\s*(\d+)\b""", RegexOption.IGNORE_CASE)
+private val LevelVerdict = Regex(
+    """^(?:уровень|level)\s*:?\s*(\d+)\s*/\s*(\d+)(?:[.,:;!?]|$)""", RegexOption.IGNORE_CASE,
+)
+
+private fun String.statedLevels(counts: List<Int>): Map<Int, Set<Int>> {
+    var criterion = 1.takeIf { counts.size == 1 }
+    val stated = mutableMapOf<Int, MutableSet<Int>>()
+    for (line in lineSequence()) {
+        val text = line.trim().trimStart('#', '-', '*', ' ').replace("**", "")
+        val heading = CriterionHeading.find(text)
+        if (heading != null || line.trimStart().startsWith('#')) {
+            criterion = heading?.groupValues?.get(1)?.toIntOrNull() ?: 1.takeIf { counts.size == 1 }
+        }
+        val match = LevelVerdict.find(text) ?: continue
+        val level = match.groupValues[1].toIntOrNull()
+        val scale = match.groupValues[2].toIntOrNull()
+        val sameScale = scale != null && scale == criterion?.let { counts.getOrNull(it - 1) }
+        if (criterion != null && level != null && sameScale) {
+            stated.getOrPut(criterion) { mutableSetOf() }.add(level)
+        }
+    }
+    return stated
 }
 
 private val JsonElement?.number: JsonPrimitive?

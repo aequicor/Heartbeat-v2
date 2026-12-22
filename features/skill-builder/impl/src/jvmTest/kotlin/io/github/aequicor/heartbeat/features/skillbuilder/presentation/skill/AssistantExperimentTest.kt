@@ -254,7 +254,7 @@ internal class AssistantExperimentTest : ExperimentFixture() {
             active.dispatch(SkillAction.Assistant.Approve(proposal.id))
             assertNull(active.state.value.assistant.error)
             assertEquals(1, agent.workers)
-            assertNull(dao.snapshot(old.id))
+            assertNotNull(dao.snapshot(old.id))
             val current = assertNotNull(dao.currentRun(initial.id))
             assertTrue(current.results.single().id != row.id)
             assertFalse("Архивный вывод" in current.results.single().reportMarkdown)
@@ -307,7 +307,7 @@ internal class AssistantExperimentTest : ExperimentFixture() {
             val linked = owner.state.value.assistant.messages.single { it.reportIds == targets }
             owner.dispatch(SkillAction.Assistant.Approve(proposal.id))
             assertNull(owner.state.value.assistant.error)
-            assertNull(dao.snapshot(previous.id))
+            assertNotNull(dao.snapshot(previous.id))
             assertEquals(1, agent.workers)
             val reopened = store(connection, dao, agent)
             reopened.dispatch(SkillAction.Load)
@@ -412,6 +412,52 @@ internal class AssistantExperimentTest : ExperimentFixture() {
             assertEquals(1, agent.workers)
             assertFalse(Files.exists(project.resolve("AGENTS.md")))
         }
+
+    @Test
+    fun statusAfterReadRequestsAConclusionWithTheSameReport() = withAssistant { connection, dao, agent, project ->
+        val input = dao.list().single()
+        val run = dao.previousReports(input, project)
+        val row = run.results.single()
+        val wizard = store(connection, dao, agent)
+        wizard.dispatch(SkillAction.Load)
+        val prompts = mutableListOf<String>()
+        agent.onAssistantPrompt = { _, _, prompt -> prompts.add(prompt.text) }
+        agent.assistantScript = {
+            when (prompts.size) {
+                1 -> """{"kind":"Read","message":"Открою отчёт","target":"${row.id}"}"""
+                2 -> """{"kind":"Answer","message":"Прочитаю полный отчёт первого исполнения FIFO v1, чтобы """ +
+                    """дать разбор по критериям с его фактами."}"""
+                else -> """{"kind":"Answer","message":"Первый повтор получил 25%."}"""
+            }
+        }
+        wizard.dispatch(SkillAction.Assistant.Send(input.id, "Сравни результаты и объясни оценки"))
+        val chat = wizard.state.value.assistant
+        assertNull(chat.error)
+        assertEquals(3, prompts.size)
+        assertTrue(row.evidence.single() in prompts.last())
+        assertTrue("progress update" in prompts.last())
+        assertEquals("Первый повтор получил 25%.", chat.messages.last().text)
+        assertTrue(chat.messages.none { "Прочитаю" in it.text })
+        assertEquals(row.reportMarkdown, chat.reports[row.id]?.markdown)
+        assertEquals(run, dao.currentRun(input.id))
+        assertEquals(0, agent.workers + agent.assessments)
+    }
+
+    @Test
+    fun repeatedProgressIsBoundedAndDoesNotPublishAPromise() = withAssistant { connection, dao, agent, _ ->
+        val wizard = store(connection, dao, agent)
+        wizard.dispatch(SkillAction.Load)
+        var calls = 0
+        agent.assistantScript = {
+            calls++
+            """{"kind":"Answer","message":"I will read the report."}"""
+        }
+        wizard.dispatch(SkillAction.Assistant.Send(dao.list().single().id, "Explain the evidence"))
+        val chat = wizard.state.value.assistant
+        assertEquals(2, calls)
+        assertNotNull(chat.error)
+        assertTrue(chat.messages.none { "I will read" in it.text })
+    }
 
     @Test
     fun adviceCannotStartSpecialistsEvenWhenTheModelAsksForATrial() =

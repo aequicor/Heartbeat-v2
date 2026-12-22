@@ -29,6 +29,10 @@ private val ProposalJson = Json { ignoreUnknownKeys = true }
 
 internal class ExperimentInteractor {
 
+    class UnreadableProposal : IllegalArgumentException(
+        "Не удалось прочитать ответ агента. Ожидался JSON-массив гипотез.",
+    )
+
     fun validate(input: Experiment): Result<Experiment> = runCatching {
         require(input.limit in 1..MaxGenerationSize && input.repeats in 1..MaxRepeats)
         require(input.hypotheses.map { it.id }.distinct().size == input.hypotheses.size)
@@ -57,7 +61,7 @@ internal class ExperimentInteractor {
             ProposalJson.decodeFromString<List<HypothesisProposal>>(response.jsonBody())
         } catch (_: SerializationException) {
             // The decoder's exception can include the agent's raw output.
-            throw IllegalArgumentException("Не удалось прочитать ответ агента. Ожидался JSON-массив гипотез.")
+            throw UnreadableProposal()
         }
         val maximum = if (refine == null) input.limit else 1
         require(variants.isNotEmpty()) { "Агент вернул пустой список гипотез." }

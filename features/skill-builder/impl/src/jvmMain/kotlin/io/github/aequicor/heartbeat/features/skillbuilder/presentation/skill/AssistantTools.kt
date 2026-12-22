@@ -18,6 +18,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptAtt
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptMessage
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.completeTrial
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.isReadMode
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.versionEditsFrom
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.withCriteriaProfile
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.withExecution
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState.AssistantReport
@@ -25,6 +26,16 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+
+private val ProgressOnly = Regex(
+    """^(?:(?:я |сейчас |сначала |теперь )*(?:прочитаю|читаю|открою|открываю|изучу|изучаю|проверю|проверяю|""" +
+        """сравню|сравниваю|посмотрю|разберу|проанализирую|сопоставлю)|""" +
+        """(?:i(?:['’]ll| will| am|['’]m) |let me )(?:now )?(?:read|check|open|look|review|compar|analy[sz])\w*)""" +
+        """(?:\s+[^.!?…\n:;]*)?[.!…]*$""",
+    RegexOption.IGNORE_CASE,
+)
+
+private fun String.isProgressOnly(): Boolean = ProgressOnly.matches(trim().trim('*'))
 
 private const val ToolTurnLimit = 24
 private const val ToolErrorLength = 300
@@ -184,6 +195,7 @@ internal class AssistantTools(
         files: List<PromptAttachment>,
     ): AssistantPlan {
         val draft = WizardAgentProtocol.validate(input, reply.draft, files, transfers).getOrThrow()
+            .versionEditsFrom(input)
         val skip = skipped(draft, reply.skipPromptOnly)
         val active = state()
         check(!active.seriesRunning || reply.run == WizardRun.Stop) { "Сначала остановите текущую серию." }
@@ -230,7 +242,9 @@ internal class AssistantTools(
         }
         var draft = existing?.reply?.draft ?: discussion?.draft ?: base.forSnapshot()
         var trial = (existing?.trialId ?: discussion?.trialId)?.let { dao.trial(it) }
+        draft = draft.copy(versionHistory = base.versionHistory)
         val report = state().run
+        val earlier = state().earlierRuns
         val sources = AssistantSources(base.id)
         val observations = StringBuilder()
         val rec = state().recommendation
@@ -250,10 +264,11 @@ internal class AssistantTools(
         var trialSkip = existing?.reply?.skipPromptOnly ?: discussion?.skipped ?: false
         val reads = mutableMapOf<String, String>()
         var declinedWork = false
+        var retryingAnswer = false
         repeat(ToolTurnLimit) {
             currentCoroutineContext().ensureActive()
             val prompt = WizardAgentProtocol.prompt(draft, report, request.text, history,
-                observations.toString(), trial, state().engines, files, transfers)
+                observations.toString(), trial, state().engines, files, transfers, earlier)
             val response = discuss(base, prompt)
             val parsed = WizardAgentProtocol.parse(response, draft, files, transfers, report)
             if (parsed.isFailure && !malformed) {
@@ -263,6 +278,17 @@ internal class AssistantTools(
                 return@repeat
             }
             val step = parsed.getOrThrow()
+            if (step.kind == WizardKind.Answer && step.message.isProgressOnly()) {
+                check(!retryingAnswer) { "Агент повторно вернул только статус работы без итогового ответа." }
+                retryingAnswer = true
+                observations.appendLine("The last Answer contained only a progress update. Finish the original " +
+                    "request now with concrete findings from the supplied observations. State any missing evidence.")
+                return@repeat
+            }
+            if (retryingAnswer) {
+                check(step.kind == WizardKind.Answer || step.kind == WizardKind.Read ||
+                    step.kind == WizardKind.Question) { "Агент не завершил ответ по результатам." }
+            }
             val blocked = step.kind.needsWorkRequest(request.text)
             if (blocked && !declinedWork) {
                 declinedWork = true
@@ -296,12 +322,18 @@ internal class AssistantTools(
                     }
                     status(AssistantLanguage.reading(section))
                     sources.read(step.target, report, trial)
-                    val page = WizardAgentProtocol.read(step, draft, report, trial)
+                    earlier.forEach { series ->
+                        if (series.id == target) sources.capture(series)
+                        else if (target != null) sources.capture(series, setOf(target))
+                    }
+                    val page = WizardAgentProtocol.read(step, draft, report, trial, earlier)
                     val key = checkNotNull(step.target).removeSuffix("@0")
                     if (reads.put(key, page) == page) {
                         observations.appendLine("This exact page was already read. Use the observations above.")
                     } else {
                         observations.appendLine(page)
+                        observations.appendLine("Read completed. The preceding page is the result, not a pending " +
+                            "request. Use it now to complete the user's request.")
                     }
                 }
                 WizardKind.GenerateCriteria, WizardKind.GenerateHypotheses -> {
@@ -312,7 +344,8 @@ internal class AssistantTools(
                 WizardKind.Trial -> {
                     checkTrialAccess(base, draft)
                     val skip = skipped(draft, step.skipPromptOnly)
-                    if (!usable(trial, draft, skip)) trial = run(draft, skip)
+                    val versioned = draft.versionEditsFrom(base)
+                    if (!usable(trial, versioned, skip)) trial = run(versioned, skip)
                     trialSkip = step.skipPromptOnly
                     observations.appendLine("Trial complete. Use trial data for Publish. skipPromptOnly=$trialSkip")
                     status("Пробная серия завершена · ${trial?.completed} исполнений")

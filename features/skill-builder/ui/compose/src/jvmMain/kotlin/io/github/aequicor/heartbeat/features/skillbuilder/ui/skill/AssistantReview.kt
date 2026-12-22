@@ -63,6 +63,10 @@ internal fun AssistantReview(
             ) {
                 SkillText(if (edit.editing) "Правка предложения" else "Предложение агента", bold = true)
                 if (showSummary) SkillMarkdown(proposal.summary)
+                if (proposal.clearsHistory && state.executionCount > 0) {
+                    SkillText("При подтверждении изменятся критерии и очистится отчёт. " +
+                        "Будет удалено исполнений: ${state.executionCount}.", bold = true)
+                }
                 proposal.evidence?.takeIf { it.isNotBlank() }?.let { evidence ->
                     TrialEvidence(proposal.id, evidence)
                 }

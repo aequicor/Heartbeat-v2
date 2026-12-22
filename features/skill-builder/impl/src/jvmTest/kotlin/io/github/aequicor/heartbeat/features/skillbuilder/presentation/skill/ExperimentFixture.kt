@@ -16,9 +16,9 @@ import io.github.aequicor.heartbeat.features.skillbuilder.db.HeartbeatDatabase
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource.Companion.AssistantPhase
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource.Companion.DraftPhase
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource.Companion.PreparationPhase
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource.Reply
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.CheckDataSource
-import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.ExperimentPreparationInteractor.Companion.PreparationPhase
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.AgentRequest
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ConflictPolicy
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Criterion
@@ -119,12 +119,16 @@ internal open class ExperimentFixture {
 
         var workers = 0
         val prompts = mutableListOf<String>()
+        var assessmentScript: ((Int) -> String)? = null
+        var workerAnswer: String? = null
         var assessments = 0
         val assessmentPrompts = mutableListOf<String>()
         var lastAssessment = ""
         var report = "OK"
         var plans = 0
         var generations = 0
+        var malformedRefinement = false
+        var refinements = 0
         var generationBatch: String? = null
         var onGeneration: (suspend (Experiment, String, PromptMessage) -> Unit)? = null
         var lastGenerationFiles = listOf<PromptAttachment>()
@@ -227,7 +231,12 @@ internal open class ExperimentFixture {
                     else Reply("""[{"name":"A","prompt":"$original","files":{"AGENTS.md":"Keep useful actions."}}]""")
                 }
                 "Доработка гипотезы" -> {
+                    refinements++
                     assertTrue("Версия 1" in prompt.text)
+                    if (malformedRefinement && refinements == 1) {
+                        return Reply("""[{"name":"A","description":"Черновик"},"prompt":"Версия 2","files":{}}]""")
+                    }
+                    if (malformedRefinement) assertTrue("one valid array" in prompt.text)
                     Reply("""[{"name":"A","prompt":"Версия 2","files":{"AGENTS.md":"Keep useful actions."}}]""")
                 }
                 "Критерии" -> {
@@ -278,7 +287,7 @@ internal open class ExperimentFixture {
             val answer = if (rewrite && workers == 2) {
                 assertTrue(checkNotNull(hasExecutionChanges).invoke())
                 ""
-            } else "finished"
+            } else workerAnswer ?: "finished"
             return Reply(answer, charge = ExecutionResult.Charge(0.05, "USD"))
         }
 
@@ -291,6 +300,8 @@ internal open class ExperimentFixture {
             assessments++
             lastAssessment = prompt.text
             assessmentPrompts += prompt.text
+            val scripted = assessmentScript
+            if (scripted != null) return Reply(scripted(assessments))
             check(assessments != 2) { "Disconnected" }
             assertFalse("Keep useful actions" in prompt.text)
             assertFalse("Версия 1" in prompt.text)

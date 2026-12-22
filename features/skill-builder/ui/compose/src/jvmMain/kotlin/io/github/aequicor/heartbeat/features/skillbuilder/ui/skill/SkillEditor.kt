@@ -79,7 +79,7 @@ internal fun HypothesisEditor(
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Box(Modifier.fillMaxSize(EditorFraction).background(SkillTokens.Canvas, SkillUi.shape)) {
             Column(Modifier.fillMaxSize()) {
-                DraftHeader(confirmed, working, changed, { discard = true }, onClose)
+                DraftHeader(confirmed, working, changed, { discard = true }, onClose, original.version)
                 SkillComparisonDivider()
                 if (proposal != null) {
                     ProposalApproval(

@@ -322,17 +322,18 @@ internal class ExecutionInteractor(
         context: PromptContext,
         onPartial: ((ExecutionResult) -> Unit)?,
     ): Review {
-        val progress = AssessmentProgress(snapshot.rubric, pending)
+        val progress = AssessmentProgress(snapshot.rubric, pending, snapshot.jsonChecks(pending.response))
         val resumed = progress.remainingOnResume
         val first = askEvaluator(snapshot, directory, pending, context, resumed)
         val result = evaluate(snapshot, pending, worker, first, progress)
-        val missing = progress.missing
+        val missing = progress.followUpIds
         // One targeted follow-up per assessment. Missing evidence must never cause an unbounded agent loop.
-        if (resumed != null || missing.isEmpty() || result.verification == Verification.CompileFailed) {
+        if (resumed != null || missing == null || result.verification == Verification.CompileFailed) {
             return Review(result, first.artifacts, first.illustrations)
         }
         val partial = result.copy(
             gate = null, weightedScore = null, reportMarkdown = progress.report, assessmentReady = true,
+            checks = progress.checks,
         )
         if (onPartial != null) {
             onPartial(partial)
@@ -420,6 +421,7 @@ internal class ExecutionInteractor(
         val checks = buildList {
             if (failed != null) add(failed)
             addAll(progress.checks)
+            progress.problem?.let { add(it) }
         }.distinct()
         return pending.copy(
             scores = if (failed == null) scored.scores else List(count) { 0.0 },

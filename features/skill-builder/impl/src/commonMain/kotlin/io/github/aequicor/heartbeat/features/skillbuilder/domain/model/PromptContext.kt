@@ -11,7 +11,7 @@ public data class PromptContext(
     val diff: String? = null,
     val response: String? = null,
     val diagnostic: String? = null,
-    /** Original one-based numbers for a targeted follow-up on the frozen rubric. */
+    /** One-based criterion IDs for follow-up. An empty list requests only regressions. */
     val assessmentIds: List<Int>? = null,
     /** Paths already present in the project exclusion config during preparation. */
     val existingExclusions: List<String>? = null,

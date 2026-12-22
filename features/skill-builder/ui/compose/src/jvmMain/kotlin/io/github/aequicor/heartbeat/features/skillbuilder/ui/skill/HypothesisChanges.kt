@@ -34,5 +34,5 @@ internal fun Experiment.canConfirmDraft(
     if (draft.name.isBlank() || draft.prompt.isBlank() || draft.id in proposals) return false
     return if (reviewing) {
         drafts[draft.id] == draft && draft.draft.isNullOrBlank() && draft.copy(draft = null) != confirmed
-    } else confirmed == null || changed || confirmed != draft
+    } else confirmed == null || changed || confirmed.hasEditedFields(draft)
 }
