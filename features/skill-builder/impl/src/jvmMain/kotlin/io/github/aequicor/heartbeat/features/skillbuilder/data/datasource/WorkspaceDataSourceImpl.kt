@@ -151,32 +151,7 @@ internal class WorkspaceDataSourceImpl(
         if (previous != null && !previous.startsWith("view:")) return@withContext fingerprint(path)
         val root = Path.of(path)
         val key = checkNotNull(root.directoryKey()) { "Рабочая папка недоступна." }
-        val identity = MessageDigest.getInstance("SHA-256")
-        identity.update("$root/$key".toByteArray())
-        // The lower layer is live. Identify the checkout and its Git revision without indexing its files.
-        fun include(relative: Path): String? {
-            val file = root.resolve(relative)
-            if (!Files.isRegularFile(file, NOFOLLOW_LINKS) || !file.toRealPath().startsWith(root)) return null
-            val bytes = io.readBytes(file, ConfigurationContentLimit)
-            identity.update(relative.toString().toByteArray())
-            identity.update(0.toByte())
-            identity.update(bytes)
-            identity.update(0.toByte())
-            return bytes.toString(Charsets.UTF_8).trim()
-        }
-        val head = include(Path.of(".git/HEAD"))
-        if (head != null && head.startsWith("ref: refs/")) {
-            val ref = Path.of(".git").resolve(head.removePrefix("ref: ")).normalize()
-            if (ref.startsWith(".git/refs") && include(ref) == null) {
-                val packed = root.resolve(".git/packed-refs")
-                if (Files.isRegularFile(packed, NOFOLLOW_LINKS)) {
-                    identity.update(Files.getLastModifiedTime(packed).toString().toByteArray())
-                }
-            }
-        }
-        include(Path.of(".heartbeat/pub/skill-builder.json"))
-        include(Path.of(".heartbeat/private/skill-builder.json"))
-        "view:" + HexFormat.of().formatHex(identity.digest())
+        ExecutionFingerprint(root, key) { io.readBytes(it, ConfigurationContentLimit) }.calculate(previous)
     }
 
     override suspend fun temporary(root: String?): String = withContext(ioDispatcher) {
@@ -279,7 +254,7 @@ internal class WorkspaceDataSourceImpl(
         check(!target.toRealPath().startsWith(directory.toRealPath())) { "Журнал должен быть вне проекта" }
         val configured = settingsSource.exclusions(directory.toString())
         if (fingerprint.startsWith("view:")) {
-            check(!keep && executionFingerprint(root) == fingerprint) { "Рабочая папка изменилась." }
+            check(!keep && executionFingerprint(root, fingerprint) == fingerprint) { "Рабочая папка изменилась." }
             val journal = paths.journal(target)
             paths.writeJournal(target, journal.copy(root = root, fingerprint = fingerprint, operation = "run",
                 excluded = configured.toList()))
@@ -366,7 +341,7 @@ internal class WorkspaceDataSourceImpl(
             paths.checkIncluded(files.keys, excluded)
             val digest = snapshots.digest(Path.of(root), excluded = excluded)
             if (fingerprint.startsWith("view:")) {
-                check(operation == "apply" && executionFingerprint(root) == fingerprint) {
+                check(operation == "apply" && executionFingerprint(root, fingerprint) == fingerprint) {
                     "Рабочая папка изменилась после исполнения."
                 }
             } else check(digest == fingerprint) { "Изменения в рабочей папке" }
@@ -960,7 +935,9 @@ internal class WorkspaceDataSourceImpl(
         val excluded = journal.excluded.toSet()
         validate(files)
         paths.checkIncluded(files.keys, excluded)
-        check(executionFingerprint(root.toString()) == journal.fingerprint) { "Рабочая папка изменилась." }
+        check(executionFingerprint(root.toString(), journal.fingerprint) == journal.fingerprint) {
+            "Рабочая папка изменилась."
+        }
         check(owner !in activeViews.keys)
         paths.writeJournal(owner, journal.copy(operation = "trial"))
         val original = artifacts.settings(root, files.keys)
