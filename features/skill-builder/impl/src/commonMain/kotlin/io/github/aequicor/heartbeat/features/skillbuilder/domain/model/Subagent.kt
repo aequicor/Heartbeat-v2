@@ -10,6 +10,8 @@ public data class Subagent(
     val description: String? = null,
     val activity: Activity = Activity.Unknown,
     val events: List<ExecutionResult.Activity> = listOf(),
+    val profile: EngineProfile? = null,
+    val effortOverridden: Boolean = false,
 ) {
 
     public enum class Activity { Running, RequiresAction, Idle, Unknown, Failed, Cancelled }

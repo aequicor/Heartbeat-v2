@@ -11,6 +11,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -21,6 +22,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.aequicor.heartbeat.designsystem.components.HbIcon
+import io.github.aequicor.heartbeat.designsystem.components.HbTooltip
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as Colors
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
@@ -34,12 +36,12 @@ private const val CaptionSize = 13
 @Composable
 internal fun SubagentBlock(agents: List<Subagent>, modifier: Modifier = Modifier) {
     if (agents.isEmpty()) return
-    val open = rememberSubagentViewer { agents.asSequence() }
-    SubagentList(agents, open, modifier)
+    val viewer = rememberSubagentViewer { agents.asSequence() }
+    SubagentList(agents, viewer, modifier)
 }
 
 @Composable
-internal fun SubagentList(agents: List<Subagent>, onOpen: (String) -> Unit, modifier: Modifier = Modifier) {
+internal fun SubagentList(agents: List<Subagent>, viewer: SubagentViewer, modifier: Modifier = Modifier) {
     if (agents.isEmpty()) return
     var expanded by rememberSaveable { mutableStateOf(false) }
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Layout.SmallGap)) {
@@ -59,11 +61,15 @@ internal fun SubagentList(agents: List<Subagent>, onOpen: (String) -> Unit, modi
                 verticalArrangement = Arrangement.spacedBy(Layout.SmallGap),
             ) {
                 agents.forEach { agent ->
-                    SkillButton(
-                        "${agent.title} · ${agent.activity.label()}",
-                        { onOpen(agent.id) },
-                        Modifier.fillMaxWidth(),
-                    )
+                    key(agent.id) {
+                        HbTooltip(agent.settingsLabel(), Modifier.fillMaxWidth(), enabled = !viewer.showingDetails) {
+                            SkillButton(
+                                "${agent.title} · ${agent.activity.label()}",
+                                { viewer.open(agent.id) },
+                                Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -72,12 +78,13 @@ internal fun SubagentList(agents: List<Subagent>, onOpen: (String) -> Unit, modi
 
 // Keep the selection outside lazy items so the dialog follows a live turn into saved history.
 @Composable
-internal fun rememberSubagentViewer(agents: () -> Sequence<Subagent>): (String) -> Unit {
+internal fun rememberSubagentViewer(agents: () -> Sequence<Subagent>): SubagentViewer {
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
     val agent = selected?.let { id -> agents().firstOrNull { it.id == id } }
     if (agent != null) {
         SkillDialog("Субагент · ${agent.title}", { selected = null }) {
             Status(agent.activity, agent.activity.label())
+            if (agent.profile != null) SkillText(agent.settingsLabel(), size = CaptionSize, color = Tokens.FieldMuted)
             SelectionContainer {
                 Column(verticalArrangement = Arrangement.spacedBy(Layout.ContentInset)) {
                     val task = agent.description
@@ -93,7 +100,7 @@ internal fun rememberSubagentViewer(agents: () -> Sequence<Subagent>): (String) 
             }
         }
     }
-    return { selected = it }
+    return SubagentViewer(agent != null) { selected = it }
 }
 
 @Composable
@@ -115,6 +122,16 @@ private fun Status(state: Activity, text: String) {
         HbIcon(glyph, tint = color, size = Layout.Glyph)
         SkillText(text, size = CaptionSize, color = Tokens.FieldMuted)
     }
+}
+
+private fun Subagent.settingsLabel(): String {
+    val settings = profile ?: return if (activity == Activity.Running) {
+        "Ожидаем параметры сессии"
+    } else "Параметры запуска недоступны"
+    val source = if (effortOverridden) "для этого задания" else "по умолчанию"
+    val model = settings.model.modelLabel().ifBlank { "По умолчанию" }
+    val thinking = settings.effort.takeIf { it.isNotBlank() }?.effortLabel() ?: "Недоступно"
+    return "Движок · ${settings.engine}\nМодель · $model\nУсилие · $thinking ($source)\nДоступ · Только чтение"
 }
 
 private fun Activity.label(): String = when (this) {

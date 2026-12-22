@@ -163,7 +163,8 @@ public data class SkillState(
     val canSaveProfiles: Boolean
         get() = settingsOpen && !settingsReadOnly && busy == null && !savingProfiles &&
             loadingProfiles.isEmpty() && profileErrors.isEmpty() &&
-            Stage.entries.all { choices[it]?.isReady == true }
+            Stage.entries.all { choices[it]?.isReady == true } &&
+            choices[Stage.Assistant]?.validSubagentEffort == true
 
     public data class AgentWorkLayout(
         val expandedWidthDp: Float = DefaultExpandedWidthDp,
@@ -278,6 +279,8 @@ public data class SkillState(
         }
 
         val isReady: Boolean get() = !supportsMode || profile.mode.isNotBlank()
+
+        val validSubagentEffort: Boolean get() = profile.subagentEffort.isBlank() || profile.subagentEffort in efforts
     }
 
     public data class Option(
