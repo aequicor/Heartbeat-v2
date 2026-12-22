@@ -86,6 +86,7 @@ internal object WizardAgentProtocol {
             skipPromptOnly = response.booleanField("skipPromptOnly") ?: false,
             target = response.textField("target"),
             append = append,
+            tasks = response.delegatedTasks(),
         ).checked(input, report)
     }.rethrowCancellation()
 
@@ -104,9 +105,18 @@ internal object WizardAgentProtocol {
         remove("hypothesesPerGeneration")?.let { put("limit", it) }
     }
 
+    private fun JsonObject.delegatedTasks(): List<String> {
+        val tasks = strings("tasks")?.map(String::trim) ?: return listOf()
+        require(tasks.isNotEmpty() && tasks.none(String::isBlank) && tasks.distinct().size == tasks.size) {
+            "Перечислите разные непустые задания для субагентов."
+        }
+        return tasks
+    }
+
     private fun JsonObject.checkShape(kind: WizardKind) {
         when (kind) {
-            WizardKind.Answer, WizardKind.Delegate -> allowOnly("kind", "message")
+            WizardKind.Answer -> allowOnly("kind", "message")
+            WizardKind.Delegate -> allowOnly("kind", "message", "tasks")
             WizardKind.Question -> allowOnly("kind", "message", "options")
             WizardKind.Read -> allowOnly("kind", "message", "target")
             WizardKind.GenerateHypotheses, WizardKind.GenerateCriteria ->

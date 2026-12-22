@@ -16,4 +16,5 @@ internal data class WizardReply(
     val reasons: Map<String, String> = mapOf(),
     val target: String? = null,
     val append: Boolean = false,
+    val tasks: List<String> = listOf(),
 )

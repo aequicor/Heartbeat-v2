@@ -74,16 +74,10 @@ internal class AssistantCoordinator(
     @Volatile
     private var turn: Job? = null
 
-    private val delegation = AssistantDelegation(::activity)
-    private val client by lazy {
-        factory({ requests ->
-            val receipt = requests.singleOrNull()?.takeIf { it.acknowledged }
-            update {
-                if (receipt == null) it.copy(requests = requests)
-                else it.copy(receipt = receipt.session to receipt.id)
-            }
-        }, {}, { event -> if (!delegation.capture(event)) activity(event) }, {})
+    private val delegation = AssistantDelegation(::activity, ::requests) { incoming, progress ->
+        factory(incoming, {}, progress, {})
     }
+    private val client by lazy { factory(::requests, {}, ::activity, {}) }
     private val journal = GenerationJournal(dao, workspace)
     private val hypotheses by lazy { HypothesisInteractor(client, workspace, ExperimentInteractor()) }
     private val trials by lazy {
@@ -107,6 +101,14 @@ internal class AssistantCoordinator(
         mutable.update { it.copy(assistant = fn(it.assistant)) }
     }
 
+    private fun requests(entries: List<AgentRequest>) {
+        val receipt = entries.singleOrNull()?.takeIf { it.acknowledged }
+        update {
+            if (receipt == null) it.copy(requests = entries)
+            else it.copy(receipt = receipt.session to receipt.id)
+        }
+    }
+
     private fun activity(event: ExecutionResult.Activity) {
         if (!chat.running || event.kind == "prompt" || event.kind == "reasoning") return
         if (event.kind == "message" && event.phase != AssistantPhase) return
@@ -115,7 +117,11 @@ internal class AssistantCoordinator(
         } else AssistantLanguage.activity(event.title)
         val safe = event.copy(title = title.redactSecrets(), detail = event.detail.redactSecrets())
         update { view ->
-            view.copy(activity = (view.activity.filterNot { it.id == event.id } + safe).takeLast(MaxAssistantEvents))
+            val index = view.activity.indexOfFirst { it.id == event.id }
+            val rows = if (index >= 0 && event.subagent != null) {
+                view.activity.toMutableList().apply { this[index] = safe }
+            } else (view.activity.filterNot { it.id == event.id } + safe).takeLast(MaxAssistantEvents)
+            view.copy(activity = rows)
         }
     }
 
@@ -182,7 +188,8 @@ internal class AssistantCoordinator(
     }
 
     suspend fun answer(action: SkillAction.Answer) {
-        if (action.request in chat.requests) client.answer(action.request, action.option, action.values)
+        val owner = delegation.owner(action.request) ?: client
+        if (action.request in chat.requests) owner.answer(action.request, action.option, action.values)
     }
 
     suspend fun handles(action: SkillAction): Boolean = when {
