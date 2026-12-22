@@ -49,6 +49,20 @@ class BlindAssessmentTest {
     private val run = ExecutionSnapshot(input, "fingerprint", results = listOf(old), rubric = frozen)
 
     @Test
+    fun currentReplyIsEvidenceEvenForSavedTemplatesWithoutAPlaceholder() {
+        val answer = "Finding #1\n" + "Я".repeat(7600) + "\nend of review"
+        for (source in listOf("CUSTOM", "CUSTOM \${execution.response}", "CUSTOM \${response}")) {
+            val custom = input.copy(templates = input.prompts.with(PromptStage.Evaluation, source))
+            val prompt = run.copy(inputs = custom).evaluationPrompt(
+                context, executorResponse = "$answer\napi_key=abcdefghijklmnopqrstuv", assessmentIds = listOf(1),
+            )
+            assertTrue(answer in prompt.text)
+            assertEquals(prompt.text.indexOf(answer), prompt.text.lastIndexOf(answer))
+            assertFalse("abcdefghijkl" in prompt.text || "LEAK" in prompt.text)
+        }
+    }
+
+    @Test
     fun baselineOrdinaryAndRevisedSeeExactlyTheSameEvidence() {
         val base = run.copy(results = listOf()).evaluationPrompt(context.copy(variant = null, repeatNumber = 1))
         val ordinary = run.evaluationPrompt(context.copy(variant = first.copy(throughRepeatLimit = null)))

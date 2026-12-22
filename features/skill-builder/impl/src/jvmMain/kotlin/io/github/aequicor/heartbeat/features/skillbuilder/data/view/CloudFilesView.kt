@@ -58,6 +58,10 @@ internal class CloudFilesView private constructor(
         live[directory] = this
     }
 
+    fun prepareSettings(paths: Set<String>) {
+        checkNotNull(provider).prepareSettings(paths)
+    }
+
     override fun changes(includeDirectory: (Path) -> Boolean): Set<Path> {
         check(connected)
         return checkNotNull(provider).changes(includeDirectory)
@@ -88,6 +92,13 @@ internal class CloudFilesView private constructor(
         private const val Folder = "cf-view"
         private val live = ConcurrentHashMap<Path, CloudFilesView>()
 
+        // The Windows JDK reports even a hydrated Cloud Files placeholder as isOther.
+        fun isPlaceholderFile(directory: Path, file: Path): Boolean {
+            val view = live[directory] ?: return false
+            return file.startsWith(directory) && file.toRealPath() == file &&
+                CloudFilesIndex.isPlaceholderFile(view.api, file)
+        }
+
         fun open(source: Path, owner: Path): CloudFilesView {
             check(Files.getFileStore(owner).type().equals("NTFS", ignoreCase = true)) {
                 "CfAPI требует временную папку на диске NTFS."
@@ -117,20 +128,30 @@ internal class CloudFilesView private constructor(
             }
         }
 
-        /** On restart, only unregister a sync root with the exact journal-specific identity. */
         fun roots(owner: Path): List<Path> = Files.newDirectoryStream(owner).use { entries ->
             entries.filter { it.fileName.toString().let { name -> name == Folder || name.startsWith("$Folder-") } }
         }
 
-        fun detach(dir: Path) {
+        /** Validate the journal's root before releasing the lease. Windows may traverse the entire tree later. */
+        fun prepareDetach(dir: Path): () -> Unit {
             check(Files.isDirectory(dir, NOFOLLOW_LINKS) && dir.toRealPath() == dir)
             val current = live[dir]
             if (current != null) {
-                current.close()
-                return
+                current.disconnect()
+                return current::close
             }
             val api = CloudFilesApi.load()
-            if (!CloudFilesIndex.isSyncRoot(api, dir)) return
+            validateRegistration(api, dir)
+            return {
+                // The registration can change while cleanup is queued, even for the same NTFS directory.
+                if (validateRegistration(api, dir)) {
+                    api.CfUnregisterSyncRoot(WString(dir.toString())).checkCloudResult("Очистка прерванного исполнения")
+                }
+            }
+        }
+
+        private fun validateRegistration(api: CloudFilesApi, dir: Path): Boolean {
+            if (!CloudFilesIndex.isSyncRoot(api, dir)) return false
             val root = WString(dir.toString())
             val expected = dir.identity()
             Memory(1056L + 65536).use { info ->
@@ -140,7 +161,7 @@ internal class CloudFilesView private constructor(
                     "Временная папка CfAPI принадлежит другому приложению."
                 }
             }
-            api.CfUnregisterSyncRoot(root).checkCloudResult("Очистка прерванного исполнения")
+            return true
         }
 
         private fun Path.identity(): ByteArray {

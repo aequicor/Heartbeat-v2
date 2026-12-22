@@ -19,8 +19,13 @@ internal fun ExecutionSnapshot.evaluationPrompt(
     incomplete: Boolean = false,
     checks: List<String> = listOf(),
     assessmentIds: List<Int>? = null,
+    executorResponse: String = "",
 ): PromptMessage {
-    val evidence = PromptContext(rubric = rubric, diff = context.diff, assessmentIds = assessmentIds)
+    // Only the current execution's saved reply is evidence. Never import a previous turn from the prompt context.
+    val evidence = PromptContext(
+        rubric = rubric, diff = context.diff, assessmentIds = assessmentIds,
+        response = executorResponse.takeIf { it.isNotBlank() }?.redactSecrets(),
+    )
     val prompt = inputs.render(PromptStage.Evaluation, evidence)
     check(prompt.body.isNotBlank()) { "Заполните промпт оценки во входных параметрах." }
     val body = buildString {

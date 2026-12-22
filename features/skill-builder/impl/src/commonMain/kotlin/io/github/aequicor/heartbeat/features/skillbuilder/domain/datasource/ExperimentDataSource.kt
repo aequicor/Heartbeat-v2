@@ -57,6 +57,14 @@ internal interface ExperimentDataSource {
         artifacts: Map<String, String> = mapOf(),
     )
 
+    /** Publish a complete reassessment together. Interrupted attempts leave the previous grades intact. */
+    suspend fun replaceAssessments(
+        snapshot: ExecutionSnapshot,
+        path: String,
+        results: List<ExecutionResult>,
+        artifacts: Map<String, Map<String, String>>,
+    )
+
     /** Null for legacy reports. A missing entry in a captured report must never resolve from a later run. */
     suspend fun reportImages(experiment: String, execution: String): Map<String, String>?
 

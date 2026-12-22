@@ -10,6 +10,7 @@ import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -47,6 +48,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.Ski
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState.Step
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.continuation
+import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.reassessment
 import io.github.aequicor.heartbeat.features.skillbuilder.ui.skill.SkillUi.line
 import io.github.aequicor.heartbeat.features.skillbuilder.ui.skill.SkillUi.shape
 import io.github.aequicor.heartbeat.features.skillbuilder.ui.skill.SkillUi.surface
@@ -74,9 +76,16 @@ internal fun ExecutionQueue(
                 ),
             verticalArrangement = Arrangement.spacedBy(Layout.PaneGap),
         ) {
-            val next = state.continuation
-            if (next != null) {
-                SkillButton(next.label, { onAction(next.action) }, primary = true)
+            val actions = listOfNotNull(state.continuation, state.reassessment)
+            if (actions.isNotEmpty()) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(Layout.Space),
+                    verticalArrangement = Arrangement.spacedBy(Layout.Space),
+                ) {
+                    actions.forEachIndexed { index, item ->
+                        SkillButton(item.label, { onAction(item.action) }, primary = index == 0)
+                    }
+                }
             }
             if (state.savedForNextRun) {
                 SkillText("Новые версии сохранены для следующего запуска. Здесь показана исходная серия.", size = 13)

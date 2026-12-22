@@ -86,15 +86,33 @@ class ExecutionViewTest {
             workspace.recover(folder, root.toString(), key, false)
             assertFalse(Files.exists(view))
             val next = workspace.variant(folder, emptyMap())
+            if (view.fileSystem.separator == "\\") {
+                // Reproduce ERROR_ALREADY_EXISTS: the provider writes before the first external listing.
+                // Identical contents must still yield an empty diff, and the local file must survive.
+                val local = Files.writeString(Path.of(next.directory, "AGENTS.md"), "original")
+                val client = ProcessBuilder("cmd.exe", "/d", "/c", "dir /s /b")
+                    .directory(Path.of(next.directory).toFile()).redirectErrorStream(true).start()
+                val listing = client.inputStream.bufferedReader().use { it.readText() }
+                assertEquals(0, client.waitFor(), listing)
+                assertTrue("Review.kt" in listing)
+                assertEquals("original", Files.readString(local))
+            }
             assertEquals("uncommitted", Files.readString(Path.of(next.directory, "file.kt")))
             val nested = Path.of(next.directory).resolve(deep)
             assertTrue(nested.toString().length > 260)
             assertEquals("read only", Files.readString(nested.resolve("Review.kt")))
             assertTrue(next.capture().changedFiles.isEmpty())
             Files.writeString(source, "external edit")
-            val restarted = WorkspaceDataSourceImpl(Dispatchers.IO, settings, temp)
+            val cleanup = ArrayDeque<Runnable>()
+            val restarted = WorkspaceDataSourceImpl(
+                Dispatchers.IO, settings, temp, cleanupExecutor = { cleanup.add(it) },
+            )
             restarted.forceRecover(folder, root.toString(), key)
             restarted.clean(folder)
+            if (view.fileSystem.separator == "\\") {
+                assertTrue(Files.exists(Path.of(folder)))
+                cleanup.single().run()
+            }
             assertEquals("external edit", Files.readString(source))
             assertFalse(Files.exists(Path.of(folder)))
         } finally {

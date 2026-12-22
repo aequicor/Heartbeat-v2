@@ -413,9 +413,13 @@ internal class WorkspaceDataSourceImpl(
         val key = checkNotNull(owner.directoryKey())
         val token = paths.journal(owner).owner
         if (owner in activeViews.keys) discardView(owner)
+        val windows = owner.fileSystem.separator == "\\"
+        if (windows) discardOrphans(owner)
         ViewCleanup.finish(owner) {
             check(owner.directoryKey() == key && paths.journal(owner).owner == token)
-            discardOrphans(owner)
+            if (windows) {
+                check(CloudFilesView.roots(owner).isEmpty()) { "Временная папка CfAPI изменилась перед удалением." }
+            } else discardOrphans(owner)
             io.removeTree(owner)
         }
     }
@@ -974,10 +978,12 @@ internal class WorkspaceDataSourceImpl(
         }
         val directory = view.directory
         check(directory.startsWith(owner) && directory != owner && directory.toRealPath() == directory)
+        // CfAPI reserves these names for local writes. A deleted setting is absent from the start.
+        if (view is CloudFilesView) view.prepareSettings(files.keys)
         files.forEach { (name, text) ->
             val target = paths.safeTarget(directory, name)
             if (text == null) {
-                Files.delete(target)
+                if (view !is CloudFilesView) Files.delete(target)
             } else {
                 Files.createDirectories(target.parent)
                 io.replace(target, text.toByteArray())
@@ -1019,15 +1025,7 @@ internal class WorkspaceDataSourceImpl(
         activeTrials.remove(owner)
         val view = activeViews[owner] ?: return discardOrphans(owner)
         if (view is CloudFilesView) {
-            val dir = view.directory
-            val key = checkNotNull(dir.directoryKey()) { "Не удалось подтвердить временную папку CfAPI." }
-            view.disconnect()
-            ViewCleanup.schedule(dir, cleanupExecutor) {
-                check(dir.directoryKey() == key) { "Папка CfAPI заменена перед снятием регистрации." }
-                view.close()
-                check(dir.directoryKey() == key) { "Папка CfAPI заменена перед удалением." }
-                io.removeTree(dir)
-            }
+            retireCloudRoot(view.directory)
         } else {
             view.close()
             UnionView.detach(owner)
@@ -1054,13 +1052,23 @@ internal class WorkspaceDataSourceImpl(
     private fun discardOrphans(owner: Path) {
         if (owner.fileSystem.separator == "\\") {
             for (dir in CloudFilesView.roots(owner)) {
-                if (ViewCleanup.removing(dir)) continue
-                CloudFilesView.detach(dir)
-                io.removeTree(dir)
+                if (ViewCleanup.removing(dir) || Files.notExists(dir, NOFOLLOW_LINKS)) continue
+                retireCloudRoot(dir)
             }
         } else {
             UnionView.detach(owner)
             for (name in listOf("upper", "copy")) io.removeTree(owner.resolve(name))
+        }
+    }
+
+    private fun retireCloudRoot(dir: Path) {
+        val key = checkNotNull(dir.directoryKey()) { "Не удалось подтвердить временную папку CfAPI." }
+        val unregister = CloudFilesView.prepareDetach(dir)
+        ViewCleanup.schedule(dir, cleanupExecutor) {
+            check(dir.directoryKey() == key) { "Папка CfAPI заменена перед снятием регистрации." }
+            unregister()
+            check(dir.directoryKey() == key) { "Папка CfAPI заменена перед удалением." }
+            io.removeTree(dir)
         }
     }
 
@@ -1815,9 +1823,11 @@ internal class WorkspaceDataSourceImpl(
             }
         }
 
-        private fun text(path: Path): String? = when {
+        private fun text(path: Path, view: Path? = null): String? = when {
             !Files.exists(path, NOFOLLOW_LINKS) -> ""
-            !Files.isRegularFile(path, NOFOLLOW_LINKS) || Files.size(path) > ArtifactFileLimit -> null
+            !Files.isRegularFile(path, NOFOLLOW_LINKS) &&
+                (view == null || !CloudFilesView.isPlaceholderFile(view, path)) -> null
+            Files.size(path) > ArtifactFileLimit -> null
             else -> decodeText(io.readBytes(path, ArtifactFileLimit))
         }
 
@@ -1868,7 +1878,7 @@ internal class WorkspaceDataSourceImpl(
                 val existed = Files.exists(before, NOFOLLOW_LINKS)
                 val exists = Files.exists(after, NOFOLLOW_LINKS)
                 val old = text(before)
-                val new = text(after)
+                val new = text(after, directory)
                 when {
                     // Binary, non-text and oversized files are build/asset artifacts, not logic changes.
                     old == null || new == null -> Unit

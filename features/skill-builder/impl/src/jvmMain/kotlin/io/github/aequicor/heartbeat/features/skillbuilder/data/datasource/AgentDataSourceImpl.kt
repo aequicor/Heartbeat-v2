@@ -19,6 +19,7 @@ import io.github.aequicor.heartbeat.features.aiengine.api.session.ToolCallKind
 import io.github.aequicor.heartbeat.features.aiengine.api.session.ToolCallStatus
 import io.github.aequicor.heartbeat.features.aiengine.api.session.ToolOutput
 import io.github.aequicor.heartbeat.features.aienginefacade.api.AiEngineFacade
+import io.github.aequicor.heartbeat.features.skillbuilder.data.dao.AcpRequestTimeout
 import io.github.aequicor.heartbeat.features.skillbuilder.data.dao.ExperimentDao
 import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.activity.ExecutionActivityMapper
 import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.activity.activityTitle
@@ -239,7 +240,7 @@ internal class AgentDataSourceImpl(
                 }
             }
             try {
-                turn.use(engine) {
+                turn.use(engine, guarded = execution != null) {
                     dao.access { bindSession(token, input.id, snapshot.takeIf { execution != null }, execution, phase) }
                     if (execution != null) checkNotNull(snapshot)
                     if (input.project != ":unbound:" || write) {
@@ -427,8 +428,8 @@ internal class AgentDataSourceImpl(
             }
         }
 
-        suspend fun <T> use(engine: AiEngine, action: suspend () -> T): T {
-            var cancellation: CancellationException? = null
+        suspend fun <T> use(engine: AiEngine, guarded: Boolean, action: suspend () -> T): T {
+            var failure: Throwable? = null
             var outcome = "failed"
             try {
                 val result = action()
@@ -436,26 +437,29 @@ internal class AgentDataSourceImpl(
                 return result
             } catch (cancelled: CancellationException) {
                 outcome = "cancelled"
-                cancellation = cancelled
+                failure = cancelled
                 throw cancelled
+            } catch (cause: Throwable) {
+                failure = cause
+                throw cause
             } finally {
                 withContext(NonCancellable) {
-                    val cleanup = runCatching { release(engine) }.rethrowCancellation()
+                    val cleanup = runCatching { release(engine, guarded && outcome == "done") }.rethrowCancellation()
                     activity.finish(session.state.value, outcome)
-                    if (cancellation == null) cleanup.getOrThrow()
-                    else cleanup.exceptionOrNull()?.also { cancellation.addSuppressed(it) }
+                    if (failure == null) cleanup.getOrThrow()
+                    else cleanup.exceptionOrNull()?.also { failure.addSuppressed(it) }
                 }
             }
         }
 
-        private suspend fun release(engine: AiEngine) {
+        private suspend fun release(engine: AiEngine, completed: Boolean) {
             delivery.withLock {
                 active = null
                 sent.value = setOf()
                 show(listOf())
             }
             try {
-                stopAndClose(engine)
+                stopAndClose(engine, completed)
             } finally {
                 try {
                     edits?.observe(session.state.value)
@@ -465,18 +469,36 @@ internal class AgentDataSourceImpl(
             }
         }
 
-        private suspend fun stopAndClose(engine: AiEngine) {
+        private suspend fun stopAndClose(engine: AiEngine, completed: Boolean) {
             try {
                 edits?.observe(session.state.value)
                 if (session.state.value.turn?.status == SessionTurn.Status.Running) {
                     session.dispatch(SessionEvent.Cancel)
                 }
             } finally {
+                close(engine, completed)
+            }
+        }
+
+        private suspend fun close(engine: AiEngine, completed: Boolean) {
+            val before = session.state.value
+            try {
                 engine.closeSession(session.key)
-                dao.access {
-                    sessionClosed(token)
-                    confirmClose(token)
-                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (cause: IllegalStateException) {
+                // ACP terminates the local session before waiting for session/close. Keep the journal
+                // unconfirmed so verifyRelease retries only the close before restoring the workspace.
+                val finished = completed && before.status == SessionStatus.Idle &&
+                    before.turn?.status == SessionTurn.Status.Completed && before.safeToContinue()
+                val locallyClosed = session.state.value.status == SessionStatus.Closed
+                if (!finished || !locallyClosed || cause.message != AcpRequestTimeout) throw cause
+                log("Ход завершён. ACP не подтвердил закрытие сессии. Повторим закрытие перед восстановлением папки.")
+                return
+            }
+            dao.access {
+                sessionClosed(token)
+                confirmClose(token)
             }
         }
     }

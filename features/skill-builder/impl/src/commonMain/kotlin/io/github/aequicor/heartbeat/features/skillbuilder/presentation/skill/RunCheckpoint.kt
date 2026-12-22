@@ -86,6 +86,24 @@ public val SkillState.continuation: SkillState.Continuation?
         else -> SkillState.Continuation("Продолжить серию", SkillAction.ResumeRun)
     }
 
+public val SkillState.reassessment: SkillState.Continuation?
+    get() = if (step == SkillState.Step.Queue && run != null && canReassess) {
+        SkillState.Continuation("Переоценить все ответы", SkillAction.Reassess(run.id))
+    } else null
+
+internal val SkillState.canReassess: Boolean
+    get() {
+        val snapshot = run ?: return false
+        if (busy != null || blocked || snapshot.applied.isNotEmpty() || !snapshot.canResumeWith(current)) return false
+        val rows = snapshot.results
+        if (rows.isEmpty() || rows.none { it.restored } || rows.size != snapshot.planned) return false
+        val pending = snapshot.pendingEvaluation()
+        return rows.all { row ->
+            row.response.isNotBlank() && row.artifacts != null &&
+                (row.restored || row == pending) && (row.environment == "baseline" || snapshot.variantFor(row) != null)
+        }
+    }
+
 public val SkillState.canResumeGuardedEvaluation: Boolean
     get() = run?.canResumeGuardedEvaluation(current, blocked, retainedPatchHash) == true
 

@@ -19,6 +19,8 @@ internal class CloudFilesIndex(private val root: Path) {
         listed[directory] = names
     }
 
+    fun isPopulated(directory: Path): Boolean = listed.containsKey(directory)
+
     fun renamed(relative: Path) {
         renamed.add(relative)
     }
@@ -46,6 +48,7 @@ internal class CloudFilesIndex(private val root: Path) {
 
     companion object {
 
+        private const val Placeholder = 1
         private const val InSync = 8
         private const val SyncRoot = 2
         private const val Directory = 0x10000
@@ -63,14 +66,21 @@ internal class CloudFilesIndex(private val root: Path) {
             return IllegalStateException("CfAPI не удалось получить список файлов (Win32 $code). Папка «$folder».")
         }
 
-        fun isSyncRoot(api: CloudFilesApi, dir: Path): Boolean {
+        fun isSyncRoot(api: CloudFilesApi, dir: Path): Boolean = state(api, dir) and SyncRoot != 0
+
+        fun isPlaceholderFile(api: CloudFilesApi, file: Path): Boolean {
+            val flags = state(api, file)
+            return flags and Placeholder != 0 && flags and Directory == 0
+        }
+
+        private fun state(api: CloudFilesApi, path: Path): Int {
             val data = WinBase.WIN32_FIND_DATA()
-            val handle = Kernel32.INSTANCE.FindFirstFile(nativePath(dir.toString()), data.pointer)
+            val handle = Kernel32.INSTANCE.FindFirstFile(nativePath(path.toString()), data.pointer)
             check(handle != WinBase.INVALID_HANDLE_VALUE) { "CfAPI не удалось проверить временную папку." }
             return try {
                 val state = api.CfGetPlaceholderStateFromFindData(data.pointer)
                 check(state != -1)
-                state and SyncRoot != 0
+                if (data.pointer.getInt(0) and 0x10 != 0) state or Directory else state
             } finally {
                 Kernel32.INSTANCE.FindClose(handle)
             }

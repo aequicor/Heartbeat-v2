@@ -108,6 +108,7 @@ internal class SkillStoreImpl(
     checks: CheckDataSource,
     checkCatalog: ProjectCheckCatalog,
     taskChecks: TaskCheckDataSource,
+    private val lastRunExperimentId: suspend () -> String?,
 ) : SkillStore {
 
     private val mutable = MutableStateFlow(SkillState())
@@ -200,6 +201,7 @@ internal class SkillStoreImpl(
             if (profiles.handle(action)) return@observeFailure
             if (handleRunAction(action) || generation.handle(action)) return@observeFailure
             when (action) {
+                is SkillAction.Navigate -> navigate(action)
                 SkillAction.Start -> runWork("Проверка окружения") { execution.execute() }
                 SkillAction.RunExperiment -> runWork("Подготовка эксперимента") {
                     execution.runExperiment()
@@ -240,6 +242,7 @@ internal class SkillStoreImpl(
             SkillAction.Stop -> work?.cancel()
             SkillAction.RestoreProject -> execution.restoreProject()
             SkillAction.ReleaseProjectLock -> execution.releaseProjectLock()
+            is SkillAction.Reassess -> runWork("Переоценка ответов", action) { execution.reassess(action.snapshot) }
             SkillAction.ResumeEvaluation -> if (state.value.blocked) {
                 execution.resumeEvaluation()
             } else {
@@ -250,6 +253,17 @@ internal class SkillStoreImpl(
             else -> return false
         }
         return true
+    }
+
+    // Navigation only updates the visible step. Reading saved repeats must not wait for workspace recovery.
+    private fun navigate(action: SkillAction.Navigate) = mutable.update { state ->
+        if (!state.accepts(action)) return@update state
+        state.copy(
+            step = action.step,
+            pinnedStep = action.step.takeIf { state.seriesRunning },
+            reviewingDrafts = state.seriesRunning && action.step == Step.Hypotheses,
+            reviewEditor = null,
+        )
     }
 
     private suspend fun editState(action: SkillAction) = lock.withLock {
@@ -286,19 +300,6 @@ internal class SkillStoreImpl(
             is SkillAction.RejectDraftProposal -> cards.rejectProposal(action)
             is SkillAction.Commit -> drafts.commit(action)
             is SkillAction.Rubric -> editRubric(action)
-            is SkillAction.Navigate -> mutable.update {
-                if (it.seriesRunning) it.copy(
-                    step = action.step,
-                    pinnedStep = action.step,
-                    reviewingDrafts = action.step == Step.Hypotheses,
-                    reviewEditor = null,
-                ) else it.copy(
-                    step = action.step,
-                    pinnedStep = null,
-                    reviewingDrafts = false,
-                    reviewEditor = null,
-                )
-            }
             SkillAction.Check -> execution.checkWorkspace()
             is SkillAction.ViewImage -> execution.image(action.execution)
             is SkillAction.Apply -> execution.applyResult(action)
@@ -368,7 +369,9 @@ internal class SkillStoreImpl(
             check(preferred == null || preferred in ids) { "Папка проекта больше недоступна." }
             val experiments = dao.list().filter { it.project in ids }
             val previous = state.value.current
-            val selected = experiments.firstOrNull { it.id == previous?.id }
+            val interrupted = if (previous == null && preferred == null) interruptedRun(experiments) else null
+            val selectedId = previous?.id ?: interrupted?.inputs?.id
+            val selected = experiments.firstOrNull { it.id == selectedId }
             val target = preferred ?: selected?.project ?: experiments.firstOrNull()?.project ?: active.first().id
             val existing = selected?.takeIf { it.project == target } ?: experiments.firstOrNull { it.project == target }
             val base = if (previous == existing && existing != null) state.value
@@ -381,7 +384,17 @@ internal class SkillStoreImpl(
                 projects = active, archivedProjects = archived, experiments = experiments, engines = agent.engines,
             )
             if (existing == null) drafts.create(target)
-            else if (previous != existing || preferred != null) drafts.select(existing)
+            else if (previous != existing || preferred != null) drafts.select(existing, interrupted)
+        }
+
+        private suspend fun interruptedRun(experiments: List<Experiment>): ExecutionSnapshot? {
+            if (experiments.size < 2) return null
+            val id = lastRunExperimentId() ?: return null
+            // The first experiment is the default selection. Only override it for a resumable series.
+            if (id == experiments.first().id) return null
+            val input = experiments.firstOrNull { it.id == id } ?: return null
+            val run = dao.currentRun(id) ?: return null
+            return run.takeIf { SkillState(current = input, run = it).canResumeRun }
         }
 
         private fun SkillBuilderProjectCatalog.Project.toState(): SkillState.Project =
@@ -591,15 +604,19 @@ internal class SkillStoreImpl(
             return workspace.project(authorized, index, reviewed)
         }
 
-        suspend fun select(input: Experiment) {
-            val latest = dao.currentRun(input.id)
+        suspend fun select(input: Experiment, interrupted: ExecutionSnapshot? = null) {
+            val latest = interrupted ?: dao.currentRun(input.id)
             val conversation = assistant.load(input, latest)
             val unknown = agent.checkDelivery(input.id) == AgentDataSource.Delivery.Unknown
+            val path = state.value.projects.firstOrNull { it.id == input.project }?.path
+            val pending = path?.takeIf { it.isNotBlank() }?.let { dao.guardFor(it) }
+            val showHistory = latest != null && latest.results.isNotEmpty() &&
+                pending?.operation == "run" && pending.snapshot == latest.id
             remember(input)
             mutable.update {
                 it.copy(current = input, image = null, imageExecution = null, reportImages = null, reviewEditor = null,
                     assistant = conversation,
-                    run = latest, step = Step.Inputs,
+                    run = latest, step = if (showHistory) Step.Queue else Step.Inputs,
                     log = listOf(), failure = null, retry = null, blocked = true, retainedPatchHash = null,
                     choices = mapOf(), profileErrors = mapOf(), projectFiles = null,
                     subagents = listOf(),
@@ -613,26 +630,28 @@ internal class SkillStoreImpl(
                 return
             }
             val directory = project(input).path
-            val recovery = if (state.value.busy == null && dao.guardFor(directory) != null) {
-                runCatching { execution.recoverWorkspace(directory) }
+            val recovery = if (state.value.busy == null && pending != null) {
+                runCatching { execution.recoverWorkspace(directory) }.rethrowCancellation()
             } else {
                 null
             }
             val recoveryFailure = recovery?.exceptionOrNull()
             val guard = dao.guardFor(directory)
-            val retained = if (guard != null && latest != null && guard.snapshot == latest.id) {
-                execution.retainedPatch(guard, latest, directory)
+            val restored = state.value.run
+            val retained = if (guard != null && restored != null && guard.snapshot == restored.id) {
+                execution.retainedPatch(guard, restored, directory)
             } else null
-            val resumable = guard != null && latest != null && guard.snapshot == latest.id &&
-                latest.canResumeGuardedEvaluation(input, blocked = true, retainedPatchHash = retained)
+            val resumable = guard != null && restored != null && guard.snapshot == restored.id &&
+                restored.canResumeGuardedEvaluation(input, blocked = true, retainedPatchHash = retained)
             val failure = recoveryFailure?.takeUnless { resumable }?.let { cause ->
                 failureOf(ExecutionResult.Failure.Stage.Restore, cause)
             }
             mutable.update {
-                it.copy(
+                val recovered = it.copy(
                     blocked = guard != null, retainedPatchHash = retained, failure = failure,
                     retry = if (recoveryFailure != null && !resumable) SkillAction.Check else null,
                 )
+                if (!showHistory && recovered.continuation != null) recovered.copy(step = Step.Queue) else recovered
             }
         }
 
@@ -865,7 +884,7 @@ internal class SkillStoreImpl(
                     is SkillAction.Generate -> Stage.Generation
                     is SkillAction.GenerateCriteria -> Stage.Criteria
                     SkillAction.ConfirmPreparation -> Stage.Preparation
-                    SkillAction.ResumeEvaluation -> Stage.Assessment
+                    SkillAction.ResumeEvaluation, is SkillAction.Reassess -> Stage.Assessment
                     else -> Stage.Execution
                 }
                 it.copy(busy = label, runningStage = stage, log = listOf(label), failure = null, retry = null,
@@ -1466,9 +1485,26 @@ internal class SkillStoreImpl(
             showActive(RunCheckpoint(snapshot.variantFor(pending), pending.number, refine = false), Phase.Prepare)
             val path = drafts.project(current).path
             check(dao.currentRun(current.id) == snapshot) { "Серия изменилась. Откройте эксперимент заново." }
-            // Only the frozen diff, checks and frames go to the evaluator. No trial is installed.
+            // Use the frozen response and evidence without installing another trial.
             guarded(snapshot, path, null, resume = true, assessmentOnly = true) {
                 evaluateSaved(snapshot, pending, path)
+            }
+        }
+
+        suspend fun reassess(id: String) {
+            val requested = state.value
+            val snapshot = checkNotNull(requested.run)
+            check(snapshot.id == id && requested.copy(busy = null).canReassess) {
+                "Нет полной серии сохранённых ответов для переоценки."
+            }
+            val path = drafts.project(current).path
+            check(dao.currentRun(current.id) == snapshot) { "Серия изменилась. Откройте эксперимент заново." }
+            guarded(snapshot, path, null, resume = true, assessmentOnly = true) {
+                withContext(defaultDispatcher) {
+                    runner.reassess(snapshot, path) { row ->
+                        showAssessment(snapshot, row, "Переоценка сохранённого ответа без запуска исполнителя.")
+                    }.getOrThrow()
+                }
             }
         }
 
@@ -1477,17 +1513,23 @@ internal class SkillStoreImpl(
             saved: ExecutionResult,
             path: String,
         ): ExecutionResult {
+            showAssessment(snapshot, saved, "Продолжение оценки по сохранённым данным без запуска исполнителя.")
+            return withContext(defaultDispatcher) { runner.resumeAssessment(snapshot, saved, path).getOrThrow() }
+        }
+
+        private fun showAssessment(snapshot: ExecutionSnapshot, saved: ExecutionResult, message: String) {
+            val visible = snapshot.results.map { row -> if (row.id == saved.id) saved else row }
             mutable.update {
                 it.copy(
+                    run = snapshot.copy(results = visible),
                     step = it.autoStep(Step.Queue), blocked = true, seriesRunning = true,
                     runningStage = Stage.Assessment, phase = Phase.Evaluate,
                     activeEnvironment = saved.environment, activeRepeat = saved.number,
                     activeVariant = snapshot.variantFor(saved), comparedResult = saved.id,
                     liveArtifacts = saved.artifacts, activity = saved.activity, reportImages = null,
-                    log = saved.log + "Продолжение оценки по сохранённым данным без запуска исполнителя.",
+                    log = saved.log + message,
                 )
             }
-            return withContext(defaultDispatcher) { runner.resumeAssessment(snapshot, saved, path).getOrThrow() }
         }
 
         private suspend fun runQueue(snapshot: ExecutionSnapshot, path: String, resume: Boolean) {
@@ -1627,7 +1669,7 @@ internal class SkillStoreImpl(
                 }
             }
             mutable.update { it.copy(phase = Phase.Restore) }
-            agent.verifyRelease(snapshot.id)
+            atStage(ExecutionResult.Failure.Stage.Restore) { agent.verifyRelease(snapshot.id) }
             val intermediate = snapshot.inputs.conflictPolicy == ConflictPolicy.ContinueAndKeep &&
                 snapshot.copy(results = snapshot.results.filter { it.restored }).hasMoreAfter(result)
             workspace.recover(folder, path, snapshot.fingerprint, applied = false, intermediate = intermediate)
@@ -2049,7 +2091,7 @@ private fun stageFor(action: SkillAction?): ExecutionResult.Failure.Stage = when
     SkillAction.RunExperiment, SkillAction.ConfirmPreparation -> ExecutionResult.Failure.Stage.Prepare
     SkillAction.Start, SkillAction.ResumeRun -> ExecutionResult.Failure.Stage.Execute
     SkillAction.RestoreProject, SkillAction.ReleaseProjectLock -> ExecutionResult.Failure.Stage.Restore
-    SkillAction.ResumeEvaluation -> ExecutionResult.Failure.Stage.Evaluate
+    SkillAction.ResumeEvaluation, is SkillAction.Reassess -> ExecutionResult.Failure.Stage.Evaluate
     else -> ExecutionResult.Failure.Stage.Operation
 }
 

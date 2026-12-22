@@ -93,6 +93,7 @@ internal open class ExperimentFixture {
         connection: DatabaseConnection,
         dao: ExperimentDao,
         agent: RecordedAgent,
+        workspace: WorkspaceDataSourceImpl? = null,
     ): SkillStore {
         val prefs = Proxy.newProxyInstance(
             PreferencesStore::class.java.classLoader, arrayOf(PreferencesStore::class.java),
@@ -103,10 +104,11 @@ internal open class ExperimentFixture {
         val settings = ProjectSettingsDataSourceImpl(io)
         return SkillStoreImpl(
             dao, { _, _, _, _ -> agent }, this, testThreads.worker,
-            WorkspaceDataSourceImpl(io, settings), settings, SkillBuilderProjectCatalogImpl(connection, io),
+            workspace ?: WorkspaceDataSourceImpl(io, settings), settings, SkillBuilderProjectCatalogImpl(connection, io),
             PromptLibrary(prefs, io), AgentWorkLayoutStore(prefs, io),
             CheckDataSource { _, _ -> CheckDataSource.Outcome(0, "") },
             ProjectCheckCatalogImpl(io), TaskCheckDataSourceImpl(io, WorkspaceDataSourceImpl(io, settings)),
+            dao::lastRunExperimentId,
         )
     }
 
@@ -118,6 +120,7 @@ internal open class ExperimentFixture {
         var workers = 0
         val prompts = mutableListOf<String>()
         var assessments = 0
+        val assessmentPrompts = mutableListOf<String>()
         var lastAssessment = ""
         var report = "OK"
         var plans = 0
@@ -133,6 +136,7 @@ internal open class ExperimentFixture {
         override suspend fun legacyImage(experiment: String, execution: String): String? = null
 
         var detached = false
+        var onRecovery: suspend () -> Unit = {}
         var draftReply = ""
         var assistantScript: (() -> String)? = null
         var onAssistantPrompt: (suspend (Experiment, String, PromptMessage) -> Unit)? = null
@@ -150,6 +154,7 @@ internal open class ExperimentFixture {
         }
 
         override suspend fun verifyRecovery(snapshot: String) {
+            onRecovery()
             detached = false
         }
 
@@ -285,6 +290,7 @@ internal open class ExperimentFixture {
         ): Reply {
             assessments++
             lastAssessment = prompt.text
+            assessmentPrompts += prompt.text
             check(assessments != 2) { "Disconnected" }
             assertFalse("Keep useful actions" in prompt.text)
             assertFalse("Версия 1" in prompt.text)

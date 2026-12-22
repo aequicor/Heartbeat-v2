@@ -65,6 +65,7 @@ class VerificationWorkflowTest {
         val result = execute(CheckDataSource { _, _ -> CheckDataSource.Outcome(0, "ok") })
         assertEquals(listOf("Исполнение", "Оценка"), promptLog.map { it.first })
         assertEquals("Review complete", result.response)
+        assertTrue(result.response in promptLog.last().second)
         assertTrue(checkNotNull(result.artifacts).changedFiles.isEmpty())
         assertNull(result.failure)
     }
@@ -416,6 +417,7 @@ class VerificationWorkflowTest {
         assertEquals("npm:test", result.finalOutcomes.single().target)
         assertEquals(Gate.Passed, result.gate)
         assertEquals("private-worker", result.response)
+        assertTrue(result.response in promptLog.last().second)
     }
 
     private fun checkpoint(vararg checks: VerificationOutcome) = ExecutionResult(
@@ -694,7 +696,7 @@ class VerificationWorkflowTest {
                 "Оценка" -> {
                     assertFalse(Files.exists(path.resolve("AGENTS.md")))
                     assertFalse(Files.exists(path.resolve("task.txt")))
-                    for (token in listOf("private-rule", "private-worker", "private-name", "negative-secret",
+                    for (token in listOf("private-rule", "private-name", "negative-secret",
                         "second-secret", "control-output", "specific failure")) {
                         assertFalse(token in prompt.text, token)
                     }

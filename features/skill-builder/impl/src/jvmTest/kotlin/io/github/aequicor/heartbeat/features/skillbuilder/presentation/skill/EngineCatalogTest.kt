@@ -78,6 +78,7 @@ class EngineCatalogTest {
                 PromptLibrary(prefs, io), AgentWorkLayoutStore(prefs, io),
                 CheckDataSource { _, _ -> CheckDataSource.Outcome(0, "") },
                 ProjectCheckCatalogImpl(io), TaskCheckDataSourceImpl(io, workspace),
+                dao::lastRunExperimentId,
             )
             store.dispatch(SkillAction.Load)
             assertEquals(mapOf("kimi" to "Kimi ACP", "qwen" to "Qwen"), store.state.value.engines)

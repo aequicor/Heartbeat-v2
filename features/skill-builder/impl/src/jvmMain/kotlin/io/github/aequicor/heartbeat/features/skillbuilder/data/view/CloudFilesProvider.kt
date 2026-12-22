@@ -51,6 +51,22 @@ internal class CloudFilesProvider(
         if (localGit) populate(null, sourceGit, git)
     }
 
+    // Writes by the provider process can bypass FETCH_PLACEHOLDERS. Publish just the ancestors
+    // of the settings first, so a local directory cannot hide its original siblings.
+    fun prepareSettings(paths: Set<String>) {
+        val settings = paths.mapTo(mutableSetOf()) { Path.of(it) }
+        for (path in settings) {
+            for (depth in 0 until path.nameCount) {
+                val relative = if (depth == 0) Path.of("") else path.subpath(0, depth)
+                if (index.isPopulated(relative)) continue
+                val folder = source.resolve(relative)
+                if (Files.notExists(folder, NOFOLLOW_LINKS)) break
+                check(folder.toRealPath() == folder)
+                populate(null, folder, relative, settings)
+            }
+        }
+    }
+
     // Store strong references for the full registration lifetime. The native table contains only pointers.
     private val data = Request { info, params -> respond(info, params, TransferData) }
     private val listing = Request { info, params -> respond(info, params, TransferPlaceholders) }
@@ -124,13 +140,18 @@ internal class CloudFilesProvider(
         }
     }
 
-    private fun populate(request: Pointer?, folder: Path, relative: Path) {
+    private fun populate(request: Pointer?, folder: Path, relative: Path, settings: Set<Path> = emptySet()) {
+        if (request != null && index.isPopulated(relative)) {
+            transfer(request, null, 0, 0, true)
+            return
+        }
         check(Files.isDirectory(folder, NOFOLLOW_LINKS))
         // Filter before counting batches or assigning identities. An unpublished link must never
         // enter the index, otherwise its absence in the virtual folder looks like a deletion.
         val files = Files.newDirectoryStream(folder).use { children ->
             children.mapNotNull { path ->
                 if (localGit && path == sourceGit) return@mapNotNull null
+                if (settings.isNotEmpty() && source.relativize(path) in settings) return@mapNotNull null
                 val attrs = Files.readAttributes(path, BasicFileAttributes::class.java, NOFOLLOW_LINKS)
                 if (attrs.isSymbolicLink || attrs.isOther || !(attrs.isDirectory || attrs.isRegularFile)) {
                     null
@@ -163,26 +184,42 @@ internal class CloudFilesProvider(
                     placeholder(entries.share(i * EntrySize), child.attrs, entries.share(next), id)
                     next += utf16.size
                 }
-                sendBatch(request, entries, batch.size, files.size, final)
-                batch.indices.forEach { entries.getInt(it * EntrySize + 72).checkCloudResult("Создание файла") }
+                if (request == null) create(relative, entries, batch.size)
+                else transfer(request, entries, batch.size, files.size, final)
+                val collision = checkResults(entries, batch, relative, allowExisting = request != null)
+                // Windows only disables further enumeration after a wholly successful final batch.
+                if (request != null && final && collision) transfer(request, null, 0, files.size, true)
             }
             start = end
         } while (start < files.size)
         index.populated(relative, names)
     }
 
-    private fun sendBatch(request: Pointer?, entries: Pointer, count: Int, total: Int, final: Boolean) {
-        if (request == null) {
-            if (count == 0) return
-            val processed = IntByReference()
-            api.CfCreatePlaceholders(WString(root.resolve(git).toString()), entries, count, 1, processed)
-                .checkCloudResult("Подготовка .git")
-            check(processed.value == count)
-            return
+    private fun checkResults(entries: Pointer, batch: List<Child>, relative: Path, allowExisting: Boolean): Boolean {
+        var collision = false
+        batch.forEachIndexed { i, child ->
+            val result = entries.getInt(i * EntrySize + 72)
+            if (allowExisting && result == AlreadyExists) {
+                collision = true
+            } else if (result < 0) {
+                result.checkCloudResult("Создание файла «${relative.resolve(child.name)}»")
+            }
         }
+        return collision
+    }
+
+    private fun create(relative: Path, entries: Pointer, count: Int) {
+        if (count == 0) return
+        val processed = IntByReference()
+        api.CfCreatePlaceholders(WString(root.resolve(relative).toString()), entries, count, 1, processed)
+            .checkCloudResult("Подготовка папки «${relative.toString().ifEmpty { "." }}»")
+        check(processed.value == count)
+    }
+
+    private fun transfer(request: Pointer, entries: Pointer?, count: Int, total: Int, final: Boolean) {
         operationParameters().use { response ->
-            // Stop on error. Only the final batch marks the folder fully enumerated.
-            response.setInt(8, if (final) 3 else 1)
+            // Process all siblings even when the trial has already written one of the files.
+            response.setInt(8, if (final) 2 else 0)
             response.setLong(16, total.toLong())
             if (count != 0) response.setPointer(24, entries)
             response.setInt(32, count)
@@ -233,6 +270,7 @@ internal class CloudFilesProvider(
 
         const val TransferData = 0
         const val TransferPlaceholders = 4
+        const val AlreadyExists = 0x800700B7.toInt() // HRESULT_FROM_WIN32(ERROR_ALREADY_EXISTS)
         const val CloudFileUnsuccessful = -1073688814 // STATUS_CLOUD_FILE_UNSUCCESSFUL
         const val EntrySize = 88L
         const val BatchSize = 256

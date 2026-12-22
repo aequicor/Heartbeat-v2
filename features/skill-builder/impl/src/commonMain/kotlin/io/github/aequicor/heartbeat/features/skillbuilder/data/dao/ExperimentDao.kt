@@ -20,6 +20,8 @@ import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonObject
 
+internal const val AcpRequestTimeout = "ACP request timed out"
+private const val LegacyNoTextChanges = "Агент не изменил текстовые файлы проекта."
 private const val IllustrationPrefix = "report:illustration:"
 private const val MaxIllustrations = 6
 private const val MaxIllustrationCharacters = 24L * 1024 * 1024
@@ -103,6 +105,8 @@ internal class ExperimentDao(
         writeAssistant(experiment, payload)
     }
 
+    suspend fun lastRunExperimentId(): String? = access { lastRunExperiment().executeAsOneOrNull() }
+
     override suspend fun currentRun(id: String): ExecutionSnapshot? = access {
         activeSnapshot(id).executeAsOneOrNull()?.let { row ->
             FrozenInputsEntity.decode(row.frozen).toDomain(row.fingerprint, row.id).copy(
@@ -131,7 +135,8 @@ internal class ExperimentDao(
     private fun SkillQueries.readRows(snapshot: String): List<ExecutionResult> =
         results(snapshot).executeAsList().map { row ->
             if (row.evidence.isNotBlank()) {
-                Json.decodeFromString<ExecutionResult>(row.evidence).copy(restored = row.restored == 1L)
+                val result = Json.decodeFromString<ExecutionResult>(row.evidence).copy(restored = row.restored == 1L)
+                if (row.phase == "saved" && !result.restored) recoverTimedOutReply(snapshot, result) else result
             } else {
                 ExecutionResult(
                     row.execution_id, row.environment_key, row.repeat_number.toInt(),
@@ -142,6 +147,23 @@ internal class ExperimentDao(
                 )
             }
         }
+
+    // Older builds stored the final activity and captured files but lost the reply on a close timeout.
+    // Reconstruct only the assessment checkpoint. The original failure remains until assessment succeeds.
+    private fun SkillQueries.recoverTimedOutReply(snapshot: String, result: ExecutionResult): ExecutionResult {
+        val failure = result.failure ?: return result
+        val artifacts = result.artifacts ?: return result
+        val last = result.activity.lastOrNull() ?: return result
+        val closeTimeout = failure.stage == ExecutionResult.Failure.Stage.Execute &&
+            failure.kind == ExecutionResult.Failure.Kind.Error && failure.message == AcpRequestTimeout
+        val answer = last.phase == "Исполнение" && last.kind == "message" && last.status == "done" &&
+            last.title.isNotBlank() && last.title != "[скрыто]"
+        val captured = result.hasSavedChanges || artifacts.missing.singleOrNull() == LegacyNoTextChanges
+        val recoverable = closeTimeout && answer && captured && result.response.isBlank() && !result.assessmentReady
+        return if (recoverable && lastExecutionTurnCompleted(snapshot, result.id).executeAsOne()) {
+            result.copy(response = last.title, assessmentReady = true)
+        } else result
+    }
 
     override suspend fun begin(
         snapshot: ExecutionSnapshot,
@@ -326,6 +348,48 @@ internal class ExperimentDao(
                 acknowledge(owner.session_key)
             }
             check(saveEvidence(if (finished) "saved" else "running", evidence, result.id).value == 1L)
+        }
+    }
+
+    override suspend fun replaceAssessments(
+        snapshot: ExecutionSnapshot,
+        path: String,
+        results: List<ExecutionResult>,
+        artifacts: Map<String, Map<String, String>>,
+    ): Unit = withContext(ioDispatcher) {
+        check(results.size == snapshot.results.size && results.isNotEmpty())
+        val reports = results.zip(snapshot.results).map { (result, original) ->
+            check(result.id == original.id && result.environment == original.environment &&
+                result.number == original.number && result.response == original.response &&
+                result.artifacts == original.artifacts && result.failure == null && result.restored)
+            val images = captureImages(result.reportMarkdown, path, artifacts.getValue(result.id))
+            Json.encodeToString(result) to Json.encodeToString(images)
+        }
+        access {
+            val lock = guard(path).executeAsOneOrNull()
+            val owned = lock?.snapshot_id == snapshot.id && lock.operation == "run"
+            check(owned && readSnapshot(snapshot.id) == snapshot) {
+                "Серия изменилась. Оценки не заменены."
+            }
+            results.forEachIndexed { index, result ->
+                val (evidence, images) = reports[index]
+                val previous = reportIllustrationOwner(snapshot.inputs.id, result.id).executeAsOneOrNull()
+                check(reopenAssessment(snapshot.id, result.id).value == 1L)
+                val owner = reportImageOwner(result.id).executeAsOne()
+                check(addEvent("report:images", "report_images_v2", null, images, owner.session_key).value == 1L)
+                acknowledge(owner.session_key)
+                if (previous != null && previous.session_key != owner.session_key) {
+                    for (item in reportIllustrationsForSession(previous.session_key).executeAsList()) {
+                        val added = addEvent(
+                            item.event_id, "report_illustration", null, item.payload, owner.session_key,
+                        )
+                        check(added.value == 1L)
+                        acknowledge(owner.session_key)
+                    }
+                }
+                check(saveEvidence("saved", evidence, result.id).value == 1L)
+                check(verifyRepeat(result.id).value == 1L)
+            }
         }
     }
 

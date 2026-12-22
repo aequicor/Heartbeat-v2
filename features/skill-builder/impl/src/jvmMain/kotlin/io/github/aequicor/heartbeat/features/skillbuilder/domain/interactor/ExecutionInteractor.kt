@@ -238,6 +238,46 @@ internal class ExecutionInteractor(
         finishAssessment(snapshot, saved, directory, PromptContext()) {}
     }.rethrowCancellation()
 
+    /** Work from frozen evidence only. Keep every old grade visible in storage until the whole batch succeeds. */
+    @Throwable(CancellationException::class)
+    suspend fun reassess(
+        snapshot: ExecutionSnapshot,
+        directory: String,
+        onStart: (ExecutionResult) -> Unit,
+    ): Result<Unit> = runCatching {
+        val graded = mutableListOf<ExecutionResult>()
+        val images = mutableMapOf<String, Map<String, String>>()
+        val replies = snapshot.results.map { row ->
+            check(row.response.isNotBlank()) { "Отсутствует сохранённый ответ исполнителя." }
+            snapshot.forAssessment(row.copy(assessmentReady = true))
+        }
+        for (saved in replies) {
+            val pending = ExecutionResult(
+                saved.id, saved.environment, saved.number, saved.response,
+                variant = saved.variant, artifacts = saved.artifacts, outcomes = saved.outcomes,
+                buildRepair = saved.buildRepair, charges = saved.charges, elapsedMillis = saved.elapsedMillis,
+                pendingImages = saved.pendingImages, pendingCaptions = saved.pendingCaptions,
+                activity = saved.activity.filterNot { it.phase == "Оценка" }, log = saved.log,
+            )
+            onStart(pending)
+            evaluating(pending.number)
+            val started = TimeSource.Monotonic.markNow()
+            val review = assess(snapshot, directory, pending, Reply(saved.response), PromptContext(), null)
+            check(review.result.verification != Verification.Unavailable) {
+                "Оценщик не вернул корректный отчёт. Прежние оценки сохранены."
+            }
+            agent.verifyRelease(snapshot.id)
+            val evidence = VerificationInteractor.Evidence(saved.outcomes, saved.pendingImages, saved.pendingCaptions)
+                .withIllustrations(review.illustrations, "Изображение от оценщика")
+            val duration = (saved.elapsedMillis ?: 0L) + started.elapsedNow().inWholeMilliseconds
+            val result = snapshot.copy(results = graded).withComparison(review.result)
+                .withEvidence(evidence.images, evidence.captions, duration)
+            graded += result.copy(restored = true)
+            images[saved.id] = review.artifacts + evidence.images
+        }
+        dao.replaceAssessments(snapshot, directory, graded, images)
+    }.rethrowCancellation()
+
     private suspend fun finishAssessment(
         snapshot: ExecutionSnapshot,
         checkpoint: ExecutionResult,
@@ -280,7 +320,7 @@ internal class ExecutionInteractor(
         pending: ExecutionResult,
         worker: Reply,
         context: PromptContext,
-        onPartial: (ExecutionResult) -> Unit,
+        onPartial: ((ExecutionResult) -> Unit)?,
     ): Review {
         val progress = AssessmentProgress(snapshot.rubric, pending)
         val resumed = progress.remainingOnResume
@@ -294,8 +334,10 @@ internal class ExecutionInteractor(
         val partial = result.copy(
             gate = null, weightedScore = null, reportMarkdown = progress.report, assessmentReady = true,
         )
-        onPartial(partial)
-        dao.record(partial, finished = false)
+        if (onPartial != null) {
+            onPartial(partial)
+            dao.record(partial, finished = false)
+        }
         val next = askEvaluator(snapshot, directory, partial, context, missing)
         val completed = evaluate(snapshot, partial, worker, next, progress)
         return Review(completed, first.artifacts + next.artifacts, first.illustrations + next.illustrations)
@@ -323,6 +365,7 @@ internal class ExecutionInteractor(
             context.copy(diff = artifacts.reviewDiff),
             incomplete = artifacts.incomplete,
             checks = checks, assessmentIds = ids,
+            executorResponse = pending.response,
         ).copy(frames = frames.values.toList())
         if (snapshot.availableChecks != null) {
             return workspace.isolated(directory, copyProject = false) { empty ->

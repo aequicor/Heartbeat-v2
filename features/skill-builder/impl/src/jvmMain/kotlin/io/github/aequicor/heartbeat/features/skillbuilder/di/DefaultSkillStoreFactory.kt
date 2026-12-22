@@ -66,6 +66,7 @@ public class DefaultSkillStoreFactory(
             CheckDataSourceImpl(ioDispatcher),
             ProjectCheckCatalogImpl(ioDispatcher),
             TaskCheckDataSourceImpl(ioDispatcher, workspace),
+            dao::lastRunExperimentId,
         )
     }
 }

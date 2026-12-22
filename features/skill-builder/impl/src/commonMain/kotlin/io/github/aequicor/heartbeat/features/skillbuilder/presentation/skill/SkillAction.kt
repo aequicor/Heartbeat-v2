@@ -98,6 +98,7 @@ public sealed interface SkillAction {
     public data object RestoreProject : SkillAction
     public data object ReleaseProjectLock : SkillAction
     public data object ResumeEvaluation : SkillAction
+    public data class Reassess(val snapshot: String) : SkillAction
     public data object ResumeRun : SkillAction
     public data object CheckDelivery : SkillAction
     public data class ChangeConditions(

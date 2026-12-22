@@ -416,6 +416,40 @@ class AgentPermissionTest {
     }
 
     @Test
+    fun completedReplySurvivesCloseTimeoutAndOnlyReleaseIsRetried() = runBlocking {
+        val folder = Files.createTempDirectory("agent-close-timeout").toRealPath()
+        val connection = object : DatabaseConnection {
+            override val driver = JvmSqlDriverFactory(folder.toString()).create("test.db", HeartbeatDatabase.Schema)
+        }
+        try {
+            val dao = ExperimentDao(connection, testThreads.io, { _, _, _ -> mapOf() }, { it })
+            val engine = TestEngine(scripted = true).apply { closeTimeouts = 1 }
+            val agent = AgentDataSourceImpl(engine, dao, {}, {}, {}, {}, testThreads.io)
+            val input = Experiment("project", engine = engine.key.id)
+            dao.save(input)
+            val snapshot = ExecutionSnapshot(input, "fingerprint", usesVariantPrompt = true)
+            dao.begin(snapshot, folder.toString(), folder.toString())
+            val row = ExecutionResult("execution", "baseline", 1)
+            dao.start(snapshot.id, row)
+            withTimeout(10_000) {
+                val result = async {
+                    agent.ask(input, folder.toString(), "Исполнение", PromptMessage("review", ""), snapshot.id, row.id)
+                }
+                engine.complete(engine.sent.receive())
+                assertEquals("done", result.await().text)
+            }
+            assertEquals(1, dao.access { unconfirmedSessions(snapshot.id).executeAsList().size })
+            agent.verifyRelease(snapshot.id)
+            assertTrue(dao.access { unconfirmedSessions(snapshot.id).executeAsList().isEmpty() })
+            assertEquals(2, engine.closed)
+            assertEquals(1, engine.prompts.size)
+        } finally {
+            connection.driver.close()
+            folder.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
     fun evaluatorPromptIsPublishedBeforeTurn() = runBlocking {
         val folder = Files.createTempDirectory("agent-evaluator").toRealPath()
         val connection = object : DatabaseConnection {
@@ -816,6 +850,7 @@ class AgentPermissionTest {
         var reopened = 0
         var cancellations = 0
         var closed = 0
+        var closeTimeouts = 0
         var disposed = 0
 
         fun interrupt(status: SessionStatus, outcome: SessionTurn.Status) {
@@ -859,6 +894,11 @@ class AgentPermissionTest {
         override suspend fun closeSession(key: SessionKey) {
             check(key == active.key)
             closed++
+            if (closed <= closeTimeouts) {
+                active.state.value = active.state.value.copy(status = SessionStatus.Closed)
+                sessions.value = mapOf(key to SessionStatus.Closed)
+                error("ACP request timed out")
+            }
         }
 
         override suspend fun dispose() {

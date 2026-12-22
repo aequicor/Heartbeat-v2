@@ -12,10 +12,12 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experimen
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Gate
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesis
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Rubric
+import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillAction
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState.Stage
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState.Step
 import kotlin.test.Test
+import kotlin.test.assertEquals
 
 @OptIn(ExperimentalTestApi::class)
 class QueueRestartStateTest {
@@ -36,6 +38,49 @@ class QueueRestartStateTest {
     private val run = ExecutionSnapshot(
         input, "base", results = listOf(stopped), rubric = input.rubric, usesVariantPrompt = true,
     )
+
+    @Test
+    fun pendingReviewCanBeAssessedSeparatelyEvenWhenAllAnswersCanBeReassessed() =
+        runDesktopComposeUiTest(360, 760) {
+            val variants = (1..3).map { Hypothesis("Review $it", "Задача") }
+            val saved = input.copy(hypotheses = variants)
+            val results = variants.mapIndexed { index, item ->
+                ExecutionResult(
+                    item.id, item.id, 1, response = "Review $index", restored = index < 2,
+                    artifacts = ExecutionResult.Artifacts(), assessmentReady = index == 2,
+                    failure = if (index < 2) null else ExecutionResult.Failure(
+                        ExecutionResult.Failure.Stage.Execute, message = "ACP request timed out",
+                    ),
+                )
+            }
+            val series = run.copy(inputs = saved, results = results)
+            val state = SkillState(current = saved, step = Step.Queue, run = series)
+            val actions = mutableListOf<SkillAction>()
+            setContent { HbTheme { ExecutionQueue(state, saved, { actions += it }, {}) } }
+
+            onNodeWithText("Продолжить оценку").performClick()
+            assertEquals(listOf<SkillAction>(SkillAction.ResumeEvaluation), actions)
+            onNodeWithText("Переоценить все ответы").performClick()
+            assertEquals(SkillAction.Reassess(series.id), actions.last())
+        }
+
+    @Test
+    fun completedReviewsCanBeReassessedFromExecutionWithoutStartingANewRun() = runDesktopComposeUiTest(900, 760) {
+        val variants = (1..3).map { Hypothesis("Review $it", "Задача") }
+        val saved = input.copy(hypotheses = variants)
+        val results = variants.map {
+            ExecutionResult(
+                it.id, it.id, 1, response = "Review", restored = true, artifacts = ExecutionResult.Artifacts(),
+            )
+        }
+        val series = run.copy(inputs = saved, results = results)
+        val state = SkillState(current = saved, step = Step.Queue, run = series)
+        val actions = mutableListOf<SkillAction>()
+        setContent { HbTheme { ExecutionQueue(state, saved, { actions += it }, {}) } }
+        onNodeWithText("Продолжить оценку").assertDoesNotExist()
+        onNodeWithText("Переоценить все ответы").performClick()
+        assertEquals(listOf<SkillAction>(SkillAction.Reassess(series.id)), actions)
+    }
 
     @Test
     fun resumedRepeatShowsLiveExecutorStateInsteadOfThePreviousCancellation() =

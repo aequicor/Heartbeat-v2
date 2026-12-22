@@ -100,6 +100,17 @@ CREATE TABLE skill_workspace_guard (
 experiments:
 SELECT * FROM skill_experiment ORDER BY rowid DESC;
 
+-- Experiment creation order is independent of execution order. Ignore previews and generation journals.
+lastRunExperiment:
+SELECT s.experiment_id FROM skill_snapshot AS s
+JOIN skill_experiment AS e ON e.id = s.experiment_id
+JOIN skill_project AS p ON p.id = e.project_id AND p.status = 'ACTIVE'
+LEFT JOIN skill_workspace_guard AS g ON g.snapshot_id = s.id
+WHERE s.id NOT IN (SELECT snapshot_id FROM skill_trial)
+  AND (g.operation IS NULL OR g.operation = 'run')
+ORDER BY g.snapshot_id IS NOT NULL DESC, s.rowid DESC
+LIMIT 1;
+
 experiment:
 SELECT * FROM skill_experiment WHERE id = ?;
 
@@ -211,6 +222,11 @@ INSERT INTO skill_result VALUES (?, ?, ?, ?, 'running', '', 0);
 saveEvidence:
 UPDATE skill_result SET phase = ?, evidence = ? WHERE execution_id = ? AND restored = 0;
 
+-- Used only inside the transaction that replaces every grade and its report images.
+reopenAssessment:
+UPDATE skill_result SET phase = 'running', restored = 0
+WHERE snapshot_id = ? AND execution_id = ?;
+
 verifyRepeat:
 UPDATE skill_result SET restored = 1 WHERE execution_id = ? AND phase = 'saved' AND restored = 0;
 
@@ -257,6 +273,17 @@ WHERE snapshot_id = ? AND NOT EXISTS (
     WHERE event.session_key = session.session_key AND event.event_id IN ('session:closed', 'session:detached')
 );
 
+-- A retry can reuse the execution id. A previous session's completion must never confirm the retry.
+lastExecutionTurnCompleted:
+SELECT EXISTS (
+    SELECT 1 FROM skill_event AS event
+    WHERE event.session_key = (
+        SELECT session_key FROM skill_session
+        WHERE snapshot_id = ? AND execution_id = ? AND phase = 'Исполнение'
+        ORDER BY rowid DESC LIMIT 1
+    ) AND event.event_id = 'turn:complete' AND event.kind = 'turn_complete'
+);
+
 -- Read-only support for images saved by older versions of the wizard.
 readScreenshot:
 SELECT event.payload FROM skill_event AS event
@@ -301,7 +328,10 @@ WHERE input.id = ? AND result.execution_id = ? AND result.phase = 'saved' AND re
     AND owner.phase = 'Оценка'
     AND snapshot.rowid = (SELECT MAX(rowid) FROM skill_snapshot WHERE experiment_id = input.id
         AND id NOT IN (SELECT snapshot_id FROM skill_trial))
-ORDER BY owner.rowid DESC LIMIT 1;
+-- An in-flight or failed reassessment must not hide illustrations from the published report.
+ORDER BY EXISTS (
+    SELECT 1 FROM skill_event AS saved WHERE saved.session_key = owner.session_key AND saved.event_id = 'report:images'
+) DESC, owner.rowid DESC LIMIT 1;
 
 reportIllustrationsForSession:
 SELECT event_id, payload FROM skill_event

@@ -66,6 +66,37 @@ class AgentWorkWindowTest {
     private val policyNote = "При изменениях в папке серия приостановится и предложит выбор."
 
     @Test
+    fun blockedFolderStillAllowsOpeningExecutionAndReadingTheSavedReply() = runDesktopComposeUiTest(1120, 800) {
+        val dispatchers = testSkillDispatchers()
+        val interrupted = result.copy(
+            restored = false,
+            failure = ExecutionResult.Failure(ExecutionResult.Failure.Stage.Execute, message = "ACP request timed out"),
+        )
+        var state by mutableStateOf(SkillState(
+            projects = listOf(SkillState.Project("project", "Проект", "/example")),
+            current = input, experiments = listOf(input), run = run.copy(results = listOf(interrupted)),
+            blocked = true, step = Step.Inputs,
+            failure = ExecutionResult.Failure(
+                ExecutionResult.Failure.Stage.Restore, message = "Мастер уже работает с этой папкой.",
+            ),
+        ))
+        setContent {
+            HbTheme {
+                ComposeWindowOverlayHost {
+                    SkillScreen(state, dispatchers) { action ->
+                        if (action is SkillAction.Navigate) state = state.copy(step = action.step)
+                    }
+                }
+            }
+        }
+
+        onNodeWithText("Исполнение").performClick()
+        onNodeWithText("Повтор 1").assertExists()
+        onNodeWithContentDescription("Работа агента").performClick()
+        onNodeWithText("Работа завершена").assertExists()
+    }
+
+    @Test
     fun agentWorkOpensAboveTheWholeWorkspaceAndClosesOnButton() = runDesktopComposeUiTest(900, 700) {
         val state = SkillState(
             projects = listOf(SkillState.Project("project", "Проект", "/example")),
