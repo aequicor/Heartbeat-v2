@@ -30,6 +30,8 @@ internal class CloudFilesProvider(
 
     private class Child(val name: String, val attrs: BasicFileAttributes)
 
+    private class TransferResult(val processed: Int, val cancelled: Boolean)
+
     private val index = CloudFilesIndex(root)
     private val identities = ConcurrentHashMap<Long, Path>()
     private val sequence = AtomicLong()
@@ -174,7 +176,6 @@ internal class CloudFilesProvider(
                 var next = batch.size * (EntrySize + 8)
                 batch.forEachIndexed { i, child ->
                     val name = child.name
-                    names.add(name)
                     val handle = sequence.incrementAndGet()
                     identities[handle] = relative.resolve(name)
                     val id = entries.share(batch.size * EntrySize + i * 8L)
@@ -184,9 +185,19 @@ internal class CloudFilesProvider(
                     placeholder(entries.share(i * EntrySize), child.attrs, entries.share(next), id)
                     next += utf16.size
                 }
-                if (request == null) create(relative, entries, batch.size)
-                else transfer(request, entries, batch.size, files.size, final)
-                val collision = checkResults(entries, batch, relative, allowExisting = request != null)
+                val result = if (request == null) {
+                    create(relative, entries, batch.size)
+                    TransferResult(batch.size, cancelled = false)
+                } else {
+                    transfer(request, entries, batch.size, files.size, final)
+                }
+                val published = batch.subList(0, result.processed)
+                val collision = checkResults(entries, published, relative, allowExisting = request != null)
+                published.mapTo(names) { it.name }
+                if (result.cancelled) {
+                    index.partiallyPopulated(relative, names)
+                    return
+                }
                 // Windows only disables further enumeration after a wholly successful final batch.
                 if (request != null && final && collision) transfer(request, null, 0, files.size, true)
             }
@@ -216,15 +227,22 @@ internal class CloudFilesProvider(
         check(processed.value == count)
     }
 
-    private fun transfer(request: Pointer, entries: Pointer?, count: Int, total: Int, final: Boolean) {
+    private fun transfer(request: Pointer, entries: Pointer?, count: Int, total: Int, final: Boolean): TransferResult {
         operationParameters().use { response ->
             // Process all siblings even when the trial has already written one of the files.
             response.setInt(8, if (final) 2 else 0)
             response.setLong(16, total.toLong())
             if (count != 0) response.setPointer(24, entries)
             response.setInt(32, count)
-            api.CfExecute(request, response).checkCloudResult("Получение списка файлов")
-            check(response.getInt(36) == count)
+            val result = api.CfExecute(request, response)
+            val processed = response.getInt(36)
+            if (result == RequestCancelled) {
+                check(processed in 0..count)
+                return TransferResult(processed, cancelled = true)
+            }
+            result.checkCloudResult("Получение списка файлов")
+            check(processed == count)
+            return TransferResult(processed, cancelled = false)
         }
     }
 
@@ -259,7 +277,9 @@ internal class CloudFilesProvider(
                         response.setPointer(16, memory)
                         response.setLong(24, at)
                         response.setLong(32, count)
-                        api.CfExecute(request, response).checkCloudResult("Чтение файла")
+                        val result = api.CfExecute(request, response)
+                        if (result == RequestCancelled) return
+                        result.checkCloudResult("Чтение файла")
                     }
                 }
             }
@@ -271,6 +291,8 @@ internal class CloudFilesProvider(
         const val TransferData = 0
         const val TransferPlaceholders = 4
         const val AlreadyExists = 0x800700B7.toInt() // HRESULT_FROM_WIN32(ERROR_ALREADY_EXISTS)
+        // The client stopped waiting for this callback. Do not fail the sync root or reply a second time.
+        const val RequestCancelled = 0x8007018E.toInt() // HRESULT_FROM_WIN32(ERROR_CLOUD_FILE_REQUEST_CANCELED)
         const val CloudFileUnsuccessful = -1073688814 // STATUS_CLOUD_FILE_UNSUCCESSFUL
         const val EntrySize = 88L
         const val BatchSize = 256

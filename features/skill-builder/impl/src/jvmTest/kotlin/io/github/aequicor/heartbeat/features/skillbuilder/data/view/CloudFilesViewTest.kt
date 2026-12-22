@@ -153,6 +153,73 @@ class CloudFilesViewTest {
     }
 
     @Test
+    fun cancelledListingKeepsPublishedChangesAndAllowsACompleteRetry() = withFolders { root, owner ->
+        repeat(520) { Files.createFile(root.resolve("child-$it")) }
+        val api = Client()
+        val provider = CloudFilesProvider(api, root, owner)
+        api.CfConnectSyncRoot(WString(owner.toString()), provider.table, null, 0, LongByReference())
+        api.cancelBatch = 2
+        api.processedBeforeCancel = 3
+        api.list()
+        assertEquals(0, api.status)
+        assertEquals(2, api.batches.size)
+        assertEquals(259, api.items.size)
+        val published = api.items.keys.toList()
+        val edited = published.first()
+        val deleted = published.last()
+        val changes = provider.changes {
+            api.items.mapValues { 9 } - deleted + mapOf(edited to 1, "new" to 0)
+        }
+        assertEquals(setOf(Path.of(edited), Path.of(deleted), Path.of("new")), changes)
+        val retry = provider.changes {
+            api.list()
+            api.items.mapValues { 9 }
+        }
+        assertEquals(520, api.items.size)
+        assertTrue(retry.isEmpty())
+    }
+
+    @Test
+    fun cancelledFirstListingCanBeRequestedAgain() = withFolders { root, owner ->
+        Files.createFile(root.resolve("original"))
+        val api = Client()
+        val provider = CloudFilesProvider(api, root, owner)
+        api.CfConnectSyncRoot(WString(owner.toString()), provider.table, null, 0, LongByReference())
+        api.cancelBatch = 1
+        api.list()
+        assertEquals(0, api.status)
+        assertTrue(provider.changes { emptyMap() }.isEmpty())
+        api.list()
+        assertEquals(setOf("original"), api.items.keys)
+        assertEquals(setOf(Path.of("original")), provider.changes { emptyMap() })
+    }
+
+    @Test
+    fun cancelledReadAndRedundantListingDoNotHideALaterAccessError() = withFolders { root, owner ->
+        val content = ByteArray(1024 * 1024 + 1)
+        Files.write(root.resolve("file"), content)
+        val api = Client()
+        val provider = CloudFilesProvider(api, root, owner)
+        api.CfConnectSyncRoot(WString(owner.toString()), provider.table, null, 0, LongByReference())
+        api.list()
+        val id = api.items.getValue("file")
+        api.cancelBatch = 2
+        api.list()
+        api.nextResult = 0x8007018E.toInt()
+        api.read(id, 0, content.size.toLong())
+        assertEquals(0, api.status)
+        assertEquals(0, api.data.size())
+        api.read(id, 0, content.size.toLong())
+        assertContentEquals(content, api.data.toByteArray())
+        assertTrue(provider.changes { mapOf("file" to 9) }.isEmpty())
+        api.nextResult = 0x80070005.toInt()
+        api.list()
+        assertTrue(api.status < 0)
+        val failure = assertFailsWith<IllegalStateException> { provider.changes() }
+        assertTrue("0x80070005" in failure.cause?.message.orEmpty())
+    }
+
+    @Test
     fun linksAreNotPublishedOrReportedAsDeletions() = withFolders { root, owner ->
         val outside = Files.createDirectory(owner.resolve("outside"))
         Files.writeString(outside.resolve("private.txt"), "unrelated")
@@ -282,6 +349,9 @@ class CloudFilesViewTest {
         val batches = mutableListOf<Pair<Int, Boolean>>()
         val totals = mutableListOf<Long>()
         var status = 0
+        var cancelBatch = -1
+        var processedBeforeCancel = 0
+        var nextResult = 0
         private lateinit var callbacks: Pointer
 
         private fun event(stage: String): Int {
@@ -346,6 +416,7 @@ class CloudFilesViewTest {
             assertEquals(40, parameters.getInt(0))
             status = parameters.getInt(12)
             if (status < 0) return 0
+            if (nextResult != 0) return nextResult.also { nextResult = 0 }
             when (info.getInt(4)) {
                 0 -> {
                     offsets.add(parameters.getLong(24))
@@ -355,7 +426,9 @@ class CloudFilesViewTest {
                     val count = parameters.getInt(32)
                     totals += parameters.getLong(16)
                     batches += count to (parameters.getInt(8) and 2 != 0)
-                    repeat(count) {
+                    val cancelled = batches.size == cancelBatch
+                    val processed = if (cancelled) processedBeforeCancel else count
+                    repeat(processed) {
                         val entry = parameters.getPointer(24).share(it * 88L)
                         val name = entry.getPointer(0)
                         var size = 0
@@ -363,7 +436,8 @@ class CloudFilesViewTest {
                         val text = name.getByteArray(0, size).toString(Charsets.UTF_16LE)
                         items[text] = entry.getPointer(56).getLong(0)
                     }
-                    parameters.setInt(36, count)
+                    parameters.setInt(36, processed)
+                    if (cancelled) return 0x8007018E.toInt()
                 }
                 else -> error("Unexpected operation")
             }

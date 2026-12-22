@@ -12,14 +12,29 @@ import java.util.concurrent.ConcurrentHashMap
 /** Inspect only folders already requested from CfAPI. Never hydrate an untouched file to compute a diff. */
 internal class CloudFilesIndex(private val root: Path) {
 
-    private val listed = ConcurrentHashMap<Path, Set<String>>()
+    private class Listing(val names: Set<String>, val complete: Boolean)
+
+    private val listed = ConcurrentHashMap<Path, Listing>()
     private val renamed = ConcurrentHashMap.newKeySet<Path>()
 
     fun populated(directory: Path, names: Set<String>) {
-        listed[directory] = names
+        listed[directory] = Listing(names, complete = true)
     }
 
-    fun isPopulated(directory: Path): Boolean = listed.containsKey(directory)
+    // A cancelled request can leave writable placeholders behind. Keep them visible to capture,
+    // but let the next FETCH_PLACEHOLDERS finish the directory. A concurrent full listing wins.
+    fun partiallyPopulated(directory: Path, names: Set<String>) {
+        if (names.isEmpty()) return
+        listed.compute(directory) { _, previous ->
+            when {
+                previous == null -> Listing(names, complete = false)
+                previous.complete -> previous
+                else -> Listing(previous.names + names, complete = false)
+            }
+        }
+    }
+
+    fun isPopulated(directory: Path): Boolean = listed[directory]?.complete == true
 
     fun renamed(relative: Path) {
         renamed.add(relative)
@@ -30,13 +45,16 @@ internal class CloudFilesIndex(private val root: Path) {
         list: (Path) -> Map<String, Int>,
     ): Set<Path> = buildSet {
         addAll(renamed)
-        for ((relative, original) in listed.entries.toList()) {
+        for ((relative, before) in listed.entries.toList()) {
             if (!includeDirectory(relative)) continue
             val folder = root.resolve(relative)
             if (!Files.isDirectory(folder, NOFOLLOW_LINKS)) continue
             check(folder.toRealPath().startsWith(root))
             val entries = list(folder)
-            for (name in original) if (name !in entries) add(relative.resolve(name))
+            // Listing a partial folder can itself trigger a retry. Only files published before
+            // the scan can be missing, but newly published placeholders are not user additions.
+            val original = if (before.complete) before.names else listed.getValue(relative).names
+            for (name in before.names) if (name !in entries) add(relative.resolve(name))
             for ((name, state) in entries) {
                 check(state != -1) { "CfAPI не удалось прочитать состояние файла." }
                 if (name !in original || state and InSync == 0 && state and Directory == 0) {
