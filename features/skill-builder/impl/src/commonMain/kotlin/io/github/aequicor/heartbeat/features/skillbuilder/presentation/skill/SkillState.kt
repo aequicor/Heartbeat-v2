@@ -39,6 +39,8 @@ public data class SkillState(
     val step: Step = Step.Inputs,
     val pinnedStep: Step? = null,
     val seriesRunning: Boolean = false,
+    /** A new series is being started and has no snapshot yet; the previous one is not its results. */
+    val seriesStarting: Boolean = false,
     val reviewingDrafts: Boolean = false,
     val activeEnvironment: String? = null,
     val activeRepeat: Int = 0,
@@ -72,6 +74,7 @@ public data class SkillState(
     val projectSettingsSaving: Boolean = false,
     val projectSettingsError: String? = null,
     val preparation: Preparation? = null,
+    val seriesPreparation: SeriesPreparation? = null,
     val assistantOpen: Boolean = false,
     val assistant: AssistantChat = AssistantChat(),
 ) {
@@ -205,6 +208,9 @@ public data class SkillState(
 
         public enum class Next { Generate, Regenerate, Execute, Assistant }
     }
+
+    /** Live shared preparation: project research performed once for every worker of the series being started. */
+    public data class SeriesPreparation(val prompt: String)
 
     public val recommendation: SeriesRecommendation?
         get() = if (busy == null && !blocked) run?.recommendation() else null

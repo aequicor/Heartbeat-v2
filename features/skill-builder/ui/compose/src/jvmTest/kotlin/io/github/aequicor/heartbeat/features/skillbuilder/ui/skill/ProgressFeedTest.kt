@@ -41,4 +41,21 @@ class ProgressFeedTest {
         assertEquals("Промпт · Гипотезы", feed.taskLabel)
         assertEquals(checkNotNull(state.current).render(PromptStage.Hypotheses).text, feed.task)
     }
+
+    @Test
+    fun researchFeedShowsTheResearchPromptWhileTheSeriesIsPrepared() {
+        val research = "Build a sandbox\n\nComplete project discovery once"
+        val state = SkillState(
+            current = Experiment("project", prompt = "Build a sandbox"),
+            runningStage = SkillState.Stage.Preparation, busy = "Исследование проекта перед серией",
+            seriesPreparation = SkillState.SeriesPreparation(research),
+        )
+
+        val feed = state.currentFeed()
+
+        assertEquals("Промпт · Исследование проекта", feed.taskLabel)
+        assertEquals(research, feed.task)
+        assertEquals("Исследование проекта перед серией", feed.status)
+        assertEquals(true, feed.live)
+    }
 }

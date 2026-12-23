@@ -28,9 +28,13 @@ import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionState
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionStatus
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionTimelineItem
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionTurn
+import io.github.aequicor.heartbeat.features.aiengine.api.session.ToolCallKind
+import io.github.aequicor.heartbeat.features.aiengine.api.session.ToolCallStatus
 import io.github.aequicor.heartbeat.features.aienginefacade.api.AiEngineFacade
 import io.github.aequicor.heartbeat.features.skillbuilder.SkillTestDispatchers
 import io.github.aequicor.heartbeat.features.skillbuilder.data.dao.ExperimentDao
+import io.github.aequicor.heartbeat.features.skillbuilder.data.recovery.ToolCallLimits
+import io.github.aequicor.heartbeat.features.skillbuilder.data.recovery.ToolCallWatchdog
 import io.github.aequicor.heartbeat.features.skillbuilder.db.HeartbeatDatabase
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource.Companion.DraftPhase
@@ -58,8 +62,8 @@ import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
@@ -68,11 +72,19 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 
 class AgentPermissionTest {
+
+    private companion object {
+        const val MillisPerMinute = 60_000L
+        val PollSeconds = ToolCallWatchdog.PollMillis.milliseconds
+    }
 
     private val testThreads = SkillTestDispatchers()
 
@@ -785,9 +797,125 @@ class AgentPermissionTest {
         assertEquals(1, engine.closed)
     }
 
+    private val clock = TestClock()
+    private val limits = ToolCallLimits(
+        commandMillis = 10 * MillisPerMinute, toolMillis = 2 * MillisPerMinute, interruptions = 3,
+    )
+    private val guarded: () -> ToolCallWatchdog get() = { ToolCallWatchdog(limits) { clock.nanos } }
+
+    @Test
+    fun longCommandIsStoppedAndTheSameSessionContinues() =
+        withAgent(hasChanges = { true }, watchdog = guarded) { engine, ask ->
+            val run = async { ask() }
+            val turn = engine.sent.receive()
+            engine.running(build("gradlew assembleDebug"))
+            tick(39)
+            assertEquals(0, engine.cancellations)
+
+            tick()
+            assertEquals(1, engine.cancellations)
+            assertEquals(
+                "Вызов «gradlew assembleDebug» шёл дольше 10 мин и остановлен. Агент продолжит работу в той же сессии.",
+                engine.notices.single().title,
+            )
+            // Nothing is sent while the engine is still stopping the turn.
+            assertEquals(1, engine.prompts.size)
+            engine.cancelled()
+            val continuation = engine.sent.receive()
+            assertTrue(continuation.text.contains("exceeded the time limit"))
+            assertTrue(continuation.text.contains("Check the current state first"))
+            assertTrue(continuation.turnId != turn.turnId)
+            assertEquals(turn.validatedSettings, continuation.validatedSettings)
+            assertEquals(0, engine.closed)
+            engine.complete(continuation)
+            assertEquals("done", run.await().text)
+            assertEquals(2, engine.prompts.size)
+            assertEquals(1, engine.closed)
+        }
+
+    @Test
+    fun fourthLongCallStopsTheStageInsteadOfAnotherInterruption() =
+        withAgent(hasChanges = { true }, watchdog = guarded) { engine, ask ->
+            val run = async { assertFailsWith<IllegalStateException> { ask() } }
+            repeat(limits.interruptions) { index ->
+                engine.sent.receive()
+                engine.running(build("gradlew test #$index"))
+                tick(40)
+                assertEquals(index + 1, engine.cancellations)
+                engine.cancelled()
+            }
+            engine.sent.receive()
+            engine.running(build("gradlew test #3"))
+            tick(40)
+
+            val message = run.await().message.orEmpty()
+            assertTrue(message.contains("«gradlew test #3» снова превысил предел времени (10 мин)"), message)
+            assertTrue(message.contains("после 3 прерываний"), message)
+            // The stage releases its session: the running turn is stopped, and nothing more is sent.
+            assertEquals(4, engine.cancellations)
+            assertEquals(4, engine.prompts.size)
+            assertEquals(3, engine.notices.size)
+        }
+
+    @Test
+    fun sleepOfTheComputerLeavesTheCallItsRemainingTime() =
+        withAgent(hasChanges = { true }, watchdog = guarded) { engine, ask ->
+            val run = async { ask() }
+            engine.sent.receive()
+            engine.running(build("gradlew assembleDebug"))
+            tick(39)
+
+            // The computer sleeps for two hours, and the process with it.
+            clock.nanos += 2.hours.inWholeNanoseconds
+            tick()
+            assertEquals(0, engine.cancellations)
+            tick()
+            assertEquals(1, engine.cancellations)
+
+            engine.cancelled()
+            val continuation = engine.sent.receive()
+            assertTrue(continuation.text.contains("exceeded the time limit"))
+            engine.complete(continuation)
+            assertEquals("done", run.await().text)
+            assertEquals(2, engine.prompts.size)
+        }
+
+    @Test
+    fun aCallBoundedByTheAgentIsLeftToItsOwnLimit() =
+        withAgent(hasChanges = { true }, watchdog = guarded) { engine, ask ->
+            val run = async { ask() }
+            val turn = engine.sent.receive()
+            engine.running(build("gradlew test", timeoutMillis = 20 * MillisPerMinute))
+            tick(60)
+
+            assertEquals(0, engine.cancellations)
+            assertEquals(listOf(turn.text), engine.prompts)
+            engine.complete(turn)
+            assertEquals("done", run.await().text)
+        }
+
+    private fun build(command: String, timeoutMillis: Long? = null) = SessionTimelineItem.ToolCall(
+        "build-$command", "bash", ToolCallStatus.IN_PROGRESS,
+        kind = ToolCallKind.EXECUTE, command = command, timeoutMillis = timeoutMillis,
+    )
+
+    /** Waits for [count] polls of a silent turn, 15 seconds of the test clock apart. */
+    private suspend fun TestScope.tick(count: Int = 1) {
+        repeat(count) {
+            clock.nanos += PollSeconds.inWholeNanoseconds
+            advanceTimeBy(PollSeconds)
+            runCurrent()
+        }
+    }
+
+    private class TestClock {
+        var nanos = 0L
+    }
+
     private fun withAgent(
         hasChanges: (suspend () -> Boolean)? = null,
-        block: suspend CoroutineScope.(TestEngine, suspend () -> AgentDataSource.Reply) -> Unit,
+        watchdog: () -> ToolCallWatchdog = { ToolCallWatchdog() },
+        block: suspend TestScope.(TestEngine, suspend () -> AgentDataSource.Reply) -> Unit,
     ) = runTest(timeout = 10.seconds) {
         val io = StandardTestDispatcher(testScheduler)
         val folder = Files.createTempDirectory("agent-reconnect").toRealPath()
@@ -797,9 +925,14 @@ class AgentPermissionTest {
         try {
             val dao = ExperimentDao(connection, io, { _, _, _ -> mapOf() }, { it })
             val engine = TestEngine(scripted = true)
-            val agent = AgentDataSourceImpl(engine, dao, {}, { line ->
-                if (line.startsWith("Восстановление связи")) engine.recovering.trySend(line)
-            }, {}, {}, io)
+            val agent = AgentDataSourceImpl(
+                engine, dao, {},
+                { line ->
+                    engine.logs += line
+                    if (line.startsWith("Восстановление связи")) engine.recovering.trySend(line)
+                },
+                { engine.events += it }, {}, io, watchdog = watchdog,
+            )
             val input = Experiment("project", engine = engine.key.id)
             dao.save(input)
             block(engine) {
@@ -832,6 +965,9 @@ class AgentPermissionTest {
         override val engines = MutableStateFlow<Map<AiEngineKey, AiEngineState>>(mapOf(key to state.value))
         val answers = mutableListOf<SessionEvent>()
         val prompts = mutableListOf<String>()
+        val logs = mutableListOf<String>()
+        val events = mutableListOf<ExecutionResult.Activity>()
+        val notices get() = events.filter { it.kind == "notice" }
 
         override fun getEngine(key: AiEngineKey): AiEngine = this
 
@@ -859,6 +995,31 @@ class AgentPermissionTest {
                 status = outcome, accepted = outcome == SessionTurn.Status.Failed,
             )
             active.state.value = current.copy(status = status, turn = turn)
+        }
+
+        /** The agent reports these timeline items in the running turn. */
+        fun running(vararg items: SessionTimelineItem) {
+            val current = active.state.value
+            active.state.value = current.copy(
+                status = SessionStatus.Running,
+                messages = current.messages.copy(items = current.messages.items + items),
+            )
+        }
+
+        /** Cancelling ends the turn and its running calls, as the ACP layer does. */
+        fun cancelled() {
+            val current = active.state.value
+            active.state.value = current.copy(
+                status = SessionStatus.Idle,
+                turn = checkNotNull(current.turn).copy(status = SessionTurn.Status.Stopped),
+                messages = current.messages.copy(items = current.messages.items.map { item ->
+                    if (item !is SessionTimelineItem.ToolCall) item else when (item.status) {
+                        ToolCallStatus.IN_PROGRESS, ToolCallStatus.PENDING ->
+                            item.copy(status = ToolCallStatus.CANCELLED)
+                        else -> item
+                    }
+                }),
+            )
         }
 
         fun complete(event: SessionEvent.SendPrompt) {

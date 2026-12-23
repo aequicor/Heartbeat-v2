@@ -43,9 +43,19 @@ internal fun RunSettings(input: Experiment, onEdit: (Experiment) -> Unit) {
         }
         RepeatCount("Повторов", input.repeats, { onEdit(input.copy(repeats = it)) })
         ThroughSettings(input, onEdit)
+        SharedPreparationSetting(input, onEdit)
         BaselineSetting(input, onEdit)
         ConflictPolicySetting(input, onEdit)
     }
+}
+
+@Composable
+private fun SharedPreparationSetting(input: Experiment, onEdit: (Experiment) -> Unit) {
+    RunToggle(
+        "Общая подготовка серии",
+        "Исследование проекта выполняется один раз перед серией, его заметки получают все исполнители.",
+        input.sharedPreparation,
+    ) { onEdit(input.copy(sharedPreparation = it)) }
 }
 
 @Composable

@@ -27,6 +27,8 @@ public sealed interface SessionTimelineItem {
         val workingDirectory: String? = null,
         val requestedAccess: String? = null,
         val searchPattern: String? = null,
+        /** The time limit the agent set for this call in its input, when it set one. */
+        val timeoutMillis: Long? = null,
     ) : SessionTimelineItem
 
     public data class ContextCompaction(

@@ -63,6 +63,19 @@ class AssistantLanguageTest {
     }
 
     @Test
+    fun namesTheSharedPreparationSettingInPlainWords() {
+        val raw = "Предлагаю sharedPreparation = true, не меняя repeats 1 и skipBaseline=true."
+
+        val rendered = AssistantLanguage.display(raw)
+
+        assertTrue("с общей подготовкой серии" in rendered)
+        assertTrue("число повторов — 1" in rendered)
+        assertTrue("без исходного окружения" in rendered)
+        assertFalse("sharedPreparation" in rendered)
+        assertTrue("без общей подготовки серии" in AssistantLanguage.display("Оставляем sharedPreparation = false."))
+    }
+
+    @Test
     fun normalizesSingleProtocolTokensButPreservesLiteralsSourceCodeFilesAndUrls() {
         val raw = "Итог · ~gate Passed~, ~quality 100~, ~run=Start~ без предварительных проб."
         val rendered = AssistantLanguage.display(raw.replace('~', Tick))

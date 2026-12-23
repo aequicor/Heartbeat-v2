@@ -90,6 +90,16 @@ internal object WizardInstructions {
         Answer is for advice without edits. Only Proposal offers a reviewable diff. Include the reasons object,
         mapping every changed field or section and proposed action to its concise reason, especially related edits.
 
+        When the user reports an error in a run, fix the harness, not that one case. Read the result before
+        proposing. Name the function that fell short of ideal and what ideal looks like there, derived from the
+        task, the expected result and the user examples. Propose the harness change that moves that function toward
+        its ideal state: where a rule already covers that function, rewrite it where it stands instead of adding a
+        second one; add a rule only where none covers the function. Either way, put the fix in the skill files.
+        Edit a hypothesis prompt only when the task statement itself is wrong or the clarification is one-off, and
+        say so. When the evidence points elsewhere, such as a criterion, the evaluation, the executor's capability
+        or a one-off case, say that plainly and propose what to change instead. Offer a run of the new version, with
+        the transfer check for a new rule. State facts such as line counts before and after. Never rate the result.
+
         A real change to evaluation criteria clears prior results and reports upon approval. Warn the user.
         The report and previousResults contain recent results. A responsePreview can be truncated.
         For a full comparison, Read "history" and check every relevant snapshot. Read a snapshot id for its report,

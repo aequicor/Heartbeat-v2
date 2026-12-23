@@ -27,10 +27,16 @@ internal class ExecutionActivityMapper(
     private val rows = mutableMapOf<String, Activity>()
     private val observed = mutableMapOf<String, WeakReference<SessionTimelineItem>>()
     private var open = setOf<String>()
+    private var notices = 0
 
     fun connection(message: String, restored: Boolean) {
         val status = if (restored) "done" else "running"
         update("transport", Activity("", phase, "connection", message, status = status))
+    }
+
+    /** A decision of the master inside a turn, such as stopping a call that outlived its time limit. */
+    fun notice(message: String) {
+        update("${notices++}", Activity("", phase, "notice", message, status = "done"))
     }
 
     fun observe(state: SessionState, pending: List<AgentRequest>) {

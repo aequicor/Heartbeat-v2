@@ -36,6 +36,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesi
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ProjectSettings
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ProjectSettings.SnapshotExclusion
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptStage
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.SharedPreparation
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.SnapshotExclusions
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Subagent
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.canResumeWith
@@ -48,6 +49,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.hasRunPro
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.isReadMode
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.isSeedDraft
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.nextVersion
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.researchPrompt
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.sameCriteria
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.saveVersion
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.selectVersion
@@ -980,7 +982,8 @@ internal class SkillStoreImpl(
                     it.copy(busy = null, requests = listOf(), runningStage = null, liveArtifacts = null,
                         step = if (it.reviewingDrafts) Step.Hypotheses else it.step,
                         pinnedStep = null,
-                        seriesRunning = false, reviewingDrafts = false,
+                        seriesRunning = false, seriesStarting = false, reviewingDrafts = false,
+                        seriesPreparation = null,
                         activeEnvironment = null, activeVariant = null, activeRepeat = 0, phase = null,
                         refinementPrompt = null, automaticEdit = null)
                 }
@@ -1406,6 +1409,7 @@ internal class SkillStoreImpl(
 
         /** A new proposal must be reviewed before any criteria or execution requests. */
         suspend fun runExperiment(quickId: String? = null) {
+            startingSeries()
             check(!state.value.blocked) { "Сначала проверьте состояние рабочей папки." }
             check(state.value.preparation == null) { "Подтвердите или отмените подготовку эксперимента." }
             check(current.prompt.isNotBlank()) { "Укажите задачу." }
@@ -1487,7 +1491,11 @@ internal class SkillStoreImpl(
             return false
         }
 
+        /** A new series is being started: until it exists the queue must not show the previous one as it. */
+        private fun startingSeries() = mutable.update { it.copy(seriesStarting = true) }
+
         suspend fun execute(quickId: String? = null) {
+            startingSeries()
             val path = drafts.project(current).path
             withContext(defaultDispatcher) {
                 hypotheses.checkSaved(current.copy(quickHypothesisId = quickId).selected, path).getOrThrow()
@@ -1595,7 +1603,7 @@ internal class SkillStoreImpl(
             if (checkpoint != null) showActive(checkpoint, Phase.Prepare)
             guarded(snapshot, path, null, resume) { folder ->
                 mutable.update {
-                    it.copy(blocked = true, seriesRunning = true, run = snapshot, image = null,
+                    it.copy(blocked = true, seriesRunning = true, seriesStarting = false, run = snapshot, image = null,
                         earlierRuns = it.history.filterNot { run -> run.id == snapshot.id },
                         imageExecution = null, reportImages = null,
                         comparedResult = null, automaticEdit = null,
@@ -1848,10 +1856,34 @@ internal class SkillStoreImpl(
                 input.forSnapshot().copy(taskChecks = listOf()), fingerprint, rubric = input.rubric,
                 availableChecks = null, usesVariantPrompt = true, repairCompilation = false,
                 independentTask = if (input.transferId == null) null else input.freezeTransfer(dao.list()),
-                preparation = withContext(defaultDispatcher) {
-                    SharedPreparationInteractor(agent).prepare(input, path).getOrThrow()
-                },
+                preparation = prepareSeries(input, path),
             )
+        }
+
+        /** Research runs once per series in the project itself, before the series and its guard exist. */
+        private suspend fun prepareSeries(input: Experiment, path: String): SharedPreparation? {
+            if (!input.sharedPreparation) return null
+            mutable.update {
+                it.copy(
+                    seriesPreparation = SkillState.SeriesPreparation(input.researchPrompt().text),
+                    runningStage = Stage.Preparation, phase = null, busy = "Исследование проекта перед серией",
+                )
+            }
+            log("Общая подготовка серии: агент один раз исследует проект, заметки получит каждый исполнитель.")
+            try {
+                val prepared = checkNotNull(atStage(ExecutionResult.Failure.Stage.Prepare) {
+                    withContext(defaultDispatcher) {
+                        SharedPreparationInteractor(agent).prepare(input, path).getOrThrow()
+                    }
+                })
+                log(
+                    "Исследование проекта завершено за ${prepared.durationLabel}. " +
+                        "Заметки переданы всем исполнителям серии.",
+                )
+                return prepared
+            } finally {
+                mutable.update { it.copy(seriesPreparation = null) }
+            }
         }
 
         private suspend fun acquireGuard(

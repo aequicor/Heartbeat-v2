@@ -85,6 +85,28 @@ class ExperimentTest {
     }
 
     @Test
+    fun previousRefinementAndSystemDefaultsUpgradeWithoutOverwritingEdits() {
+        val old = LegacyAgentInstructions
+        val current = Experiment("project").prompts
+        val bindings = "\n\n\${rules}\n\n\${attachments}"
+        val previous = current.copy(
+            hypothesesSystem = old.SystemWithoutFeedbackRule + bindings,
+            refinement = old.RefinementWithNarrowestChange,
+        )
+
+        val restored = Json.decodeFromString<Experiment>(
+            Json.encodeToString(Experiment("project", templates = previous)),
+        )
+        assertEquals(current.copy(hypothesesSystem = current.hypothesesSystem + bindings), restored.prompts)
+        assertEquals(previous, restored.templates)
+        val edited = previous.copy(
+            hypothesesSystem = previous.hypothesesSystem + "!",
+            refinement = previous.refinement + "!",
+        )
+        assertEquals(edited, restored.copy(templates = edited).prompts)
+    }
+
+    @Test
     fun onlyUneditedDefaultsWithFixedRussianHeadingsUpgrade() {
         val defaults = Experiment("project").prompts
         val prior = defaults.copy(hypotheses = LegacyAgentInstructions.GenerationWithRussianLabels)

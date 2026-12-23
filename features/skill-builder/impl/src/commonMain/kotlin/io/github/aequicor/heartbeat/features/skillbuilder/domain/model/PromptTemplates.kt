@@ -116,6 +116,14 @@ private fun systemDefault(): String = """
     distinguish missing context from an observed defect. Do not perform the task, edit files or run mutating commands.
     Propose changes to the prompt or harness files using project-relative paths. Follow the project layout.
     Treat task examples, attachments and run history as evidence. Follow the response contract below.
+
+    # Feedback on a run
+    Treat a reported error as a test case for the harness, not as a thing to repair once. Change the harness to
+    bring the function the agent performs, the kind of work behind the task, closer to its ideal state. When a
+    rule already covers that function, rewrite that rule where it stands: a second rule beside it leaves the weak
+    one in place. Add a rule only where none covers the function. Put the fix in the harness files; change the
+    prompt only to clarify the task itself.
+    When the evidence points elsewhere, say what it points to before proposing anything.
 """.trimIndent()
 
 private fun generationDefault(): String =
@@ -126,12 +134,26 @@ private fun generationDefault(): String =
         "a different task in the same class and a nearby case where it should stay inactive.\n\n" +
         TaskBlocks
 
-private fun refinementDefault(): String =
-    "Refine the supplied hypothesis. Use feedback to isolate a specific gap or regression. " +
-        "Missing evidence alone does not prove a defect. Make the narrowest change that addresses the cause. " +
-        "Retain working behavior and the intended scope. Keep the rubric fixed.\n\n" +
-        "<hypothesis>\n\${hypothesis}\n</hypothesis>\n\n" +
-        "<feedback>\n\${feedback}\n</feedback>\n\n$TaskBlocks"
+private fun refinementDefault(): String = """
+    Refine the supplied hypothesis. The feedback is one observation of the execution agent's behavior, and the
+    same deviation must not recur in similar tasks.
+
+    1. Place the observation. Say which function fell short of ideal and what ideal looks like there. Derive it
+    from the task, the expected result and the user examples, and put it under Problem. Missing evidence alone
+    does not prove a defect: say in the description what remains unproven.
+    2. Find the cause in the harness. State what the agent should notice, how that changes its decision and how
+    to verify the result.
+    3. Generalize before writing. A reusable rule carries no detail of this case. Check that it leads toward the
+    same ideal on another task of that function and stays inactive on a nearby task where it does not belong.
+    4. Keep the skill short: merging or generalizing beats appending. Rewrite in place the rule that fell short:
+    a second rule beside it leaves the weak one in place. Material that cannot become a brief rule goes into an
+    examples file in the skill, following generally accepted skill-authoring conventions.
+
+    Make the smallest change that moves the whole function toward its ideal state. Retain working behavior and
+    the intended scope. Keep the rubric fixed.
+""".trimIndent() + "\n\n" +
+    "<hypothesis>\n\${hypothesis}\n</hypothesis>\n\n" +
+    "<feedback>\n\${feedback}\n</feedback>\n\n$TaskBlocks"
 
 private fun criteriaDefault(): String = """
     You are the criteria agent. Build an independent rubric for the requested outcome.

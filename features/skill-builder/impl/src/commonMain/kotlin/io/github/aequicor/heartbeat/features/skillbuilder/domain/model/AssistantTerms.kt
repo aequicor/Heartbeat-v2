@@ -79,6 +79,9 @@ internal class AssistantTerms(private val ru: Boolean) {
                 else words("с исходным окружением", "include the original setup")
                 "skippromptonly" -> if (enabled) words("пропустить варианты только с правкой промпта",
                     "skip prompt-only variants") else words("учесть все варианты", "include all variants")
+                "sharedpreparation" -> if (enabled) {
+                    words("с общей подготовкой серии", "with shared series preparation")
+                } else words("без общей подготовки серии", "without shared series preparation")
                 else -> if (enabled) words("с доработкой гипотез", "with refinements")
                 else words("без доработки гипотез", "without refinements")
             }
@@ -147,7 +150,10 @@ internal class AssistantTerms(private val ru: Boolean) {
         )
         val baseline = Regex("""(?iuU)\b(?:(?:гипотеза|hypothesis)\s*[:=]?\s*)?baseline\b""")
         val countSetting = Regex("""(?iuU)\b(repeats|criteriaLimit|throughRepeatLimit|limit)$Separator(\d+)\b""")
-        val toggle = Regex("""(?iuU)\b(skipBaseline|skipPromptOnly|throughHypothesesEnabled)$Separator(true|false)\b""")
+        val toggle = Regex(
+            """(?iuU)\b(skipBaseline|skipPromptOnly|throughHypothesesEnabled|sharedPreparation)""" +
+                """$Separator(true|false)\b""",
+        )
         const val Sentence = """(?imuU)(^|[.!?]\s+)"""
         val activeClaim = Regex(
             Sentence + """(?:я\s+)?(?:уже\s+|успешно\s+)?""" +

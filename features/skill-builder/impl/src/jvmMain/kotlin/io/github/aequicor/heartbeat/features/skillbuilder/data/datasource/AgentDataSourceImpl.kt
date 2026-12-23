@@ -30,6 +30,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.eviden
 import io.github.aequicor.heartbeat.features.skillbuilder.data.mapper.toAnswerPictures
 import io.github.aequicor.heartbeat.features.skillbuilder.data.mapper.toArtifactMap
 import io.github.aequicor.heartbeat.features.skillbuilder.data.recovery.AgentTurnRecovery
+import io.github.aequicor.heartbeat.features.skillbuilder.data.recovery.ToolCallWatchdog
 import io.github.aequicor.heartbeat.features.skillbuilder.data.recovery.interrupted
 import io.github.aequicor.heartbeat.features.skillbuilder.data.recovery.safeToContinue
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource
@@ -83,6 +84,8 @@ internal class AgentDataSourceImpl(
     private val ioDispatcher: CoroutineDispatcher,
     private val isDraftCopy: suspend (String) -> Boolean = { false },
     private val attachmentFiles: PromptAttachmentDataSource? = null,
+    // One watchdog per request to the agent, so that its interruption budget starts again with each stage.
+    private val watchdog: () -> ToolCallWatchdog = { ToolCallWatchdog() },
 ) : AgentDataSource {
 
     @Volatile
@@ -94,6 +97,7 @@ internal class AgentDataSourceImpl(
         const val SummaryOnly = "Return only a brief summary in the user's language. " +
             "Do not repeat the task, call tools or modify files. " +
             "If there is no result, explain why."
+        const val MillisPerMinute = 60_000L
     }
 
     override val engines get() = facade.availableEngines.value.associate { it.id to it.name }
@@ -266,7 +270,8 @@ internal class AgentDataSourceImpl(
                         message, turnId = id, promptFiles = files, validatedSettings = settings,
                     )
                     session.dispatch(request)
-                    val completed = awaitTurn(turn, request, journal)
+                    // A stage must not hang on one call. The operator watches a discussion and stops it.
+                    val completed = awaitTurn(turn, request, journal, watchdog = watchdog().takeIf { !discussion })
                     val reply = journal.reply(completed)
                     dao.access {
                         addEvent("turn:complete", "turn_complete", null, "", token)
@@ -320,10 +325,13 @@ internal class AgentDataSourceImpl(
         request: SessionEvent.SendPrompt,
         journal: SessionJournal,
         summaryOnly: Boolean = false,
+        watchdog: ToolCallWatchdog? = null,
     ): SessionState {
         val settings = checkNotNull(request.validatedSettings)
         val recovery = AgentTurnRecovery(request) { resources.connection(it) }
+        val guard = watchdog
         var recovering = false
+        var cut: ToolCallWatchdog.Expired? = null
         while (true) {
             val session = resources.session
             val current = session.state.value
@@ -355,16 +363,50 @@ internal class AgentDataSourceImpl(
             }
             val ended = recovery.ended(current)
             check(!ended || pending.isEmpty()) { "Доставка ответа не подтверждена. Запуск остановлен." }
-            if (ended) return current
+            if (ended) {
+                if (cut == null || current.turn?.status != SessionTurn.Status.Stopped) return current
+                // The watchdog stopped this turn. The same session continues from the state it is in.
+                guard?.restart()
+                if (recovery.continueAfterCut(session, current)) cut = null
+                continue
+            }
+            if (guard != null) {
+                val expired = guard.observe(current, pending.isNotEmpty() || resources.subagentsRunning())
+                if (expired != null) {
+                    interrupt(resources, guard, expired)
+                    cut = expired
+                }
+            }
             if (pending.any { !it.sending }) {
                 // Show a submitted answer even before the engine acknowledges it.
                 session.state.combine(sent) { state, answers -> state to answers }
                     .first { (state, answers) -> state != current || answers != submitted }
+            } else if (guard != null) {
+                // Wake up to check the running calls, or on a state change or cancellation.
+                withTimeoutOrNull(ToolCallWatchdog.PollMillis) { session.state.first { it != current } }
             } else {
                 // Sleep and long tool calls can leave a healthy turn silent. Wait for a state change or cancellation.
                 session.state.first { it != current }
             }
         }
+    }
+
+    /** Stops the turn; [awaitTurn] then asks the same session to continue. */
+    private suspend fun interrupt(
+        resources: TurnResources,
+        guard: ToolCallWatchdog,
+        expired: ToolCallWatchdog.Expired,
+    ) {
+        val limit = "${expired.limitMillis / MillisPerMinute} мин"
+        check(guard.interrupt()) {
+            "Вызов «${expired.name}» снова превысил предел времени ($limit). " +
+                "Этап остановлен после ${guard.interruptions} прерываний."
+        }
+        resources.notice(
+            "Вызов «${expired.name}» шёл дольше $limit и остановлен. Агент продолжит работу в той же сессии.",
+        )
+        currentCoroutineContext().ensureActive()
+        resources.session.dispatch(SessionEvent.Cancel)
     }
 
     private inner class TurnResources(
@@ -385,6 +427,16 @@ internal class AgentDataSourceImpl(
             log(message)
             activity.connection(message, restored)
         }
+
+        fun notice(message: String) {
+            log(message)
+            activity.notice(message)
+        }
+
+        /** A running subagent explains a long call of the main agent: it waits for that subagent. */
+        fun subagentsRunning(): Boolean = (session as? SessionSubagents)?.subagents?.value?.any {
+            it.activity == SessionSubagents.Activity.Running || it.activity == SessionSubagents.Activity.RequiresAction
+        } == true
 
         suspend fun recover(recovery: AgentTurnRecovery, interrupted: SessionState) {
             val previous = session

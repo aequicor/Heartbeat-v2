@@ -17,6 +17,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.longOrNull
 
 @OptIn(UnstableApi::class)
 internal class AcpTimeline {
@@ -153,6 +154,7 @@ internal class AcpTimeline {
                 rawInput.stringField("workdir") ?: rawInput.stringField("cwd")
             } else old?.workingDirectory,
             searchPattern = if (hasInput) rawInput.stringField("pattern") else old?.searchPattern,
+            timeoutMillis = if (hasInput) rawInput.timeoutMillis() else old?.timeoutMillis,
         ).withTerminalOutput(toolId, meta, old)
         if (old == null) {
             breakMessage()
@@ -189,6 +191,26 @@ private fun JsonElement?.stringField(name: String): String? =
 
 private fun JsonElement?.textField(name: String): String? =
     ((this as? JsonObject)?.get(name) as? JsonPrimitive)?.takeIf { it.isString }?.content
+
+// Agents name the limit differently and count it in seconds or in milliseconds. A bare number below a
+// second cannot bound a tool, so it is read as seconds.
+private fun JsonElement.timeoutMillis(): Long? {
+    val field = (this as? JsonObject)?.entries?.firstOrNull { (name, value) ->
+        name.startsWith("timeout", ignoreCase = true) && value is JsonPrimitive
+    } ?: return null
+    val name = field.key.lowercase()
+    val value = field.value as JsonPrimitive
+    val number = value.longOrNull ?: value.takeIf { it.isString }?.content?.trim()?.toLongOrNull()
+    val millis = when {
+        number == null -> null
+        "sec" in name -> number * MillisPerSecond
+        "ms" !in name && "milli" !in name && number < MillisPerSecond -> number * MillisPerSecond
+        else -> number
+    }
+    return millis?.takeIf { it > 0 }
+}
+
+private const val MillisPerSecond = 1_000L
 
 private fun List<SessionContent>.append(content: SessionContent): List<SessionContent> {
     val last = lastOrNull()

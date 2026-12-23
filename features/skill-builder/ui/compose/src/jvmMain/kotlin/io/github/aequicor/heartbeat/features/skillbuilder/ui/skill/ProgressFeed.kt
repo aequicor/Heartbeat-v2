@@ -36,10 +36,13 @@ internal fun SkillState.currentFeed(): ProgressFeed {
         SkillState.Stage.Preparation -> PromptStage.Preparation
         else -> null
     }
-    val prompt = refinementPrompt ?: stage?.let { current?.render(it)?.text } ?: executingPrompt
+    val prompt = seriesPreparation?.prompt
+        ?: refinementPrompt
+        ?: stage?.let { current?.render(it)?.text }
+        ?: executingPrompt
     return ProgressFeed(
         task = prompt ?: current?.prompt.orEmpty(),
-        taskLabel = promptLabel(stage),
+        taskLabel = if (seriesPreparation != null) "Промпт · Исследование проекта" else promptLabel(stage),
         events = activity.ifEmpty { legacyActivity(log.filterNot { it == busy }) },
         status = busy ?: if (failure == null) "Работа завершена" else "Работа прервана",
         live = busy != null,

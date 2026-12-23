@@ -151,6 +151,13 @@ internal open class ExperimentFixture {
         var preparations = 0
         var onPreparation: (suspend (Experiment, String, PromptMessage) -> Unit)? = null
         var preparationReply = """{"paths":[]}"""
+        var researchReply: String? = null
+        var researches = 0
+        var lastResearch: PromptMessage? = null
+        var onResearch: (suspend () -> Unit)? = null
+        var liveResearch: SkillState? = null
+        var onDiscover: (() -> Unit)? = null
+        var liveDiscover: SkillState? = null
         var lastDraftPrompt = ""
 
         override suspend fun verifyRelease(snapshot: String) {
@@ -163,6 +170,7 @@ internal open class ExperimentFixture {
         }
 
         override suspend fun discover(input: Experiment, folder: String): AgentDataSource.Settings {
+            onDiscover?.invoke()
             if (input.engine != "side") return AgentDataSource.Settings(SessionSettings(), false)
             fun selector(id: String, value: String) =
                 SessionSettings.Selector(id, value, listOf(SessionSettings.Choice(value, value)))
@@ -246,19 +254,35 @@ internal open class ExperimentFixture {
                         "checks":[{"title":"one","path":"panel.kt","text":"message","count":1},
                         {"title":"keep","path":"panel.kt","text":"action","count":1,"counterexample":true}]}""")
                 }
-                PreparationPhase -> {
-                    assertFalse(input.writeInProject)
-                    assertNull(snapshot)
-                    assertNull(execution)
-                    preparations++
-                    onPreparation?.invoke(input, directory, prompt)
-                    assertTrue("<existing_exclusions>" in prompt.text)
-                    Reply(preparationReply)
-                }
+                PreparationPhase -> prepare(input, directory, prompt, snapshot, execution)
                 "Исполнение" -> execute(prompt, execution, snapshot, directory, onEdited, hasExecutionChanges)
                 "Оценка" -> assess(prompt, directory, input, isolatedReview)
                 else -> error("Unexpected phase $phase")
             }
+        }
+
+        /** Shared project research shares the preparation phase with the exclusion proposal. */
+        private suspend fun prepare(
+            input: Experiment,
+            directory: String,
+            prompt: PromptMessage,
+            snapshot: String?,
+            execution: String?,
+        ): Reply {
+            assertFalse(input.writeInProject)
+            assertNull(snapshot)
+            assertNull(execution)
+            val research = researchReply?.takeIf { "<existing_exclusions>" !in prompt.text }
+            if (research != null) {
+                researches++
+                lastResearch = prompt
+                onResearch?.invoke()
+                return Reply(research)
+            }
+            preparations++
+            onPreparation?.invoke(input, directory, prompt)
+            assertTrue("<existing_exclusions>" in prompt.text)
+            return Reply(preparationReply)
         }
 
         private suspend fun execute(

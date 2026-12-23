@@ -99,6 +99,47 @@ class PromptTemplatesTest {
     }
 
     @Test
+    fun refinementMovesTheFunctionTowardItsIdealState() {
+        val draft = Hypothesis("Черновик", "Старый промпт", description = "Описание", draft = "Исправь")
+        val input = Experiment("project", hypotheses = listOf(draft))
+        val refinement = input.prompts.hypothesis(HypothesisPromptPart.Refinement)
+
+        assertTrue("Refine the supplied hypothesis" in refinement)
+        assertTrue("which function fell short of ideal" in refinement)
+        assertTrue("Find the cause in the harness" in refinement)
+        assertTrue("smallest change that moves the whole function toward its ideal state" in refinement)
+        assertTrue("Rewrite in place the rule that fell short" in refinement)
+        assertTrue("examples file in the skill" in refinement)
+        assertFalse("narrowest" in refinement)
+        val rendered = input.render(PromptStage.Refinement, PromptContext(refinement = draft))
+        assertTrue("<hypothesis>" in rendered.body)
+        assertTrue("<feedback>\n${draft.draft}\n</feedback>" in rendered.body)
+    }
+
+    @Test
+    fun systemPromptTreatsReportedErrorsAsHarnessTestCases() {
+        val draft = Hypothesis("Черновик", "Старый промпт", description = "Описание", draft = "Исправь")
+        val input = Experiment("project", prompt = "Build", expected = "Match", hypotheses = listOf(draft))
+        val rule = "Treat a reported error as a test case for the harness"
+        val cause = "When the evidence points elsewhere, say what it points to before proposing anything"
+        val rewrite = "rewrite that rule where it stands: a second rule beside it leaves the weak"
+
+        assertTrue(rule in input.prompts.hypothesis(HypothesisPromptPart.System))
+        val generation = input.render(PromptStage.Hypotheses)
+        val revision = input.render(PromptStage.Refinement, PromptContext(refinement = draft))
+        val chat = input.hypothesisChatPrompt(draft, "Ошибка: README не обновлён")
+        for (request in listOf(generation, revision, chat)) {
+            assertTrue(rule in request.body)
+            assertTrue(cause in request.body)
+            assertTrue(rewrite in request.body)
+            assertTrue("Add a rule only where none covers the function" in request.body)
+            assertEquals(1, request.text.split(rule).size - 1)
+            assertEquals(1, request.text.split("self-check").size - 1)
+            assertFalse("narrowest" in request.text)
+        }
+    }
+
+    @Test
     fun hypothesesPromptKeepsMarkdownBlocksAndConstraintsSeparate() {
         val body = Experiment("project", prompt = "Build", expected = "Match")
             .render(PromptStage.Hypotheses).body

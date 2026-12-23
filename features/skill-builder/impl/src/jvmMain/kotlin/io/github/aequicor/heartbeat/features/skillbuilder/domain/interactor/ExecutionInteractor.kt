@@ -373,8 +373,10 @@ internal class ExecutionInteractor(
                 agent.ask(snapshot.inputs.forRole(evaluating = true), empty, "Оценка", request, snapshot.id, pending.id)
             }
         }
+        // The evaluator reads the project itself: it needs the same tool guidance as a worker.
+        val guided = snapshot.preparation?.advise(request) ?: request
         return agent.ask(
-            snapshot.inputs.forRole(evaluating = true), directory, "Оценка", request, snapshot.id, pending.id,
+            snapshot.inputs.forRole(evaluating = true), directory, "Оценка", guided, snapshot.id, pending.id,
             isolatedReview = true,
         )
     }

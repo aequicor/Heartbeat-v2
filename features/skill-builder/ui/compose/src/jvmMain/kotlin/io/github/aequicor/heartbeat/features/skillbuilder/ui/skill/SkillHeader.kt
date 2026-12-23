@@ -300,6 +300,8 @@ private fun ExperimentNameInput(
 private val SkillState.headerStage: Stage
     get() = when {
         assistant.running -> Stage.Assistant
+        // The research agent runs on the preparation profile while the series is being started.
+        seriesPreparation != null -> Stage.Preparation
         preparation != null -> Stage.Preparation
         phase == SkillState.Phase.Evaluate -> Stage.Assessment
         runningStage == Stage.Assessment && busy != null -> Stage.Assessment

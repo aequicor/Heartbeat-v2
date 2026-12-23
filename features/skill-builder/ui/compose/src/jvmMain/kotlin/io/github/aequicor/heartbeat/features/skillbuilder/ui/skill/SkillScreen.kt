@@ -92,8 +92,8 @@ private fun SkillWorkspace(
                 }
                 AssistantLayout(state, dispatchers, onAction, { panel = "Запросы" }) {
                     ScreenBody(
-                        state, dispatchers, onAction, { panel = "Запросы" }, { failureDialog = true },
-                        { unlockDialog = true },
+                        state, dispatchers, onAction, { panel = "Запросы" }, { panel = "Работа агента" },
+                        { failureDialog = true }, { unlockDialog = true },
                     )
                 }
             }
@@ -149,6 +149,7 @@ private fun ScreenBody(
     dispatchers: SkillDispatchers,
     onAction: (SkillAction) -> Unit,
     onRequests: () -> Unit,
+    onLog: () -> Unit,
     onFailureDetails: () -> Unit,
     onUnlock: () -> Unit,
 ) {
@@ -176,7 +177,7 @@ private fun ScreenBody(
             }
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 key(input.id, state.step) {
-                    ScreenStep(state, input, dispatchers, onAction, onRequests)
+                    ScreenStep(state, input, dispatchers, onAction, onRequests, onLog)
                 }
             }
         }
@@ -190,6 +191,7 @@ private fun ScreenStep(
     dispatchers: SkillDispatchers,
     onAction: (SkillAction) -> Unit,
     onRequests: () -> Unit,
+    onLog: () -> Unit,
 ) {
     when (state.step) {
         Step.Inputs -> SkillInputs(
@@ -198,7 +200,7 @@ private fun ScreenStep(
         )
         Step.Hypotheses -> Hypotheses(state, input, dispatchers, onAction)
         Step.Criteria -> SkillCriteria(state, input, onAction, onRequests)
-        Step.Queue -> ExecutionQueue(state, input, onAction, onRequests)
+        Step.Queue -> ExecutionQueue(state, input, onAction, onRequests, onLog)
         Step.Comparison -> SkillComparison(state, dispatchers, onAction)
     }
 }

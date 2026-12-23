@@ -4,7 +4,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.Agen
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptStage
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.SharedPreparation
-import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.taskMessage
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.researchPrompt
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.containsSecrets
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.rethrowCancellation
 import kotlin.Throws as Throwable
@@ -21,11 +21,14 @@ internal class SharedPreparationInteractor(private val agent: AgentDataSource) {
             // Only original task attachments belong in project research.
             input, input.preparationProfile, directory, PromptStage.Execution,
             AgentDataSource.PreparationPhase,
-            input.taskMessage(null, preview = false).copy(contract = SharedPreparation.Instructions),
+            input.researchPrompt(),
             bound = true,
         )
         check(reply.text.isNotBlank()) { "Подготовка должна вернуть непустой контекст." }
-        check(!containsSecrets(reply.text)) { "В контексте подготовки обнаружены секретные данные." }
-        SharedPreparation(reply.text, started.elapsedNow().inWholeMilliseconds, reply.charge)
+        val context = SharedPreparation.withoutCheckoutRoot(reply.text, directory)
+        check(!containsSecrets(context)) { "В контексте подготовки обнаружены секретные данные." }
+        SharedPreparation(
+            context, started.elapsedNow().inWholeMilliseconds, reply.charge, SharedPreparation.toolingOf(context),
+        )
     }.rethrowCancellation()
 }

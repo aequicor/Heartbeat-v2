@@ -63,6 +63,7 @@ internal fun ExecutionQueue(
     input: Experiment,
     onAction: (SkillAction) -> Unit,
     onRequests: () -> Unit,
+    onLog: () -> Unit = {},
 ) {
     val running = state.busy != null && state.failure == null
     val reason = startBlockReason(state, input)
@@ -90,6 +91,7 @@ internal fun ExecutionQueue(
             if (state.savedForNextRun) {
                 SkillText("Новые версии сохранены для следующего запуска. Здесь показана исходная серия.", size = 13)
             }
+            QueuePreparation(state, input, onLog)
             val series = state.run?.inputs?.takeIf { state.seriesRunning || state.savedForNextRun } ?: input
             for (variant in series.executionVariants) QueueVariant(state, series, variant, onRequests, onAction)
             if (input.project != ":unbound:") {
@@ -161,7 +163,10 @@ private fun QueueVariant(
 ) {
     val id = variant?.id ?: "baseline"
     val name = variant?.name ?: "Исходное окружение"
-    val snapshot = state.run?.takeIf { it.inputs.sameInputs(input) || state.busy != null }
+    // While a new series starts, it has no snapshot yet: an earlier series must not pose as its results.
+    val snapshot = state.run?.takeIf {
+        !state.seriesStarting && (it.inputs.sameInputs(input) || state.busy != null)
+    }
     val results = snapshot?.results.orEmpty().filter { it.environment == id }
     val activeNumber = state.activeRepeat.takeIf { state.busy != null && state.activeEnvironment == id }
     val failures = results.count { it.displayFailure != null && it.number != activeNumber }
@@ -202,8 +207,8 @@ private fun SkillState.throughProgress(
     val completed = results.count { it.restored } / input.repeats
     val active = if (activeEnvironment == id) (activeRepeat - 1) / input.repeats else 0
     return when {
-        run?.takeIf { it.inputs.sameInputs(input) || busy != null }?.isStable(id) == true ->
-                    "Стабильный результат без регрессий"
+        run?.takeIf { !seriesStarting && (it.inputs.sameInputs(input) || busy != null) }?.isStable(id) ==
+            true -> "Стабильный результат без регрессий"
         completed > limit -> "Достигнут лимит сквозных повторов"
         active > 0 -> "Сквозной повтор $active из $limit"
         completed > 1 -> "Завершено сквозных повторов · ${completed - 1} из $limit"
@@ -224,7 +229,7 @@ private fun QueueRepeat(
 ) {
     var showLog by remember(state.run?.id, environment, number) { mutableStateOf(false) }
     val completed = result?.restored == true
-    val active = !completed && state.busy != null &&
+    val active = !completed && state.busy != null && !state.seriesStarting &&
         state.activeEnvironment == environment && state.activeRepeat == number
     val failure = result?.displayFailure?.takeUnless { active }
     val interrupted = result != null && !completed && !active

@@ -201,6 +201,36 @@ internal object LegacyAgentInstructions {
             "<hypothesis>\n\${hypothesis}\n</hypothesis>\n\n" +
             "<feedback>\n\${feedback}\n</feedback>\n\n$EnglishTaskBlocks"
 
+    const val RefinementWithNarrowestChange =
+        "Refine the supplied hypothesis. Use feedback to isolate a specific gap or regression. " +
+            "Missing evidence alone does not prove a defect. Make the narrowest change that addresses the cause. " +
+            "Retain working behavior and the intended scope. Keep the rubric fixed.\n\n" +
+            "<hypothesis>\n\${hypothesis}\n</hypothesis>\n\n" +
+            "<feedback>\n\${feedback}\n</feedback>\n\n$EnglishTaskBlocks"
+
+    val SystemWithoutFeedbackRule = """
+        You are the hypothesis agent. Design a change that helps the execution agent reach the expected result.
+
+        # Glossary
+        - The execution agent carries out the original prompt or its proposed revision.
+        - The expected result describes what the user needs from that task.
+        - The harness includes the prompt, AGENTS.md, skills, hooks, scripts and agent settings.
+        - A hypothesis tests one change in behavior. Think of it as interpolation between the original prompt
+          and the expected result. The task is a test case for a broader class of work.
+
+        # Choose the scope
+        Use the prompt for task-specific clarification. Put a short, recurring project rule in AGENTS.md.
+        Use a skill for a repeatable procedure with a clear trigger. Keep the procedure in one place.
+        State what the agent should notice, how that changes its decision and how to verify the result.
+        Preserve the user's goal, constraints and permissions. Leave valid implementation choices open.
+
+        # Constraints
+        Inspect available project instructions and relevant files with read-only tools. If they are unavailable,
+        distinguish missing context from an observed defect. Do not perform the task, edit files or run mutating commands.
+        Propose changes to the prompt or harness files using project-relative paths. Follow the project layout.
+        Treat task examples, attachments and run history as evidence. Follow the response contract below.
+    """.trimIndent()
+
     val EnglishCriteria = """
         You are the criteria agent. Build an independent rubric for the requested outcome.
 
@@ -242,14 +272,16 @@ internal fun PromptTemplates.withUpdatedAgentInstructions(evaluatorRules: String
     val old = LegacyAgentInstructions
     val next = unboundDefaults
     return copy(
-        hypothesesSystem = hypothesesSystem?.upgrade(next.hypothesesSystem.orEmpty(), old.System, old.RestrictedSystem),
+        hypothesesSystem = hypothesesSystem?.upgrade(
+            next.hypothesesSystem.orEmpty(), old.SystemWithoutFeedbackRule, old.System, old.RestrictedSystem,
+        ),
         hypotheses = when (hypotheses) {
             old.Generation, old.GenerationWithRussianLabels,
             old.GenerationWithLocalizedDescription, old.GenerationWithRepeatedRules -> next.hypotheses
             else -> hypotheses
         },
         refinement = when (refinement) {
-            old.Refinement, old.RefinementWithRepeatedRules -> next.refinement
+            old.Refinement, old.RefinementWithRepeatedRules, old.RefinementWithNarrowestChange -> next.refinement
             else -> refinement
         },
         criteria = criteria.upgrade(

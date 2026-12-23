@@ -57,7 +57,9 @@ internal fun AgentWorkDialog(
     onClose: () -> Unit,
 ) {
     val target = remember { state.activeEnvironment?.let { it to state.activeRepeat } }
-    if (target != null && state.run != null) {
+    // While a new series starts no repeat exists yet: the window shows the live feed, which is the research
+    // agent's during shared preparation, and never a log of the previous series.
+    if (target != null && state.run != null && !state.seriesStarting) {
         val (environment, number) = target
         val variant = state.run?.results?.firstOrNull { it.environment == environment && it.number == number }?.variant
             ?: state.activeVariant?.takeIf { state.activeRepeat == number && it.id == environment }

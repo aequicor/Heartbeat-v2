@@ -33,6 +33,11 @@ private const val ReasonLimit = 240
 private const val ContinueTask = "Connection lost. Resume the previous task from the last confirmed step. " +
     "Check the current state first. Do not repeat completed actions. " +
     "Return the complete final answer in the original format."
+private const val StoppedTool = "A tool call exceeded the time limit allowed for it and was stopped. The session " +
+    "continues. Check the current state first: whether that command finished or left a background job, " +
+    "and which files changed. Do not repeat completed actions. Give long commands a timeout or run them " +
+    "in the background and read their output later. Continue the task and return the complete final " +
+    "answer in the original format."
 private val TemporaryFailure = Regex(
     """(?i)\b(408|429|500|502|503|504|ECONNRESET|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN|ENETUNREACH)\b|""" +
         """timed? ?out|temporar(il)?y|network (error|unreachable)|fetch failed|rate limit|too many requests|""" +
@@ -144,7 +149,17 @@ internal class AgentTurnRecovery(
         }
     }
 
-    private suspend fun send(session: Session, state: SessionState, next: SendPrompt) {
+    /**
+     * The master stopped the turn because a tool call outlived its limit. The same session continues
+     * from the state it is in. Returns false when the state changed and the decision must be taken again.
+     */
+    suspend fun continueAfterCut(session: Session, state: SessionState): Boolean {
+        check(state.turn?.status == SessionTurn.Status.Stopped) { "Остановленный ход уже сменился." }
+        return send(session, state, continuation(StoppedTool))
+    }
+
+    /** Returns false when the state changed before the dispatch: nothing was sent. */
+    private suspend fun send(session: Session, state: SessionState, next: SendPrompt): Boolean {
         requireConfirmedDelivery(state)
         val settings = checkNotNull(request.validatedSettings)
         verifyTurnSettings(state, settings)
@@ -153,15 +168,17 @@ internal class AgentTurnRecovery(
             "После восстановления изменились настройки агента. Запуск остановлен."
         }
         currentCoroutineContext().ensureActive()
-        if (session.state.value != state) return
+        if (session.state.value != state) return false
         val action = if (next === request) "Движок не принял запрос. Повторяю отправку."
         else "Продолжаю прерванную задачу в той же сессии."
         log(action)
         request = next.copy(turnId = Uuid.random().toString())
         session.dispatch(request)
+        return true
     }
 
-    private fun continuation(): SendPrompt = SendPrompt(ContinueTask, validatedSettings = request.validatedSettings)
+    private fun continuation(text: String = ContinueTask): SendPrompt =
+        SendPrompt(text, validatedSettings = request.validatedSettings)
 }
 
 internal fun SessionState.interrupted(): Boolean =
