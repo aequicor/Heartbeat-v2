@@ -16,6 +16,14 @@ private val Invocation = Regex(
 private val GradleTask = Regex(
     """(?:^|\s):?((?:[\w.-]+:)*)(compile\w*|assemble\w*|build|check|test|jvmTest|createDistributable|run)\b""",
 )
+private const val CompilePath = """(?:[\w.-]+:)*compile\w*"""
+private val FailedCompile = Regex(
+    """(?m)^[ \t]*(?:> Task :($CompilePath) FAILED\b|Execution failed for task ':($CompilePath)')""",
+)
+private val CompileResult = Regex(
+    """(?m)^[ \t]*> Task :($CompilePath)(?: (UP-TO-DATE|FROM-CACHE|SKIPPED|NO-SOURCE))?[ \t]*$""",
+)
+private val ExcludedTask = Regex("""(?:^|\s)(?:-x|--exclude-task)(?:\s|=)""")
 private val NoBuild = Regex("""(?:^|\s)(?:--dry-run|-m|--?version|-v|--help|-h)\b""")
 private val NodeBuild = Regex("""^\s*(?:run\s+)?(build|typecheck|tsc)\b""")
 private val Successful = Regex("""(?m)^\s*BUILD SUCCESSFUL\b""")
@@ -26,13 +34,15 @@ internal class CompilationEvidence {
 
     enum class Verdict { Unknown, Failed, Passed }
 
+    private data class Failure(val diagnostic: String, val requested: String)
+
     private val seen = mutableSetOf<String>()
-    private val failures = linkedMapOf<String, String>()
+    private val failures = linkedMapOf<String, Failure>()
 
     var verdict = Verdict.Unknown
         private set
 
-    val diagnostic: String? get() = failures.values.lastOrNull()
+    val diagnostic: String? get() = failures.values.lastOrNull()?.diagnostic
 
     fun observe(state: SessionState) {
         state.messages.items.filterIsInstance<ToolCall>().forEach { tool ->
@@ -47,21 +57,41 @@ internal class CompilationEvidence {
         val key = "${tool.id}:${tool.status}:$target:${tool.output.hashCode()}"
         if (key !in seen) {
             val output = tool.transcript()
-            val error = output.compilerDiagnostic()
-            when {
-                error != null && !tool.succeeded(output) -> {
-                    failures[target] = error
-                }
-                tool.succeeded(output) -> {
-                    failures.remove(target)
-                    if (target == "gradle:") failures.keys.removeAll { it.startsWith("gradle:") }
-                }
-                else -> return
+            if (tool.succeeded(output)) {
+                resolve(target, output, tool.command?.takeIf { it.isNotBlank() } ?: tool.title)
+            } else {
+                // A test or assembly can fail in another module's compiler. Keep the task and its caller.
+                val task = if (target.startsWith("gradle:")) output.failedCompileTask() else null
+                val error = output.compilerDiagnostic() ?: task?.let { failures[it]?.diagnostic } ?: return
+                failures[task ?: target] = Failure(error, target)
             }
             seen.add(key)
             verdict = if (failures.isEmpty()) Verdict.Passed else Verdict.Failed
         }
     }
+
+    private fun resolve(target: String, output: String, command: String) {
+        if (!target.startsWith("gradle:")) {
+            failures.remove(target)
+            return
+        }
+        val results = CompileResult.findAll(output).associate { "gradle:" + it.groupValues[1] to it.groupValues[2] }
+        val excluded = ExcludedTask.containsMatchIn(command)
+        failures.entries.removeAll { (task, failure) ->
+            when (results[task]) {
+                "SKIPPED", "NO-SOURCE" -> false
+                // Abbreviated output may only say BUILD SUCCESSFUL. Require the same task or a proven retry.
+                null -> !excluded && (task == target || failure.requested == target ||
+                    target == "gradle:build" && task.startsWith("gradle:"))
+                else -> true
+            }
+        }
+    }
+}
+
+private fun String.failedCompileTask(): String? {
+    val match = FailedCompile.find(this) ?: return null
+    return "gradle:" + match.groupValues[1].ifEmpty { match.groupValues[2] }
 }
 
 private fun ToolCall.buildTarget(): String? {
@@ -72,7 +102,7 @@ private fun ToolCall.buildTarget(): String? {
     val args = invocation.groupValues[2]
     return when (invocation.groupValues[1].lowercase()) {
         "gradlew", "gradle", "gradlew.bat" -> GradleTask.find(args)?.let {
-            "gradle:" + it.groupValues[1].trimEnd(':')
+            "gradle:" + it.groupValues[1] + it.groupValues[2]
         }
         "npm", "pnpm", "yarn", "npx" -> NodeBuild.find(args)?.let { "typescript" }
         "tsc" -> "typescript"
