@@ -14,14 +14,22 @@ class PromptTemplatesTest {
     fun englishInstructionsKeepTheTaskLiteralAndTheReferenceOutOfExecution() {
         val task = "Сверь факты в отчёте \${params.expected}"
         val expected = "Каждое число подтверждено источником"
-        val input = Experiment("project", prompt = task, expected = expected, examples = "Пример из отчёта")
+        val instructions = AgentInstructions(
+            hypotheses = "Инструкция для гипотез", criteria = "Инструкция для критериев",
+            preparation = "Инструкция для подготовки", evaluation = "Инструкция для оценки",
+        )
+        val input = Experiment("project", prompt = task, expected = expected, instructions = instructions)
         val draft = Hypothesis("Проверка", task, draft = "Проверь также даты")
         for (stage in PromptStage.entries - PromptStage.Execution) {
             val request = input.render(stage, PromptContext(refinement = draft))
             assertTrue(request.body.startsWith("You are "), stage.name)
             assertTrue("<task>\n$task\n</task>" in request.body, stage.name)
             assertTrue("<expected_result>\n$expected\n</expected_result>" in request.body, stage.name)
-            assertTrue("<user_examples>\n${input.examples}\n</user_examples>" in request.body, stage.name)
+            // Only the agent of the stage receives its own text.
+            for (agent in InstructionAgent.entries) {
+                val block = "<additional_instructions>\n${instructions[agent]}\n</additional_instructions>"
+                assertEquals(agent == InstructionAgent.forStage(stage), block in request.body, stage.name)
+            }
             assertTrue(request.substitutions.none { it.kind == PromptMessage.Kind.Unknown })
         }
         assertEquals(PromptMessage(task, ""), input.render(PromptStage.Execution))
@@ -39,6 +47,10 @@ class PromptTemplatesTest {
             assertTrue("skills/<name>/SKILL.md" in request.contract)
             assertTrue("AGENTS.md gets only the proposed addition" in request.contract)
             assertTrue("References to skills in AGENTS.md are optional" in request.contract)
+            assertTrue("is created with the proposed contents" in request.contract)
+            assertTrue("proposed contents in full" in request.contract)
+            assertFalse("retain the original text" in request.contract)
+            assertFalse("Keep existing project text intact" in request.contract)
             assertFalse("When <specific task>" in request.contract)
             assertFalse("6 nonblank lines" in request.contract)
             assertFalse("600 characters" in request.contract)

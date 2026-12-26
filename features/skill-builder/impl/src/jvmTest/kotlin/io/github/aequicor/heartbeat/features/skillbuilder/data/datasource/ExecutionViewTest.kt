@@ -21,7 +21,7 @@ class ExecutionViewTest {
             val jobs = ArrayDeque<Runnable>()
             val workspace = WorkspaceDataSourceImpl(
                 Dispatchers.IO, ProjectSettingsDataSourceImpl(Dispatchers.IO), temp,
-                cleanupExecutor = { jobs.add(it) }, openView = { _, _ -> null },
+                cleanupExecutor = { jobs.add(it) }, openView = { _, _, _ -> null },
             )
             val root = Files.createDirectory(temp.resolve("source"))
             val original = Files.writeString(root.resolve("file"), "source")
@@ -185,7 +185,8 @@ class ExecutionViewTest {
             var scans = 0
             val workspace = WorkspaceDataSourceImpl(
                 Dispatchers.IO, ProjectSettingsDataSourceImpl(Dispatchers.IO), temp,
-            ) { _, owner ->
+            ) { _, owner, excluded ->
+                assertEquals(setOf("*/out"), excluded) // the project's own exclusions reach the trial folder
                 object : ExecutionView {
                     override val directory = Files.createDirectory(owner.resolve("upper"))
                     override fun changes(includeDirectory: (Path) -> Boolean): Set<Path> {

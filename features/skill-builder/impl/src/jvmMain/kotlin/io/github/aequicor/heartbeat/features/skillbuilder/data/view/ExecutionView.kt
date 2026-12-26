@@ -17,14 +17,19 @@ internal interface ExecutionView : AutoCloseable {
 
     companion object {
 
-        fun open(source: Path, owner: Path): ExecutionView? {
+        /** [excluded] are the project's snapshot exclusions; an indexed view leaves them unpublished. */
+        fun open(source: Path, owner: Path, excluded: Set<String> = setOf()): ExecutionView? {
             check(!owner.startsWith(source) && !source.startsWith(owner))
             // A linked worktree's .git file redirects writes to a repository outside the projection.
             val git = source.resolve(".git")
             check(Files.notExists(git, NOFOLLOW_LINKS) || Files.isDirectory(git, NOFOLLOW_LINKS)) {
                 "Для изолированного исполнения откройте основной репозиторий Git."
             }
-            return if (Platform.isWindows()) CloudFilesView.open(source, owner) else UnionView.open(source, owner)
+            return if (Platform.isWindows()) {
+                CloudFilesView.open(source, owner, excluded)
+            } else {
+                UnionView.open(source, owner)
+            }
         }
     }
 }

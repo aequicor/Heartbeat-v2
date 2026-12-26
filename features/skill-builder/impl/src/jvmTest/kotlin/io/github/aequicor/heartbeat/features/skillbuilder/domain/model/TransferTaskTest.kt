@@ -4,6 +4,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.data.entity.FrozenInpu
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.serialization.json.Json
@@ -17,7 +18,10 @@ class TransferTaskTest {
         hypotheses = listOf(Hypothesis("Old variant", "leak")), executorRules = "legacy",
     )
     private val input = Experiment(
-        project = "p", prompt = "Main task", examples = "private example", engine = "worker",
+        project = "p", prompt = "Main task", engine = "worker",
+        instructions = AgentInstructions(
+            hypotheses = "hypothesis note", criteria = "criteria note", evaluation = "judge note",
+        ),
         assessment = EngineProfile("judge"), transferId = task.id, transferRevision = task.revision,
     )
 
@@ -46,9 +50,17 @@ class TransferTaskTest {
     }
 
     @Test
-    fun examplesStayWithThePlannerAndJudge() {
-        for (stage in listOf(PromptStage.Criteria, PromptStage.Evaluation, PromptStage.Hypotheses)) {
-            assertTrue(input.examples in input.render(stage).text)
+    fun instructionsStayWithThePlannerAndJudge() {
+        val own = mapOf(
+            PromptStage.Hypotheses to "hypothesis note", PromptStage.Criteria to "criteria note",
+            PromptStage.Evaluation to "judge note",
+        )
+        for ((stage, text) in own) {
+            val prompt = input.render(stage).text
+            assertTrue("<additional_instructions>\n$text\n</additional_instructions>" in prompt, stage.name)
+            own.values.filterNot { it == text }.forEach {
+                assertFalse("<additional_instructions>\n$it\n" in prompt, stage.name)
+            }
         }
         assertEquals("Main task", input.render(PromptStage.Execution).text)
     }

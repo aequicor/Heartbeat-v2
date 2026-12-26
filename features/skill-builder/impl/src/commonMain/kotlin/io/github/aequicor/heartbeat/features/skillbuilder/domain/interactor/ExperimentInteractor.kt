@@ -65,16 +65,15 @@ internal class ExperimentInteractor {
         }
         val maximum = if (refine == null) input.limit else 1
         require(variants.isNotEmpty()) { "Агент вернул пустой список гипотез." }
-        require(variants.size <= maximum) {
-            "Превышен лимит гипотез за одну генерацию. Получено ${variants.size}, максимум $maximum."
-        }
+        // An overlong reply keeps the first proposals in order; a second full agent turn is not worth it.
+        val kept = variants.take(maximum)
         if (refine == null) {
-            variants.mapIndexed { index, proposal ->
+            kept.mapIndexed { index, proposal ->
                 val base = input.newHypothesis("Гипотеза ${input.hypotheses.size + index + 1}")
                 proposal.applyTo(base, index + 1).copy(generatedByAgent = true)
             }
         } else {
-            val proposal = variants.single()
+            val proposal = kept.single()
             input.hypotheses.map { previous ->
                 if (previous.id != refine) return@map previous
                 val exchange = Hypothesis.Exchange(previous.draft.orEmpty(), proposal.description)

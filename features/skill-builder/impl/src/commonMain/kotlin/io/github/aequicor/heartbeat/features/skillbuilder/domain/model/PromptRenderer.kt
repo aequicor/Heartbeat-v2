@@ -73,14 +73,22 @@ internal fun Experiment.renderPrompt(
     )
 }
 
+private const val InstructionsTag = "additional_instructions"
+
+/** The tagged block, or nothing when the agent has no text: an empty block leaves no tag in the prompt. */
+private fun Experiment.instructionBlock(stage: PromptStage): String {
+    val text = instructions.forStage(stage)
+    return if (text.isBlank()) "" else "<$InstructionsTag>\n$text\n</$InstructionsTag>"
+}
+
 /** Keep saved text intact. Older templates may omit information needed for a fair comparison. */
 private fun Experiment.promptSource(stage: PromptStage, context: PromptContext): String {
     val source = prompts[stage]
     if (stage == PromptStage.Execution || source.isBlank()) return source
     return buildString {
         append(source)
-        if (examples.isNotBlank() && !includes(stage, "params.examples")) {
-            append("\n\n<user_examples>\n\${params.examples}\n</user_examples>")
+        if (instructions.forStage(stage).isNotBlank() && !includes(stage, "params.instructions")) {
+            append("\n\n\${params.instructions}")
         }
         if (stage != PromptStage.Evaluation && stage != PromptStage.Criteria) return@buildString
         if (!includes(stage, "params.prompt") && !includes(stage, "run.prompt")) {
@@ -173,7 +181,7 @@ private class PromptValues(
         "rules" -> input.rules
         "params.prompt" -> input.prompt
         "params.expected" -> input.expected
-        "params.examples" -> input.examples
+        "params.instructions" -> input.instructionBlock(stage)
         "params.criteria_limit" -> input.criteriaLimit.toString()
         "params.remaining_criteria" -> capacity.toString()
         "params.hypothesis_limit" -> input.limit.toString()
@@ -285,7 +293,7 @@ private fun PromptStage.outputContract(limit: Int, count: Int?, ids: List<Int>?)
             "gate (minimum acceptable level, an integer from 2 through the number of levels). " +
             "Describe observable outcomes independent of variants, instructions, run order or prior scores. " +
             "Write each title, description and all levels in the language of the original prompt, " +
-            "even if the expected result, examples or existing criteria use another language. " +
+            "even if the expected result, additional instructions or existing criteria use another language. " +
             "Keep JSON keys unchanged. Do not create files."
     PromptStage.Preparation ->
         "Return only a JSON object with paths, up to 16 distinct project-relative paths or directory patterns. " +
@@ -359,7 +367,7 @@ internal fun hypothesesContract(limit: Int, discussion: Boolean = false): String
           from the supplied version. Exclude history, scores and the solution.
         - files maps paths to nonempty instruction strings. Use {} for a prompt-only change. Change at least
           one of prompt or files. Write new agent instructions and skill metadata in English unless explicitly
-          requested otherwise. Keep existing project text intact.
+          requested otherwise.
 
         Keep only instructions that change a decision or prevent a concrete failure. Omit generic advice,
         repeated steps and speculative restrictions. Never turn one example, failure or personal preference
@@ -369,8 +377,9 @@ internal fun hypothesesContract(limit: Int, discussion: Boolean = false): String
         when possible. State what remains unverified if the check cannot run.
 
         Write rules that transfer to another task in the same class. Do not copy example-specific answers
-        or run history into files. You may reference external skills, documentation, project files and user
-        examples when relevant. Distinguish suggested resources from those you verified are available.
+        or run history into files. You may reference external skills, documentation, project files and
+        additional instructions when relevant. Distinguish suggested resources from those you verified are
+        available.
 
         Files and contents
         - Use project-relative paths, including nested folders such as .agents/skills/<name>/SKILL.md.
@@ -379,7 +388,8 @@ internal fun hypothesesContract(limit: Int, discussion: Boolean = false): String
         - References to skills in AGENTS.md are optional. If useful, describe when to use them in the
           project's preferred style. Keep the procedure in SKILL.md.
         - Follow the project's SKILL.md conventions. Describe when to use the skill and what to do.
-          For an existing skill, retain the original text and append on a new line.
-        - For other files, provide the complete proposed contents.
+        - For files other than AGENTS.md, provide the complete proposed contents. A path that does not
+          exist in the project is created with the proposed contents; an existing file receives the
+          proposed contents in full.
     """.trimIndent() + "\n\n" + PromptTemplates.DescriptionRules
 }

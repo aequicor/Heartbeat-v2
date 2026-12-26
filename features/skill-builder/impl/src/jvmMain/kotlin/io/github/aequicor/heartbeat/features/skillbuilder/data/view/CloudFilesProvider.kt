@@ -6,6 +6,8 @@ import com.sun.jna.Memory
 import com.sun.jna.Pointer
 import com.sun.jna.WString
 import com.sun.jna.ptr.IntByReference
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.SnapshotExclusions
+import java.io.IOException
 import java.nio.channels.FileChannel
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
@@ -21,6 +23,10 @@ internal class CloudFilesProvider(
     private val api: CloudFilesApi,
     private val source: Path,
     private val root: Path,
+    // Paths the project excludes from its snapshot are not part of the trial and are never published:
+    // state a tool stored for another folder must not reach the trial.
+    excluded: Set<String> = setOf(),
+    private val log: (String) -> Unit = { System.err.println("heartbeat.skill: $it") },
 ) {
 
     internal fun interface Request : Callback {
@@ -28,12 +34,18 @@ internal class CloudFilesProvider(
         fun invoke(info: Pointer, parameters: Pointer)
     }
 
-    private class Child(val name: String, val attrs: BasicFileAttributes)
+    private class Child(val path: Path, val name: String, val attrs: BasicFileAttributes)
 
     private class TransferResult(val processed: Int, val cancelled: Boolean)
 
     private val index = CloudFilesIndex(root)
-    private val identities = ConcurrentHashMap<Long, Path>()
+    private val exclusions = SnapshotExclusions(excluded)
+    // Root-relative and slash-separated, as the project declares its exclusions.
+    private val skip: (Path, String, Boolean) -> Boolean = { relative, name, directory ->
+        exclusions.excludes(relative.resolve(name).joinToString("/") { it.toString() }, directory)
+    }
+    // The handle remembers the listing snapshot: the path and the size the platform knows.
+    private val identities = ConcurrentHashMap<Long, Child>()
     private val sequence = AtomicLong()
     private val failure = AtomicReference<Throwable?>()
     private val git = Path.of(".git")
@@ -103,46 +115,61 @@ internal class CloudFilesProvider(
     // CF_CALLBACK_INFO -> CF_OPERATION_INFO, 64-bit cfapi.h. Never trust a client-supplied path
     // to select backing data. Only identifiers issued by this view can be resolved.
     private fun respond(info: Pointer, params: Pointer, operation: Int) {
+        // Allocated before the transfer so even a failing callback can still reply the platform.
+        val request = Memory(48).apply {
+            clear()
+            setInt(0, 48)
+            setInt(4, operation)
+            setLong(8, info.getLong(8)) // ConnectionKey
+            setLong(16, info.getLong(112)) // TransferKey
+            if (info.getInt(0) >= 152) setLong(40, info.getLong(144)) // RequestKey
+        }
+        val offset = if (operation == TransferData) params.getLong(16) else 0L
+        val length = if (operation == TransferData) params.getLong(24) else 0L
         try {
-            Memory(48).use { request ->
-                request.clear()
-                request.setInt(0, 48)
-                request.setInt(4, operation)
-                request.setLong(8, info.getLong(8)) // ConnectionKey
-                request.setLong(16, info.getLong(112)) // TransferKey
-                if (info.getInt(0) >= 152) request.setLong(40, info.getLong(144)) // RequestKey
-                val offset = if (operation == TransferData) params.getLong(16) else 0L
-                val length = if (operation == TransferData) params.getLong(24) else 0L
-                try {
-                    val relative = if (info.getLong(72) == info.getLong(48)) {
-                        Path.of("") // SyncRootFileId
+            val syncRoot = info.getLong(72) == info.getLong(48)
+            val child = if (syncRoot) null else {
+                check(info.getInt(96) == 8)
+                // An unknown identifier means the callback table is wrong: fail capture.
+                checkNotNull(identities[info.getPointer(88).getLong(0)])
+            }
+            val folder = if (child == null) source else source.resolve(child.path)
+                if (operation == TransferData) {
+                    if (child == null) {
+                        declineTransfer(api, log, request, offset, length, "запрос данных к корню синхронизации")
                     } else {
-                        check(info.getInt(96) == 8)
-                        checkNotNull(identities[info.getPointer(88).getLong(0)])
-                    }
-                    val file = source.resolve(relative)
-                    check(file.toRealPath().startsWith(source))
-                    if (operation == TransferData) read(request, file, offset, length)
-                    else populate(request, file, relative)
-                } catch (error: Throwable) {
-                    failure.compareAndSet(null, error)
-                    operationParameters().use { response ->
-                        response.setInt(12, CloudFileUnsuccessful)
-                        if (operation == TransferData) {
-                            response.setLong(24, offset)
-                            response.setLong(32, length)
+                        try {
+                            // A per-file read failure (the source changed size, was locked or
+                            // removed) declines this file's range; the view stays usable so the
+                            // change report - which never reads file contents - still completes.
+                            read(request, child, folder, offset, length)
+                        } catch (error: IOException) {
+                            declineTransfer(
+                                api, log, request, offset, length,
+                                "передача «${child.path}» не удалась: ${error.message}",
+                            )
+                        } catch (error: IllegalStateException) {
+                            declineTransfer(
+                                api, log, request, offset, length,
+                                "передача «${child.path}» не удалась: ${error.message}",
+                            )
                         }
-                        api.CfExecute(request, response)
                     }
-                }
+                } else {
+                // Structural failures of a listing poison the view: the change report cannot
+                // be trusted without them.
+                check(folder.toRealPath().startsWith(source))
+                populate(request, folder, child?.path ?: Path.of(""))
             }
         } catch (error: Throwable) {
             // Do not unwind an exception through a Windows worker thread.
             failure.compareAndSet(null, error)
+            declineTransfer(api, log, request, offset, length, "сбой колбэка: $error")
         }
     }
 
-    private fun populate(request: Pointer?, folder: Path, relative: Path, settings: Set<Path> = emptySet()) {
+    /** Reply an unsuccessful range so the reader of one file fails without poisoning the view. */
+    internal fun populate(request: Pointer?, folder: Path, relative: Path, settings: Set<Path> = emptySet()) {
         if (request != null && index.isPopulated(relative)) {
             transfer(request, null, 0, 0, true)
             return
@@ -158,7 +185,8 @@ internal class CloudFilesProvider(
                 if (attrs.isSymbolicLink || attrs.isOther || !(attrs.isDirectory || attrs.isRegularFile)) {
                     null
                 } else {
-                    Child(path.fileName.toString(), attrs)
+                    val name = path.fileName.toString()
+                    Child(relative.resolve(name), name, attrs).takeUnless { skip(relative, name, attrs.isDirectory) }
                 }
             }
         }
@@ -177,7 +205,7 @@ internal class CloudFilesProvider(
                 batch.forEachIndexed { i, child ->
                     val name = child.name
                     val handle = sequence.incrementAndGet()
-                    identities[handle] = relative.resolve(name)
+                    identities[handle] = Child(relative.resolve(name), name, child.attrs)
                     val id = entries.share(batch.size * EntrySize + i * 8L)
                     id.setLong(0, handle)
                     val utf16 = (name + '\u0000').toByteArray(Charsets.UTF_16LE)
@@ -260,29 +288,29 @@ internal class CloudFilesProvider(
         entry.setInt(68, 2) // CF_PLACEHOLDER_CREATE_FLAG_MARK_IN_SYNC
     }
 
-    private fun read(request: Pointer, path: Path, offset: Long, length: Long) {
-        FileChannel.open(path, READ, NOFOLLOW_LINKS).use { input ->
-            val fileSize = input.size()
-            require(offset in 0..fileSize && length > 0)
-            val end = offset + minOf(length, fileSize - offset)
-            val limit = minOf(fileSize, (end + 4095) and -4096L)
-            input.position(offset and -4096L)
-            Memory(ChunkSize).use { memory ->
-                while (input.position() < limit) {
-                    val at = input.position()
-                    val count = minOf(ChunkSize, limit - at)
-                    val buffer = memory.getByteBuffer(0, count)
-                    while (buffer.hasRemaining()) check(input.read(buffer) > 0)
-                    operationParameters().use { response ->
-                        response.setPointer(16, memory)
-                        response.setLong(24, at)
-                        response.setLong(32, count)
-                        val result = api.CfExecute(request, response)
-                        if (result == RequestCancelled) return
-                        result.checkCloudResult("Чтение файла")
-                    }
+    // Serve only the size the platform knows from the listing. A source file that changed size
+    // after the listing fails this one read; the change report does not read file contents.
+    private fun read(request: Pointer, child: Child, file: Path, offset: Long, length: Long) {
+        val remembered = child.attrs.size()
+        if (offset < 0 || length <= 0 || offset >= remembered) {
+            declineTransfer(
+                api, log, request, offset, length,
+                "чтение «${child.path}» вне известного размера $remembered",
+            )
+            return
+        }
+        val end = offset + minOf(length, remembered - offset)
+        // The served range stays 4KB aligned unless it ends on the placeholder's logical EoF.
+        val limit = if (end == remembered) remembered else (end + 4095) and -4096L
+        try {
+            FileChannel.open(file, READ, NOFOLLOW_LINKS).use { input ->
+                Memory(ChunkSize).use { memory ->
+                    hydrate(api, log, request, input, memory, child.path, offset, limit, end)
                 }
             }
+        } catch (error: IOException) {
+            // The source changed size, was locked or removed: per-file, the view stays usable.
+            declineTransfer(api, log, request, offset, length, "передача «${child.path}» не удалась: ${error.message}")
         }
     }
 
@@ -291,18 +319,78 @@ internal class CloudFilesProvider(
         const val TransferData = 0
         const val TransferPlaceholders = 4
         const val AlreadyExists = 0x800700B7.toInt() // HRESULT_FROM_WIN32(ERROR_ALREADY_EXISTS)
-        // The client stopped waiting for this callback. Do not fail the sync root or reply a second time.
-        const val RequestCancelled = 0x8007018E.toInt() // HRESULT_FROM_WIN32(ERROR_CLOUD_FILE_REQUEST_CANCELED)
-        const val CloudFileUnsuccessful = -1073688814 // STATUS_CLOUD_FILE_UNSUCCESSFUL
         const val EntrySize = 88L
         const val BatchSize = 256
-        const val ChunkSize = 1024L * 1024L
-
-        fun operationParameters() = Memory(40).apply {
-            clear()
-            setInt(0, 40)
-        }
-
-        fun ticks(millis: Long): Long = (millis + 11644473600000L) * 10000L
     }
+}
+
+// The client stopped waiting for this callback. Do not fail the sync root or reply a second time.
+private const val RequestCancelled = 0x8007018E.toInt() // HRESULT_FROM_WIN32(ERROR_CLOUD_FILE_REQUEST_CANCELED)
+private const val CloudFileUnsuccessful = -1073688814 // STATUS_CLOUD_FILE_UNSUCCESSFUL
+private const val ChunkSize = 1024L * 1024L
+
+private fun operationParameters() = Memory(40).apply {
+    clear()
+    setInt(0, 40)
+}
+
+private fun ticks(millis: Long): Long = (millis + 11644473600000L) * 10000L
+
+/** Serves the [from, to) range from [input] in aligned chunks, declining failures per file. */
+@Suppress("NestedBlockDepth")
+private fun hydrate(
+    api: CloudFilesApi,
+    log: (String) -> Unit,
+    request: Pointer,
+    input: FileChannel,
+    memory: Memory,
+    path: Path,
+    from: Long,
+    limit: Long,
+    end: Long,
+) {
+    var at = from and -4096L
+    while (at < limit) {
+        val count = minOf(ChunkSize, limit - at)
+        memory.clear()
+        val buffer = memory.getByteBuffer(0, count)
+        input.position(at)
+        var filled = 0
+        while (buffer.hasRemaining()) {
+            val chunk = input.read(buffer)
+            if (chunk < 0) break
+            filled += chunk
+        }
+        if (filled <= 0) {
+            declineTransfer(api, log, request, at, end - at, "источник «$path» недоступен")
+            return
+        }
+        operationParameters().use { response ->
+            response.setPointer(16, memory)
+            response.setLong(24, at)
+            response.setLong(32, filled.toLong())
+            val result = api.CfExecute(request, response)
+            if (result == RequestCancelled) return
+            if (filled.toLong() == count) result.checkCloudResult("Чтение файла")
+        }
+        at += filled
+    }
+}
+
+/** Reply an unsuccessful range so the reader of one file fails without poisoning the view. */
+private fun declineTransfer(
+    api: CloudFilesApi,
+    log: (String) -> Unit,
+    request: Pointer,
+    offset: Long,
+    length: Long,
+    reason: String,
+) {
+    operationParameters().use { response ->
+        response.setInt(12, CloudFileUnsuccessful)
+        response.setLong(24, offset)
+        response.setLong(32, length)
+        runCatching { api.CfExecute(request, response) }
+    }
+    log("CfAPI · передача отклонена: $reason (смещение $offset, длина $length)")
 }

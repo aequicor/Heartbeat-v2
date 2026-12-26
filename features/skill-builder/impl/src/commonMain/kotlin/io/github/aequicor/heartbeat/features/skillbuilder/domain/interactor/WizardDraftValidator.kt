@@ -43,7 +43,7 @@ internal object WizardDraftValidator {
     }
 
     private fun Experiment.resetsChecks(base: Experiment): Boolean =
-        prompt != base.prompt || expected != base.expected || examples != base.examples ||
+        prompt != base.prompt || expected != base.expected || instructions != base.instructions ||
             prompts.criteria != base.prompts.criteria || criteriaDetails != base.criteriaDetails ||
             promptDetails != base.promptDetails || expectedDetails != base.expectedDetails
 

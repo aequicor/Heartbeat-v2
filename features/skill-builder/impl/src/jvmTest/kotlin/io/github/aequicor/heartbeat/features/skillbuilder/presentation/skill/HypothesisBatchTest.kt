@@ -2,6 +2,7 @@ package io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill
 
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.WizardKind
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.WizardReply
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.AgentInstructions
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ConflictPolicy
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.EngineProfile
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
@@ -162,7 +163,6 @@ internal class HypothesisBatchTest : ExperimentFixture() {
                 """[{"name":"A","files":{"../AGENTS.md":"Bad rule"}}]""" to "../AGENTS.md",
                 """[{"files":{"AGENTS.md":"A","./AGENTS.md":"B"}}]""" to "дважды",
                 """[{"prompt":"private payload","files":42}]""" to "JSON",
-                """[{"prompt":"1"},{"prompt":"2"},{"prompt":"3"}]""" to "Получено 3, максимум 2",
             )
             cases.forEachIndexed { index, (response, expected) ->
                 agent.generationBatch = response
@@ -175,6 +175,20 @@ internal class HypothesisBatchTest : ExperimentFixture() {
                 assertEquals(initial, dao.list().single())
                 assertEquals(index + 1, agent.generations)
             }
+        }
+
+    @Test
+    fun overrunGenerationKeepsTheFirstCardsWithinTheLimitInOneAsk() =
+        withAssistant { connection, dao, agent, _ ->
+            val wizard = store(connection, dao, agent)
+            wizard.dispatch(SkillAction.Load)
+            agent.generationBatch = """[{"prompt":"1"},{"prompt":"2"},{"prompt":"3"}]"""
+            wizard.dispatch(SkillAction.Regenerate)
+            assertNull(wizard.state.value.failure)
+            val saved = dao.list().single().hypotheses
+            assertEquals(2, saved.size)
+            assertEquals(listOf("1", "2"), saved.map { it.prompt })
+            assertEquals(1, agent.generations)
         }
 
     @Test
@@ -287,7 +301,7 @@ internal class HypothesisBatchTest : ExperimentFixture() {
         runWithGeneratedFile(
             ".agents/skills/review-fix/agents/reviewer.md",
             "Use [Compose performance]($url). Compare clipboard-1.png with [the report](reports/review.md).",
-            examples = "For clipboard-1.png, consider the official skill at $url",
+            instructions = AgentInstructions(hypotheses = "For clipboard-1.png, consider the official skill at $url"),
         )
     }
 
@@ -308,7 +322,7 @@ internal class HypothesisBatchTest : ExperimentFixture() {
         path: String,
         content: String,
         extra: Map<String, String> = emptyMap(),
-        examples: String = "",
+        instructions: AgentInstructions = AgentInstructions(),
     ) =
         withAssistant { connection, dao, agent, project ->
             val files = extra + (path to content)
@@ -319,7 +333,7 @@ internal class HypothesisBatchTest : ExperimentFixture() {
             wizard.dispatch(SkillAction.Load)
             val input = assertNotNull(wizard.state.value.current)
             wizard.dispatch(SkillAction.Edit(input.copy(
-                examples = examples,
+                instructions = instructions,
                 throughHypothesesEnabled = false, repeats = 1, conflictPolicy = ConflictPolicy.ContinueAndRestore,
             )))
             wizard.dispatch(SkillAction.Regenerate)

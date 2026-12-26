@@ -99,14 +99,14 @@ internal class HypothesisInteractor(
         snapshot: ExecutionSnapshot,
         execution: String,
         onPrompt: (String) -> Unit,
-        retry: Boolean,
+        retry: Boolean = false,
     ): Hypothesis {
         val trial = workspace.variant(folder, mapOf())
         return author(input, draft.id, trial.sourceDirectory) { prompt ->
             val request = if (!retry) prompt else prompt.copy(
                 contract = prompt.contract + "\nThe previous reply was not a decodable JSON array. " +
-                    "Return one valid array containing exactly one object with name, description, prompt and files. " +
-                    "Keep all four fields inside that same object. No Markdown fences.",
+                    "Return one valid array containing exactly one object with name, description, " +
+                    "prompt and files. Keep all four fields inside that same object. No Markdown fences.",
             )
             onPrompt(request.text)
             val response = agent.ask(

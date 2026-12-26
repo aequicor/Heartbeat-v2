@@ -61,6 +61,10 @@ internal fun JsonObject.allowOnly(vararg allowed: String) {
     require(keys.all { it in allowed }) { "В предложении есть неизвестные или недоступные поля." }
 }
 
+internal fun JsonObject.allowOnly(allowed: List<String>) {
+    require(keys.all { it in allowed }) { "В предложении есть неизвестные или недоступные поля." }
+}
+
 internal fun JsonElement.wizardString(): String {
     require(this is JsonPrimitive && isString && '\u0000' !in content) { "Ожидалась текстовая строка." }
     return content

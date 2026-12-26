@@ -1,5 +1,6 @@
 package io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor
 
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.AgentInstructions
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ConflictPolicy
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Criterion
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.EngineProfile
@@ -7,6 +8,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Execution
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionSnapshot
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesis
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.InstructionAgent
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptAttachment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Rubric
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.TaskCheck
@@ -88,6 +90,30 @@ class WizardAgentProtocolTest {
         assertEquals(1, original.rubric.criteria.size)
         assertEquals(1, original.taskChecks.size)
         assertEquals("Общий итог", original.expected)
+    }
+
+    @Test
+    fun instructionsAreEditedPerAgentAndResetTaskChecks() {
+        val request = """
+            {"kind":"Proposal","message":"Уточню гипотезы",
+             "changes":{"instructions":{"hypotheses":"Изучу архитектуру проекта"}}}
+        """
+        val draft = protocol.parse(request, original).getOrThrow().draft
+        assertEquals(AgentInstructions(hypotheses = "Изучу архитектуру проекта"), draft.instructions)
+        assertTrue(draft.taskChecks.isEmpty())
+        assertEquals(AgentInstructions(), original.instructions)
+        // The agents the reply omits keep their instructions.
+        val kept = draft.copy(instructions = draft.instructions.with(InstructionAgent.Evaluation, "Проверь сборку"))
+        assertEquals(kept.instructions, protocol.parse(request, kept).getOrThrow().draft.instructions)
+        listOf(
+            """{"instructions":"Всем агентам"}""",
+            """{"instructions":{"executor":"Изучи проект"}}""",
+            """{"instructions":{"hypotheses":3}}""",
+            """{"examples":"Устаревшее поле"}""",
+        ).forEach { changes ->
+            val text = """{"kind":"Proposal","message":"Обновить","changes":$changes}"""
+            assertTrue(protocol.parse(text, original).isFailure, changes)
+        }
     }
 
     @Test

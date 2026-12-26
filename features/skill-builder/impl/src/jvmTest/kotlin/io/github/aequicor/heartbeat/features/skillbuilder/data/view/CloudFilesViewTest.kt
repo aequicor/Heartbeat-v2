@@ -9,6 +9,7 @@ import com.sun.jna.ptr.LongByReference
 import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.ProjectSettingsDataSourceImpl
 import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.WorkspaceDataSourceImpl
 import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.test.Test
@@ -51,7 +52,9 @@ class CloudFilesViewTest {
         val clients = mutableListOf<Client>()
         val workspace = WorkspaceDataSourceImpl(
             Dispatchers.IO, ProjectSettingsDataSourceImpl(Dispatchers.IO), base, cleanupExecutor = { queue.add(it) },
-        ) { root, owner -> CloudFilesView.connect(Client().also { clients.add(it) }, root, owner) }
+        ) { root, owner, excluded ->
+            CloudFilesView.connect(Client().also { clients.add(it) }, root, owner, excluded)
+        }
         val original = Files.writeString(source.resolve("original"), "untouched")
         runBlocking {
             val path = source.toString()
@@ -87,7 +90,7 @@ class CloudFilesViewTest {
         val api = Client()
         val workspace = WorkspaceDataSourceImpl(
             Dispatchers.IO, ProjectSettingsDataSourceImpl(Dispatchers.IO), base, cleanupExecutor = { queue.add(it) },
-        ) { root, owner -> CloudFilesView.connect(api, root, owner) }
+        ) { root, owner, excluded -> CloudFilesView.connect(api, root, owner, excluded) }
         runBlocking {
             val path = source.toString()
             val key = workspace.executionFingerprint(path)
@@ -150,6 +153,24 @@ class CloudFilesViewTest {
             // An invalid identity still fails capture, unlike an unsupported directory entry.
             assertFailsWith<IllegalStateException> { it.changes() }
         }
+    }
+
+    @Test
+    fun declinedReadDoesNotPoisonTheChangeReport() = withFolders { root, owner ->
+        val original = "a".repeat(5000)
+        Files.writeString(root.resolve("data.bin"), original)
+        val lines = mutableListOf<String>()
+        val api = Client()
+        val provider = CloudFilesProvider(api, root, owner, log = { lines += it })
+        api.CfConnectSyncRoot(WString(owner.toString()), provider.table, null, 0, LongByReference())
+        api.list()
+        api.nextResult = 0x8007017C.toInt()
+        api.read(api.items.getValue("data.bin"), 0, 5000)
+        assertEquals(0, api.data.size())
+        assertTrue(api.status < 0)
+        assertEquals(1, lines.size)
+        assertTrue("0x8007017C" in lines.single(), "lines=$lines")
+        assertTrue(provider.changes { api.items.mapValues { 9 } }.isEmpty())
     }
 
     @Test
@@ -342,8 +363,16 @@ class CloudFilesViewTest {
 
     private class Client(val fail: String = "") : CloudFilesApi {
 
+        // State queries work on any file through the real cldflt, the fake only stubs transfers.
+        private val real = CloudFilesApi.load()
+
+        override fun CfGetPlaceholderStateFromFindData(data: Pointer): Int =
+            real.CfGetPlaceholderStateFromFindData(data)
+
         val events = mutableListOf<String>()
         val items = mutableMapOf<String, Long>()
+        val sizes = mutableMapOf<Long, Long>()
+        var currentListed = Long.MAX_VALUE
         val data = ByteArrayOutputStream()
         val offsets = mutableListOf<Long>()
         val batches = mutableListOf<Pair<Int, Boolean>>()
@@ -400,6 +429,7 @@ class CloudFilesViewTest {
                         params.setLong(32, id)
                         info.setPointer(88, params.share(32))
                         info.setInt(96, 8)
+                        currentListed = sizes[id] ?: Long.MAX_VALUE
                     }
                     params.setLong(16, at)
                     params.setLong(24, length)
@@ -415,14 +445,18 @@ class CloudFilesViewTest {
             assertEquals(11L, info.getLong(40))
             assertEquals(40, parameters.getInt(0))
             status = parameters.getInt(12)
-            if (status < 0) return 0
-            if (nextResult != 0) return nextResult.also { nextResult = 0 }
-            when (info.getInt(4)) {
-                0 -> {
+            val operation = info.getInt(4)
+            val overrun = operation == 0 && parameters.getLong(24) + parameters.getLong(32) > currentListed
+            var result = 0
+            when {
+                status < 0 -> Unit
+                nextResult != 0 -> result = nextResult.also { nextResult = 0 }
+                overrun -> result = 0x8007017C.toInt()
+                operation == 0 -> {
                     offsets.add(parameters.getLong(24))
                     data.write(parameters.getPointer(16).getByteArray(0, parameters.getLong(32).toInt()))
                 }
-                4 -> {
+                operation == 4 -> {
                     val count = parameters.getInt(32)
                     totals += parameters.getLong(16)
                     batches += count to (parameters.getInt(8) and 2 != 0)
@@ -435,13 +469,14 @@ class CloudFilesViewTest {
                         while (name.getShort(size.toLong()).toInt() != 0) size += 2
                         val text = name.getByteArray(0, size).toString(Charsets.UTF_16LE)
                         items[text] = entry.getPointer(56).getLong(0)
+                        sizes[items.getValue(text)] = entry.getLong(48)
                     }
                     parameters.setInt(36, processed)
-                    if (cancelled) return 0x8007018E.toInt()
+                    if (cancelled) result = 0x8007018E.toInt()
                 }
                 else -> error("Unexpected operation")
             }
-            return 0
+            return result
         }
 
         override fun CfDisconnectSyncRoot(key: Long): Int {
@@ -466,6 +501,7 @@ class CloudFilesViewTest {
                 var size = 0
                 while (name.getShort(size.toLong()).toInt() != 0) size += 2
                 items[name.getByteArray(0, size).toString(Charsets.UTF_16LE)] = entry.getPointer(56).getLong(0)
+                sizes[entry.getPointer(56).getLong(0)] = entry.getLong(48)
             }
             processed.value = count
             return event("git")
@@ -474,7 +510,112 @@ class CloudFilesViewTest {
         override fun CfGetSyncRootInfoByPath(
             path: WString, type: Int, info: Pointer, size: Int, returned: Pointer?,
         ): Int = error("Unexpected recovery")
+    }
 
-        override fun CfGetPlaceholderStateFromFindData(data: Pointer): Int = error("Unexpected scan")
+    @Test
+    fun grownSourceServesTheListedPrefixWithoutPoisoning() = withFolders { root, owner ->
+        val original = "a".repeat(5000)
+        Files.writeString(root.resolve("data.bin"), original)
+        val lines = mutableListOf<String>()
+        val api = Client()
+        val provider = CloudFilesProvider(api, root, owner, log = { lines += it })
+        api.CfConnectSyncRoot(WString(owner.toString()), provider.table, null, 0, LongByReference())
+        api.list()
+        val id = api.items.getValue("data.bin")
+        Files.writeString(root.resolve("data.bin"), original + "b".repeat(100)) // grew after the listing
+        api.read(id, 0, 5000)
+        assertEquals(original, api.data.toString("UTF-8")) // the listed prefix is served
+        assertEquals(0, api.status)
+        assertTrue(lines.isEmpty()) // nothing declined: the serve stays within the listed size
+        assertTrue(provider.changes { api.items.mapValues { 9 } }.isEmpty()) // the capture completes
+    }
+
+    @Test
+    fun shrunkOrDeletedSourceDeclinesTheTailWithoutPoisoning() = withFolders { root, owner ->
+        val original = "a".repeat(5000)
+        Files.writeString(root.resolve("data.bin"), original)
+        val lines = mutableListOf<String>()
+        val api = Client()
+        val provider = CloudFilesProvider(api, source = root, root = owner, log = { lines += it })
+        api.CfConnectSyncRoot(WString(owner.toString()), provider.table, null, 0, LongByReference())
+        api.list() // FETCH_PLACEHOLDERS: transfer-created placeholders hydrate via FETCH_DATA
+        val id = api.items.getValue("data.bin")
+        Files.writeString(root.resolve("data.bin"), original.take(4096)) // shrank below the listing
+        api.read(id, 0, 5000)
+        assertEquals(original.take(4096), api.data.toString("UTF-8")) // the available prefix is served
+        assertEquals(1, lines.count { "недоступен" in it })
+        assertTrue(provider.changes { api.items.mapValues { 9 } }.isEmpty()) // no poison
+        Files.delete(root.resolve("data.bin")) // removed after the listing
+        // cldflt drops the failed placeholder; the retry read is declined in full (its identity
+        // is unknown to a fresh FETCH_DATA) and the view stays un-poisoned for the change report.
+        api.read(id, 0, 5000)
+        assertEquals(0, api.data.size())
+        assertEquals(2, lines.size)
+        assertTrue(lines.all { "data.bin" in it }, "lines=$lines")
+        assertTrue(provider.changes { api.items.mapValues { 9 } }.isEmpty()) // still no poison
+    }
+
+    // The real cldflt: once another process has edited a listed placeholder, every reader sees the edit.
+    @Test
+    fun editedPlaceholderIsReadAsWrittenAndTheSourceStaysIntact() = withFolders { root, owner ->
+        val original = "old ".repeat(2000)
+        val source = Files.writeString(root.resolve("Module.kt"), original)
+        val edited = original + "\n// changed by the agent\n"
+        val replacement = Files.writeString(owner.resolveSibling(owner.fileName.toString() + "-edit.kt"), edited)
+        fun command(vararg words: String): String {
+            val process = ProcessBuilder("cmd.exe", "/d", "/c", *words).redirectErrorStream(true).start()
+            return process.inputStream.bufferedReader().use { it.readText() }.replace("\r\n", "\n").trim()
+        }
+        CloudFilesView.connect(CloudFilesApi.load(), root, owner).use { view ->
+            val file = view.directory.resolve("Module.kt")
+            // Only another process triggers FETCH_PLACEHOLDERS; the provider process sees an empty folder.
+            assertEquals("Module.kt", command("dir", "/b", view.directory.toString()))
+            assertEquals(original.trim(), command("type", file.toString()))
+            command("copy", "/y", replacement.toString(), file.toString())
+            assertEquals(edited, Files.readString(file))
+            assertEquals(edited.trim(), command("type", file.toString()))
+            assertEquals(setOf(Path.of("Module.kt")), view.changes())
+            assertEquals(original, Files.readString(source))
+        }
+    }
+
+    @Test
+    fun projectExclusionsAreNeverPublishedToTheTrial() = withFolders { root, owner ->
+        Files.createDirectories(root.resolve(".gradle/configuration-cache"))
+        Files.createDirectories(root.resolve("app/build"))
+        Files.writeString(root.resolve(".gradle/configuration-cache/entry.bin"), "stored for another folder")
+        Files.writeString(root.resolve("app/build/old.txt"), "old output")
+        Files.writeString(root.resolve("app/source.kt"), "source")
+        val api = Client()
+        CloudFilesView.connect(api, root, owner, excluded = setOf(".gradle", "*/build")).use {
+            api.list()
+            assertEquals(setOf("app"), api.items.keys)
+            api.list(api.items.getValue("app"))
+            assertEquals(setOf("app", "source.kt"), api.items.keys)
+        }
+    }
+
+    // The real cldflt: excluded project state never reaches the trial, so a tool starts from a clean folder.
+    @Test
+    fun excludedProjectStateIsAbsentFromTheView() = withFolders { root, owner ->
+        Files.createDirectories(root.resolve(".gradle"))
+        Files.createDirectories(root.resolve("Module/build"))
+        Files.writeString(root.resolve(".gradle/state.bin"), "stored for another folder")
+        Files.writeString(root.resolve("Module/build/old.txt"), "old output")
+        Files.writeString(root.resolve("Module/source.kt"), "source")
+        fun listed(dir: Path): String {
+            val process = ProcessBuilder("cmd.exe", "/d", "/c", "dir", "/b", dir.toString())
+                .redirectErrorStream(true).start()
+            return process.inputStream.bufferedReader().use { it.readText() }.trim()
+        }
+        CloudFilesView.connect(
+            CloudFilesApi.load(), root, owner, excluded = setOf(".gradle", "*/build"),
+        ).use { view ->
+            assertEquals("Module", listed(view.directory))
+            assertFalse(Files.exists(view.directory.resolve(".gradle")))
+            assertEquals("source.kt", listed(view.directory.resolve("Module")))
+            assertFalse(Files.exists(view.directory.resolve("Module/build")))
+            assertEquals("stored for another folder", Files.readString(root.resolve(".gradle/state.bin")))
+        }
     }
 }

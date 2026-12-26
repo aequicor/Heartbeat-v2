@@ -25,7 +25,9 @@ class HypothesisGenerationLimitTest {
         val prompt = domain.generation(input, null).getOrThrow()
         assertTrue("up to 4 hypotheses" in prompt.contract)
         assertEquals(4, domain.proposals(input, batch(4), null).getOrThrow().size)
-        assertTrue(domain.proposals(input, batch(5), null).isFailure)
+        val overrun = domain.proposals(input, batch(5), null).getOrThrow()
+        assertEquals(4, overrun.size)
+        assertEquals((1..4).map { "Выполни задачу $it" }, overrun.map { it.prompt })
         assertTrue(domain.proposals(input, batch(0), null).isFailure)
         assertTrue(domain.validate(input).isSuccess)
         assertTrue(domain.validate(input.copy(limit = 11)).isFailure)
@@ -37,7 +39,9 @@ class HypothesisGenerationLimitTest {
         val saved = input.copy(templates = input.prompts.with(PromptStage.Hypotheses, template))
         assertTrue("Размер 4, в ответе 4" in domain.generation(saved, null).getOrThrow().body)
         val id = saved.hypotheses.first().id
-        assertTrue(domain.proposals(saved, batch(2), id).isFailure)
+        val refined = domain.proposals(saved, batch(2), id).getOrThrow()
+        assertEquals(5, refined.size)
+        assertEquals("Выполни задачу 1", refined.first { it.id == id }.prompt)
         assertEquals(5, domain.proposals(saved, batch(1), id).getOrThrow().size)
     }
 

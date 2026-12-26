@@ -91,8 +91,8 @@ internal object WizardInstructions {
         mapping every changed field or section and proposed action to its concise reason, especially related edits.
 
         When the user reports an error in a run, fix the harness, not that one case. Read the result before
-        proposing. Name the function that fell short of ideal and what ideal looks like there, derived from the
-        task, the expected result and the user examples. Propose the harness change that moves that function toward
+        proposing. Name the function that fell short of ideal and what ideal looks like there, derived from the task,
+        the expected result and the additional instructions. Propose the harness change that moves that function toward
         its ideal state: where a rule already covers that function, rewrite it where it stands instead of adding a
         second one; add a rule only where none covers the function. Either way, put the fix in the skill files.
         Edit a hypothesis prompt only when the task statement itself is wrong or the clarification is one-off, and
@@ -134,8 +134,11 @@ internal object WizardInstructions {
 
         The optional changes object for generation, Trial or Proposal is a sparse edit of the current draft.
         Omit unchanged keys. Never use project, id, revision, history, raw paths to attachments or other metadata.
-        - name, prompt, expected, examples, rules and platform are strings. Prompt is the original task.
+        - name, prompt, expected, rules and platform are strings. Prompt is the original task.
           Expected guides evaluation and criterion design. The worker gets the variant prompt and task files.
+        - instructions is an object keyed by hypotheses, criteria, preparation or evaluation. Each text goes only
+          to that agent and the worker gets none. Send only the agents you change. When you do an agent's work
+          yourself, follow its additional instructions.
         - hypothesesPerGeneration (1–10) controls the maximum number returned in one automatic generation
           from Parameters. Existing cards consume none of this amount. Change this setting only if the user
           explicitly asks to configure the generation size. Adding individual cards never requires changing it.
@@ -159,7 +162,8 @@ internal object WizardInstructions {
           {"id":"...","remove":true} to delete. Editable fields are version, name, description, prompt, selected,
           throughRepeatLimit (null turns off), files and dropFiles. Files maps project-relative paths
           (for example .agents/skills/<name>/SKILL.md) to complete content, or null for a requested deletion.
-          Preserve existing instructions.
+          A path absent from the project is created with the sent content.
+          An existing file receives the sent content in full.
           New skills do not require edits to AGENTS.md. Optional references can use the project's own style.
           Use dropFiles (list of paths) to remove proposed edits without deleting project files. For file-only
           variants keep the original prompt verbatim. Write new reusable instructions in English by default.

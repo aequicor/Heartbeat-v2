@@ -42,9 +42,13 @@ class PromptRendererTest {
     }
 
     @Test
-    fun criteriaAndEvaluationUseTheOriginalTaskEvenWithForeignExamplesAndPartialResults() {
+    fun criteriaAndEvaluationUseTheOriginalTaskEvenWithForeignInstructionsAndPartialResults() {
         val task = "Résume les demandes de mars."
-        val input = experiment().copy(prompt = task, expected = "Сводка за март", examples = "An English example")
+        val foreign = "An English example"
+        val input = experiment().copy(
+            prompt = task, expected = "Сводка за март",
+            instructions = AgentInstructions(criteria = foreign, evaluation = foreign),
+        )
         val rubric = Rubric(listOf(Criterion(title = "First"), Criterion(title = "Second")))
         val context = PromptContext(
             rubric = rubric, variant = Hypothesis("Alternative", "Summarize the requests"),

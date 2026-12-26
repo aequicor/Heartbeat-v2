@@ -27,7 +27,8 @@ internal object AssistantDiff {
     }
     private val labels = mapOf(
         "name" to "Название", "rules" to "Правила", "prompt" to "Исходный промпт",
-        "expected" to "Ожидаемый результат", "examples" to "Примеры", "repeats" to "Повторы",
+        "expected" to "Ожидаемый результат", "repeats" to "Повторы",
+        "instructions" to "Дополнительные инструкции",
         "limit" to "Гипотез за раз", "criteriaLimit" to "Лимит критериев",
         "throughHypothesesEnabled" to "Сквозные гипотезы", "throughRepeatLimit" to "Лимит доработок",
         "sharedPreparation" to "Общая подготовка серии", "skipBaseline" to "Пропустить исходное окружение",

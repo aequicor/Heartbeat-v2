@@ -103,7 +103,7 @@ internal open class ExperimentFixture {
         } as PreferencesStore
         val settings = ProjectSettingsDataSourceImpl(io)
         return SkillStoreImpl(
-            dao, { _, _, _, _ -> agent }, this, testThreads.worker,
+            dao, { requests, log, _, _ -> agent.also { it.attach(requests, log) } }, this, testThreads.worker,
             workspace ?: WorkspaceDataSourceImpl(io, settings), settings, SkillBuilderProjectCatalogImpl(connection, io),
             PromptLibrary(prefs, io), AgentWorkLayoutStore(prefs, io),
             CheckDataSource { _, _ -> CheckDataSource.Outcome(0, "") },
@@ -128,6 +128,7 @@ internal open class ExperimentFixture {
         var plans = 0
         var generations = 0
         var malformedRefinement = false
+        var overrunRefinement = false
         var refinements = 0
         var generationBatch: String? = null
         var onGeneration: (suspend (Experiment, String, PromptMessage) -> Unit)? = null
@@ -149,6 +150,17 @@ internal open class ExperimentFixture {
         var firstRunHasRules = false
         var expectedGeneratedFile: Pair<String, String>? = null
         var preparations = 0
+        var executionQuestionnaire = false
+        var published: AgentRequest? = null
+        val answered = mutableListOf<Triple<String, String, Map<String, List<String>>>>()
+        private var requestsCallback: ((List<AgentRequest>) -> Unit)? = null
+        private var logCallback: ((String) -> Unit)? = null
+
+        /** The store wires its own callbacks so the fixture can raise and decline a questionnaire. */
+        fun attach(requests: (List<AgentRequest>) -> Unit, log: (String) -> Unit) {
+            requestsCallback = requests
+            logCallback = log
+        }
         var onPreparation: (suspend (Experiment, String, PromptMessage) -> Unit)? = null
         var preparationReply = """{"paths":[]}"""
         var researchReply: String? = null
@@ -196,8 +208,9 @@ internal open class ExperimentFixture {
 
         override suspend fun checkDelivery(experiment: String) = AgentDataSource.Delivery.NoOutstandingAnswer
 
-        override suspend fun answer(request: AgentRequest, option: String, values: Map<String, List<String>>) =
-            error("Unexpected question")
+        override suspend fun answer(request: AgentRequest, option: String, values: Map<String, List<String>>) {
+            answered += Triple(request.id, option, values)
+        }
 
         override suspend fun ask(
             input: Experiment,
@@ -238,15 +251,7 @@ internal open class ExperimentFixture {
                     if (rewrite) Reply("""[{"name":"A","prompt":"Версия 1","files":{}}]""")
                     else Reply("""[{"name":"A","prompt":"$original","files":{"AGENTS.md":"Keep useful actions."}}]""")
                 }
-                "Доработка гипотезы" -> {
-                    refinements++
-                    assertTrue("Версия 1" in prompt.text)
-                    if (malformedRefinement && refinements == 1) {
-                        return Reply("""[{"name":"A","description":"Черновик"},"prompt":"Версия 2","files":{}}]""")
-                    }
-                    if (malformedRefinement) assertTrue("one valid array" in prompt.text)
-                    Reply("""[{"name":"A","prompt":"Версия 2","files":{"AGENTS.md":"Keep useful actions."}}]""")
-                }
+                "Доработка гипотезы" -> refinementReply(prompt)
                 "Критерии" -> {
                     assertTrue(example in prompt.text)
                     plans++
@@ -255,10 +260,54 @@ internal open class ExperimentFixture {
                         {"title":"keep","path":"panel.kt","text":"action","count":1,"counterexample":true}]}""")
                 }
                 PreparationPhase -> prepare(input, directory, prompt, snapshot, execution)
-                "Исполнение" -> execute(prompt, execution, snapshot, directory, onEdited, hasExecutionChanges)
+                "Исполнение" -> {
+                    declineExecutorQuestionnaire()
+                    execute(prompt, execution, snapshot, directory, onEdited, hasExecutionChanges)
+                }
                 "Оценка" -> assess(prompt, directory, input, isolatedReview)
                 else -> error("Unexpected phase $phase")
             }
+        }
+
+        /** The data source declines an unattended executor questionnaire like the operator's cancel. */
+        private suspend fun declineExecutorQuestionnaire() {
+            if (!executionQuestionnaire || answered.isNotEmpty()) return
+            val request = AgentRequest(
+                "fixture-session", "executor-questionnaire", "Нужны уточнения по задаче",
+                mapOf("submit" to "Ответить", "decline" to "Отменить запрос"),
+                fields = listOf(
+                    AgentRequest.Field(
+                        "source", "Источник спецификации", true,
+                        mapOf("commit" to "Коммит", "wiki" to "Wiki"), false, false,
+                    ),
+                    AgentRequest.Field(
+                        "index", "Запись индекса", true,
+                        mapOf("keep" to "Оставить", "refresh" to "Обновить"), false, false,
+                    ),
+                ),
+            )
+            published = request
+            requestsCallback?.invoke(listOf(request))
+            answer(request, "decline", mapOf())
+            logCallback?.invoke("Запрос агента отклонён автоматически: серия идёт без оператора")
+            requestsCallback?.invoke(listOf())
+        }
+
+        /** An overlong refinement reply is truncated to the first proposal by the interactor. */
+        private fun refinementReply(prompt: PromptMessage): Reply {
+            refinements++
+            assertTrue("Версия 1" in prompt.text)
+            val extra = when {
+                overrunRefinement && refinements == 1 ->
+                    """[{"name":"A","prompt":"Версия 2","files":""" +
+                        """{"AGENTS.md":"Keep useful actions."}},""" +
+                        """{"name":"B","prompt":"Версия 2b","files":{}}]"""
+                malformedRefinement && refinements == 1 ->
+                    """[{"name":"A","description":"Черновик"},"prompt":"Версия 2","files":{}}]"""
+                else -> """[{"name":"A","prompt":"Версия 2","files":{"AGENTS.md":"Keep useful actions."}}]"""
+            }
+            if (malformedRefinement && refinements > 1) assertTrue("one valid array" in prompt.text)
+            return Reply(extra)
         }
 
         /** Shared project research shares the preparation phase with the exclusion proposal. */

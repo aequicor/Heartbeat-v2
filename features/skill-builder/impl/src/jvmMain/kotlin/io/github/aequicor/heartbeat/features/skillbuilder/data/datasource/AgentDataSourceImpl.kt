@@ -271,7 +271,10 @@ internal class AgentDataSourceImpl(
                     )
                     session.dispatch(request)
                     // A stage must not hang on one call. The operator watches a discussion and stops it.
-                    val completed = awaitTurn(turn, request, journal, watchdog = watchdog().takeIf { !discussion })
+                    val completed = awaitTurn(
+                        turn, request, journal, automatic = !discussion,
+                        watchdog = watchdog().takeIf { !discussion },
+                    )
                     val reply = journal.reply(completed)
                     dao.access {
                         addEvent("turn:complete", "turn_complete", null, "", token)
@@ -325,6 +328,7 @@ internal class AgentDataSourceImpl(
         request: SessionEvent.SendPrompt,
         journal: SessionJournal,
         summaryOnly: Boolean = false,
+        automatic: Boolean = false,
         watchdog: ToolCallWatchdog? = null,
     ): SessionState {
         val settings = checkNotNull(request.validatedSettings)
@@ -349,7 +353,9 @@ internal class AgentDataSourceImpl(
             }
             val submitted = sent.value
             val pending = pending(session, current, submitted)
-            check(!summaryOnly || pending.isEmpty()) {
+            // Permissions on a summary turn still have no automatic answer; questionnaires on an
+            // automatic stage are declined below, so they never reach this check.
+            check(!summaryOnly || pending.none { it.permission }) {
                 "При запросе итога агент запросил новое действие. Исполнение остановлено."
             }
             journal.observe(current, pending)
@@ -361,6 +367,7 @@ internal class AgentDataSourceImpl(
                     resources.show(pending.filterNot { it.sending }.ifEmpty { pending })
                 }
             }
+            resources.declineQuestionnaires(pending, automatic = automatic)
             val ended = recovery.ended(current)
             check(!ended || pending.isEmpty()) { "Доставка ответа не подтверждена. Запуск остановлен." }
             if (ended) {
@@ -409,6 +416,7 @@ internal class AgentDataSourceImpl(
         resources.session.dispatch(SessionEvent.Cancel)
     }
 
+    @Suppress("TooManyFunctions") // One turn owns session, journal, requests, trials and delivery.
     private inner class TurnResources(
         initial: Session,
         val token: String,
@@ -470,6 +478,28 @@ internal class AgentDataSourceImpl(
                 val inserted = addEvent("answer:$id", "answer_attempt", id, "", token)
                 check(inserted.value == 1L) { "Ответ уже отправлялся. Повторная отправка заблокирована." }
                 acknowledge(token)
+            }
+        }
+
+        /**
+         * An unattended stage never waits on a questionnaire: decline each one exactly like the
+         * operator's «Отменить запрос». Permissions keep their engine-side automatic modes.
+         */
+        suspend fun declineQuestionnaires(offered: List<Request>, automatic: Boolean) {
+            if (!automatic) return
+            for (request in offered.filterNot { it.sending || it.permission }) {
+                delivery.withLock {
+                    val latest = session.state.value
+                    val valid = active === this@TurnResources && !latest.interrupted() && !request.sending &&
+                        request in visible && request.accepts("decline") && request in pending(session, latest)
+                    val event = if (valid) latest.responseEvent(request, "decline", mapOf()) else null
+                    if (event != null) {
+                        markAttempt(request.id)
+                        notice("Запрос агента отклонён автоматически: серия идёт без оператора")
+                        sent.value += request.session to request.id
+                        session.dispatch(event)
+                    }
+                }
             }
         }
 
@@ -744,7 +774,7 @@ internal class AgentDataSourceImpl(
             )
             currentCoroutineContext().ensureActive()
             session.dispatch(summary)
-            val answer = reply(awaitTurn(turn, summary, this, summaryOnly = true))
+            val answer = reply(awaitTurn(turn, summary, this, summaryOnly = true, automatic = true))
             check(answer.text.isNotBlank()) { "Нет ответа агента после запроса итога. Изменений в файлах нет." }
             return answer
         }

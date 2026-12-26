@@ -72,7 +72,11 @@ public data class Experiment(
     val promptDetails: Details = Details(attachments, deferred),
     val expectedDetails: Details = Details(),
     val verificationPlan: VerificationPlan = VerificationPlan(),
-    val examples: String = "",
+    /** Additional instructions, one text per agent. Only the addressed agent receives its text. */
+    val instructions: AgentInstructions = AgentInstructions(),
+    // Retired in favour of instructions. Saved records still carry it, and their generation fingerprints depend on it.
+    @kotlinx.serialization.SerialName("examples")
+    internal val legacyExamples: String = "",
     val taskChecks: List<TaskCheck> = listOf(),
     val transferId: String? = null,
     val transferRevision: Long? = null,
@@ -320,7 +324,9 @@ internal fun Experiment.inputFingerprint(): String {
         put("evaluatorRules", evaluatorRules)
         put("prompt", prompt)
         put("expected", expected)
-        put("examples", examples)
+        put("examples", legacyExamples)
+        // Omitted while empty, so fingerprints stored before instructions existed stay equal.
+        if (!instructions.isEmpty()) put("instructions", instructions.fingerprintJson())
         put("limit", limit)
         put("criteriaLimit", criteriaLimit)
         put("repeats", repeats)
@@ -354,6 +360,10 @@ internal fun Experiment.inputFingerprint(): String {
         put("evaluatorDetails", evaluatorDetails.fingerprintJson())
     }
     return snapshot.toString().fingerprint()
+}
+
+private fun AgentInstructions.fingerprintJson(): JsonObject = buildJsonObject {
+    InstructionAgent.entries.forEach { put(it.key, this@fingerprintJson[it]) }
 }
 
 private fun Map<String, String>.fingerprintJson(): JsonObject = buildJsonObject {

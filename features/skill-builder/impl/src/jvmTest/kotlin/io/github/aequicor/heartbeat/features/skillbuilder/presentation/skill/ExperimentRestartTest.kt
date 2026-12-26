@@ -154,8 +154,8 @@ internal class ExperimentRestartTest : ExperimentFixture() {
         val path = project.toString()
         val settings = ProjectSettingsDataSourceImpl(io)
         lateinit var oldView: CloudFilesView
-        val original = WorkspaceDataSourceImpl(io, settings, project.parent) { source, owner ->
-            CloudFilesView.open(source, owner).also { oldView = it }
+        val original = WorkspaceDataSourceImpl(io, settings, project.parent) { source, owner, excluded ->
+            CloudFilesView.open(source, owner, excluded).also { oldView = it }
         }
         val input = dao.list().single()
         val run = ExecutionSnapshot(input, original.executionFingerprint(path), rubric = input.rubric,

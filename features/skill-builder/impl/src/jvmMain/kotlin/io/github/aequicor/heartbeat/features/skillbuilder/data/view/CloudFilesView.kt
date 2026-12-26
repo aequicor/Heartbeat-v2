@@ -99,17 +99,22 @@ internal class CloudFilesView private constructor(
                 CloudFilesIndex.isPlaceholderFile(view.api, file)
         }
 
-        fun open(source: Path, owner: Path): CloudFilesView {
+        fun open(source: Path, owner: Path, excluded: Set<String> = setOf()): CloudFilesView {
             check(Files.getFileStore(owner).type().equals("NTFS", ignoreCase = true)) {
                 "CfAPI требует временную папку на диске NTFS."
             }
-            return connect(CloudFilesApi.load(), source, owner)
+            return connect(CloudFilesApi.load(), source, owner, excluded)
         }
 
-        internal fun connect(api: CloudFilesApi, source: Path, owner: Path): CloudFilesView {
+        internal fun connect(
+            api: CloudFilesApi,
+            source: Path,
+            owner: Path,
+            excluded: Set<String> = setOf(),
+        ): CloudFilesView {
             // Unregister traverses the whole tree. A repeat must never reuse a retiring sync root.
             val dir = Files.createTempDirectory(owner, "$Folder-")
-            val provider = CloudFilesProvider(api, source, dir)
+            val provider = CloudFilesProvider(api, source, dir, excluded)
             val view = CloudFilesView(api, provider, dir)
             try {
                 provider.prepareGit()

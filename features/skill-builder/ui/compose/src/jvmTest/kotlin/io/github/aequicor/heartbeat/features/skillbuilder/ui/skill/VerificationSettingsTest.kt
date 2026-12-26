@@ -122,7 +122,8 @@ class VerificationSettingsTest {
         val actions = mutableListOf<SkillAction>()
         val current = mutableStateOf(input.copy(hypotheses = listOf(), rubric = Rubric()))
         setContent { HbTheme { SkillInputs(current.value, dispatchers, { actions += it }, busy = false) } }
-        onNodeWithText("Примеры · необязательно").assertExists()
+        onNodeWithText("Дополнительные инструкции · необязательно").assertExists()
+        onNodeWithText("Примеры · необязательно").assertDoesNotExist()
         onNodeWithText("Повторов").assertDoesNotExist()
         onNodeWithText("Запустить эксперимент").assertDoesNotExist()
         onNodeWithText("Сформировать гипотезы").performClick()

@@ -225,17 +225,7 @@ private fun TaskInputs(
                 { file -> onEdit(input.copy(expectedDetails = input.expectedDetails.removeFile(file.id))) },
                 { onEdit(input.copy(expected = it)) },
             )
-            Column(verticalArrangement = Arrangement.spacedBy(Tokens.HeaderGap)) {
-                InputLabel("Примеры · необязательно")
-                SkillField(
-                    input.examples,
-                    "Что считать хорошим результатом? Какой ошибки нужно избежать?",
-                    { onEdit(input.copy(examples = it)) },
-                    height = 80,
-                )
-                SkillText("Исполнитель получит промпт своей версии задачи и исходные вложения.",
-                    size = 12, color = Tokens.FieldMuted)
-            }
+            InstructionsInput(input.id, input.instructions) { onEdit(input.copy(instructions = it)) }
         }
     }
 }

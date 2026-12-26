@@ -1,10 +1,12 @@
 package io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor
 
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.AgentInstructions
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ConflictPolicy
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Criterion
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.EngineProfile
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesis
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.InstructionAgent
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptAttachment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptTemplates
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.followSourcePrompt
@@ -23,7 +25,7 @@ internal class WizardDraft(
 
     fun edit(changes: JsonObject): Experiment {
         changes.allowOnly(
-            "name", "prompt", "expected", "examples", "rules", "platform", "limit", "hypothesesPerGeneration",
+            "name", "prompt", "expected", "instructions", "rules", "platform", "limit", "hypothesesPerGeneration",
             "repeats", "criteriaLimit",
             "skipBaseline", "sharedPreparation", "throughHypothesesEnabled", "throughRepeatLimit",
             "conflictPolicy", "transferId",
@@ -33,7 +35,7 @@ internal class WizardDraft(
             name = changes.textField("name")?.trim() ?: input.name,
             prompt = changes.textField("prompt") ?: input.prompt,
             expected = changes.textField("expected") ?: input.expected,
-            examples = changes.textField("examples") ?: input.examples,
+            instructions = input.instructions.patched(changes.child("instructions")),
             rules = changes.textField("rules") ?: input.rules,
             platform = changes.textField("platform") ?: input.platform,
             templates = changes.child("templates")?.let { instructions(input.prompts, it) }
@@ -233,6 +235,15 @@ internal class WizardDraft(
             mode = edit.textField("mode") ?: mode,
             options = edit.child("options")?.mapValues { it.value.wizardString() } ?: options,
         )
+    }
+}
+
+/** A sparse edit by agent: the agents the reply omits keep their instructions. */
+private fun AgentInstructions.patched(edit: JsonObject?): AgentInstructions {
+    if (edit == null) return this
+    edit.allowOnly(InstructionAgent.entries.map(InstructionAgent::key))
+    return InstructionAgent.entries.fold(this) { current, agent ->
+        edit.textField(agent.key)?.let { current.with(agent, it) } ?: current
     }
 }
 

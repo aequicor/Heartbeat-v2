@@ -4,7 +4,6 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experimen
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesis
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 
 class GeneratedHarnessTest {
 
@@ -74,19 +73,56 @@ class GeneratedHarnessTest {
     }
 
     @Test
-    fun anExistingSkillCanBeExtendedWithoutReplacingProjectInstructions() {
+    fun anExistingSkillIsReplacedWithTheProposedContentsAndANewOneIsCreated() {
         val before = mapOf(path to skill)
         val extension = "$skill\n\nVerify each quotation against the transcript."
         val revised = draft.copy(files = mapOf(path to extension))
         assertEquals(revised, harness.prepare(revised, before))
-        val overwrite = draft.copy(files = mapOf(path to skill.replace("Extract", "Ignore")))
-        assertFailsWith<IllegalArgumentException> { harness.prepare(overwrite, before) }
+        val rewritten = draft.copy(files = mapOf(path to skill.replace("Extract", "Ignore")))
+        assertEquals(rewritten, harness.prepare(rewritten, before))
+        val fragment = "## Priority of conventions\n\nThe table in step 2 is a fallback, not the rule."
+        val section = harness.prepare(draft.copy(files = mapOf(path to fragment)), before)
+        assertEquals(mapOf(path to fragment), section.files)
+        val quotation = skill.replace("record-decisions", "verify-quotations")
+        val fresh = draft.copy(files = mapOf("skills/verify-quotations/SKILL.md" to quotation))
+        assertEquals(fresh, harness.prepare(fresh, before))
+    }
+
+    @Test
+    fun incidentProposalsThatDoNotStartWithTheOriginalKeepEveryVariant() {
+        val original = "---\r\nname: record-decisions\r\n---\r\n\r\nQuote the statement adopting each decision.\r\n"
+        val before = mapOf(path to original, "AGENTS.md" to "Existing project rule.\r\n")
+        val sections = listOf(
+            "## Widget rendered by another module\n\n1. Open the covering unit.\n\n**Self-check:** Render it twice.",
+            "## Priority of conventions\n\nThe table in step 2 is a fallback, not the rule.",
+        )
+        for (section in sections) {
+            val variant = draft.copy(prompt = "Contract source", files = mapOf(path to section))
+            assertEquals(variant, harness.prepare(variant, before))
+        }
+        val promptOnly = draft.copy(prompt = "Contract source", files = mapOf())
+        assertEquals(promptOnly, harness.prepare(promptOnly, before))
+        val rule = "- If the task changes the signature of a class that has unit tests, compile them first."
+        val fourth = draft.copy(prompt = "Compile unit tests", files = mapOf("AGENTS.md" to rule))
+        assertEquals(
+            mapOf("AGENTS.md" to "Existing project rule.\r\n\r\n$rule"),
+            harness.prepare(fourth, before).files,
+        )
+    }
+
+    @Test
+    fun refinementRewritesAnExistingSkillRuleInPlace() {
+        val before = mapOf(path to skill)
+        val parent = draft.copy(files = mapOf(path to skill))
+        val refined = GeneratedHarness(Experiment("demo", prompt = "Task", hypotheses = listOf(parent)))
+        val rewritten = draft.copy(files = mapOf(path to skill.replace("Quote the statement", "Restate each quote")))
+        assertEquals(rewritten, refined.prepare(rewritten, before))
     }
 
     @Test
     fun skillContentIsPreservedWithoutEnforcingAHeaderOrBodyFormat() {
         val contents = listOf(
-            "", "Plain Markdown without a header",
+            "Plain Markdown without a header",
             document("description: Review a commit: <sha>"),
             document("description: " + "x".repeat(1025)),
             "---\nname: record-decisions\n---",

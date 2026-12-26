@@ -557,7 +557,7 @@ internal class SkillStoreImpl(
                 "Откройте параметры агентов, чтобы изменить настройки доступа."
             }
             val changed = current.prompt != proposed.prompt || current.expected != proposed.expected ||
-                current.examples != proposed.examples
+                current.instructions != proposed.instructions
             val instructions = current.prompts.criteria != proposed.prompts.criteria ||
                 current.criteriaDetails != proposed.criteriaDetails
             val attachments = current.promptDetails != proposed.promptDetails ||

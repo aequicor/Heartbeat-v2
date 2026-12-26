@@ -9,6 +9,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.Worksp
 import io.github.aequicor.heartbeat.features.skillbuilder.data.mapper.ReportImageMapper
 import io.github.aequicor.heartbeat.features.skillbuilder.db.HeartbeatDatabase
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.WizardContext
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.AgentInstructions
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ConflictPolicy
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Criterion
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.EngineProfile
@@ -73,7 +74,8 @@ internal class AutomaticExperimentTest : ExperimentFixture() {
             store.dispatch(SkillAction.Load)
             val input = assertNotNull(store.state.value.current)
             store.dispatch(SkillAction.Edit(input.copy(
-                prompt = original, expected = "Сохрани действие", examples = example, limit = 1,
+                prompt = original, expected = "Сохрани действие", limit = 1,
+                instructions = AgentInstructions(criteria = example),
                 hypotheses = listOf(Hypothesis("A", original, files = mapOf())),
                 rubric = Rubric(listOf(Criterion(title = "one"))), skipBaseline = true, taskChecks = listOf(),
             )))
@@ -121,7 +123,8 @@ internal class AutomaticExperimentTest : ExperimentFixture() {
             val input = assertNotNull(store.state.value.current)
             val variant = Hypothesis("A", original, files = mapOf())
             store.dispatch(SkillAction.Edit(input.copy(
-                prompt = original, expected = "Сохрани действие", examples = example, limit = 1,
+                prompt = original, expected = "Сохрани действие", limit = 1,
+                instructions = AgentInstructions(criteria = example),
                 hypotheses = listOf(variant), rubric = Rubric(listOf(Criterion(title = "one"))),
                 skipBaseline = true, taskChecks = listOf(),
             )))
@@ -169,7 +172,8 @@ internal class AutomaticExperimentTest : ExperimentFixture() {
             store.dispatch(SkillAction.Load)
             val input = assertNotNull(store.state.value.current)
             store.dispatch(SkillAction.Edit(input.copy(
-                prompt = original, expected = "Сохрани действие", examples = example, limit = 1,
+                prompt = original, expected = "Сохрани действие", limit = 1,
+                instructions = AgentInstructions(criteria = example),
                 hypotheses = listOf(Hypothesis("A", original, files = mapOf())),
                 rubric = Rubric(listOf(Criterion(title = "one"))),
                 skipBaseline = true, taskChecks = listOf(),
@@ -231,11 +235,21 @@ internal class AutomaticExperimentTest : ExperimentFixture() {
     fun retriesMalformedRefinementWithoutRepeatingTheWorkerOrSavingAnExtraVersion() =
         runSeries(rewrite = true, quick = true, malformed = true)
 
+    @Test
+    fun truncatesOverrunRefinementToTheFirstProposalWithoutAskingAgain() =
+        runSeries(rewrite = true, quick = true, overrun = true)
+
+    @Test
+    fun executorQuestionnaireIsDeclinedAutomaticallyWithoutWaitingForTheOperator() =
+        runSeries(rewrite = true, quick = true, questionnaire = true)
+
     private fun runSeries(
         rewrite: Boolean,
         through: Boolean = true,
         quick: Boolean = false,
         malformed: Boolean = false,
+        overrun: Boolean = false,
+        questionnaire: Boolean = false,
     ) = runBlocking {
         val temp = Files.createTempDirectory("skill-chain-").toRealPath()
         val connection = object : DatabaseConnection {
@@ -250,11 +264,14 @@ internal class AutomaticExperimentTest : ExperimentFixture() {
             val dao = ExperimentDao(connection, io, ReportImageMapper::capture, { it })
             val agent = RecordedAgent(dao, rewrite)
             agent.malformedRefinement = malformed
+            agent.overrunRefinement = overrun
+            agent.executionQuestionnaire = questionnaire
             val store = store(connection, dao, agent)
             store.dispatch(SkillAction.Load)
             val input = checkNotNull(store.state.value.current)
             store.dispatch(SkillAction.Edit(input.copy(
-                prompt = original, expected = "Сохрани действие", examples = example, limit = 1,
+                prompt = original, expected = "Сохрани действие", limit = 1,
+                instructions = AgentInstructions(criteria = example),
                 throughHypothesesEnabled = through,
                 conflictPolicy = ConflictPolicy.ContinueAndRestore,
             )))
@@ -268,6 +285,7 @@ internal class AutomaticExperimentTest : ExperimentFixture() {
             val stopped = store.state.value
             assertEquals(1, agent.preparations)
             assertTrue(stopped.canResumeRun, stopped.failure.toString())
+            if (questionnaire) verifyQuestionnaireDeclined(stopped, agent)
             val first = assertNotNull(stopped.run)
             assertEquals(1, first.completed)
             assertTrue(first.results.last().assessmentReady)
@@ -281,10 +299,27 @@ internal class AutomaticExperimentTest : ExperimentFixture() {
             resumed.dispatch(SkillAction.ResumeRun)
             verifyResumed(resumed, first, rewrite, through, agent, project, dao)
             if (malformed) assertEquals(2, agent.refinements)
+            if (overrun) assertEquals(1, agent.refinements)
         } finally {
             connection.driver.close()
             temp.toFile().deleteRecursively()
         }
+    }
+
+    /** The executor's questionnaire was published, declined in one ask and cleared from «Запросы». */
+    private fun verifyQuestionnaireDeclined(stopped: SkillState, agent: RecordedAgent) {
+        assertEquals(1, agent.answered.size)
+        val (id, option, values) = agent.answered.single()
+        assertEquals("executor-questionnaire", id)
+        assertEquals("decline", option)
+        assertEquals(mapOf<String, List<String>>(), values)
+        assertEquals(2, agent.published?.fields?.size)
+        val journal = checkNotNull(stopped.run).results.first().log
+        assertTrue(
+            "Запрос агента отклонён автоматически: серия идёт без оператора" in journal,
+            "journal=$journal",
+        )
+        assertTrue(stopped.requests.isEmpty())
     }
 
     private suspend fun generateAndReviewSetup(store: SkillStore, dao: ExperimentDao, agent: RecordedAgent) {

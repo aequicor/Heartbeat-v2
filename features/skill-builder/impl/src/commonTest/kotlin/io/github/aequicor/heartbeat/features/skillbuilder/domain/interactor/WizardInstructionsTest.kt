@@ -1,6 +1,7 @@
 package io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor
 
 import kotlin.test.Test
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class WizardInstructionsTest {
@@ -18,5 +19,15 @@ class WizardInstructionsTest {
         assertTrue("Edit a hypothesis prompt only when the task statement itself is wrong" in contract)
         assertTrue("say that plainly and propose what to change instead" in contract)
         assertTrue("Never rate the result" in contract)
+    }
+
+    @Test
+    fun fileEditsCarryCompleteContentsWithoutPreservingOriginalText() {
+        val contract = WizardInstructions.contract
+
+        assertTrue("to complete content, or null for a requested deletion" in contract)
+        assertTrue("A path absent from the project is created with the sent content" in contract)
+        assertTrue("An existing file receives the sent content in full" in contract)
+        assertFalse("Preserve existing instructions" in contract)
     }
 }

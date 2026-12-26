@@ -63,7 +63,9 @@ internal class WorkspaceDataSourceImpl(
     private val settingsSource: ProjectSettingsDataSource,
     private val temporaryRoot: Path = Path.of(System.getProperty("java.io.tmpdir")),
     private val cleanupExecutor: Executor = ioDispatcher.limitedParallelism(1).asExecutor(),
-    private val openView: (Path, Path) -> ExecutionView? = { source, owner -> ExecutionView.open(source, owner) },
+    private val openView: (Path, Path, Set<String>) -> ExecutionView? = { source, owner, excluded ->
+        ExecutionView.open(source, owner, excluded)
+    },
 ) : WorkspaceDataSource {
 
     private companion object {
@@ -942,7 +944,7 @@ internal class WorkspaceDataSourceImpl(
         paths.writeJournal(owner, journal.copy(operation = "trial"))
         val original = artifacts.settings(root, files.keys)
         check(original.keys == files.keys) { "Недоступен исходный файл настроек." }
-        val mounted = openView(root, owner)
+        val mounted = openView(root, owner, excluded)
         val view = mounted ?: run {
             check(root.fileSystem.separator != "\\") { "Не удалось подключить временную папку CfAPI." }
             onPreparing("unionfs недоступен. Создаём отдельную копию проекта.")

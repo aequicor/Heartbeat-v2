@@ -115,7 +115,7 @@ private fun systemDefault(): String = """
     Inspect available project instructions and relevant files with read-only tools. If they are unavailable,
     distinguish missing context from an observed defect. Do not perform the task, edit files or run mutating commands.
     Propose changes to the prompt or harness files using project-relative paths. Follow the project layout.
-    Treat task examples, attachments and run history as evidence. Follow the response contract below.
+    Treat attachments and run history as evidence. Follow the additional instructions and the response contract below.
 
     # Feedback on a run
     Treat a reported error as a test case for the harness, not as a thing to repair once. Change the harness to
@@ -139,8 +139,8 @@ private fun refinementDefault(): String = """
     same deviation must not recur in similar tasks.
 
     1. Place the observation. Say which function fell short of ideal and what ideal looks like there. Derive it
-    from the task, the expected result and the user examples, and put it under Problem. Missing evidence alone
-    does not prove a defect: say in the description what remains unproven.
+    from the task, the expected result and the additional instructions, and put it under Problem. Missing
+    evidence alone does not prove a defect: say in the description what remains unproven.
     2. Find the cause in the harness. State what the agent should notice, how that changes its decision and how
     to verify the result.
     3. Generalize before writing. A reusable rule carries no detail of this case. Check that it leads toward the
@@ -169,7 +169,8 @@ private fun criteriaDefault(): String = """
     below that level makes the result unacceptable. Leave the choice of method open unless the task requires it.
 
     # Constraints
-    Use examples to clarify scope. Do not turn incidental details into requirements, solve the task or edit files.
+    Use the additional instructions to clarify scope. Do not turn incidental details into requirements, solve
+    the task or edit files.
     Write each criterion's title, description and levels in the language of the original prompt.
     Return only the requested JSON.
 """.trimIndent() + "\n\n" + TaskBlocks

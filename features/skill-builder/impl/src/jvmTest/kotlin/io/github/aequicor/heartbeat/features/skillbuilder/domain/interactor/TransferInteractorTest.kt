@@ -6,6 +6,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.Agen
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource.Reply
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.WorkspaceDataSource
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.AgentRequest
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.AgentInstructions
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Criterion
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.EngineProfile
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult.Charge
@@ -41,7 +42,7 @@ class TransferInteractorTest {
         promptDetails = Experiment.Details(mapOf("source.txt" to "input only")),
         expectedDetails = Experiment.Details(mapOf("result.txt" to "holdout answer")),
         rubric = Rubric(listOf(Criterion(title = "distinct check", gate = 3))),
-        executorRules = "unrelated instructions", examples = "holdout example",
+        executorRules = "unrelated instructions", instructions = AgentInstructions(evaluation = "holdout example"),
     )
     private val snapshot = ExecutionSnapshot(main, "hash", id = "session", independentTask = alternate)
     private val calls = mutableListOf<String>()
@@ -191,7 +192,7 @@ class TransferInteractorTest {
                 assertEquals("worker", input.engine)
                 assertEquals("other task", prompt.text)
                 assertEquals(listOf("input only"), input.attachments.values.toList())
-                assertTrue(input.expected.isEmpty() && input.examples.isEmpty())
+                assertTrue(input.expected.isEmpty() && input.instructions.isEmpty())
                 assertEquals("private-candidate", Files.readString(path.resolve("AGENTS.md")))
                 edit(path)
                 return Reply("private-worker-response", charge = Charge(0.1, "USD"))

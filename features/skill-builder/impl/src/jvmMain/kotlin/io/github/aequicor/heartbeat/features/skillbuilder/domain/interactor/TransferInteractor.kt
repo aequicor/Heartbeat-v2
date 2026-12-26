@@ -2,6 +2,7 @@ package io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor
 
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.WorkspaceDataSource
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.AgentInstructions
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionSnapshot
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
@@ -37,7 +38,8 @@ internal class TransferInteractor(
         val task = snapshot.inputs.independentInput(selected)
         val (artifacts, charge) = workspace.isolated(trial.directory, copyProject = true) { directory ->
             val worker = task.copy(
-                expected = "", expectedDetails = Experiment.Details(), rubric = Rubric(), examples = "",
+                expected = "", expectedDetails = Experiment.Details(), rubric = Rubric(),
+                instructions = AgentInstructions(),
             )
             val reply = agent.ask(
                 worker.forRole(evaluating = false), directory, "Перенос",
@@ -85,7 +87,7 @@ internal class TransferInteractor(
         return Experiment(
             project = project, id = id, prompt = selected.prompt, promptDetails = selected.promptDetails,
             expected = selected.expected, expectedDetails = selected.expectedDetails, rubric = selected.rubric,
-            assessment = assessmentProfile, examples = selected.examples,
+            assessment = assessmentProfile, instructions = selected.instructions,
         ).withExecution(executionProfile)
     }
 

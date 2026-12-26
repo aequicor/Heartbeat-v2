@@ -3,8 +3,10 @@ package io.github.aequicor.heartbeat.features.skillbuilder.domain.model
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.serialization.json.Json
 
 class ExperimentInputsTest {
 
@@ -17,7 +19,7 @@ class ExperimentInputsTest {
         val changes = listOf(
             base.copy(prompt = "Другая задача"),
             base.copy(expected = "Ожидание"),
-            base.copy(examples = "Пример"),
+            base.copy(instructions = AgentInstructions(hypotheses = "Пример")),
             base.copy(limit = 4),
             base.copy(criteriaLimit = 5),
             base.copy(repeats = 2),
@@ -63,6 +65,18 @@ class ExperimentInputsTest {
             Experiment("project", promptDetails = Experiment.Details(mapOf("a" to "1", "b" to "2"))).inputFingerprint(),
             Experiment("project", promptDetails = Experiment.Details(mapOf("b" to "2", "a" to "1"))).inputFingerprint(),
         )
+    }
+
+    @Test
+    fun retiredExamplesStillDecodeAndKeepTheirFingerprints() {
+        val stored = """{"project":"p","prompt":"Задача","examples":"Пример"}"""
+        val decoded = Json.decodeFromString<Experiment>(stored)
+        assertEquals(Experiment("p", id = decoded.id, prompt = "Задача", legacyExamples = "Пример"), decoded)
+        assertNotEquals(decoded.copy(legacyExamples = "").inputFingerprint(), decoded.inputFingerprint())
+        // Instructions join the fingerprint only once an agent has text.
+        assertEquals(decoded.inputFingerprint(), decoded.copy(instructions = AgentInstructions(" ")).inputFingerprint())
+        val changed = decoded.copy(instructions = AgentInstructions(criteria = "Проверь сборку"))
+        assertNotEquals(decoded.inputFingerprint(), changed.inputFingerprint())
     }
 
     @Test

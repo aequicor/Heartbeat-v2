@@ -13,7 +13,7 @@ public enum class PromptStage(val label: String) {
         buildMap {
             put("params.prompt", "Исходный промпт")
             put("params.expected", "Ожидаемый результат")
-            if (this@PromptStage != Execution) put("params.examples", "Примеры пользователя")
+            if (this@PromptStage != Execution) put("params.instructions", "Дополнительные инструкции")
             put(PromptAttachments.Prompt, "Вложения промпта")
             put(PromptAttachments.Expected, "Вложения ожидаемого результата")
             put("params.hypothesis_limit", "Гипотез за раз")
@@ -52,6 +52,7 @@ public enum class PromptStage(val label: String) {
         val name = when (key) {
             "prompt" -> if ("run.prompt" in variables) "run.prompt" else "params.prompt"
             "original_prompt" -> "params.prompt"
+            "params.examples" -> "params.instructions"
             "expected" -> "params.expected"
             "params.gypothis_limit" -> "params.hypothesis_limit"
             "repeat" -> "run.repeat"

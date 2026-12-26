@@ -6,6 +6,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Execution
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Gate
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesis
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.InstructionAgent
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptAttachment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.completeTrial
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.metadataJson
@@ -127,7 +128,13 @@ internal class WizardContext(
             put("hasProject", project != ":unbound:")
             put("prompt", prompt.summaryText(compact))
             put("expected", expected.summaryText(compact))
-            put("examples", examples.summaryText(compact))
+            // An empty block leaves the prompt entirely.
+            if (!instructions.isEmpty()) put("instructions", buildJsonObject {
+                InstructionAgent.entries.forEach { agent ->
+                    val text = instructions[agent]
+                    if (text.isNotBlank()) put(agent.key, text.summaryText(compact))
+                }
+            })
             put("rules", rules.summaryText(compact))
             put("platform", platform)
             put("hypothesesPerGeneration", limit)

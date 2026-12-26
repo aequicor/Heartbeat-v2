@@ -5,7 +5,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesi
 
 private const val ProjectRules = "AGENTS.md"
 
-/** Checks machine-authored additions while preserving the project's existing instructions. */
+/** Checks machine-authored additions and keeps AGENTS.md additions append-only. */
 internal class GeneratedHarness(private val input: Experiment) {
 
     /** A project file may be much larger than the proposal and can contain unrelated project-specific guidance. */
@@ -17,12 +17,6 @@ internal class GeneratedHarness(private val input: Experiment) {
     fun prepare(variant: Hypothesis, before: Map<String, String?>): Hypothesis {
         val files = variant.files.mapValues { (path, proposed) ->
             val original = before[path].orEmpty()
-            if (path == "SKILL.md" || path.endsWith("/SKILL.md")) {
-                require(proposed != null && (original.isBlank() || proposed.afterOriginal(original) != null)) {
-                    "Агент предложил перезаписать $path. Сохраните прежние инструкции или выберите новое имя навыка."
-                }
-                return@mapValues proposed
-            }
             require(!proposed.isNullOrBlank()) { "Агент предложил удалить или очистить $path. Доработайте гипотезу." }
             if (path != ProjectRules) return@mapValues proposed
             val addition = (proposed.afterOriginal(original) ?: proposed).trim()

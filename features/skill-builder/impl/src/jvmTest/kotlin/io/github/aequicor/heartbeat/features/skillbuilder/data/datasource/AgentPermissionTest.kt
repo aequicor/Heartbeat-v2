@@ -11,6 +11,7 @@ import io.github.aequicor.heartbeat.features.aiengine.api.AiEngineEvent
 import io.github.aequicor.heartbeat.features.aiengine.api.AiEngineKey
 import io.github.aequicor.heartbeat.features.aiengine.api.AiEngineState
 import io.github.aequicor.heartbeat.features.aiengine.api.session.HistorySyncStatus
+import io.github.aequicor.heartbeat.features.aiengine.api.session.QuestionnaireAnswer
 import io.github.aequicor.heartbeat.features.aiengine.api.session.MessageWindow
 import io.github.aequicor.heartbeat.features.aiengine.api.session.MessageWindowCursor
 import io.github.aequicor.heartbeat.features.aiengine.api.session.PendingPermission
@@ -425,6 +426,19 @@ class AgentPermissionTest {
             connection.driver.close()
             folder.toFile().deleteRecursively()
         }
+    }
+
+    @Test
+    fun executorQuestionnaireIsDeclinedAutomaticallyWhileTheSeriesRuns() = withAgent { engine, ask ->
+        val run = async { ask() }
+        engine.sent.receive()
+        engine.questionnaire(SessionQuestionnaire("q-1", "Нужны уточнения по задаче", listOf()))
+        assertEquals("done", run.await().text)
+        val expected: List<SessionEvent> = listOf(
+            SessionEvent.AnswerQuestionnaire("q-1", QuestionnaireAnswer.Decline),
+        )
+        assertEquals(expected, engine.answers)
+        assertTrue("Запрос агента отклонён автоматически: серия идёт без оператора" in engine.logs)
     }
 
     @Test
@@ -1004,6 +1018,11 @@ class AgentPermissionTest {
                 status = SessionStatus.Running,
                 messages = current.messages.copy(items = current.messages.items + items),
             )
+        }
+
+        /** The agent asks an unattended questionnaire mid-turn. */
+        fun questionnaire(question: SessionQuestionnaire) {
+            active.state.value = active.state.value.copy(questionnaires = listOf(question))
         }
 
         /** Cancelling ends the turn and its running calls, as the ACP layer does. */
