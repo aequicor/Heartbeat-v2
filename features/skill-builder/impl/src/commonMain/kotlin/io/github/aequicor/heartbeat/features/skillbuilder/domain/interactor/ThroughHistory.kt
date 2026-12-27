@@ -80,6 +80,11 @@ internal fun ExecutionSnapshot.refinementFeedback(variant: Hypothesis): String =
         appendLine("${index + 1}. ${criterion.title.brief(CriterionLimit)}, target level ${criterion.levels.size}")
     }
     append(history(variant))
+    results.filter { it.environment == variant.id && it.feedback.isNotBlank() }.forEach { row ->
+        appendLine()
+        appendLine("Manual test, run ${row.number}. Use this as evidence to fix the harness, not the task code.")
+        appendLine(row.feedback.redactSecrets())
+    }
 }
 
 /** A rejected refinement stays in the history even when the next one starts from an older version. */
@@ -106,6 +111,11 @@ private fun ExecutionSnapshot.history(parent: Hypothesis): String {
 
 private fun ExecutionResult.details(label: String): String = buildString {
     appendLine("$label #$number · $verification")
+    if (review != null) {
+        appendLine("Executor response")
+        appendLine(response.redactSecrets())
+        appendLine((artifacts?.compactDiff ?: artifacts?.implementationDiff).orEmpty().redactSecrets())
+    }
     buildRepair?.let { appendLine("The initial build failed. ${it.diagnostic} ${it.reason}") }
     val perCriterion = EvidenceLimit / evidence.size.coerceAtLeast(1)
     evidence.forEachIndexed { index, text -> appendLine("${index + 1}. ${text.brief(perCriterion)}") }

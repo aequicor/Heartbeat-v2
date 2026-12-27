@@ -11,6 +11,22 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptSta
 
 public sealed interface SkillAction {
 
+    public data class Breakpoint(
+        val experiment: String,
+        val environment: String? = null,
+        val position: Int? = null,
+        val enabled: Boolean,
+    ) : SkillAction
+
+    public data class Review(
+        val execution: String,
+        val decision: Decision,
+        val selected: Set<String> = setOf(),
+        val confirmed: Map<String, String>? = null,
+    ) : SkillAction {
+        public enum class Decision { Inspect, Retry, Evaluate, Skip, Edit, Keep, Restart }
+    }
+
     public sealed interface Assistant : SkillAction {
         public data object Toggle : Assistant
         public data object Stop : Assistant
@@ -78,7 +94,7 @@ public sealed interface SkillAction {
     public data class ApproveDraftProposal(val experiment: String, val hypothesis: String) : SkillAction
     public data class RejectDraftProposal(val experiment: String, val hypothesis: String) : SkillAction
     public data class Commit(val experiment: String, val value: Hypothesis) : SkillAction
-    public data class Navigate(val step: SkillState.Step) : SkillAction
+    public data class Navigate(val step: SkillState.Step, val execution: String? = null) : SkillAction
     public data class Generate(val draft: Hypothesis? = null) : SkillAction
     public data object Regenerate : SkillAction
     public data class SendDraft(val experiment: String, val value: Hypothesis) : SkillAction
@@ -93,6 +109,8 @@ public sealed interface SkillAction {
         public data class Remove(val id: String) : Rubric
         public data class SetWeight(val id: String, val weight: Double) : Rubric
     }
+
+    public data class CompleteAssessment(val execution: String) : SkillAction
 
     public data object Start : SkillAction
     public data object RunExperiment : SkillAction

@@ -36,6 +36,10 @@ public data class Hypothesis(
     internal val refinedAfter: Int? = null,
 ) {
 
+    /** Only the executor's prompt and project files affect a repeat. */
+    public fun changesExecution(previous: Hypothesis): Boolean =
+        id == previous.id && (prompt != previous.prompt || files != previous.files)
+
     public fun versionsIn(input: Experiment): List<Hypothesis> =
         (input.versionHistory[id].orEmpty() + this).sortedByDescending { it.version }
 

@@ -1,0 +1,3 @@
+interface:
+  display_name: "Dictionary"
+  short_description: "Словарь понятий Heartbeat Lab со ссылками на код"

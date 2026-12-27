@@ -39,6 +39,8 @@ public data class Experiment(
     @kotlinx.serialization.SerialName("writeInCopy")
     private val legacyCopyPermission: Boolean = false,
     val writeInProject: Boolean = false,
+    /** One-based positions within each version. Dormant positions survive a reduction in repeats. */
+    val breakpoints: Map<String, Set<Int>> = mapOf(),
     val skipBaseline: Boolean = false,
     /** Share factual project research between fresh execution sessions in this series. */
     val sharedPreparation: Boolean = false,
@@ -182,7 +184,9 @@ public data class Experiment(
 
     /** The profile of the side chat does not participate in execution, evaluation or resumption. */
     public fun sameInputs(other: Experiment?): Boolean =
-        other != null && forSnapshot().forEditing() == other.forSnapshot().forEditing().copy(assistant = assistant)
+        other != null && forSnapshot().forEditing() == other.forSnapshot().forEditing().copy(
+            assistant = assistant, breakpoints = breakpoints,
+        )
 
     /** Legacy cards may also contain an unsent message outside the drafts map. */
     internal fun forSnapshot(): Experiment {

@@ -1,4 +1,4 @@
-package io.github.aequicor.heartbeat.features.skillbuilder.data.datasource
+package io.github.aequicor.heartbeat.features.skillbuilder.data.workspace
 
 import java.nio.channels.Channels
 import java.nio.file.Files

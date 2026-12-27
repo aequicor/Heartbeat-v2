@@ -75,7 +75,8 @@ internal fun HypothesisEditor(
     var requests by remember(original.id) { mutableStateOf(false) }
     var discard by remember(original.id) { mutableStateOf(false) }
     val changed = original.id in input.drafts || draft != original
-    val canConfirm = !working && input.canConfirmDraft(draft, confirmed, state.reviewingDrafts, changed)
+    val reviewed = state.editedHypothesis?.takeIf { it.id == draft.id }
+    val canConfirm = !working && input.canConfirmDraft(draft, confirmed, state.reviewingDrafts, changed, reviewed)
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Box(Modifier.fillMaxSize(EditorFraction).background(SkillTokens.Canvas, SkillUi.shape)) {
             Column(Modifier.fillMaxSize()) {

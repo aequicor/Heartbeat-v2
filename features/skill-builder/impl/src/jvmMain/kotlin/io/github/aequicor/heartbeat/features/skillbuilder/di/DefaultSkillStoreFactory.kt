@@ -53,7 +53,7 @@ public class DefaultSkillStoreFactory(
             { requests, log, progress, subagents ->
                 AgentDataSourceImpl(
                     facade, dao, requests, log, progress, subagents, ioDispatcher, workspace::isDraftCopy,
-                    attachmentFiles,
+                    attachmentFiles, isExecutionView = workspace::isExecutionView,
                 )
             },
             scope,

@@ -63,7 +63,7 @@ class AgentWorkWindowTest {
     private val run = ExecutionSnapshot(
         input, "hash", results = listOf(result), rubric = input.rubric, usesVariantPrompt = true,
     )
-    private val policyNote = "При изменениях в папке серия приостановится и предложит выбор."
+    private val reportAction = "Открыть отчёт"
 
     @Test
     fun blockedFolderStillAllowsOpeningExecutionAndReadingTheSavedReply() = runDesktopComposeUiTest(1120, 800) {
@@ -104,15 +104,15 @@ class AgentWorkWindowTest {
         )
         setContent { HbTheme { ComposeWindowOverlayHost { ExecutionQueue(state, input, {}, {}) } } }
 
-        onNodeWithText(policyNote).assertExists()
+        onNodeWithText(reportAction).assertExists()
         onNodeWithContentDescription("Работа агента").performClick()
         onNodeWithText("Анализ · Повтор 1").assertExists()
         onNodeWithText("Работа завершена").assertExists()
-        onNodeWithText(policyNote).assertDoesNotExist()
+        onNodeWithText(reportAction).assertDoesNotExist()
 
         onNodeWithContentDescription("Закрыть").performClick()
         onNodeWithText("Анализ · Повтор 1").assertDoesNotExist()
-        onNodeWithText(policyNote).assertExists()
+        onNodeWithText(reportAction).assertExists()
     }
 
     @Test
@@ -128,7 +128,7 @@ class AgentWorkWindowTest {
         onNode(isFocused()).performKeyInput { pressKey(Key.Escape) }
 
         onNodeWithText("Анализ · Повтор 1").assertDoesNotExist()
-        onNodeWithText(policyNote).assertExists()
+        onNodeWithText(reportAction).assertExists()
     }
 
     @Test

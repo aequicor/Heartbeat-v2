@@ -65,7 +65,7 @@ internal interface ExperimentDataSource {
         artifacts: Map<String, String> = mapOf(),
     )
 
-    /** Publish a complete reassessment together. Interrupted attempts leave the previous grades intact. */
+    /** Commit all regraded rows or the single pending manual review, atomically with the report images. */
     suspend fun replaceAssessments(
         snapshot: ExecutionSnapshot,
         path: String,

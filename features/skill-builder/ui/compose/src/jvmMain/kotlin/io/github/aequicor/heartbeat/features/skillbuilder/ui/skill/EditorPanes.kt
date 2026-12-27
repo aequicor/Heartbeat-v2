@@ -47,6 +47,7 @@ internal fun EditorPanes(
     val chat = state.chats[draft.id]
     val working = chat?.running == true
     val proposal = input.proposals[draft.id]
+    val review = state.editingResult?.takeIf { it.environment == draft.id }
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val split = maxWidth >= SkillTokens.HeaderSmall * LocalDensity.current.fontScale
         Column(Modifier.fillMaxSize()) {
@@ -65,6 +66,7 @@ internal fun EditorPanes(
                         onSend = { onDone(true) },
                         onStop = { onAction(SkillAction.StopDraft(input.id, draft.id)) },
                         onRequests = onRequests,
+                        review = review, projectFiles = state.projectFiles.orEmpty(),
                     )
                 }
                 if (split) Spacer(Modifier.width(Layout.Stroke).fillMaxHeight().background(SkillUi.line))
@@ -72,6 +74,7 @@ internal fun EditorPanes(
                     draft, input, before, working, onChange,
                     proposal = proposal,
                     nextRun = state.reviewingDrafts,
+                    revision = review?.let { state.run?.variantFor(it) },
                     onConfirm = { onDone(false) },
                     canConfirm = canConfirm,
                 )

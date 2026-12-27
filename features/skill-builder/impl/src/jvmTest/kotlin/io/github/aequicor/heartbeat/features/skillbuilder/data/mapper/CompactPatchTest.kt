@@ -9,6 +9,7 @@ import java.security.MessageDigest
 import java.util.HexFormat
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -19,6 +20,22 @@ import kotlinx.coroutines.runBlocking
 class CompactPatchTest {
 
     private val testThreads = SkillTestDispatchers()
+
+    @Test
+    fun evaluationReplaysFilesWithoutLosingTerminatorsOrConflatingEmptyFilesWithDeletion() {
+        val lines = (1..30).joinToString("\r\n")
+        val before = mapOf("removed" to "", "created" to null, "text" to lines, "new file" to null)
+        val edited = lines.replace("10\r\n", "ten\r\n").replace("29\r\n30", "last")
+        val after = mapOf("removed" to null, "created" to "", "text" to edited, "new file" to "body")
+        val patch = after.keys.joinToString("") { toCompactPatch(it, before[it], after[it]) }
+        val result = ExecutionResult.Artifacts(changedFiles = before.keys.toList(), implementationDiff = patch)
+        assertEquals(after, result.toReplayFiles(before))
+        assertFailsWith<IllegalStateException> { result.toReplayFiles(before + ("text" to "different")) }
+        assertFailsWith<IllegalStateException> { result.copy(compactOmitted = true).toReplayFiles(before) }
+        assertFailsWith<IllegalStateException> {
+            result.copy(compactDiff = patch.replace("a/removed", "a/other")).toReplayFiles(before)
+        }
+    }
 
     @Test
     fun hunksUseAbsoluteLineNumbersAndThreeLinesOfContext() {

@@ -30,8 +30,11 @@ internal fun Experiment.canConfirmDraft(
     confirmed: Hypothesis?,
     reviewing: Boolean,
     changed: Boolean,
+    reviewed: Hypothesis? = null,
 ): Boolean {
-    if (draft.name.isBlank() || draft.prompt.isBlank() || draft.id in proposals) return false
+    val valid = draft.name.isNotBlank() && draft.prompt.isNotBlank() && draft.id !in proposals
+    val unchanged = reviewed != null && !draft.changesExecution(reviewed)
+    if (!valid || unchanged) return false
     return if (reviewing) {
         drafts[draft.id] == draft && draft.draft.isNullOrBlank() && draft.copy(draft = null) != confirmed
     } else confirmed == null || changed || confirmed.hasEditedFields(draft)

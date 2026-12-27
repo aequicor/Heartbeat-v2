@@ -24,8 +24,10 @@ public val SkillState.canResumeRun: Boolean
     }
 
 internal fun ExecutionSnapshot.nextCheckpoint(): RunCheckpoint? {
+    val review = results.lastOrNull()?.review
+    val stopped = review != null && review != ExecutionResult.Review.Skipped
     val confirmed = results.takeWhile { it.restored }
-    if (results.size - confirmed.size > 1) return null
+    if (stopped || results.size - confirmed.size > 1) return null
     val verified = copy(results = confirmed)
     val pending = results.getOrNull(confirmed.size)
     val variants = inputs.executionVariants
@@ -35,6 +37,16 @@ internal fun ExecutionSnapshot.nextCheckpoint(): RunCheckpoint? {
     return if (index >= 0 && verified.ordered(keys.take(index + 1), groups, pending)) {
         nextInEnvironment(variants[index], groups[keys[index]].orEmpty(), pending)
     } else null
+}
+
+/** A pending refinement is work for the author. Reserve its repeats only after it yields a new version. */
+internal fun ExecutionSnapshot.visibleRepeats(environment: String): Int {
+    val cursor = nextCheckpoint()
+    return if (cursor?.refine == true && cursor.variant?.id == environment) {
+        results.count { it.environment == environment && it.restored }
+    } else {
+        plannedRepeats(environment)
+    }
 }
 
 private fun ExecutionSnapshot.ordered(
@@ -78,9 +90,21 @@ internal fun ExecutionSnapshot.pendingEvaluation(): ExecutionResult? {
     return savedAssessment(cursor.variant, cursor.number)
 }
 
+/** The editor can have an unsaved draft. Only a saved change to the tested harness replaces this decision. */
+internal val SkillState.canResumeEditedResult: Boolean
+    get() {
+        val row = editingResult ?: return false
+        val snapshot = run ?: return false
+        val original = snapshot.variantFor(row) ?: return false
+        val selected = current?.hypotheses?.singleOrNull { it.id == original.id } ?: return false
+        val ready = row.restored && row.failure == null && row.artifacts != null
+        return ready && !blocked && snapshot.applied.isEmpty() &&
+            !selected.changesExecution(original) && snapshot.canResumeWith(current)
+    }
+
 public val SkillState.continuation: SkillState.Continuation?
     get() = when {
-        busy == null && canResumeGuardedEvaluation ->
+        busy == null && (canResumeEditedResult || canResumeGuardedEvaluation) ->
             SkillState.Continuation("Продолжить исполнение", SkillAction.ResumeEvaluation)
         !canResumeRun -> null
         run?.pendingEvaluation() != null -> SkillState.Continuation("Продолжить оценку", SkillAction.ResumeEvaluation)
@@ -95,8 +119,10 @@ public val SkillState.reassessment: SkillState.Continuation?
 internal val SkillState.canReassess: Boolean
     get() {
         val snapshot = run ?: return false
-        if (busy != null || blocked || snapshot.applied.isNotEmpty() || !snapshot.canResumeWith(current)) return false
+        if (busy != null || blocked) return false
+        if (snapshot.applied.isNotEmpty() || !snapshot.canResumeWith(current)) return false
         val rows = snapshot.results
+        if (rows.any { it.review != null }) return false
         if (rows.isEmpty() || rows.none { it.restored } || rows.size != snapshot.planned) return false
         val pending = snapshot.pendingEvaluation()
         return rows.all { row ->

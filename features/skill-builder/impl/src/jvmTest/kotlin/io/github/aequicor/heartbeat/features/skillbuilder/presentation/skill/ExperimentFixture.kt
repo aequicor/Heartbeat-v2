@@ -121,12 +121,15 @@ internal open class ExperimentFixture {
         val prompts = mutableListOf<String>()
         var assessmentScript: ((Int) -> String)? = null
         var workerAnswer: String? = null
+        var onExecution: suspend (Path) -> Unit = {}
+        var onAssessment: (Path) -> Unit = {}
         var assessments = 0
         val assessmentPrompts = mutableListOf<String>()
         var lastAssessment = ""
         var report = "OK"
         var plans = 0
         var generations = 0
+        var unchangedRefinement = false
         var malformedRefinement = false
         var overrunRefinement = false
         var refinements = 0
@@ -298,6 +301,8 @@ internal open class ExperimentFixture {
             refinements++
             assertTrue("Версия 1" in prompt.text)
             val extra = when {
+                unchangedRefinement ->
+                    """[{"name":"A","prompt":"Версия 1","files":{"AGENTS.md":"Keep useful actions."}}]"""
                 overrunRefinement && refinements == 1 ->
                     """[{"name":"A","prompt":"Версия 2","files":""" +
                         """{"AGENTS.md":"Keep useful actions."}},""" +
@@ -357,6 +362,7 @@ internal open class ExperimentFixture {
             val value = if (configured) "message action" else "message message"
             Files.writeString(path.resolve("panel.kt"), value)
             onEdited(setOf("panel.kt"))
+            onExecution(path)
             val answer = if (rewrite && workers == 2) {
                 assertTrue(checkNotNull(hasExecutionChanges).invoke())
                 ""
@@ -371,6 +377,7 @@ internal open class ExperimentFixture {
             isolatedReview: Boolean,
         ): Reply {
             assessments++
+            onAssessment(Path.of(directory))
             lastAssessment = prompt.text
             assessmentPrompts += prompt.text
             val scripted = assessmentScript

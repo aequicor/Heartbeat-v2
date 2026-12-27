@@ -1,28 +1,23 @@
-# Инструкции для сборочных плагинов
+# Сборочные плагины
 
-- `buildSrc` хранит соглашения сборки. Плагин — precompiled Kotlin DSL скрипт
-  `src/main/kotlin/<имя>.gradle.kts`; идентификатор плагина совпадает с именем файла.
-- `heartbeat-dev-run` регистрирует `runDev` и `runDev<Os>` для Windows, Linux и macOS. `runDev` выбирает
-  точку входа текущего хоста, `runDev<Os>` на другом хосте завершается с подсказкой.
-- `heartbeat-jcef-jdk` выбирает установленный JBR 25 с JCEF или скачивает закреплённый JBRSDK с проверкой
-  SHA-512 для `jlink` и runtime image. `jpackage` использует Gradle JDK; задача `run` продолжает
-  использовать обычный JBR 25.
-- `heartbeat-inno-setup` находит установленный `ISCC.exe` или скачивает закреплённый Inno Setup с проверкой
-  SHA-256 и распаковывает portable-версию в `build`.
-- `heartbeat-desktop-windows` добавляет JNA в ресурсы Windows, настраивает каталоги локального запуска
-  и регистрирует задачу `packageInnoSetup`. Версию установщика берёт из настроек дистрибутива Compose.
-- `heartbeat-app-cds` включает динамический AppCDS для `run` и создаёт базовый CDS-архив в `createRuntimeImage`.
-- `heartbeat-desktop-distribution` подготавливает JCEF в собранном образе и запускает обучение AOT
-  штатным лаунчером. Плагин проверяет запуск с архивом `classes.jsa` и без него, затем подписывает
-  образ на macOS. На Linux задача упаковки DEB использует обученный образ.
-  Для сборки Linux без дисплея нужны `xvfb-run` и `xauth`.
-- `heartbeat-detekt` применяет detekt ко всем модулям, подключает наборы правил Compose и Faire и
-  регистрирует `detektAll`. Значения правил задавай в `detekt.yml`, а не в скрипте плагина.
-- `heartbeat-git-hooks` регистрирует `installGitHooks`, который переключает `core.hooksPath` на
-  `.githooks`. Хук `pre-push` запускает локальные проверки из `static-analysis.yml` и
-  `cross-platform.yml`, доступные на текущем хосте, и блокирует push при сбое.
-- Новую точку входа добавляй в список `entryPoints` класса `DevRuns` и синхронизируй с модулем в
-  `platform/`, матрицей `verify-platform` и `docs/setup.md`.
-- Не дублируй версии плагинов и репозитории: версии задавай в `gradle/libs.versions.toml`. Артефакты
-  плагинов подключай в `buildSrc`, а в модулях указывай идентификатор плагина без версии.
-- Проверяй изменения командой `gradlew tasks --group dev`, а запуск — `runDev` на поддерживаемом хосте.
+- Имя `src/main/kotlin/<id>.gradle.kts` задаёт ID плагина. Версии храни в
+  [каталоге](../gradle/libs.versions.toml), артефакты подключай в `buildSrc`.
+  В модулях указывай только ID. Общие репозитории не дублируй.
+- Настройки detekt храни в [detekt.yml](../detekt.yml). Задача `installGitHooks`
+  подключает [локальные проверки перед push](../.githooks/pre-push).
+- Для новой точки входа следуй [инструкции платформ](../platform/AGENTS.md#добавление-платформы).
+  Регистрацию проверь из корня через `./gradlew :help --task :runDev`. Для конкретной ОС
+  подставь `:runDevWindows`, `:runDevLinux` или `:runDevMacos`. Запуск проверяй на целевом хосте.
+
+## Упаковка desktop
+
+- Для `run` нужен JBR 25, для `jlink` и образа приложения — JBR 25 с JCEF.
+  [Плагин](src/main/kotlin/heartbeat-jcef-jdk.gradle.kts) проверяет SHA-512 скачанного JBRSDK.
+  Он ищет `jpackage` сначала в Gradle JDK, затем в JDK для упаковки.
+- Для Windows бери версию установщика из дистрибутива Compose. Задача `packageInnoSetup`
+  использует [ISCC.exe](src/main/kotlin/heartbeat-inno-setup.gradle.kts). Если компилятор
+  не найден, плагин загружает закреплённую версию и проверяет SHA-256.
+- Различай [AppCDS](src/main/kotlin/heartbeat-app-cds.gradle.kts) для `run` и
+  [обучение AOT](src/main/kotlin/heartbeat-desktop-distribution.gradle.kts) штатным лаунчером.
+  Проверяй запуск с `classes.jsa` и без него до подписи на macOS или упаковки DEB.
+  На Linux без дисплея нужны `xvfb-run` и `xauth`.

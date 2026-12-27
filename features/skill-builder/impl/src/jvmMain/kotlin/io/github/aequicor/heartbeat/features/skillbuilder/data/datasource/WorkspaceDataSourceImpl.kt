@@ -6,7 +6,9 @@ import io.github.aequicor.heartbeat.features.skillbuilder.data.entity.WorkspaceJ
 import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.draft.DeferredDirectoryRemoval
 import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.draft.DraftEngineLease
 import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.draft.afterCleanup
+import io.github.aequicor.heartbeat.features.skillbuilder.data.mapper.toReplayFiles
 import io.github.aequicor.heartbeat.features.skillbuilder.data.mapper.toCompactPatch
+import io.github.aequicor.heartbeat.features.skillbuilder.data.workspace.ExecutionFingerprint
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.ProjectSettingsDataSource
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.WorkspaceDataSource
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
@@ -112,6 +114,9 @@ internal class WorkspaceDataSourceImpl(
     private val snapshots = WorkspaceSnapshots()
     private val artifacts = WorkspaceArtifacts()
     private val recovery = WorkspaceRecovery()
+
+    internal fun isExecutionView(directory: String): Boolean =
+        activeTrials.values.any { it.directory == directory }
 
     /** A draft session may only write in a disposable project copy leased by this workspace. */
     internal suspend fun isDraftCopy(directory: String): Boolean = withContext(ioDispatcher) {
@@ -399,6 +404,251 @@ internal class WorkspaceDataSourceImpl(
             } else discardOrphans(owner)
             io.removeTree(owner)
         }
+    }
+
+    override suspend fun prepareReview(folder: String, path: String): String = withContext(ioDispatcher) {
+        val owner = paths.owned(folder)
+        val journal = paths.journal(owner)
+        check(journal.root == path && journal.operation == "run")
+        val root = Path.of(path)
+        val excluded = journal.excluded.toSet()
+        val digest = snapshots.digest(root, excluded = excluded)
+        if (journal.isView()) {
+            val copy = owner.resolve("baseline")
+            // An earlier point may have been removed while its worker was running.
+            if (Files.exists(copy, NOFOLLOW_LINKS)) io.removeTree(copy)
+            val omitted = snapshots.backup(root, copy, excluded)
+            check(snapshots.digest(root, excluded = excluded) == digest) {
+                "Рабочая папка изменилась при подготовке ручной проверки."
+            }
+            paths.writeJournal(owner, journal.copy(reviewOmitted = omitted))
+        }
+        digest
+    }
+
+    /** Save the exact bytes, including absent and empty files. Report diffs may be compact or truncated. */
+    override suspend fun expose(
+        folder: String,
+        trial: WorkspaceDataSource.Trial,
+        result: ExecutionResult,
+        files: Set<String>,
+        baseline: String?,
+        started: Long,
+    ): Unit = withContext(ioDispatcher) {
+        val owner = paths.owned(folder)
+        val journal = paths.journal(owner)
+        val root = Path.of(checkNotNull(journal.root))
+        val view = Path.of(trial.directory)
+        val excluded = journal.excluded.toSet()
+        val captured = checkNotNull(result.artifacts)
+        val names = files + captured.changedFiles
+        paths.checkIncluded(names, excluded)
+        check(names.size <= ConfigurationFileLimit && !captured.omittedFiles) {
+            "Не все изменения доступны. Перенос остановлен."
+        }
+        val isolated = journal.isView()
+        check(journal.operation == "trial" && journal.reviewId == null) { "Журнал прогона изменился." }
+        check(if (isolated) activeTrials[owner] === trial else view == root) { "Окружение прогона закрыто." }
+        val original = owner.resolve("baseline")
+        val digest = baseline ?: snapshots.digest(root, excluded = excluded)
+        val omitted = when {
+            !isolated -> journal.omitted
+            baseline != null -> journal.reviewOmitted
+            else -> {
+                if (Files.exists(original, NOFOLLOW_LINKS)) io.removeTree(original)
+                snapshots.backup(root, original, excluded)
+            }
+        }
+        check(names.none { it in omitted }) { "Исходный файл недоступен для восстановления." }
+        val changes = captureReviewFiles(names, journal, original, view, started.takeIf { baseline == null })
+        check(!isolated || trial.capture() == captured) { "Изменения исполнителя не совпали с сохранённым ответом." }
+        val directories = names.flatMap { name ->
+            generateSequence(Path.of(name).parent) { it.parent }.map(io::portable).toList()
+        }.distinct().filter { Files.notExists(original.resolve(it), NOFOLLOW_LINKS) }
+        val staged = journal.copy(
+            changes = changes, directories = directories, applicationBaseline = digest,
+            reviewId = result.id, reviewOmitted = omitted,
+        )
+        check(Json.encodeToString(staged.copy(reviewReady = true, reviewRestored = true)).toByteArray().size <=
+            JournalContentLimit) {
+            "Слишком много изменений для безопасного восстановления."
+        }
+        paths.writeJournal(owner, staged)
+        if (isolated) discardView(owner)
+        installReview(owner, staged, retry = false)
+    }
+
+    private fun captureReviewFiles(
+        names: Set<String>,
+        journal: WorkspaceJournalEntity,
+        original: Path,
+        view: Path,
+        lateStart: Long?,
+    ): Map<String, WorkspaceJournalEntity.Change> {
+        val root = Path.of(checkNotNull(journal.root))
+        return names.mapIndexed { index, name ->
+            val source = paths.safeTarget(root, name)
+            if (journal.isView() && lateStart != null) {
+                // A breakpoint can be armed after the worker has started.
+                val existing = generateSequence(source) { it.parent }.first { Files.exists(it, NOFOLLOW_LINKS) }
+                check(Files.getLastModifiedTime(existing, NOFOLLOW_LINKS).toMillis() < lateStart) {
+                    "Проверьте изменения $name. Перенос остановлен."
+                }
+            }
+            val before = io.read(paths.safeTarget(original, name))
+            val target = view.resolve(name)
+            val after = if (Files.exists(target, NOFOLLOW_LINKS) && CloudFilesView.isPlaceholderFile(view, target)) {
+                io.encode(io.readBytes(target, ArtifactFileLimit))
+            } else io.read(paths.safeTarget(view, name))
+            name to WorkspaceJournalEntity.Change(before, after, paths.stagingName(name, journal.owner, index))
+        }.toMap()
+    }
+
+    override suspend fun retryReview(folder: String, execution: String): Unit = withContext(ioDispatcher) {
+        val owner = paths.owned(folder)
+        val journal = paths.journal(owner)
+        check(journal.reviewId == execution) { "Нет сохранённых файлов для переноса." }
+        if (!journal.reviewReady) installReview(owner, journal, retry = true)
+    }
+
+    private suspend fun installReview(owner: Path, staged: WorkspaceJournalEntity, retry: Boolean) {
+        val root = Path.of(checkNotNull(staged.root))
+        check(root.toRealPath() == root)
+        if (staged.isView()) {
+            val excluded = staged.excluded.toSet()
+            val changed = snapshots.changedPaths(root, owner.resolve("baseline"), excluded, staged.reviewOmitted)
+            val pending = staged.changes.filter { (name, change) ->
+                io.read(paths.safeTarget(root, name)) != change.after
+            }
+            val conflicts = changed.filter { name -> !retry || name !in staged.changes || name in pending }
+            check(conflicts.isEmpty()) {
+                "Проект изменился. Проверьте файлы и повторите перенос. " + conflicts.joinToString()
+            }
+            snapshots.checkChanges(root, pending, after = false)
+            snapshots.verifyAppliedBaseline(root, staged.copy(changes = staged.changes - pending.keys))
+            for ((name, change) in pending) io.install(root, name, change)
+        }
+        snapshots.checkChanges(root, staged.changes, after = true)
+        paths.writeJournal(owner, staged.copy(reviewReady = true))
+    }
+
+    private suspend fun reviewFiles(
+        owner: Path,
+        value: WorkspaceJournalEntity,
+    ): Map<String, WorkspaceJournalEntity.Change> {
+        val root = Path.of(checkNotNull(value.root))
+        check(root.toRealPath() == root)
+        val original = owner.resolve("baseline")
+        val names = snapshots.changedPaths(root, original, value.excluded.toSet(), value.reviewOmitted)
+        val edits = linkedMapOf<String, WorkspaceJournalEntity.Change>()
+        for (name in names + value.changes.keys) {
+            val after = io.read(paths.safeTarget(root, name))
+            val expected = if (name in value.changes) value.changes.getValue(name).after
+                else io.read(paths.safeTarget(original, name))
+            if (after != expected) edits[name] = WorkspaceJournalEntity.Change(expected, after)
+        }
+        return edits
+    }
+
+    private fun reviewDiff(edits: Map<String, WorkspaceJournalEntity.Change>): Map<String, String> =
+        edits.mapValues { (name, change) ->
+            fun text(content: String?): String? = content?.let {
+                val decoded = io.decode(it).decodeToString(throwOnInvalidSequence = true)
+                check(!containsSecrets(decoded) && '\u0000' !in decoded) { "Проверьте файл $name вручную." }
+                decoded
+            }
+            toCompactPatch(name, text(change.before), text(change.after))
+        }
+
+    override suspend fun inspect(folder: String, execution: String): Map<String, String> = withContext(ioDispatcher) {
+        val owner = paths.owned(folder)
+        val value = paths.journal(owner)
+        check(value.reviewId == execution && value.reviewReady) {
+            "Перенос не завершён. Проверьте файлы перед продолжением."
+        }
+        if (value.reviewRestored) mapOf() else reviewDiff(reviewFiles(owner, value))
+    }
+
+    override suspend fun withdraw(folder: String, execution: String, confirmed: Map<String, String>): Unit =
+        withContext(ioDispatcher) {
+            val owner = paths.owned(folder)
+            val value = paths.journal(owner)
+            check(value.reviewId == execution && value.reviewReady)
+            if (value.reviewRestored) return@withContext
+            val root = Path.of(checkNotNull(value.root))
+            val edits = reviewFiles(owner, value)
+            check(reviewDiff(edits) == confirmed) { "Файлы изменились. Проверьте правки ещё раз." }
+            val names = value.changes.keys + edits.keys
+            val restore = names.mapIndexed { index, name ->
+                val before = if (name in edits) edits.getValue(name).after else value.changes.getValue(name).after
+                val original = if (name in value.changes) value.changes.getValue(name).before
+                    else io.read(paths.safeTarget(owner.resolve("baseline"), name))
+                name to WorkspaceJournalEntity.Change(before, original, paths.stagingName(name, value.owner, index))
+            }.toMap()
+            snapshots.checkChanges(root, restore, after = false)
+            restore.forEach { (name, change) ->
+                if (change.before != change.after) {
+                    io.install(root, name, change)
+                    if (change.after != null) {
+                        io.copyAttributes(paths.safeTarget(owner.resolve("baseline"), name), paths.safeTarget(root, name))
+                    }
+                }
+            }
+            value.directories.sortedByDescending { it.length }.forEach { name ->
+                val path = root.resolve(name)
+                if (Files.isDirectory(path, NOFOLLOW_LINKS) && Files.list(path).use { it.findAny().isEmpty }) {
+                    Files.delete(path)
+                }
+            }
+            snapshots.checkChanges(root, restore, after = true)
+            paths.writeJournal(owner, value.copy(reviewRestored = true))
+        }
+
+    override suspend fun replay(
+        folder: String,
+        execution: String,
+        files: Map<String, String?>,
+    ): WorkspaceDataSource.Trial = withContext(ioDispatcher) {
+        val owner = paths.owned(folder)
+        val value = paths.journal(owner)
+        check(value.reviewId == execution && value.reviewRestored)
+        val root = Path.of(checkNotNull(value.root))
+        snapshots.checkChanges(root, value.changes, after = false)
+        // The evaluator always sees a fresh view of the executor's version, even after an app restart.
+        val replay = value.copy(
+            fingerprint = executionFingerprint(root.toString()), operation = "run",
+            changes = mapOf(), directories = listOf(), edits = mapOf(),
+        )
+        discardView(owner)
+        val trial = openTrial(owner, replay, files, {}, value.changes - files.keys)
+        trial.edited(value.changes.keys)
+        trial
+    }
+
+    override suspend fun replaySaved(
+        folder: String,
+        path: String,
+        artifacts: ExecutionResult.Artifacts,
+        files: Map<String, String?>,
+    ): WorkspaceDataSource.Trial = withContext(ioDispatcher) {
+        val owner = paths.owned(folder)
+        val root = Path.of(path)
+        val journal = paths.journal(owner)
+        check(journal.root == path && journal.operation == "run" && root.toRealPath() == root)
+        val excluded = settingsSource.exclusions(path)
+        val names = artifacts.changedFiles.toSet()
+        paths.checkIncluded(names, excluded)
+        check(names.none { it in files } && names.size <= ConfigurationFileLimit)
+        val before = this@WorkspaceDataSourceImpl.artifacts.settings(root, names)
+        val changes = artifacts.toReplayFiles(before).mapValues { (_, text) ->
+            val bytes = text?.toByteArray()
+            check(bytes == null || bytes.size <= ArtifactFileLimit)
+            WorkspaceJournalEntity.Change(null, bytes?.let(io::encode))
+        }
+        val replay = journal.copy(fingerprint = executionFingerprint(path), excluded = excluded.toList())
+        val trial = openTrial(owner, replay, files, {}, changes)
+        trial.edited(names)
+        trial
     }
 
     private inner class FileIo {
@@ -932,6 +1182,7 @@ internal class WorkspaceDataSourceImpl(
         journal: WorkspaceJournalEntity,
         files: Map<String, String?>,
         onPreparing: (String) -> Unit,
+        implementation: Map<String, WorkspaceJournalEntity.Change> = mapOf(),
     ): WorkspaceDataSource.Trial {
         val root = Path.of(checkNotNull(journal.root))
         val excluded = journal.excluded.toSet()
@@ -941,7 +1192,7 @@ internal class WorkspaceDataSourceImpl(
             "Рабочая папка изменилась."
         }
         check(owner !in activeViews.keys)
-        paths.writeJournal(owner, journal.copy(operation = "trial"))
+        if (journal.reviewId == null) paths.writeJournal(owner, journal.copy(operation = "trial"))
         val original = artifacts.settings(root, files.keys)
         check(original.keys == files.keys) { "Недоступен исходный файл настроек." }
         val mounted = openView(root, owner, excluded)
@@ -958,7 +1209,16 @@ internal class WorkspaceDataSourceImpl(
         val directory = view.directory
         check(directory.startsWith(owner) && directory != owner && directory.toRealPath() == directory)
         // CfAPI reserves these names for local writes. A deleted setting is absent from the start.
-        if (view is CloudFilesView) view.prepareSettings(files.keys)
+        if (view is CloudFilesView) view.prepareSettings(files.keys + implementation.keys)
+        implementation.forEach { (name, change) ->
+            val target = paths.safeTarget(directory, name)
+            if (change.after == null) {
+                Files.deleteIfExists(target)
+            } else {
+                Files.createDirectories(target.parent)
+                io.replace(target, io.decode(change.after))
+            }
+        }
         files.forEach { (name, text) ->
             val target = paths.safeTarget(directory, name)
             if (text == null) {
@@ -1092,12 +1352,33 @@ internal class WorkspaceDataSourceImpl(
             }
         }
 
-        override suspend fun capture(): ExecutionResult.Artifacts = withContext(ioDispatcher) {
+        private suspend fun changedNames(): Collection<String> {
             val changed = changes()
-            if (changed == null) {
-                val names = snapshots.changedPaths(view.directory, source, excluded, emptySet())
-                read(names)
-            } else read(candidates(changed + edits))
+            return if (changed == null) snapshots.changedPaths(view.directory, source, excluded, setOf())
+            else candidates(changed + edits)
+        }
+
+        override suspend fun capture(): ExecutionResult.Artifacts = withContext(ioDispatcher) {
+            read(changedNames())
+        }
+
+        override suspend fun captureAfterAssessment(
+            original: ExecutionResult.Artifacts,
+        ): ExecutionResult.Artifacts = withContext(ioDispatcher) {
+            if (original.omittedFiles) return@withContext read(changedNames())
+            // A judge may create a private test project alongside the checkout. Never remove it or publish
+            // its files. Keep checking all original paths, including additions to existing source trees.
+            val protectedRoots = (original.changedFiles + files.keys).mapTo(mutableSetOf()) { Path.of(it).getName(0) }
+            val scratch = mutableMapOf<Path, Boolean>()
+            val names = changedNames().filterNot { name ->
+                val relative = Path.of(name)
+                val top = relative.getName(0)
+                relative.nameCount > 1 && top !in protectedRoots && scratch.getOrPut(top) {
+                    Files.notExists(source.resolve(top), NOFOLLOW_LINKS) &&
+                        Files.isDirectory(view.directory.resolve(top), NOFOLLOW_LINKS)
+                }
+            }
+            read((names + original.changedFiles).toSortedSet())
         }
 
         override suspend fun captureAll() = capture()

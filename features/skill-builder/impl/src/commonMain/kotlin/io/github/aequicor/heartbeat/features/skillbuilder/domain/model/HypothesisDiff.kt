@@ -3,7 +3,7 @@ package io.github.aequicor.heartbeat.features.skillbuilder.domain.model
 private const val MaxMatchesPerLine = 16
 
 /** Match the terminator as part of its line. A final newline is not an extra blank row. */
-private fun String.diffLines(): List<String> = buildList {
+internal fun String.diffLines(): List<String> = buildList {
     var from = 0
     while (from < length) {
         val end = indexOf('\n', from)

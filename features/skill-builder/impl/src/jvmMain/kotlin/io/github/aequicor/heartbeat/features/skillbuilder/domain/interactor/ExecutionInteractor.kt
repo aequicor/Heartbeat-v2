@@ -46,6 +46,7 @@ internal class ExecutionInteractor(
         val preview: (ExecutionResult.Artifacts) -> Unit = {},
         val onMissing: (List<Int>) -> Unit = {},
         val onCapture: () -> Unit = {},
+        val shouldPause: suspend (String, Int) -> Boolean = { _, _ -> false },
     )
 
     private val transfer = TransferInteractor(workspace, agent)
@@ -115,7 +116,7 @@ internal class ExecutionInteractor(
             dao.record(primary, finished = false)
             val sites = CompilerSite.find(
                 snapshot, artifacts, primary.outcomes, trial.directory,
-                workerDiagnostic = worker.diagnostic.takeIf { worker.compiled == false },
+                workerDiagnostic = if (snapshot.repairCompilation) primary.repairHint(worker) else null,
             )
             val pending = if (sites.isEmpty()) primary else {
                 val reviewed = repair.correct(snapshot, trial, primary, sites).getOrThrow()
@@ -129,9 +130,17 @@ internal class ExecutionInteractor(
                 events.preview(checkNotNull(saved.artifacts))
                 saved
             }
+            if (events.shouldPause(environment, number)) {
+                val waiting = pending.copy(review = ExecutionResult.Review.Waiting)
+                withContext(NonCancellable) {
+                    dao.record(waiting, finished = false)
+                    finished = true
+                }
+                return@runCatching waiting
+            }
             stage = ExecutionResult.Failure.Stage.Evaluate
             evaluating(number)
-            val review = assess(snapshot, trial.directory, pending, worker, context) { checkpoint = it }
+            val review = assess(snapshot, trial.directory, pending, context) { checkpoint = it }
             val evaluatorImages = VerificationInteractor.Evidence(listOf())
                 .withIllustrations(review.illustrations, "Изображение от оценщика")
             val images = pending.pendingImages + evaluatorImages.images
@@ -139,7 +148,7 @@ internal class ExecutionInteractor(
             val result = snapshot.withComparison(review.result)
                 .withEvidence(images, captions, started.elapsedNow().inWholeMilliseconds)
             stage = ExecutionResult.Failure.Stage.Capture
-            verifyEvidence(artifacts, trial.capture())
+            verifyEvidence(artifacts, trial.captureAfterAssessment(artifacts))
             // Persist the report and its referenced images atomically before the checkout is restored.
             stage = ExecutionResult.Failure.Stage.Save
             withContext(NonCancellable) {
@@ -194,6 +203,7 @@ internal class ExecutionInteractor(
         pending: ExecutionResult,
         number: Int,
         retainedPatchHash: String? = null,
+        feedback: String = "",
     ): Result<ExecutionResult> = runCatching {
         val variant = snapshot.variantFor(pending)
         check(variant != null || pending.environment == "baseline") {
@@ -213,6 +223,7 @@ internal class ExecutionInteractor(
         val independent = pending.outcomes.filter { it.label == VerificationOutcome.Transfer }
         check(snapshot.independentTask == null || independent.isNotEmpty()) { "Продолжите серию с контрольной задачи." }
         val updated = pending.copy(
+            feedback = feedback,
             artifacts = if (reuse) pending.artifacts else before,
             buildRepair = pending.buildRepair.takeIf { reuse },
             levels = if (reuse) pending.levels else listOf(),
@@ -222,7 +233,10 @@ internal class ExecutionInteractor(
             pendingImages = evidence.images, pendingCaptions = evidence.captions, assessmentReady = true,
         )
         finishAssessment(snapshot, updated, trial.directory, context) {
-            verifyEvidence(before, trial.interruptedChanges(pending, retainedPatchHash))
+            val after = if (trial.directory == trial.sourceDirectory || retainedPatchHash != null) {
+                trial.interruptedChanges(pending, retainedPatchHash)
+            } else trial.captureAfterAssessment(before)
+            verifyEvidence(before, after)
         }
     }.rethrowCancellation()
 
@@ -236,6 +250,47 @@ internal class ExecutionInteractor(
         val saved = snapshot.forAssessment(pending)
         evaluating(saved.number)
         finishAssessment(snapshot, saved, directory, PromptContext()) {}
+    }.rethrowCancellation()
+
+    /** Both first assessment after editing and filling gaps use the same frozen result and private view. */
+    @Throwable(CancellationException::class)
+    suspend fun assessSavedResult(
+        snapshot: ExecutionSnapshot,
+        row: ExecutionResult,
+        path: String,
+        trial: WorkspaceDataSource.Trial,
+    ): Result<Unit> = runCatching {
+        check(row in snapshot.results && row.restored)
+        check(row.review == ExecutionResult.Review.Editing || row.missingGrades)
+        val captured = checkNotNull(row.artifacts)
+        verifyEvidence(captured, trial.capture())
+        val pending = snapshot.forAssessment(row.copy(
+            review = null, restored = false, assessmentReady = true, reportMarkdown = row.evaluatorReport(),
+        ))
+        evaluating(row.number)
+        val started = TimeSource.Monotonic.markNow()
+        val review = assess(snapshot, trial.directory, pending, PromptContext(), null)
+        check(review.result.verification != Verification.Unavailable) {
+            "Оценщик не вернул корректный отчёт. Сохранённый результат можно оценить повторно."
+        }
+        agent.verifyRelease(snapshot.id)
+        verifyEvidence(captured, trial.captureAfterAssessment(captured))
+        val evidence = VerificationInteractor.Evidence(row.outcomes, row.pendingImages, row.pendingCaptions)
+            .withIllustrations(review.illustrations, "Изображение от оценщика")
+        val duration = (row.elapsedMillis ?: 0L) + started.elapsedNow().inWholeMilliseconds
+        val result = snapshot.withComparison(review.result)
+            .withEvidence(evidence.images, evidence.captions, duration).copy(restored = true)
+        if (row.missingGrades) {
+            check(row.levels.indices.all { row.levels[it] == null || row.levels[it] == result.levels.getOrNull(it) }) {
+                "Изменились уже подтверждённые уровни. Сохранённый отчёт оставлен без изменений."
+            }
+            check(result.levels.count { it != null } > row.levels.count { it != null }) {
+                "Оценщик не смог подтвердить пропущенные критерии. Предыдущий отчёт сохранён."
+            }
+        }
+        val previous = if (row.missingGrades) dao.reportImages(snapshot.inputs.id, row.id).orEmpty() else mapOf()
+        val images = review.artifacts + evidence.images + previous
+        dao.replaceAssessments(snapshot, path, listOf(result), mapOf(row.id to images))
     }.rethrowCancellation()
 
     /** Work from frozen evidence only. Keep every old grade visible in storage until the whole batch succeeds. */
@@ -262,7 +317,7 @@ internal class ExecutionInteractor(
             onStart(pending)
             evaluating(pending.number)
             val started = TimeSource.Monotonic.markNow()
-            val review = assess(snapshot, directory, pending, Reply(saved.response), PromptContext(), null)
+            val review = assess(snapshot, directory, pending, PromptContext(), null)
             check(review.result.verification != Verification.Unavailable) {
                 "Оценщик не вернул корректный отчёт. Прежние оценки сохранены."
             }
@@ -299,10 +354,10 @@ internal class ExecutionInteractor(
             outcomes = evidence.outcomes, pendingImages = evidence.images, pendingCaptions = evidence.captions,
         )
         dao.record(pending, finished = false)
-        val review = assess(snapshot, directory, pending.copy(failure = null), Reply(pending.response), context) {}
+        val review = assess(snapshot, directory, pending.copy(failure = null), context) {}
         verify()
         val elapsed = (pending.elapsedMillis ?: 0L) + started.elapsedNow().inWholeMilliseconds
-        val result = snapshot.withComparison(review.result)
+        val result = snapshot.withComparison(review.result.copy(review = null))
             .withEvidence(pending.pendingImages, pending.pendingCaptions, elapsed)
         dao.record(result, artifacts = review.artifacts + pending.pendingImages)
         return result
@@ -318,14 +373,13 @@ internal class ExecutionInteractor(
         snapshot: ExecutionSnapshot,
         directory: String,
         pending: ExecutionResult,
-        worker: Reply,
         context: PromptContext,
         onPartial: ((ExecutionResult) -> Unit)?,
     ): Review {
         val progress = AssessmentProgress(snapshot.rubric, pending, snapshot.jsonChecks(pending.response))
         val resumed = progress.remainingOnResume
         val first = askEvaluator(snapshot, directory, pending, context, resumed)
-        val result = evaluate(snapshot, pending, worker, first, progress)
+        val result = evaluate(snapshot, pending, first, progress)
         val missing = progress.followUpIds
         // One targeted follow-up per assessment. Missing evidence must never cause an unbounded agent loop.
         if (resumed != null || missing == null || result.verification == Verification.CompileFailed) {
@@ -340,7 +394,7 @@ internal class ExecutionInteractor(
             dao.record(partial, finished = false)
         }
         val next = askEvaluator(snapshot, directory, partial, context, missing)
-        val completed = evaluate(snapshot, partial, worker, next, progress)
+        val completed = evaluate(snapshot, partial, next, progress)
         return Review(completed, first.artifacts + next.artifacts, first.illustrations + next.illustrations)
     }
 
@@ -382,7 +436,13 @@ internal class ExecutionInteractor(
     }
 
     private fun verifyEvidence(before: ExecutionResult.Artifacts, after: ExecutionResult.Artifacts) {
-        check(before == after) { "Изменения проекта во время оценки. Результат не подтверждён." }
+        check(before == after) {
+            val added = after.changedFiles - before.changedFiles.toSet()
+            val removed = before.changedFiles - after.changedFiles.toSet()
+            val paths = (added + removed).ifEmpty { before.changedFiles }
+            val detail = paths.takeIf { it.isNotEmpty() }?.joinToString(prefix = " Файлы — ", limit = 8).orEmpty()
+            "Изменения проекта во время оценки. Результат не подтверждён.$detail"
+        }
     }
 
     private suspend fun withLivePreview(
@@ -410,13 +470,12 @@ internal class ExecutionInteractor(
     private fun evaluate(
         snapshot: ExecutionSnapshot,
         pending: ExecutionResult,
-        worker: Reply,
         assessor: Reply,
         progress: AssessmentProgress,
     ): ExecutionResult {
         val count = snapshot.rubric.criteria.size
         val assessment = progress.include(assessor.text)
-        val failed = pending.compilationFailure(worker, assessor, assessment)
+        val failed = pending.compilationFailure(assessment)
         val levels = if (failed == null) progress.levels else List(count) { null }
         val usable = if (progress.problem == null) levels else List(count) { null }
         val scored = RubricScoring.evaluate(snapshot.rubric, usable)
@@ -453,21 +512,14 @@ internal class ExecutionInteractor(
         else -> score
     }
 
-    private fun ExecutionResult.compilationFailure(
-        worker: Reply,
-        assessor: Reply,
-        assessment: AssessmentResponse,
-    ): String? {
+    private fun ExecutionResult.compilationFailure(assessment: AssessmentResponse): String? {
+        // Only legacy snapshots have host build checks. Tool calls describe attempts, not the final result.
         val checks = finalOutcomes
         val failure = checks.firstNotNullOfOrNull { it.buildFailure() }
         return when {
             failure != null -> failure
-            // A successful host build supersedes any intermediate failures during execution.
             checks.any { it.passed == true && it.includesBuild() } -> null
-            assessment.compilerError != null -> assessment.compilerError
-            (assessor.compiled ?: worker.compiled) == false ->
-                assessor.diagnostic ?: worker.diagnostic ?: "Проект не компилируется"
-            else -> null
+            else -> assessment.compilerError
         }
     }
 }
@@ -527,6 +579,16 @@ private fun ExecutionResult.buildReport(failure: String?, report: String): Strin
         append(final)
     }
 }
+
+// Legacy repair may use a source location only after the frozen host check has independently failed.
+// This hint never determines compilation status or grades.
+private fun ExecutionResult.repairHint(worker: Reply): String? =
+    worker.diagnostic?.takeIf { worker.compiled == false } ?: activity.asReversed()
+        .firstNotNullOfOrNull { event ->
+            if (event.phase == "Исполнение" && event.kind == "tool" && event.status == "failed") {
+                event.detail.compilerDiagnostic()
+            } else null
+        }
 
 private const val LegacyBuild = "Сборка"
 

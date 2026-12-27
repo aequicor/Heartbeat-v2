@@ -32,11 +32,13 @@ internal fun ProposedChanges(
     nextRun: Boolean,
     onConfirm: () -> Unit,
     canConfirm: Boolean,
+    revision: Hypothesis? = null,
 ) {
     val confirmed = input.hypotheses.firstOrNull { it.id == draft.id }
     val existing = confirmed != null
     var editing by remember(draft.id, draft.conversation) { mutableStateOf(!existing && draft.files.isEmpty()) }
-    val reference = confirmed?.takeIf { nextRun }
+    val revising = revision != null
+    val reference = revision ?: confirmed?.takeIf { nextRun }
     val shown = proposal ?: draft
     val base = if (proposal != null) draft else reference
     val previous = before + base?.files.orEmpty()
@@ -44,7 +46,7 @@ internal fun ProposedChanges(
         shown, previous, base?.prompt ?: input.prompt, base?.description ?: shown.description, base?.name ?: shown.name,
     )
     val removed = base?.files.orEmpty().keys - shown.files.keys
-    val showCurrent = proposal == null && nextRun && changes.count == 0 && removed.isEmpty()
+    val showCurrent = proposal == null && reference != null && changes.count + removed.size == 0
     Column(
         Modifier.fillMaxSize().padding(Layout.ContentInset),
         verticalArrangement = Arrangement.spacedBy(Layout.Space),
@@ -66,6 +68,7 @@ internal fun ProposedChanges(
         SkillComparisonDivider()
         ConfirmChanges(
             proposal != null, showCurrent, nextRun, existing, draft.id in input.drafts, canConfirm, onConfirm,
+            revising,
         )
     }
 }
@@ -131,23 +134,29 @@ private fun ConfirmChanges(
     hasDraft: Boolean,
     canConfirm: Boolean,
     onConfirm: () -> Unit,
+    revising: Boolean,
 ) {
     if (hasProposal) {
         SkillText("Предложение агента ожидает подтверждения", color = Colors.Muted, size = 12)
         SkillButton("Ожидает подтверждения", onConfirm, Modifier.fillMaxWidth(), primary = false, enabled = false)
     } else {
         val note = when {
+            revising && !canConfirm -> "Для перезапуска измените промпт или файлы гипотезы."
+            revising -> "Новая версия начнёт с первого повтора. Остальная очередь сохранится."
             showCurrent && !canConfirm -> "Здесь появятся предложения агента."
             nextRun -> "Подтверждение не изменит текущую серию."
             !existing || hasDraft -> "Черновик сохраняется автоматически"
             else -> "Сохранённая версия"
         }
         SkillText(note, color = Colors.Muted, size = 12)
-        val label = when {
-            nextRun -> "Сохранить для следующего запуска"
-            existing -> "Сохранить"
-            else -> "Добавить гипотезу"
-        }
+        val label = confirmLabel(revising, nextRun, existing)
         SkillButton(label, onConfirm, Modifier.fillMaxWidth(), primary = true, enabled = canConfirm)
     }
+}
+
+private fun confirmLabel(revising: Boolean, nextRun: Boolean, existing: Boolean): String = when {
+    revising -> "Сохранить и перезапустить"
+    nextRun -> "Сохранить для следующего запуска"
+    existing -> "Сохранить"
+    else -> "Добавить гипотезу"
 }

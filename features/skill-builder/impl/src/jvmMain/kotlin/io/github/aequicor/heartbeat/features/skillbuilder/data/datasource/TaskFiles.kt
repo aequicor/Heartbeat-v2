@@ -121,7 +121,7 @@ private suspend fun PromptAttachment.toPromptFile(
     )
 }
 
-private fun identifyImageMime(bytes: ByteArray): String? = when {
+internal fun identifyImageMime(bytes: ByteArray): String? = when {
     bytes.startsWith(PngSignature) -> "image/png"
     bytes.startsWith(JpegSignature) -> "image/jpeg"
     bytes.startsWithAscii("GIF87a") || bytes.startsWithAscii("GIF89a") -> "image/gif"

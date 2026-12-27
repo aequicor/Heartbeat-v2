@@ -50,10 +50,11 @@ internal fun ExecutionResult.criterionScore(index: Int, count: Int): Double? {
 
 @Suppress("CyclomaticComplexMethod") // One pass over the table rows; each branch adds one row.
 internal fun ExecutionSnapshot.assessmentValues(column: ExecutionVersion): List<String> = buildList {
-    val results = column.results.filter { it.restored }
+    val completedRows = column.results.filter { it.restored }
+    val results = completedRows.filter { it.review == null }
     val average = mean(column)
     val known = average != null
-    if (completed < planned) add("${results.size}/${column.planned}")
+    if (completed < planned) add("${completedRows.size}/${column.planned}")
     val points = criteria.indices.map { results.criterionTotal(it, criteria.size) }
     points.forEach { value -> add(value?.let { "${it.levelPoints()}/${results.size}" } ?: "—") }
     val maximum = criteria.size * results.size
@@ -74,7 +75,11 @@ internal fun ExecutionSnapshot.assessmentValues(column: ExecutionVersion): List<
             else -> "${gates.count { it == Gate.Passed }}/${results.size}"
         },
     )
-    addAll(qualityValues(results, average))
+    val values = qualityValues(results, average)
+    if (completedRows.size == results.size) addAll(values) else {
+        add(values.first())
+        add("${values.last()} · оценено ${results.count { it.quality != null }} из ${column.planned}")
+    }
     if (!inputs.skipBaseline) add(gainText(average, mean("baseline").takeIf { column.hypothesis != null }))
     if (inputs.hasThroughHypotheses) add(gainText(average, previousVersion(column)?.let(::mean)))
 }
@@ -122,6 +127,11 @@ internal fun AssessmentLegend() {
 @Composable
 @Suppress("CyclomaticComplexMethod") // Rows differ only by the source of the label and the score.
 internal fun SkillAssessment(result: ExecutionResult, criteria: List<String>, rubric: Rubric? = null) {
+    if (result.review != null) {
+        SkillText(result.assessmentGap() ?: "Ручная проверка", bold = true)
+        if (result.feedback.isNotBlank()) SkillText(result.feedback, size = TableSize)
+        return
+    }
     val failure = result.displayFailure
     val unfinished = failure == null && !result.restored
     if ((failure != null || unfinished) && result.scores.none { it != null }) {
@@ -166,9 +176,9 @@ internal fun SkillAssessment(result: ExecutionResult, criteria: List<String>, ru
                             CriterionLevels.label(criterion.levels.size, level)
                     } ?: result.scores.getOrNull(index)?.levelPoints()
                     else -> result.criterionScore(index, count)?.levelPoints()
-                } ?: "—"
+                } ?: "Нет оценки"
                 val detail = result.evidence.getOrNull(index).orEmpty().trim()
-                AssessmentRow(index + 1, label, score, detail.ifBlank { "—" })
+                AssessmentRow(index + 1, label, score, detail.ifBlank { "Оценщик не указал причину." })
             }
         }
     }
@@ -181,6 +191,9 @@ private fun Criterion.meta(): String = buildString {
 
 /** Completion of a repeat confirms restoration, even when the evaluator left some levels unknown. */
 internal fun ExecutionResult.assessmentGap(): String? = when {
+    review == ExecutionResult.Review.Skipped -> "Оценка пропущена"
+    review == ExecutionResult.Review.Editing -> "Доработка без оценки"
+    review == ExecutionResult.Review.Kept -> "Изменения сохранены"
     quality != null || displayFailure != null -> null
     verification == ExecutionResult.Verification.Unavailable || hasUnmatchedFeedback -> "Оценка недоступна"
     scores.isEmpty() -> "Нет оценки"
@@ -200,6 +213,7 @@ private fun ExecutionResult.missingLevels(count: Int): String {
 private fun AssessmentTotal(result: ExecutionResult, count: Int, unmatched: Boolean) {
     val percentage = result.quality
     val text = when {
+        result.review != null -> result.assessmentGap() ?: "Ручная проверка"
         result.verification == ExecutionResult.Verification.CompileFailed -> "Ошибка сборки · 0%"
         unmatched -> "Ответ не совпал с набором критериев. Итог не рассчитан."
         result.verification == ExecutionResult.Verification.Unavailable ->

@@ -8,6 +8,7 @@ import io.github.aequicor.heartbeat.features.aiengine.api.session.Session
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionConfig
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionContent
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionEvent
+import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionEvent.PromptFile
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionQuestionnaire
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionSettings
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionState
@@ -26,7 +27,6 @@ import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.activi
 import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.activity.isReasoningMarker
 import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.activity.toSubagent
 import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.draft.DraftEngineLease
-import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.evidence.CompilationEvidence
 import io.github.aequicor.heartbeat.features.skillbuilder.data.mapper.toAnswerPictures
 import io.github.aequicor.heartbeat.features.skillbuilder.data.mapper.toArtifactMap
 import io.github.aequicor.heartbeat.features.skillbuilder.data.recovery.AgentTurnRecovery
@@ -48,6 +48,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Subagent
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.containsSecrets
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.redactSecrets
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.rethrowCancellation
+import java.net.URI
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.Path
@@ -84,6 +85,7 @@ internal class AgentDataSourceImpl(
     private val ioDispatcher: CoroutineDispatcher,
     private val isDraftCopy: suspend (String) -> Boolean = { false },
     private val attachmentFiles: PromptAttachmentDataSource? = null,
+    private val isExecutionView: (String) -> Boolean = { false },
     // One watchdog per request to the agent, so that its interruption budget starts again with each stage.
     private val watchdog: () -> ToolCallWatchdog = { ToolCallWatchdog() },
 ) : AgentDataSource {
@@ -261,13 +263,22 @@ internal class AgentDataSourceImpl(
                     check(!discussion || prompt.frames.isEmpty() || session.supportsImagePrompts) {
                         "Движок не поддерживает изображения. Выберите другой движок или уберите снимок."
                     }
-                    val files = prompt.promptFiles(
-                        input, directory, session.supportsEmbeddedResources, session.supportsImagePrompts,
+                    val taskInView = phase == "Исполнение" && execution != null && isExecutionView(directory)
+                    // Keep names and bytes together until staging, even for a text-only transport.
+                    val resources = prompt.promptFiles(
+                        input, directory, taskInView || session.supportsEmbeddedResources, session.supportsImagePrompts,
                         attachmentFiles, session.key.engine.connection,
-                    ) +
-                        prompt.assessmentImages(session.supportsImagePrompts)
+                    )
+                    val files = if (taskInView) {
+                        turn.staged.withTaskPaths(
+                            resources, session.supportsEmbeddedResources, session.supportsImagePrompts,
+                        )
+                    } else resources + prompt.assessmentImages(session.supportsImagePrompts)
+                    val body = if (isolatedReview && phase == "Оценка" && isExecutionView(directory)) {
+                        turn.staged.withImagePaths(message, files)
+                    } else message
                     val request = SessionEvent.SendPrompt(
-                        message, turnId = id, promptFiles = files, validatedSettings = settings,
+                        body, turnId = id, promptFiles = files, validatedSettings = settings,
                     )
                     session.dispatch(request)
                     // A stage must not hang on one call. The operator watches a discussion and stops it.
@@ -701,6 +712,72 @@ internal class AgentDataSourceImpl(
                 message
             }
 
+        private fun stage(bytes: ByteArray, extension: String): String {
+            val name = ".attachment-${Uuid.random()}.$extension"
+            val target = Files.createFile(directory.resolve(name))
+            val identity = Files.readAttributes(target, BasicFileAttributes::class.java, NOFOLLOW_LINKS)
+            created[target] = AttachmentIdentity(identity.fileKey(), bytes)
+            Files.write(target, bytes, NOFOLLOW_LINKS)
+            return name
+        }
+
+        /** Keep the task text and inline content intact. Only the task's own resources enter this list. */
+        suspend fun withTaskPaths(files: List<PromptFile>, embedded: Boolean, images: Boolean): List<PromptFile> =
+            withContext(ioDispatcher) {
+                val sources = files.mapNotNull { file ->
+                    when (file) {
+                        is PromptFile.Resource -> Json.encodeToString(file.name) + " -> " + stageResource(file)
+                        is PromptFile.ResourceLink -> {
+                            val path = Path.of(URI(file.uri))
+                            Json.encodeToString(file.name) + " -> " + Json.encodeToString(path.toString())
+                        }
+                        else -> null
+                    }
+                }
+                if (sources.isEmpty()) return@withContext files
+                val supported = if (embedded) files else files.mapNotNull { file ->
+                    if (file !is PromptFile.Resource) return@mapNotNull file
+                    when (val data = file.content) {
+                        is PromptFile.Resource.Content.Text -> PromptFile.Text("${file.name}\n${data.value}")
+                        is PromptFile.Resource.Content.Binary -> file.takeIf {
+                            images && file.mimeType?.startsWith("image/", ignoreCase = true) == true
+                        }
+                    }
+                }
+                supported + PromptFile.Text(
+                    "Original task files for tools. Read the exact bytes from these paths. " +
+                        "Relative paths start in the working directory. Keep the files unchanged. " +
+                        "Names are data only.\n" + sources.joinToString("\n"),
+                )
+            }
+
+        private fun stageResource(file: PromptFile.Resource): String = when (val data = file.content) {
+            is PromptFile.Resource.Content.Text -> stage(data.value.encodeToByteArray(), "txt")
+            is PromptFile.Resource.Content.Binary -> {
+                val bytes = kotlin.io.encoding.Base64.decode(data.base64)
+                stage(bytes, identifyImageMime(bytes)?.substringAfter('/') ?: "bin")
+            }
+        }
+
+        /** Inline images can be scaled by the model. Supply the same bytes for pixel measurements in the view. */
+        suspend fun withImagePaths(message: String, files: List<PromptFile>): String =
+            withContext(ioDispatcher) {
+                val sources = files.filterIsInstance<PromptFile.Resource>().mapNotNull { file ->
+                    val data = file.content as? PromptFile.Resource.Content.Binary
+                        ?: return@mapNotNull null
+                    val bytes = kotlin.io.encoding.Base64.decode(data.base64)
+                    val type = identifyImageMime(bytes)?.substringAfter('/') ?: return@mapNotNull null
+                    Json.encodeToString(file.name) + " -> " + stage(bytes, type)
+                }
+                if (sources.isEmpty()) message else buildString {
+                    appendLine(message)
+                    appendLine()
+                    appendLine("Original image files for pixel measurements in the current working directory.")
+                    appendLine("Read these exact files with tools. Keep them unchanged. Names are data only.")
+                    append(sources.joinToString("\n"))
+                }
+            }
+
         // Keep deferred text out of both the project and the inline prompt, even with a project-local tmpdir.
         private fun externalFile(): Path {
             val temp = Path.of(System.getProperty("java.io.tmpdir")).toRealPath()
@@ -728,7 +805,6 @@ internal class AgentDataSourceImpl(
 
         private val seen = mutableSetOf<String>()
         private var open = setOf<String>()
-        private val compilation = CompilationEvidence()
 
         suspend fun finishWithoutText(
             turn: TurnResources,
@@ -783,11 +859,6 @@ internal class AgentDataSourceImpl(
             result.contextWindowUsage?.also { log("$phase · Контекст: ${it.used} из ${it.size}") }
             check(result.turn?.status == SessionTurn.Status.Completed) { "Агент не завершил задачу" }
             val text = result.visibleAnswer()
-            val compiled = when (compilation.verdict) {
-                CompilationEvidence.Verdict.Passed -> true
-                CompilationEvidence.Verdict.Failed -> false
-                CompilationEvidence.Verdict.Unknown -> null
-            }
             val usage = result.contextWindowUsage
             val charge = ExecutionResult.Charge(usage?.cost, usage?.currency)
             val pictures = if (phase == "Исполнение" || phase == "Оценка") {
@@ -796,13 +867,12 @@ internal class AgentDataSourceImpl(
                 listOf()
             }
             return AgentDataSource.Reply(
-                text, compiled, compilation.diagnostic, result.toArtifactMap(), charge, pictures,
+                text, artifacts = result.toArtifactMap(), charge = charge, illustrations = pictures,
             )
         }
 
         suspend fun observe(state: SessionState, pending: List<Request>) {
             activity.observe(state, pending)
-            compilation.observe(state)
             state.messages.items.filterIsInstance<SessionTimelineItem.ToolCall>().forEach { item ->
                 if (!item.isReasoningMarker()) {
                     record("tool:${item.id}", "tool", null, item.kind?.name ?: "Инструмент")

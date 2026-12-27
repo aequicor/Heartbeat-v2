@@ -1,6 +1,9 @@
 package io.github.aequicor.heartbeat.features.skillbuilder.ui.skill
 
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
@@ -78,6 +81,8 @@ class QueueRestartStateTest {
         val actions = mutableListOf<SkillAction>()
         setContent { HbTheme { ExecutionQueue(state, saved, { actions += it }, {}) } }
         onNodeWithText("Продолжить оценку").assertDoesNotExist()
+        onAllNodesWithContentDescription("Действия повтора 1", useUnmergedTree = true)
+            .onLast().performScrollTo().performClick()
         onNodeWithText("Переоценить все ответы").performClick()
         assertEquals(listOf<SkillAction>(SkillAction.Reassess(series.id)), actions)
     }
@@ -134,10 +139,10 @@ class QueueRestartStateTest {
         )
         setContent { HbTheme { ExecutionQueue(state, input, {}, {}) } }
 
-        onNodeWithText("○   Оценка результатов").assertExists()
+        onNodeWithText("Оценка").assertExists()
         onNodeWithText("Повтор 1").performClick()
         waitForIdle()
-        onNodeWithText("○   Оценка результатов").assertExists()
+        onNodeWithText("Оценка").assertExists()
     }
 
     @Test

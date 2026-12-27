@@ -34,7 +34,11 @@ public data class ExecutionResult(
     val pendingImages: Map<String, String> = mapOf(),
     val pendingCaptions: Map<String, String> = mapOf(),
     val buildRepair: BuildRepair? = null,
+    val review: Review? = null,
+    val feedback: String = "",
 ) {
+
+    public enum class Review { Waiting, Skipped, Editing, Kept }
 
     /** One entry per agent turn, even when the provider did not publish a price. */
     @Serializable
@@ -112,6 +116,10 @@ public data class ExecutionResult(
 
     val hasUnmatchedFeedback: Boolean
         get() = unmatchedScores.isNotEmpty() || evidence.isNotEmpty() && evidence.size != scores.size
+
+    val missingGrades: Boolean
+        get() = restored && review == null && failure == null && verification == Verification.Assessed &&
+            levels.isNotEmpty() && levels.any { it == null } && evidence.size == levels.size && artifacts != null
 
     val quality: Double?
         get() = weightedScore ?: legacyQuality

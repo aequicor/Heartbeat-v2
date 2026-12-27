@@ -19,7 +19,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -31,12 +30,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.isShiftPressed
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -46,12 +39,11 @@ import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as Colors
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
 import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as Tokens
-import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesis
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState.DraftChat
 
 private const val MessageWidth = 0.82f
-private const val InputHint = "Что ещё изменить?"
 
 @Composable
 internal fun HypothesisChat(
@@ -63,6 +55,8 @@ internal fun HypothesisChat(
     onStop: () -> Unit,
     onRequests: () -> Unit,
     modifier: Modifier = Modifier,
+    review: ExecutionResult? = null,
+    projectFiles: List<String> = listOf(),
 ) {
     val active = chat?.running == true
     val history = rememberLazyListState()
@@ -81,6 +75,7 @@ internal fun HypothesisChat(
         }
     }
     Column(modifier.padding(Layout.ContentInset), verticalArrangement = Arrangement.spacedBy(Layout.Space)) {
+        if (review != null) ReviewContext(review, draft.parentVersion)
         LazyColumn(
             Modifier.weight(1f).fillMaxWidth(), state = history,
             verticalArrangement = Arrangement.spacedBy(Layout.PaneGap),
@@ -91,19 +86,16 @@ internal fun HypothesisChat(
             itemsIndexed(conversation, key = { index, _ -> "exchange-$index-${conversation.size}" }) { _, exchange ->
                 Column(verticalArrangement = Arrangement.spacedBy(Layout.PaneGap)) {
                     UserMessage(exchange.instruction)
-                    SubagentBlock(exchange.activity.mapNotNull { it.subagent })
-                    exchange.activity.filter { it.subagent == null }.forEach { event ->
-                        key(event.phase, event.id) { ProgressEvent(event, heading = false) {} }
-                    }
+                    ExchangeActivity(exchange.activity)
                     if (exchange.response.isNotBlank()) {
-                        SelectionContainer(Modifier.padding(top = Layout.MessageGap)) {
-                            SkillMarkdown(exchange.response)
-                        }
+                        AgentIdentity()
+                        SelectionContainer { SkillMarkdown(exchange.response) }
                     }
                 }
             }
             if (active && draft.draft != null) item { UserMessage(chat.instruction) }
             if (active || chat?.error != null) {
+                item { SkillText("Ход работы", bold = true, size = 13) }
                 item { SubagentList(events.mapNotNull { it.subagent }, showChild) }
                 items(events.filter { it.subagent == null }, key = { it.id }) { event ->
                     ProgressEvent(event, heading = false) {}
@@ -113,7 +105,10 @@ internal fun HypothesisChat(
                 ChatStatus(status, active, !chat?.requests.isNullOrEmpty(), onRequests)
             }
         }
-        ChatComposer(draft, active, dispatchers, onChange, onSend, onStop)
+        val suggestions = remember(projectFiles, draft.files, review) {
+            (draft.files.keys + review?.artifacts?.changedFiles.orEmpty() + projectFiles).toList()
+        }
+        ChatComposer(draft, active, dispatchers, onChange, onSend, onStop, suggestions)
     }
 }
 
@@ -135,6 +130,7 @@ private fun ChatComposer(
     onChange: (Hypothesis) -> Unit,
     onSend: () -> Unit,
     onStop: () -> Unit,
+    suggestions: List<String>,
 ) {
     var preview by remember { mutableStateOf<String?>(null) }
     var picture by remember { mutableStateOf<String?>(null) }
@@ -177,7 +173,7 @@ private fun ChatComposer(
                 },
             )
         }
-        ChatTextField(text, active, canSend, source, onText = { onChange(draft.copy(draft = it)) }, onSend)
+        RevisionInput(text, active, canSend, source, suggestions, { onChange(draft.copy(draft = it)) }, onSend)
         ChatActions(active, canSend, text.isNotBlank(), files, { preview = text }, onSend, onStop)
     }
     AttachmentDialog(files, dispatchers)
@@ -185,38 +181,6 @@ private fun ChatComposer(
     if (visiblePreview != null) MarkdownPreview(visiblePreview) { preview = null }
     val visiblePicture = picture
     if (visiblePicture != null) SkillImageDialog(visiblePicture, dispatchers, "Вложение чата") { picture = null }
-}
-
-@Composable
-private fun ChatTextField(
-    text: String,
-    active: Boolean,
-    canSend: Boolean,
-    source: MutableInteractionSource,
-    onText: (String) -> Unit,
-    onSend: () -> Unit,
-) {
-    BasicTextField(
-        value = text,
-        onValueChange = onText,
-        enabled = !active, interactionSource = source, maxLines = 6,
-        textStyle = HbTypography.Body.copy(color = Tokens.InputsInk, fontSize = Tokens.BodySize),
-        modifier = Modifier.fillMaxWidth().heightIn(min = Tokens.InputsCountHeight)
-            .padding(Layout.SmallGap).skillFocus().semantics { contentDescription = InputHint }
-            .onPreviewKeyEvent { event ->
-                val enter = event.key == Key.Enter || event.key == Key.NumPadEnter
-                if (enter && !event.isShiftPressed) {
-                    if (canSend && event.type == KeyEventType.KeyDown) onSend()
-                    true
-                } else false
-            },
-        decorationBox = { field ->
-            Box {
-                if (text.isEmpty()) SkillText(if (active) "Ждём ответа…" else InputHint, color = Tokens.FieldMuted)
-                field()
-            }
-        },
-    )
 }
 
 @Composable
@@ -241,7 +205,10 @@ private fun ChatActions(
             }
             if (hasText) SkillIcon(HbIconGlyph.Eye, "Предпросмотр") { onPreview() }
         }
-        Box(Modifier.weight(1f))
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+            if (!active) SkillText("@ файлы   / команды", Modifier.padding(end = Layout.Space),
+                size = 12, color = Tokens.FieldMuted)
+        }
         val action = if (active) "Остановить ответ" else "Отправить сообщение"
         HbTooltip(action) {
             Box(
@@ -277,4 +244,68 @@ private fun draftChatStatus(chat: DraftChat?): String? = when {
     !chat?.requests.isNullOrEmpty() -> "Агент ждёт ответа"
     chat?.running == true -> "Агент работает…"
     else -> chat?.error
+}
+
+@Composable
+private fun ExchangeActivity(events: List<ExecutionResult.Activity>) {
+    if (events.isEmpty()) return
+    var expanded by remember { mutableStateOf(true) }
+    Column(
+        Modifier.fillMaxWidth().border(Layout.Stroke, Tokens.InputsBorder, SkillUi.shape).padding(Layout.Space),
+        verticalArrangement = Arrangement.spacedBy(Layout.Space),
+    ) {
+        RuleDisclosure("Ход работы · ${events.size}", expanded) { expanded = !expanded }
+        if (expanded) {
+            SubagentBlock(events.mapNotNull { it.subagent })
+            events.filter { it.subagent == null }.forEach { event ->
+                key(event.phase, event.id) { ProgressEvent(event, heading = false) {} }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AgentIdentity() {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Layout.Space)) {
+        Box(
+            Modifier.size(Tokens.IconTarget).background(Tokens.ControlSurface, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            HbIcon(HbIconGlyph.Message, tint = Tokens.Ink, size = Layout.MenuGlyph)
+        }
+        SkillText("Агент гипотез", bold = true, size = 13)
+    }
+}
+
+@Composable
+private fun ReviewContext(row: ExecutionResult, version: Int?) {
+    var show by remember(row.id) { mutableStateOf(false) }
+    val label = version?.let { "Версия $it · Повтор ${row.number}" } ?: "Повтор ${row.number}"
+    Row(
+        Modifier.fillMaxWidth().background(Tokens.ControlSurface, SkillUi.shape).padding(Layout.Space),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Layout.SmallGap)) {
+            SkillText("Ручная проверка", size = 12, color = Tokens.FieldMuted)
+            SkillText(label, bold = true, size = 13)
+        }
+        SkillButton("Контекст проверки", { show = true })
+    }
+    if (show) {
+        SkillDialog("Контекст проверки · $label", { show = false }) {
+            if (row.feedback.isNotBlank()) {
+                SkillText("Выбранные правки", bold = true)
+                SkillCode(row.feedback)
+            }
+            if (row.response.isNotBlank()) {
+                SkillText("Ответ исполнителя", bold = true)
+                SelectionContainer { SkillMarkdown(row.response) }
+            }
+            val diff = row.artifacts?.compactDiff ?: row.artifacts?.implementationDiff
+            if (!diff.isNullOrBlank()) {
+                SkillText("Изменения исполнителя", bold = true)
+                SkillCode(diff)
+            }
+        }
+    }
 }

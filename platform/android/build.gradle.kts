@@ -1,3 +1,5 @@
+import com.android.build.api.variant.HostTestBuilder
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
@@ -16,6 +18,16 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "0.1.0"
+    }
+}
+
+androidComponents {
+    beforeVariants { variant ->
+        // Compose Preview needs a unit test resource APK for every variant, including release.
+        variant.hostTests.getValue(HostTestBuilder.UNIT_TEST_TYPE).apply {
+            enable = true
+            includeAndroidResources = true
+        }
     }
 }
 

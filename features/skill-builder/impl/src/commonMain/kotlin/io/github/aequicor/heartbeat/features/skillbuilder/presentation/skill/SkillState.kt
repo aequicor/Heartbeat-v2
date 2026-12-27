@@ -10,6 +10,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesi
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ProjectSettings
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptAttachment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptStage
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.canResumeWith
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Subagent
 import kotlin.uuid.Uuid
 import kotlinx.serialization.Serializable
@@ -33,6 +34,8 @@ public data class SkillState(
     val profileSaveError: String? = null,
     val runningStage: Stage? = null,
     val run: ExecutionSnapshot? = null,
+    val manualChanges: Map<String, String>? = null,
+    val reviewConflict: String? = null,
     val earlierRuns: List<ExecutionSnapshot> = listOf(),
     val pendingCriteria: Experiment? = null,
     val versionPreview: VersionPreview? = null,
@@ -48,6 +51,7 @@ public data class SkillState(
     val refinementPrompt: String? = null,
     val automaticEdit: AutomaticEdit? = null,
     val comparedResult: String? = null,
+    val requestedResult: String? = null,
     val reviewEditor: Hypothesis? = null,
     val chats: Map<String, DraftChat> = mapOf(),
     val phase: Phase? = null,
@@ -211,6 +215,37 @@ public data class SkillState(
 
     /** Live shared preparation: project research performed once for every worker of the series being started. */
     public data class SeriesPreparation(val prompt: String)
+
+    public val waiting: ExecutionResult?
+        get() = run?.results?.lastOrNull()?.takeIf { it.review == ExecutionResult.Review.Waiting }
+
+    public val editingResult: ExecutionResult?
+        get() = run?.results?.lastOrNull()?.takeIf { it.review == ExecutionResult.Review.Editing }
+
+    public val editedHypothesis: Hypothesis?
+        get() = editingResult?.let { run?.variantFor(it) }
+
+    public val canRestartRevision: Boolean
+        get() {
+            val previous = editedHypothesis ?: return false
+            return current?.hypotheses.orEmpty().any {
+                it.changesExecution(previous) && it.version > previous.version && it.parentVersion == previous.version
+            }
+        }
+
+    public fun canCompleteAssessment(row: ExecutionResult): Boolean {
+        val snapshot = run ?: return false
+        return row.missingGrades && row in snapshot.results && snapshot.applied.isEmpty() && !blocked &&
+            !seriesRunning && snapshot.canResumeWith(current) && row.levels.size == snapshot.rubric.criteria.size
+    }
+
+    public val queuePlan: Experiment?
+        get() = run?.inputs?.takeIf {
+            seriesRunning || savedForNextRun || waiting != null || editingResult != null ||
+                !seriesStarting && it.quickHypothesisId != null && it.sameInputs(current)
+        }
+
+    public fun visibleRepeats(environment: String): Int? = run?.visibleRepeats(environment)
 
     public val recommendation: SeriesRecommendation?
         get() = if (busy == null && !blocked) run?.recommendation() else null

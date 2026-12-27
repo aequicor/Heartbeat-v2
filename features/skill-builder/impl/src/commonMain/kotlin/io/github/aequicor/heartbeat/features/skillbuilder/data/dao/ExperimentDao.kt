@@ -101,7 +101,9 @@ internal class ExperimentDao(
         val row = experiment(value.id).executeAsOne()
         check(row.revision == value.revision) { "Эксперимент изменён. Откройте его заново." }
         val stored = FrozenInputsEntity.decodeExperiment(row.inputs)
-        val inputs = Json.encodeToString(stored.copy(drafts = value.drafts, proposals = value.proposals))
+        val inputs = Json.encodeToString(stored.copy(
+            drafts = value.drafts, proposals = value.proposals, breakpoints = value.breakpoints,
+        ))
         editExperiment(row.name, row.revision, inputs, value.id)
     }
 
@@ -206,6 +208,13 @@ internal class ExperimentDao(
         generation: Boolean,
     ): Unit = access {
         reserve(snapshot, path, folder, generation)
+        // A manual revision forks the series. Preserve completed environments in front of the new version.
+        snapshot.results.forEach { row ->
+            check(!generation && row.restored)
+            startRepeat(row.id, snapshot.id, row.environment, row.number.toLong())
+            check(saveEvidence("saved", Json.encodeToString(row), row.id).value == 1L)
+            check(verifyRepeat(row.id).value == 1L)
+        }
     }
 
     override suspend fun beginTrial(snapshot: ExecutionSnapshot, path: String, folder: String): Unit = access {
@@ -401,8 +410,13 @@ internal class ExperimentDao(
         results: List<ExecutionResult>,
         artifacts: Map<String, Map<String, String>>,
     ): Unit = withContext(ioDispatcher) {
-        check(results.size == snapshot.results.size && results.isNotEmpty())
-        val reports = results.zip(snapshot.results).map { (result, original) ->
+        val target = results.singleOrNull()?.let { replacement ->
+            snapshot.results.singleOrNull { it.id == replacement.id }
+        }
+        val single = target?.takeIf { it.review == ExecutionResult.Review.Editing || it.missingGrades }
+        val originals = if (single == null) snapshot.results else listOf(single)
+        check(results.size == originals.size && results.isNotEmpty())
+        val reports = results.zip(originals).map { (result, original) ->
             check(result.id == original.id && result.environment == original.environment &&
                 result.number == original.number && result.response == original.response &&
                 result.artifacts == original.artifacts && result.failure == null && result.restored)

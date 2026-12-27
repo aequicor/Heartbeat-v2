@@ -319,7 +319,12 @@ private fun PromptStage.outputContract(limit: Int, count: Int?, ids: List<Int>?)
               Use null when evidence is insufficient and say what is missing.
             - reportMarkdown (string). Describe the states actually checked, limitations and supporting images.
             - checks and regressions (arrays of strings). Use [] for each empty list.
-            - compilation ("passed", "failed" or "unknown"). Include compilerError (string) when compilation failed.
+            - compilation ("passed", "failed" or "unknown"). Assess the final revision using the project's own
+              verification procedure and available evidence. Report "failed" only for a confirmed, unresolved
+              compilation error in the result. Include its diagnostic in compilerError (string). A corrected
+              intermediate error, a failed test or a missing tool alone is not a compilation failure. A successful
+              check of an unrelated target does not resolve an error. Use "unknown" if compilation does not
+              apply or cannot be verified. Judge the criteria on their own evidence.
 
             Include regressions even when empty. Before returning, check that every level agrees with its
             evidence and reportMarkdown. Keep numeric grades in rows, describe the observations in the report.

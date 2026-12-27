@@ -19,6 +19,7 @@ public data class ExecutionSnapshot(
     /** Older snapshots either used the source verbatim or a legacy execution template. */
     val usesVariantPrompt: Boolean = false,
     val preparation: SharedPreparation? = null,
+    val spentRounds: Map<String, Int> = mapOf(),
 ) {
 
     internal val usesDirectPrompt: Boolean get() = usesOriginalPrompt || usesVariantPrompt
@@ -38,8 +39,17 @@ public data class ExecutionSnapshot(
             ?: return inputs.repeats
         val rows = results.filter { it.environment == environment }
         val rounds = rows.count { it.restored } / inputs.repeats
-        val finished = rounds >= limit + 1 || isStable(environment)
-        return (if (finished) rounds else rounds + 1) * inputs.repeats
+        val stopped = rows.lastOrNull()?.review in setOf(ExecutionResult.Review.Editing, ExecutionResult.Review.Kept)
+        val noFeedback = rounds > 0 && rows.size % inputs.repeats == 0 && rows.takeLast(inputs.repeats).all {
+            it.restored && it.review == ExecutionResult.Review.Skipped && it.feedback.isBlank()
+        }
+        val finished = rounds + spentRounds.getOrElse(environment) { 0 } >= limit + 1 ||
+            noFeedback || isStable(environment)
+        return when {
+            stopped -> rows.size
+            finished -> rounds * inputs.repeats
+            else -> (rounds + 1) * inputs.repeats
+        }
     }
 
     public fun variantFor(result: ExecutionResult): Hypothesis? {
@@ -55,7 +65,8 @@ public data class ExecutionSnapshot(
         val required = maxOf(2, inputs.repeats)
         if (series.size < required || series.size % inputs.repeats != 0) return false
         val latest = variantFor(series.last())
-        return latest?.throughRepeatLimit != null && series.takeLast(required).all {
+        val reviewed = series.none { it.variant == latest && it.review != null }
+        return reviewed && latest?.throughRepeatLimit != null && series.takeLast(required).all {
             it.variant == latest && isCompleteMatch(it)
         }
     }
@@ -97,7 +108,7 @@ public data class ExecutionSnapshot(
     public fun mean(environment: String): Double? = versions.lastOrNull { it.environment == environment }?.let(::mean)
 
     public fun mean(column: ExecutionVersion): Double? {
-        val completed = column.results.filter { it.restored }
+        val completed = column.results.filter { it.restored && it.review == null }
         val count = rubric.criteria.size
         if (completed.isEmpty() || completed.any { it.scores.size != count || it.quality == null }) return null
         return completed.mapNotNull { it.quality }.average()

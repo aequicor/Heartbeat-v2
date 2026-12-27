@@ -108,7 +108,7 @@ class SharedPreparationQueueTest {
 
         // A resumed series is the one on screen: its saved results stay.
         resumed = true
-        onNodeWithText("1/1").assertExists()
+        onNodeWithText("Открыть отчёт").assertExists()
         onNodeWithText("Общая подготовка серии").assertExists()
     }
 

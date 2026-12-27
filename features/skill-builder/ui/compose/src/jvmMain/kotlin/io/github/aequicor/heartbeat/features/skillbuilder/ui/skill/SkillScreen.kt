@@ -34,6 +34,7 @@ internal fun SkillScreen(
     dispatchers: SkillDispatchers,
     onAction: (SkillAction) -> Unit,
 ) {
+    ReviewNotification(state)
     val folder = state.projects.firstOrNull { it.id == state.current?.project }?.path
     val media = remember(folder, dispatchers) { MarkdownMedia(folder, dispatchers) }
     MarkdownScope(media, state, onAction) {
@@ -160,13 +161,13 @@ private fun ScreenBody(
                 Modifier.padding(horizontal = Layout.ChromeInset, vertical = Layout.Space),
                 onRetry = state.retry?.let { action -> { onAction(action) } },
                 onDetails = onFailureDetails,
-                onUnlock = if (state.blocked) onUnlock else null,
+                onUnlock = if (state.blocked && state.waiting == null) onUnlock else null,
             )
         }
         val input = state.current
         if (input == null) SkillText("Выберите проект для эксперимента", Modifier.padding(SkillTokens.PageInset))
         else {
-            if (state.blocked && state.busy == null) {
+            if (state.blocked && state.busy == null && state.waiting == null) {
                 Row(
                     Modifier.padding(Layout.ChromeInset),
                     horizontalArrangement = Arrangement.spacedBy(Layout.Space),

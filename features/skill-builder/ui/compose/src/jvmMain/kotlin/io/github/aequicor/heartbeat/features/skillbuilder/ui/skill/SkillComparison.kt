@@ -78,9 +78,11 @@ private fun ComparisonSeries(
     onSeries: (String) -> Unit,
 ) {
     val snapshot = viewing.run
-    val focused = snapshot?.results?.firstOrNull { it.id == state.comparedResult }
-    // Track the user's choice separately. Automatic focus may change when the final result arrives.
-    var selected by remember(snapshot?.id) { mutableStateOf<Pair<String, Int?>?>(null) }
+    val requested = snapshot?.results?.firstOrNull { it.id == state.requestedResult }
+    val focused = requested ?: snapshot?.results?.firstOrNull { it.id == state.comparedResult }
+    // A report opened from a repeat is an explicit choice, independent of the recommended version.
+    val explicit = requested?.let { snapshot?.versionOf(it)?.key }
+    var selected by remember(snapshot?.id, explicit) { mutableStateOf(explicit) }
     val column = remember(snapshot, selected, focused, summary) {
         snapshot?.initialColumn(selected, summary?.leader, focused)
     }

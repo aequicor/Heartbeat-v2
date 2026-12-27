@@ -48,6 +48,7 @@ class VerificationWorkflowTest {
     private var includeSecondSource = false
     private var noFinalText = false
     private var reviewOnly = false
+    private var intermediateFailure = false
     private var kotlinRepair = false
     private val trigger = "shared/src/commonMain/kotlin/ru/aequicor/uikit/components/dropdown/AuroraDropdownTrigger.kt"
     private val badLine = "                StateDescription = value"
@@ -195,6 +196,32 @@ class VerificationWorkflowTest {
         assertEquals(0.0, result.quality)
         assertEquals(ExecutionResult.Verification.CompileFailed, result.verification)
         assertEquals(1, promptLog.size)
+    }
+
+    @Test
+    fun finalCompilationFailureDoesNotRequireAKnownCompilerOrMessageFormat() = runBlocking {
+        val diagnostic = "custom toolchain rejected the final module"
+        evaluation = """{"rows":[{"id":1,"level":3,"evidence":"done"}],"regressions":[],
+            "compilation":"failed","compilerError":"$diagnostic"}"""
+        val row = resume(checkpoint())
+        assertEquals(ExecutionResult.Verification.CompileFailed, row.verification)
+        assertEquals(Gate.Failed, row.gate)
+        assertEquals(0.0, row.quality)
+        assertEquals(listOf(diagnostic), row.evidence)
+        assertEquals(listOf("Оценка"), promptLog.map { it.first })
+    }
+
+    @Test
+    fun finalAssessmentSurvivesAnIntermediateFailureOrAnInapplicableBuild() = runBlocking {
+        intermediateFailure = true
+        for (status in listOf("passed", "unknown")) {
+            evaluation = """{"rows":[{"id":1,"level":3,"evidence":"verified"}],"regressions":[],
+                "compilation":"$status"}"""
+            val row = resume(checkpoint().copy(response = "An earlier compilation failed."))
+            assertEquals(ExecutionResult.Verification.Assessed, row.verification)
+            assertEquals(100.0, row.quality)
+            assertEquals(Gate.Passed, row.gate)
+        }
     }
 
     @Test
@@ -718,7 +745,11 @@ class VerificationWorkflowTest {
                     }
                     frames.add(prompt.frames)
                     val text = if (frames.size == 1) evaluation else supplement?.invoke() ?: evaluation
-                    Reply(text, charge = ExecutionResult.Charge(0.1, "USD"))
+                    Reply(
+                        text, charge = ExecutionResult.Charge(0.1, "USD"),
+                        compiled = false.takeIf { intermediateFailure },
+                        diagnostic = "earlier attempt failed".takeIf { intermediateFailure },
+                    )
                 }
                 "Исправление сборки" -> {
                     assertTrue(isolatedReview)

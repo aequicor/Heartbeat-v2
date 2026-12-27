@@ -20,7 +20,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
 import io.github.aequicor.heartbeat.designsystem.components.HbIcon
 import io.github.aequicor.heartbeat.designsystem.components.HbTooltip
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
@@ -30,7 +29,6 @@ import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as Tokens
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Subagent
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Subagent.Activity
 
-private val ListHeight = 200.dp
 private const val CaptionSize = 13
 
 @Composable
@@ -57,7 +55,7 @@ internal fun SubagentList(agents: List<Subagent>, viewer: SubagentViewer, modifi
         }
         if (expanded) {
             Column(
-                Modifier.heightIn(max = ListHeight).verticalScroll(rememberScrollState()),
+                Modifier.heightIn(max = Tokens.SubagentListHeight).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(Layout.SmallGap),
             ) {
                 agents.forEach { agent ->

@@ -61,7 +61,8 @@ internal fun Hypotheses(
     if (automatic == null) {
         val dispatch by rememberUpdatedState(onAction)
         val paths = (input.hypotheses + input.drafts.values).flatMap { it.files.keys }.toSet()
-        SideEffect(paths) { if (paths.isNotEmpty()) dispatch(SkillAction.IndexFiles) }
+        val index = editor != null && state.projectFiles == null
+        SideEffect(paths, index) { if (paths.isNotEmpty() || index) dispatch(SkillAction.IndexFiles) }
         HypothesesPage(state, input, onAction, { editor = it }, { deleting = it })
     }
     val deletingHypothesis = deleting.takeIf { automatic == null }

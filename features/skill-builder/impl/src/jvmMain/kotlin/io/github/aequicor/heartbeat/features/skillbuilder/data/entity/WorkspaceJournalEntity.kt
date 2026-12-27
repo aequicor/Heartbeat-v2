@@ -17,6 +17,10 @@ internal data class WorkspaceJournalEntity(
     val directories: List<String> = listOf(),
     /** Project-local snapshot exclusions frozen with the baseline. */
     val excluded: List<String> = listOf(),
+    val reviewId: String? = null,
+    val reviewReady: Boolean = false,
+    val reviewRestored: Boolean = false,
+    val reviewOmitted: Set<String> = setOf(),
 ) {
 
     @Serializable

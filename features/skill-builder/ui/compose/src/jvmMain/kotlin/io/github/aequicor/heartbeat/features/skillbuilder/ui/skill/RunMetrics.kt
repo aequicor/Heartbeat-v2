@@ -83,7 +83,7 @@ internal fun List<ExecutionResult>.reportedCost(): String {
     return "Стоимость исполнения и оценки · ${amounts.joinToString(" + ")}$coverage"
 }
 
-private fun Long.durationText(): String {
+internal fun Long.durationText(): String {
     val seconds = coerceAtLeast(0) / TickMillis
     if (seconds == 0L) return "меньше секунды"
     return if (seconds < Minute) "$seconds с" else "${seconds / Minute} мин ${seconds % Minute} с"

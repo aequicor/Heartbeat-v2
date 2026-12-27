@@ -31,6 +31,7 @@ import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionTimelin
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionTurn
 import io.github.aequicor.heartbeat.features.aiengine.api.session.ToolCallKind
 import io.github.aequicor.heartbeat.features.aiengine.api.session.ToolCallStatus
+import io.github.aequicor.heartbeat.features.aiengine.api.session.ToolOutput
 import io.github.aequicor.heartbeat.features.aienginefacade.api.AiEngineFacade
 import io.github.aequicor.heartbeat.features.skillbuilder.SkillTestDispatchers
 import io.github.aequicor.heartbeat.features.skillbuilder.data.dao.ExperimentDao
@@ -88,6 +89,158 @@ class AgentPermissionTest {
     }
 
     private val testThreads = SkillTestDispatchers()
+
+    @Test
+    fun executorCanReadOnlyTaskFilesAndKeepsTheOriginalPrompt() = checkTaskFiles()
+
+    @Test
+    fun cancelledExecutorRemovesTemporaryTaskFiles() = checkTaskFiles(cancel = true)
+
+    @Test
+    fun textOnlyExecutorGetsOriginalBinaryAndTextFilesByPath() = checkTaskFiles(embedded = false)
+
+    @Test
+    fun executorDoesNotStageResourcesInTheSourceProject() = checkTaskFiles(inView = false)
+
+    private fun checkTaskFiles(
+        inView: Boolean = true,
+        cancel: Boolean = false,
+        embedded: Boolean = true,
+    ) = runBlocking {
+        val folder = Files.createTempDirectory("task-files-").toRealPath()
+        val connection = object : DatabaseConnection {
+            override val driver = JvmSqlDriverFactory(folder.toString()).create("test.db", HeartbeatDatabase.Schema)
+        }
+        try {
+            val io = testThreads.io
+            val dao = ExperimentDao(connection, io, { _, _, _ -> mapOf() }, { it })
+            val engine = TestEngine(scripted = true, attachmentsSupported = embedded)
+            val view = Files.createDirectory(folder.resolve("work"))
+            val agent = AgentDataSourceImpl(
+                engine, dao, {}, {}, {}, {}, io,
+                attachmentFiles = PromptAttachmentDataSourceImpl(folder.toString(), io),
+                isExecutionView = { inView && it == view.toString() },
+            )
+            fun add(name: String, mime: String, bytes: ByteArray): PromptAttachment {
+                val relative = "skill-builder/user/$name"
+                val file = folder.resolve("attachments").resolve(relative)
+                Files.createDirectories(file.parent)
+                Files.write(file, bytes)
+                return PromptAttachment(name = name, mimeType = mime, managedPath = relative)
+            }
+            val png = Base64.decode(
+                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+            )
+            val picture = add("clipboard-1.png", "image/png", png)
+            val note = add("заметки.txt", "text/plain", "данные".encodeToByteArray())
+            val audio = add("sound.mp3", "audio/mpeg", byteArrayOf(-1, -5, 0, 1))
+            val deferred = add("large.txt", "text/plain", "deferred".encodeToByteArray()).copy(deferred = true)
+            val hidden = add("expected.png", "image/png", png + 0)
+            val input = Experiment(
+                "project", prompt = "Сравни с образцом. ", engine = engine.key.id,
+                promptDetails = Experiment.Details(files = listOf(picture, note, audio, deferred)),
+                expectedDetails = Experiment.Details(files = listOf(hidden)),
+            )
+            dao.save(input)
+            val snapshot = ExecutionSnapshot(input, "fingerprint")
+            dao.begin(snapshot, view.toString(), folder.toString())
+            dao.start(snapshot.id, ExecutionResult("execution", "baseline", 1))
+            withTimeout(10_000) {
+                val request = async {
+                    agent.ask(
+                        input.forRole(false), view.toString(), "Исполнение", input.render(PromptStage.Execution),
+                        snapshot = snapshot.id, execution = "execution",
+                    )
+                }
+                val turn = engine.sent.receive()
+                assertEquals(input.prompt, turn.text)
+                val files = turn.promptFiles.filterIsInstance<SessionEvent.PromptFile.Resource>()
+                if (embedded) {
+                    assertEquals(listOf(picture.name, note.name, audio.name), files.map { it.name })
+                    val binary = assertIs<SessionEvent.PromptFile.Resource.Content.Binary>(files.first().content)
+                    assertContentEquals(png, Base64.decode(binary.base64))
+                } else {
+                    assertTrue(files.isEmpty())
+                    assertEquals(SessionEvent.PromptFile.Text("заметки.txt\nданные"), turn.promptFiles.first())
+                }
+                val link = turn.promptFiles.filterIsInstance<SessionEvent.PromptFile.ResourceLink>().single()
+                assertEquals("deferred", Files.readString(Path.of(URI(link.uri))))
+                val staged = Files.list(view).use { it.toList() }
+                assertEquals(if (inView) 3 else 0, staged.size)
+                if (inView) {
+                    val paths = assertIs<SessionEvent.PromptFile.Text>(turn.promptFiles.last()).content
+                    assertFalse(hidden.name in paths)
+                    assertTrue(deferred.name in paths)
+                    for (file in listOf(picture, note, audio)) {
+                        val line = paths.lineSequence().single { file.name in it }
+                        val path = staged.single { it.fileName.toString() in line }
+                        val source = folder.resolve("attachments").resolve(file.managedPath)
+                        assertContentEquals(Files.readAllBytes(source), Files.readAllBytes(path))
+                    }
+                }
+                if (cancel) request.cancelAndJoin() else {
+                    engine.complete(turn)
+                    request.await()
+                }
+                assertTrue(Files.list(view).use { it.findAny().isEmpty })
+                assertContentEquals(png, Files.readAllBytes(folder.resolve("attachments").resolve(picture.managedPath)))
+            }
+        } finally {
+            connection.driver.close()
+            folder.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun evaluatorCanMeasureOriginalPixelsOnlyInItsIsolatedView() = runBlocking {
+        val folder = Files.createTempDirectory("review-images-").toRealPath()
+        val connection = object : DatabaseConnection {
+            override val driver = JvmSqlDriverFactory(folder.toString()).create("test.db", HeartbeatDatabase.Schema)
+        }
+        try {
+            val io = testThreads.io
+            val dao = ExperimentDao(connection, io, { _, _, _ -> mapOf() }, { it })
+            val engine = TestEngine(scripted = true, attachmentsSupported = true)
+            val view = Files.createDirectory(folder.resolve("view"))
+            val agent = AgentDataSourceImpl(
+                engine, dao, {}, {}, {}, {}, io,
+                attachmentFiles = PromptAttachmentDataSourceImpl(folder.toString(), io),
+                isExecutionView = { it == view.toString() },
+            )
+            val png = Base64.decode(
+                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+            )
+            val attachment = PromptAttachment(name = "sample.png", mimeType = "image/png",
+                managedPath = "skill-builder/user/original.png")
+            val original = folder.resolve("attachments").resolve(attachment.managedPath)
+            Files.createDirectories(original.parent)
+            Files.write(original, png)
+            val input = Experiment("project", engine = engine.key.id,
+                expectedDetails = Experiment.Details(files = listOf(attachment)))
+            dao.save(input)
+            val snapshot = ExecutionSnapshot(input, "fingerprint")
+            dao.begin(snapshot, view.toString(), folder.toString())
+            dao.start(snapshot.id, ExecutionResult("execution", "baseline", 1))
+            withTimeout(10_000) {
+                val request = async {
+                    agent.ask(input, view.toString(), "Оценка", input.render(PromptStage.Evaluation),
+                        snapshot = snapshot.id, execution = "execution", isolatedReview = true)
+                }
+                val turn = engine.sent.receive()
+                val staged = Files.list(view).use { it.toList().single() }
+                assertTrue(staged.fileName.toString() in turn.text)
+                assertTrue(attachment.name in turn.text)
+                assertContentEquals(png, Files.readAllBytes(staged))
+                engine.complete(turn)
+                request.await()
+                assertTrue(Files.notExists(staged))
+                assertContentEquals(png, Files.readAllBytes(original))
+            }
+        } finally {
+            connection.driver.close()
+            folder.toFile().deleteRecursively()
+        }
+    }
 
     @Test
     fun hypothesisAgentReceivesExpectedImagesAndDocumentsAfterReload() = runBlocking {
@@ -907,6 +1060,31 @@ class AgentPermissionTest {
             engine.complete(turn)
             assertEquals("done", run.await().text)
         }
+
+    @Test
+    fun intermediateCommandsDoNotDetermineTheFinalBuildStatus() = withAgent { engine, ask ->
+        val run = async { ask() }
+        val event = engine.sent.receive()
+        val failure = "e: file:///shared/DetailTemplate.kt:47:22 Unresolved reference 'fillMaxWidth'."
+        val commands = listOf("gradlew :shared:compileKotlinJvm", "npm run build", "./custom-compile")
+        val errors = commands.map { command ->
+            build(command).copy(
+                status = ToolCallStatus.FAILED,
+                output = listOf(ToolOutput.Command("", failure, 1)),
+            )
+        }
+        val retry = build("./project-check").copy(
+            status = ToolCallStatus.COMPLETED,
+            output = listOf(ToolOutput.Command("OK", "", 0)),
+        )
+        val done = SessionTimelineItem.AgentMessage("reply", listOf(SessionContent.Text("done")))
+        engine.completeWith(event, errors + listOf(retry, done))
+        val answer = run.await()
+        assertEquals("done", answer.text)
+        assertTrue(engine.events.any { it.kind == "tool" && it.status == "failed" })
+        assertNull(answer.compiled)
+        assertNull(answer.diagnostic)
+    }
 
     private fun build(command: String, timeoutMillis: Long? = null) = SessionTimelineItem.ToolCall(
         "build-$command", "bash", ToolCallStatus.IN_PROGRESS,

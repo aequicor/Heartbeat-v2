@@ -65,6 +65,43 @@ internal interface WorkspaceDataSource {
     @Throwable(CancellationException::class)
     suspend fun resume(folder: String, root: String, files: Map<String, String?>): Trial
 
+    @Throwable(CancellationException::class)
+    suspend fun prepareReview(folder: String, path: String): String = fingerprint(path)
+
+    @Throwable(CancellationException::class)
+    suspend fun retryReview(folder: String, execution: String): Unit = error("Перенос недоступен.")
+
+    @Throwable(CancellationException::class)
+    suspend fun expose(
+        folder: String,
+        trial: Trial,
+        result: ExecutionResult,
+        files: Set<String>,
+        baseline: String?,
+        started: Long,
+    ): Unit = error("Ручная проверка недоступна.")
+
+    @Throwable(CancellationException::class)
+    suspend fun inspect(folder: String, execution: String): Map<String, String> =
+        error("Ручная проверка недоступна.")
+
+    @Throwable(CancellationException::class)
+    suspend fun withdraw(folder: String, execution: String, confirmed: Map<String, String>): Unit =
+        error("Ручная проверка недоступна.")
+
+    @Throwable(CancellationException::class)
+    suspend fun replay(folder: String, execution: String, files: Map<String, String?>): Trial =
+        error("Ручная проверка недоступна.")
+
+    /** Recreate the executor's tree after the manual checkout and its temporary journal have been released. */
+    @Throwable(CancellationException::class)
+    suspend fun replaySaved(
+        folder: String,
+        path: String,
+        artifacts: ExecutionResult.Artifacts,
+        files: Map<String, String?>,
+    ): Trial = error("Восстановление результата недоступно.")
+
     interface Trial {
 
         val directory: String
@@ -95,6 +132,10 @@ internal interface WorkspaceDataSource {
 
         @Throwable(CancellationException::class)
         suspend fun capture(): ExecutionResult.Artifacts
+
+        /** Only isolated trials can distinguish disposable evaluator output from executable project files. */
+        @Throwable(CancellationException::class)
+        suspend fun captureAfterAssessment(original: ExecutionResult.Artifacts): ExecutionResult.Artifacts = capture()
 
         /** On restart only changes with intact edit receipts may stand in for a missing database patch. */
         @Throwable(CancellationException::class)
