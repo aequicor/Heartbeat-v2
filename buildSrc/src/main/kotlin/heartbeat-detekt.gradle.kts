@@ -1,7 +1,10 @@
 import dev.detekt.gradle.Detekt
 import dev.detekt.gradle.extensions.DetektExtension
+import heartbeat.DetektKmpEnvironment
 import org.gradle.api.GradleException
 import org.gradle.api.artifacts.VersionCatalogsExtension
+import org.gradle.api.artifacts.type.ArtifactTypeDefinition.ARTIFACT_TYPE_ATTRIBUTE
+import org.gradle.api.artifacts.type.ArtifactTypeDefinition.JAR_TYPE
 
 // Shared detekt setup for every module. Rule values live in detekt.yml at the repository root
 // and the rule sets are added as `detektPlugins` dependencies, so a module never configures
@@ -9,6 +12,28 @@ import org.gradle.api.artifacts.VersionCatalogsExtension
 // static-analysis workflow call it.
 
 val catalog = extensions.getByType(VersionCatalogsExtension::class.java).named("libs")
+
+// Remove when Detekt models KMP source sets itself (https://github.com/detekt/detekt/issues/9602).
+val detektVersion = catalog.findVersion("detekt").get().requiredVersion
+val detektSources = configurations.detachedConfiguration(
+    dependencies.create("dev.detekt:detekt-core:$detektVersion:sources@jar"),
+)
+val detektCli = configurations.detachedConfiguration(dependencies.create("dev.detekt:detekt-cli:$detektVersion"))
+val kmpEnvironment = "heartbeat-detekt-kmp"
+dependencies.registerTransform(DetektKmpEnvironment::class) {
+    from.attribute(ARTIFACT_TYPE_ATTRIBUTE, JAR_TYPE)
+    to.attribute(ARTIFACT_TYPE_ATTRIBUTE, kmpEnvironment)
+    parameters.cli.from(detektCli)
+}
+val kmpAnalysis = detektSources.incoming.artifactView {
+    attributes.attribute(ARTIFACT_TYPE_ATTRIBUTE, kmpEnvironment)
+}.files
+val expectActualModules = setOf(
+    ":core:platform-api",
+    ":features:ai-studio:impl",
+    ":features:ai-studio:ui:compose",
+    ":shell:ui:compose",
+)
 
 val detektRuleSets = listOf(
     "detekt-compose-rules",
@@ -28,6 +53,9 @@ subprojects {
     }
 
     tasks.withType(Detekt::class.java).configureEach {
+        if (project.path in expectActualModules && name in setOf("detektMainJvm", "detektMainAndroid")) {
+            detektClasspath.setFrom(kmpAnalysis, project.configurations.named("detekt"))
+        }
         // Generated sources are not edited sources: Compose resources write Res.kt and SQLDelight
         // writes query classes under build/generated, including on Windows path separators.
         exclude("**/build/generated/**")
