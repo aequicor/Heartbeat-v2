@@ -21,6 +21,7 @@ nav:
   - Окружение и запуск: setup.md
   - Архитектура: specs/architecture.md
   - Навигация: specs/navigation.md
+  - Мастер скилов: specs/skill-builder.md
   - Поле сообщения:
       - Smart Auto-Preview: smart-auto-preview-input-field.md
       - Цитаты: specs/composer-quotes.md

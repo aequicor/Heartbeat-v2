@@ -35,6 +35,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import io.github.aequicor.heartbeat.designsystem.components.HbFocusIndication
 import io.github.aequicor.heartbeat.designsystem.components.HbIcon
 import io.github.aequicor.heartbeat.designsystem.components.HbMenu
 import io.github.aequicor.heartbeat.designsystem.components.HbMenuAction
@@ -82,11 +83,11 @@ private fun ComparisonSeries(
     val focused = requested ?: snapshot?.results?.firstOrNull { it.id == state.comparedResult }
     // A report opened from a repeat is an explicit choice, independent of the recommended version.
     val explicit = requested?.let { snapshot.versionOf(it)?.key }
-    var selected by remember(snapshot?.id, explicit) { mutableStateOf(explicit) }
+    var selected by remember(snapshot?.id, state.requestedResult) { mutableStateOf(explicit) }
     val column = remember(snapshot, selected, focused, summary) {
         snapshot?.initialColumn(selected, summary?.leader, focused)
     }
-    var pickedRepeat by remember(snapshot?.id, column?.key) { mutableIntStateOf(0) }
+    var pickedRepeat by remember(snapshot?.id, state.requestedResult) { mutableIntStateOf(0) }
     val repeat = pickedRepeat.takeIf { it > 0 } ?: initialRepeat(column, focused)
     var preview by remember(snapshot?.id, column?.key, repeat) { mutableStateOf(false) }
     val result = column?.results?.getOrNull(repeat - 1)
@@ -96,6 +97,7 @@ private fun ComparisonSeries(
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         val scroll = key(snapshot?.id) { rememberLazyListState() }
         val changes = key(result?.id) { rememberImplementationDiff(result?.artifacts) }
+        val files = rememberArticleFiles(snapshot, result, hypothesis, changes)
         DiffList(
             modifier = Modifier.widthIn(max = SkillTokens.ComparisonDialogWidth).fillMaxSize()
                 .padding(bottom = SkillTokens.FooterHeight),
@@ -107,26 +109,25 @@ private fun ComparisonSeries(
         ) {
             item {
                 SeriesChoice(state.history, snapshot, onSeries)
-                ComparisonSummary(viewing, summary, column, current, { selected = it.key }, onAction)
+                ComparisonSummary(viewing, summary, column, current, { selected = it.key; pickedRepeat = 0 }, onAction)
                 if (result?.restored == true && hypothesis != null &&
                     state.current?.hypotheses?.any { it.id == hypothesis.id } == true
                 ) {
                     DisableSelection { RefinementActions(state, result, hypothesis, onAction) }
                 }
-                ComparisonContent(
-                    snapshot, current, column, repeat, result,
-                    { selected = it.key },
-                    {
-                        selected = column?.key
-                        pickedRepeat = it
-                    },
-                    onAction,
-                )
+                ComparisonContent(snapshot, current, column, repeat, result, { version, number ->
+                    selected = version.key
+                    pickedRepeat = number
+                }, onAction)
             }
-            if (result != null) implementationDiff(result, changes)
+            if (result != null && snapshot != null) {
+                stickyHeader { ArticleTitle("Отчёт") }
+                item(key = "report-${result.id}") { RepeatArticle(snapshot, column, result, changes) }
+                articleChanges(result, files, changes, scroll)
+            }
         }
         ComparisonBack(Modifier.align(Alignment.BottomStart)) { onAction(SkillAction.Navigate(SkillState.Step.Queue)) }
-        ComparisonFooter(snapshot, column, eligible, onAction, { preview = true },
+        ComparisonFooter(snapshot, column, result, eligible, onAction, { preview = true },
             Modifier.align(Alignment.BottomEnd).padding(
                 end = Layout.DesktopWorkContentInset, bottom = Layout.ContentInset,
             ))
@@ -147,13 +148,12 @@ private fun RefinementActions(
 ) {
     val draft = state.current?.drafts?.containsKey(hypothesis.id) == true
     Column(Modifier.padding(bottom = Layout.PaneGap), verticalArrangement = Arrangement.spacedBy(Layout.Space)) {
-        SkillText("Выбрано · ${hypothesis.name} · v${hypothesis.version} · исполнение №${result.number}", size = 13)
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(Layout.Space),
             verticalArrangement = Arrangement.spacedBy(Layout.Space),
         ) {
             val locked = state.blocked && state.busy == null
-            SkillButton(if (draft) "Открыть черновик" else "Доработать гипотезу", {
+            if (draft) SkillButton("Открыть черновик", {
                 onAction(SkillAction.RefineResult(result.id, automatic = false))
             }, enabled = !locked)
             val hint = if (draft) "Сначала сохраните или удалите черновик."
@@ -174,8 +174,7 @@ private fun ComparisonContent(
     column: ExecutionVersion?,
     repeat: Int,
     result: ExecutionResult?,
-    onVersionChange: (ExecutionVersion) -> Unit,
-    onRepeatChange: (Int) -> Unit,
+    onVersionChange: (ExecutionVersion, Int) -> Unit,
     onAction: (SkillAction) -> Unit,
 ) {
     if (snapshot == null || column == null) {
@@ -194,7 +193,7 @@ private fun ComparisonContent(
             SkillText("Предварительные данные · завершено ${snapshot.completed} из ${snapshot.planned}")
         }
         Column(verticalArrangement = Arrangement.spacedBy(Layout.Space)) {
-            SkillMatrix(snapshot, column, onVersionChange)
+            SkillMatrix(snapshot, column, repeat, onVersionChange)
             val reference = snapshot.previousVersion(column)
             val comparison = when {
                 reference != null -> "Изменения относительно версии ${reference.number}"
@@ -203,26 +202,13 @@ private fun ComparisonContent(
             }
             if (comparison != null) {
                 SkillText("$comparison · ↑ рост · ↓ снижение", size = 12, color = SkillTokens.ComparisonNoteInk)
-            } else {
-                SkillText("Нет исходной оценки для сравнения.", size = 12, color = SkillTokens.ComparisonNoteInk)
             }
             var scaleOpen by remember(snapshot.id) { mutableStateOf(false) }
             RuleDisclosure("Как рассчитана оценка", scaleOpen) { scaleOpen = !scaleOpen }
             if (scaleOpen) AssessmentLegend()
         }
-        DisableSelection { ComparisonOverview(column, repeat, onRepeatChange) }
-        if (result?.variant != null) ThroughComparison(snapshot, result)
-        if (column.hypothesis == null) {
-            val message = if (snapshot.inputs.selected.isEmpty()) {
-                "Проверено исходное окружение. Выберите гипотезы для сравнения."
-            } else {
-                "Выбрано исходное окружение. Выберите столбец гипотезы, " +
-                    "чтобы просмотреть и применить её настройки."
-            }
-            SkillText(message)
-        }
         if (result == null) SkillText("Результат этого повтора ещё не сохранён.")
-        else SkillExecutionReport(result, snapshot.criteria, rubric = snapshot.rubric, comparison = true) {
+        if (result?.screenshotAvailable == true) {
             SkillButton("Открыть сохранённый снимок", { onAction(SkillAction.ViewImage(result.id)) })
         }
     }
@@ -237,27 +223,8 @@ private fun ChangedInputsNotice() {
 }
 
 @Composable
-private fun ComparisonOverview(
-    column: ExecutionVersion,
-    repeat: Int,
-    onRepeatChange: (Int) -> Unit,
-) {
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = SkillTokens.QueueRowHeight),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Layout.ControlGap),
-    ) {
-        SkillText("Обзор · ${column.title}", Modifier.weight(1f, fill = false), bold = true, size = 13)
-        if (column.number == null || column.planned > 1) {
-            val options = (1..column.planned).map { it.toString() to "Повтор $it" }
-            SkillChoice("Повтор $repeat", options, repeat.toString()) { onRepeatChange(it.toInt()) }
-        }
-    }
-}
-
-@Composable
 private fun ComparisonFooter(
-    snapshot: ExecutionSnapshot?, column: ExecutionVersion?, eligible: Boolean,
+    snapshot: ExecutionSnapshot?, column: ExecutionVersion?, result: ExecutionResult?, eligible: Boolean,
     onAction: (SkillAction) -> Unit, onPreview: () -> Unit, modifier: Modifier = Modifier,
 ) {
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(Layout.Space)) {
@@ -266,7 +233,7 @@ private fun ComparisonFooter(
                 onAction(SkillAction.Navigate(SkillState.Step.Hypotheses))
             }, primary = true)
         } else if (column?.hypothesis != null && snapshot != null) {
-            val applied = column.results.any { it.id in snapshot.appliedResults }
+            val applied = result?.id in snapshot.appliedResults
             SkillFloatingButton(
                 if (applied) "Применено" else "Применить",
                 onPreview,
@@ -294,6 +261,7 @@ internal fun SkillChoice(
     label: String,
     options: List<Pair<String, String>>,
     value: String,
+    plain: Boolean = false,
     onSelect: (String) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
@@ -304,14 +272,19 @@ internal fun SkillChoice(
             HbMenuAction(title, { expanded = false; onSelect(id) }, selected = id == value)
         },
     ) { modifier ->
-        ReportChoiceButton(label, { expanded = !expanded }, modifier)
+        if (plain) Row(modifier.headerButton(true) { expanded = !expanded }.padding(Layout.Space),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Layout.SmallGap)) {
+            SkillText(label, size = 13)
+            HbIcon(HbIconGlyph.ChevronDown, tint = SkillTokens.HeaderInk, size = Layout.MenuGlyph)
+        } else ReportChoiceButton(label, { expanded = !expanded }, modifier)
     }
 }
 
 @Composable
 private fun ReportChoiceButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val interaction = remember { MutableInteractionSource() }
-    val focus by interaction.collectIsFocusedAsState()
+    val focus = interaction.collectIsFocusedAsState().value && HbFocusIndication.keyboardNavigation
     val hover by interaction.collectIsHoveredAsState()
     val pill = RoundedCornerShape(SkillTokens.FloatingActionRadius)
     Row(

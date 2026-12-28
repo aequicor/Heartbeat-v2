@@ -55,6 +55,7 @@ internal fun AgentWorkDialog(
     onAction: (SkillAction) -> Unit,
     onRequests: () -> Unit,
     onClose: () -> Unit,
+    fullscreen: Boolean = false,
 ) {
     val target = remember { state.activeEnvironment?.let { it to state.activeRepeat } }
     // While a new series starts no repeat exists yet: the window shows the live feed, which is the research
@@ -67,7 +68,7 @@ internal fun AgentWorkDialog(
         val name = variant?.name ?: "Исходное окружение"
         QueueLog(
             "$name · ${state.repeatLabel(environment, number)}", environment, number, state,
-            onAction, onRequests, onClose,
+            onAction, onRequests, onClose, fullscreen,
         )
     } else {
         AgentWorkWindow(
@@ -76,9 +77,10 @@ internal fun AgentWorkDialog(
             { onAction(SkillAction.SaveAgentWorkLayout(it.expandedWidthDp, it.chatFraction)) },
             onClose,
             listOf(),
-            WorkStage.Execution,
-        ) { _, _, _ ->
-            CurrentProgress(state, onRequests)
+            WorkStage.Execution, fullscreen,
+        ) { expanded, layout, stage ->
+            if (fullscreen) QueueLogBody(state.currentFeed(), onRequests, expanded, layout, stage)
+            else CurrentProgress(state, onRequests)
         }
     }
 }
@@ -100,6 +102,7 @@ internal fun QueueLog(
     onAction: (SkillAction) -> Unit,
     onRequests: () -> Unit,
     onClose: () -> Unit,
+    fullscreen: Boolean = false,
 ) {
     val snapshot = state.run ?: return
     val feed = state.repeatFeed(environment, number)
@@ -110,7 +113,7 @@ internal fun QueueLog(
             { onAction(SkillAction.SaveAgentWorkLayout(it.expandedWidthDp, it.chatFraction)) },
             onClose,
             if (feed.stageTabs) WorkStage.entries else listOf(),
-            feed.initialWorkStage(),
+            feed.initialWorkStage(), fullscreen,
         ) { expanded, layout, stage ->
             QueueLogBody(feed, onRequests, expanded, layout, stage)
         }
@@ -132,6 +135,11 @@ private fun QueueLogBody(
             } else Row(Modifier.fillMaxSize()) {
                 ProgressTimeline(feed, onRequests, stage, Modifier.fillMaxWidth(LogWidth).fillMaxHeight())
                 Spacer(Modifier.width(Layout.Stroke).fillMaxHeight().background(Tokens.Outline))
+                RepeatChanges(feed, Modifier.weight(1f))
+            }
+        } else if (expanded) {
+            Column(Modifier.fillMaxSize()) {
+                ProgressTimeline(feed, onRequests, stage, Modifier.weight(1f).fillMaxWidth())
                 RepeatChanges(feed, Modifier.weight(1f))
             }
         } else {

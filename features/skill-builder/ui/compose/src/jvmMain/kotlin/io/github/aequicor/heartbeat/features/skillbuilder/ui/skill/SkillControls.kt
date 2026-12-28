@@ -1,6 +1,5 @@
 package io.github.aequicor.heartbeat.features.skillbuilder.ui.skill
 
-import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -9,6 +8,7 @@ import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -25,13 +25,18 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -40,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import io.github.aequicor.heartbeat.designsystem.components.HbFocusIndication
 import io.github.aequicor.heartbeat.designsystem.components.HbIcon
 import io.github.aequicor.heartbeat.designsystem.components.HbTooltip
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
@@ -82,7 +88,7 @@ internal fun SkillButton(
 ) {
     val source = remember { MutableInteractionSource() }
     val hovered by source.collectIsHoveredAsState()
-    val focused by source.collectIsFocusedAsState()
+    val focused = source.collectIsFocusedAsState().value && HbFocusIndication.keyboardNavigation
     val color = when {
         !enabled && primary -> SkillTokens.DisabledAction
         primary && hovered -> SkillTokens.ActionHover
@@ -93,7 +99,7 @@ internal fun SkillButton(
     Box(
         modifier.skillFocus().heightIn(min = SkillTokens.ActionHeight).clip(shape).background(color)
             .then(if (focused) Modifier.border(Layout.FrameStroke, Colors.Muted, shape) else Modifier)
-            .clickable(source, LocalIndication.current, enabled, role = Role.Button, onClick = onClick)
+            .clickable(source, null, enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = SkillTokens.ActionHorizontalInset, vertical = Layout.ControlGap),
         contentAlignment = Alignment.Center,
     ) {
@@ -105,7 +111,7 @@ internal fun SkillButton(
 internal fun SkillIcon(icon: HbIconGlyph, label: String, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     val hover by source.collectIsHoveredAsState()
-    val focus by source.collectIsFocusedAsState()
+    val focus = source.collectIsFocusedAsState().value && HbFocusIndication.keyboardNavigation
     HbTooltip(label) {
         Box(
             Modifier.skillFocus().size(SkillTokens.IconTarget).clip(shape)
@@ -131,7 +137,7 @@ internal fun SkillField(
     tools: (@Composable () -> Unit)? = EmptyFieldTools,
 ) {
     val source = remember { MutableInteractionSource() }
-    val focused by source.collectIsFocusedAsState()
+    val focused = source.collectIsFocusedAsState().value && HbFocusIndication.keyboardNavigation
     Column(
         modifier.fillMaxWidth().border(Layout.Stroke, if (focused) ink else SkillTokens.FieldOutline, shape)
             .padding(Layout.ChromeInset),
@@ -179,34 +185,47 @@ internal fun SkillDialog(title: String, onClose: () -> Unit, content: @Composabl
 }
 
 @Composable
-internal fun SkillPage(
-    onBack: (() -> Unit)?,
-    label: String,
-    enabled: Boolean,
-    onProceed: () -> Unit,
+internal fun FloatingSkillPage(
+    footer: @Composable () -> Unit,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Box(Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-            .padding(SkillTokens.PageInset, SkillTokens.PageInset, SkillTokens.PageInset, SkillTokens.PageBottomInset),
-            contentAlignment = Alignment.TopCenter) {
+    FloatingSkillLayer(footer) {
+        val inset = SkillTokens.PageInset
+        Box(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(
+                inset, inset, inset,
+                LocalSkillFooterHeight.current + SkillTokens.PageBottomInset - SkillTokens.FooterHeight,
+            ),
+            contentAlignment = Alignment.TopCenter,
+        ) {
             Column(
                 Modifier.widthIn(max = SkillTokens.PageMaxWidth).fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(Layout.PaneGap),
-            ) {
-                content()
-            }
+                content = content,
+            )
         }
-        val bottomInset = (SkillTokens.FooterHeight - SkillTokens.FloatingActionHeight) / 2
-        val placement = Modifier.padding(horizontal = Layout.DesktopWorkContentInset, vertical = bottomInset)
-        if (onBack != null) {
-            SkillFloatingButton("←  Назад", onBack,
-                Modifier.align(Alignment.BottomStart).then(placement).widthIn(max = SkillTokens.QueueBackWidth),
-                primary = false)
+    }
+}
+
+@Composable
+internal fun FloatingSkillLayer(footer: @Composable () -> Unit, content: @Composable () -> Unit) {
+    val density = LocalDensity.current
+    var footerHeight by remember { mutableStateOf(SkillTokens.FooterHeight) }
+    Box(Modifier.fillMaxSize()) {
+        CompositionLocalProvider(LocalSkillFooterHeight provides footerHeight) {
+            content()
         }
-        val width = if (onBack == null) SkillTokens.PrimaryWidth else SkillTokens.FloatingActionMinWidth
-        SkillFloatingButton(label, onProceed, Modifier.align(Alignment.BottomEnd).then(placement).widthIn(min = width),
-            enabled = enabled)
+        val gap = (SkillTokens.FooterHeight - SkillTokens.FloatingActionHeight) / 2
+        Box(
+            Modifier.align(Alignment.BottomCenter)
+                .padding(horizontal = Layout.DesktopWorkContentInset, vertical = gap)
+                .onSizeChanged {
+                    val height = with(density) { it.height.toDp() }
+                    footerHeight = if (it.height == 0) height else height + gap * 2
+                },
+        ) {
+            footer()
+        }
     }
 }
 
@@ -221,7 +240,7 @@ internal fun SkillFloatingButton(
     val pill = RoundedCornerShape(SkillTokens.FloatingActionRadius)
     val source = remember { MutableInteractionSource() }
     val hovered by source.collectIsHoveredAsState()
-    val focused by source.collectIsFocusedAsState()
+    val focused = source.collectIsFocusedAsState().value && HbFocusIndication.keyboardNavigation
     val color = when {
         !primary && hovered -> SkillTokens.Outline
         !primary -> SkillTokens.ControlSurface
@@ -247,5 +266,57 @@ internal fun SkillFloatingButton(
                 fontWeight = FontWeight.SemiBold,
             ),
         )
+    }
+}
+
+@Composable
+internal fun WizardActions(
+    addLabel: String?,
+    generateLabel: String?,
+    nextLabel: String,
+    canProceed: Boolean,
+    canGenerate: Boolean,
+    onBack: () -> Unit,
+    onAdd: () -> Unit,
+    onGenerate: () -> Unit,
+    onNext: () -> Unit,
+) {
+    val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val stacked = addLabel != null && maxWidth < SkillTokens.QueueStacked * scale
+        val actions: @Composable () -> Unit = {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(Layout.Space, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (addLabel != null) {
+                    SkillFloatingButton(addLabel, onAdd, Modifier.weight(1f, fill = false), primary = false)
+                }
+                if (generateLabel != null) {
+                    SkillFloatingButton(
+                        generateLabel, onGenerate, Modifier.weight(1f, fill = false),
+                        enabled = canGenerate, primary = false,
+                    )
+                }
+            }
+        }
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(Layout.Space),
+        ) {
+            if (stacked) actions()
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(Layout.Space),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                SkillFloatingButton("Назад", onBack,
+                    Modifier.widthIn(max = SkillTokens.QueueBackWidth), primary = false)
+                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                    if (!stacked) actions()
+                }
+                SkillFloatingButton(nextLabel, onNext, enabled = canProceed)
+            }
+        }
     }
 }

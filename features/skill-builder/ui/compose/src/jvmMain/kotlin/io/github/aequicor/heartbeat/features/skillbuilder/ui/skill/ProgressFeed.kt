@@ -47,6 +47,7 @@ internal fun SkillState.currentFeed(): ProgressFeed {
         status = busy ?: if (failure == null) "Работа завершена" else "Работа прервана",
         live = busy != null,
         awaitingReply = requests.isNotEmpty(),
+        changes = liveArtifacts,
         failure = failure,
         subagents = subagents,
     )

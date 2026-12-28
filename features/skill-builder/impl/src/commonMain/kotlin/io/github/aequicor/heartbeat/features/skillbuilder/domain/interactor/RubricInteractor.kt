@@ -13,7 +13,6 @@ import kotlin.uuid.Uuid
 internal class RubricInteractor {
 
     fun add(input: Experiment, draft: CriterionDraft): Result<Experiment> = runCatching {
-        check(input.remainingCriteria > 0) { "Достигнут лимит критериев. Увеличьте лимит или удалите критерий." }
         val normalized = draft.normalized()
         checkUnique(input.rubric.criteria, normalized.title)
         save(input, input.rubric.criteria + normalized.toCriterion())

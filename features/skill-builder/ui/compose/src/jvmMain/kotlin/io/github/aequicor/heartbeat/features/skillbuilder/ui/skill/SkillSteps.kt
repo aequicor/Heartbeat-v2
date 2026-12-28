@@ -34,8 +34,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import io.github.aequicor.heartbeat.designsystem.components.HbFocusIndication
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
 import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as Tokens
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
@@ -66,7 +68,7 @@ internal fun HeaderSteps(
             Step.entries.forEach { step ->
                 val enabled = step in available
                 WizardStep(
-                    step, step == state.step, enabled,
+                    step, step == state.step, enabled, state.signalFor(step),
                     onClick = { onAction(SkillAction.Navigate(step)) },
                     modifier = Modifier.weight(1f).focusRequester(focus.getValue(step)).onPreviewKeyEvent {
                         if (!enabled || it.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
@@ -97,13 +99,15 @@ private fun WizardStep(
     step: Step,
     selected: Boolean,
     enabled: Boolean,
+    signal: String?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val source = remember { MutableInteractionSource() }
-    val focus by source.collectIsFocusedAsState()
+    val focus = source.collectIsFocusedAsState().value && HbFocusIndication.keyboardNavigation
     val hover by source.collectIsHoveredAsState()
     val color = when {
+        signal != null -> Tokens.HeaderGeneration
         selected -> Tokens.HeaderInk
         !enabled -> Tokens.HeaderDisabled
         else -> Tokens.FieldMuted
@@ -114,7 +118,7 @@ private fun WizardStep(
         modifier.heightIn(min = Tokens.HeaderNavHeight)
             .then(if (hover && enabled) Modifier.background(Tokens.ControlSurface, SkillUi.shape) else Modifier)
             .then(if (focus) Modifier.border(Layout.Stroke, Tokens.HeaderMuted, SkillUi.shape) else Modifier)
-            .semantics { contentDescription = label }
+            .semantics { contentDescription = label; signal?.let { stateDescription = it } }
             .selectable(selected, source, null, enabled, Role.Tab, onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -133,7 +137,7 @@ private fun WizardStep(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(Layout.ControlGap),
             ) {
-                StepNumber(step, selected)
+                StepNumber(step, selected, signal)
                 title()
             }
         } else {
@@ -142,7 +146,7 @@ private fun WizardStep(
                 horizontalArrangement = Arrangement.spacedBy(Layout.Space),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                StepNumber(step, selected)
+                StepNumber(step, selected, signal)
                 title()
             }
         }
@@ -150,15 +154,37 @@ private fun WizardStep(
 }
 
 @Composable
-private fun StepNumber(step: Step, selected: Boolean) {
+private fun StepNumber(step: Step, selected: Boolean, signal: String?) {
     Box(
         Modifier.size(Tokens.StepIndicator * LocalDensity.current.fontScale.coerceAtLeast(1f))
             .background(if (selected) Tokens.HeaderInk else Tokens.Canvas, CircleShape)
             .border(Layout.Stroke, if (selected) Tokens.HeaderInk else Tokens.HeaderEdge, CircleShape),
         Alignment.Center,
     ) {
-        BasicText((step.ordinal + 1).toString(), style = HbTypography.Label.copy(
+        val mark = when (signal) {
+            "Ошибка" -> "!"
+            "Требуется ответ" -> "?"
+            "Агент работает" -> "…"
+            else -> (step.ordinal + 1).toString()
+        }
+        BasicText(mark, style = HbTypography.Label.copy(
             color = if (selected) Tokens.OnAction else Tokens.FieldMuted, fontSize = Tokens.DetailSize,
         ))
+    }
+}
+
+private fun SkillState.signalFor(step: Step): String? {
+    val target = when (runningStage) {
+        SkillState.Stage.Generation -> Step.Hypotheses
+        SkillState.Stage.Criteria -> Step.Criteria
+        SkillState.Stage.Execution, SkillState.Stage.Assessment, SkillState.Stage.Preparation -> Step.Queue
+        else -> this.step
+    }
+    return when {
+        step != target -> null
+        failure != null -> "Ошибка"
+        requests.isNotEmpty() -> "Требуется ответ"
+        busy != null -> "Агент работает"
+        else -> null
     }
 }

@@ -52,7 +52,7 @@ internal fun ProposedChanges(
         verticalArrangement = Arrangement.spacedBy(Layout.Space),
     ) {
         ChangesHeader(
-            proposal != null, showCurrent, changes.count + removed.size, nextRun, editing, working,
+            proposal != null, showCurrent, changes.count + removed.size, existing, editing, working,
             onToggle = { editing = !editing },
         )
         val canEdit = editing && !working && !nextRun
@@ -78,7 +78,7 @@ private fun ChangesHeader(
     hasProposal: Boolean,
     showCurrent: Boolean,
     count: Int,
-    nextRun: Boolean,
+    existing: Boolean,
     editing: Boolean,
     working: Boolean,
     onToggle: () -> Unit,
@@ -93,7 +93,7 @@ private fun ChangesHeader(
             else -> "Изменения · $count"
         }
         SkillText(title, Modifier.weight(1f), bold = true)
-        if (!nextRun && !hasProposal) {
+        if (!existing && !hasProposal) {
             SkillButton(if (editing) "Показать изменения" else "Редактировать", onToggle,
                 enabled = !working)
         }

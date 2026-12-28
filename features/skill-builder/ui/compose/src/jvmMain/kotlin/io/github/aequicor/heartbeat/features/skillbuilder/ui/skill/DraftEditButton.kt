@@ -29,6 +29,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import io.github.aequicor.heartbeat.designsystem.components.HbFocusIndication
 import io.github.aequicor.heartbeat.designsystem.components.HbIcon
 import io.github.aequicor.heartbeat.designsystem.components.HbTooltip
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
@@ -49,7 +50,7 @@ internal fun DraftEditButton(hasDraft: Boolean, hasProposal: Boolean, chat: Draf
     }
     val source = remember { MutableInteractionSource() }
     val hover by source.collectIsHoveredAsState()
-    val focus by source.collectIsFocusedAsState()
+    val focus = source.collectIsFocusedAsState().value && HbFocusIndication.keyboardNavigation
     HbTooltip(status) {
         Box(
             Modifier.size(Tokens.IconTarget).skillFocus()
@@ -62,7 +63,7 @@ internal fun DraftEditButton(hasDraft: Boolean, hasProposal: Boolean, chat: Draf
             contentAlignment = Alignment.Center,
         ) {
             if (chat?.running == true) WorkingRobot()
-            else HbIcon(HbIconGlyph.Pencil, tint = Tokens.Ink, size = Layout.PaneGap)
+            else WorkingRobot(active = false, ink = Tokens.Ink)
             if (hasDraft || hasProposal) {
                 val tint = if (chat?.requests.isNullOrEmpty() && !hasProposal) Tokens.HeaderGeneration
                 else Tokens.HeaderAssessment

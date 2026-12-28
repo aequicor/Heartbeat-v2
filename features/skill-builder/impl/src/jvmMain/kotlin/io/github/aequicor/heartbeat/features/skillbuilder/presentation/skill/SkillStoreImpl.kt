@@ -309,7 +309,7 @@ internal class SkillStoreImpl(
             requestedResult = action.execution?.takeIf { id ->
                 action.step == Step.Comparison && state.run?.results?.any { it.id == id } == true
             },
-            pinnedStep = action.step.takeIf { state.seriesRunning },
+            pinnedStep = action.step.takeIf { state.busy != null || state.seriesRunning },
             reviewingDrafts = state.seriesRunning && action.step == Step.Hypotheses,
             reviewEditor = null,
         )
@@ -1381,9 +1381,15 @@ internal class SkillStoreImpl(
         suspend fun handle(action: SkillAction): Boolean {
             when (action) {
                 is SkillAction.Generate -> if (action.draft == null) {
-                    runWork("Создание гипотез", action) { execution.prepare(Next.Generate) }
+                    runWork("Создание гипотез", action) {
+                        mutable.update { it.copy(step = Step.Hypotheses) }
+                        execution.prepare(Next.Generate)
+                    }
                 } else discussions.send(current.id, action.draft)
-                SkillAction.Regenerate -> runWork("Создание гипотез", action) { execution.prepare(Next.Regenerate) }
+                SkillAction.Regenerate -> runWork("Создание гипотез", action) {
+                    mutable.update { it.copy(step = Step.Hypotheses) }
+                    execution.prepare(Next.Regenerate)
+                }
                 is SkillAction.SendDraft -> discussions.send(action.experiment, action.value)
                 is SkillAction.StopDraft -> discussions.stop(action.experiment, action.hypothesis)
                 is SkillAction.RefineResult -> refineResult(action)

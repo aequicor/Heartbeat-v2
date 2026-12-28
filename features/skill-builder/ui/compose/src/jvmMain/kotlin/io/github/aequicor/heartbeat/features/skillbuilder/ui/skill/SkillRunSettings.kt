@@ -2,7 +2,6 @@ package io.github.aequicor.heartbeat.features.skillbuilder.ui.skill
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -37,11 +35,11 @@ internal fun RunSettings(input: Experiment, onEdit: (Experiment) -> Unit) {
         ) {
             SkillCount("Гипотез за раз", input.limit, { onEdit(input.copy(limit = it)) }, Modifier.weight(1f))
             SkillCount(
-                "Лимит критериев", input.criteriaLimit, { onEdit(input.copy(criteriaLimit = it)) },
+                "Критериев от агента", input.criteriaLimit, { onEdit(input.copy(criteriaLimit = it)) },
                 Modifier.weight(1f), maxCount = Experiment.MaxCriteria,
             )
+            SkillCount("Повторов", input.repeats, { onEdit(input.copy(repeats = it)) }, Modifier.weight(1f))
         }
-        RepeatCount("Повторов", input.repeats, { onEdit(input.copy(repeats = it)) })
         ThroughSettings(input, onEdit)
         SharedPreparationSetting(input, onEdit)
         BaselineSetting(input, onEdit)
@@ -53,7 +51,7 @@ internal fun RunSettings(input: Experiment, onEdit: (Experiment) -> Unit) {
 private fun SharedPreparationSetting(input: Experiment, onEdit: (Experiment) -> Unit) {
     RunToggle(
         "Общая подготовка серии",
-        "Исследование проекта выполняется один раз перед серией, его заметки получают все исполнители.",
+        "Одно исследование проекта для всех исполнителей.",
         input.sharedPreparation,
     ) { onEdit(input.copy(sharedPreparation = it)) }
 }
@@ -63,7 +61,7 @@ private fun ThroughSettings(input: Experiment, onEdit: (Experiment) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(Layout.SmallGap)) {
         RunToggle(
             "Сквозные гипотезы",
-            "После оценки агент дорабатывает гипотезы и проверяет их снова. Первая серия в лимит не входит.",
+            "После оценки агент дорабатывает и проверяет гипотезы. Первая серия не входит в лимит.",
             input.throughHypothesesEnabled,
         ) { onEdit(input.copy(throughHypothesesEnabled = it)) }
         val inset = Modifier.padding(start = Tokens.SelectionTarget + Layout.Space)
@@ -110,10 +108,10 @@ private fun RunToggle(label: String, hint: String, checked: Boolean, onChange: (
 private fun BaselineSetting(input: Experiment, onEdit: (Experiment) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(Layout.SmallGap)) {
         RunToggle(
-            "Без прогона исполнения в исходном окружении",
-            "Запускать только выбранные гипотезы, без baseline.",
-            input.skipBaseline,
-        ) { onEdit(input.copy(skipBaseline = it)) }
+            "Прогон исходного окружения",
+            "Сравнить гипотезы с текущими настройками проекта.",
+            !input.skipBaseline,
+        ) { onEdit(input.copy(skipBaseline = !it)) }
         if (input.skipBaseline && input.selected.isEmpty()) {
             SkillText(
                 "Выберите хотя бы одну гипотезу, иначе запускать нечего.",
@@ -146,33 +144,13 @@ private val PolicyOptions = listOf(
 
 @Composable
 private fun ConflictPolicySetting(input: Experiment, onEdit: (Experiment) -> Unit) {
+    val selected = PolicyOptions.first { it.policy == input.conflictPolicy }
     Column(verticalArrangement = Arrangement.spacedBy(Layout.SmallGap)) {
-        SkillText("Если папка проекта изменится", size = 13, bold = true)
-        PolicyOptions.forEach { option ->
-            val selected = input.conflictPolicy == option.policy
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = Tokens.ActionHeight)
-                    .selectable(selected = selected, role = Role.RadioButton) {
-                        if (!selected) onEdit(input.copy(conflictPolicy = option.policy))
-                    }
-                    .padding(vertical = Layout.SmallGap),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(Layout.Space),
-            ) {
-                Box(
-                    Modifier.size(Tokens.SelectionTarget).clip(CircleShape)
-                        .border(Layout.Stroke, if (selected) Tokens.Ink else Tokens.FieldOutline, CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (selected) {
-                        Box(Modifier.size(Tokens.RoleMark).clip(CircleShape).background(Tokens.Ink))
-                    }
-                }
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Layout.SmallGap)) {
-                    SkillText(option.title, size = 13, bold = selected)
-                    SkillText(option.detail, size = 12, color = Tokens.FieldMuted)
-                }
-            }
+        InputLabel("Если папка проекта изменится")
+        SkillChoice(selected.title, PolicyOptions.map { it.policy.name to it.title }, selected.policy.name) { name ->
+            val policy = PolicyOptions.first { it.policy.name == name }.policy
+            if (policy != input.conflictPolicy) onEdit(input.copy(conflictPolicy = policy))
         }
+        SkillText(selected.detail, size = 12, color = Tokens.FieldMuted)
     }
 }

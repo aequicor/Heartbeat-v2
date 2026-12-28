@@ -37,3 +37,6 @@ internal fun canApplySkillResult(
     val available = !state.blocked && state.busy == null
     return current && available && snapshot.applicableVariant(result) == hypothesis
 }
+
+internal fun ExecutionSnapshot.repeatColumns(): List<Pair<ExecutionVersion, Int>> =
+    versions.flatMap { version -> (1..maxOf(version.planned, version.results.size)).map { version to it } }

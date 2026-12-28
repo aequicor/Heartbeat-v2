@@ -1,52 +1,26 @@
 package io.github.aequicor.heartbeat.features.skillbuilder.ui.skill
 
-import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
-import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.layout.Layout as ComposeLayout
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
-import io.github.aequicor.heartbeat.designsystem.components.HbIcon
-import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
 import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as Tokens
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
@@ -56,8 +30,6 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptSta
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillAction
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState.Continuation
 import kotlin.math.roundToInt
-
-private const val ForwardRotation = 90f
 
 @Composable
 internal fun SkillInputs(
@@ -90,31 +62,39 @@ internal fun SkillInputs(
         onAdd = { file -> edit(editing.copy(expectedDetails = editing.expectedDetails.addFile(file))) },
         onUpdate = { file -> edit(editing.copy(expectedDetails = editing.expectedDetails.updateFile(file))) },
     )
-    var advanced by rememberSaveable(input.id) { mutableStateOf(false) }
-    val scroll = rememberScrollState()
-    var taskHeight by remember(input.id) { mutableIntStateOf(0) }
-    LaunchedEffect(advanced) {
-        if (advanced) scroll.animateScrollTo(taskHeight)
-    }
+    var confirmReplacement by remember(input.id) { mutableStateOf(false) }
     val ready = !prompt.reading && !expected.reading && editing.prompt.isNotBlank()
-    val hasHypotheses = editing.hypotheses.isNotEmpty()
     val action = editing.hypothesesAction()
     val canLaunch = ready && (action is SkillAction.Navigate || !busy)
-    InputPage(
-        scroll = scroll,
-        actionLabel = if (hasHypotheses) "К гипотезам" else "Сформировать гипотезы",
-        onLaunch = { onAction(action) },
-        ready = canLaunch,
-        continuation = continuation, onResume = { continuation?.let { onAction(it.action) } },
-    ) { wide ->
-        Box(Modifier.onSizeChanged { taskHeight = it.height }) {
-            TaskInputs(editing, prompt, expected, dispatchers, { preview = it }, ::edit)
+    val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val wide = maxWidth > Tokens.InputsSplit * scale
+        FloatingSkillPage(footer = {
+            InputActions(
+                action.hypothesesLabel(), canLaunch, continuation,
+                onResume = { continuation?.let { onAction(it.action) } },
+            ) {
+                if (action == SkillAction.Regenerate) confirmReplacement = true else onAction(action)
+            }
+        }) {
+            InputColumns(wide, {
+                TaskInputs(editing, prompt, expected, dispatchers, { preview = it }, ::edit)
+            }) {
+                SeriesSettings(editing, busy, canLaunch && !busy, experiments, ::edit, onAction)
+            }
+            PromptEditors(editing, dispatchers, ::edit, promptLibrary) { stage, name, text ->
+                onAction(SkillAction.SavePromptTemplate(stage, name, text))
+            }
         }
-        RuleDisclosure("Расширенные настройки", advanced) { advanced = !advanced }
-        if (advanced) {
-            AdvancedInputs(
-                editing, dispatchers, wide, busy, canLaunch && !busy, experiments, promptLibrary, ::edit, onAction,
-            )
+    }
+    if (confirmReplacement) {
+        SkillDialog("Заменить гипотезы?", { confirmReplacement = false }) {
+            SkillText("Агент заменит текущий набор гипотез, включая добавленные вручную.")
+            SkillButton("Заменить", {
+                confirmReplacement = false
+                onAction(SkillAction.Regenerate)
+            }, primary = true, enabled = canLaunch && action == SkillAction.Regenerate)
+            SkillButton("Отмена", { confirmReplacement = false })
         }
     }
     AttachmentDialog(prompt, dispatchers, "Исходный промпт")
@@ -123,42 +103,28 @@ internal fun SkillInputs(
     if (text != null) MarkdownPreview(text) { preview = null }
 }
 
+private fun SkillAction.hypothesesLabel(): String = when (this) {
+    is SkillAction.Generate -> "Сформировать гипотезы"
+    SkillAction.Regenerate -> "Заменить гипотезы"
+    else -> "К гипотезам"
+}
+
 @Composable
-private fun InputPage(
-    scroll: ScrollState,
-    actionLabel: String,
-    onLaunch: () -> Unit,
-    ready: Boolean,
+private fun InputActions(
+    label: String,
+    enabled: Boolean,
     continuation: Continuation?,
     onResume: () -> Unit,
-    content: @Composable (Boolean) -> Unit,
+    onLaunch: () -> Unit,
 ) {
-    val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val wide = maxWidth > Tokens.InputsSplit * scale
-        val inset = if (maxWidth <= Tokens.InputsCompact) Layout.MessageGap else Tokens.HeaderInset
-        Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-            Column(
-                Modifier.weight(1f).widthIn(max = Tokens.PageMaxWidth).fillMaxWidth()
-                    .verticalScroll(scroll).padding(inset),
-                verticalArrangement = Arrangement.spacedBy(Layout.PaneGap),
-            ) {
-                content(wide)
-            }
-            Spacer(Modifier.fillMaxWidth().height(Layout.Stroke).background(Tokens.InputsDivider))
-            Column(
-                Modifier.widthIn(max = Tokens.PageMaxWidth).fillMaxWidth()
-                    .padding(horizontal = inset, vertical = Tokens.InputsTextInset),
-                horizontalAlignment = Alignment.End,
-                verticalArrangement = Arrangement.spacedBy(Layout.SmallGap),
-            ) {
-                if (continuation == null) {
-                    GenerateButton(actionLabel, ready, onLaunch)
-                } else {
-                    SkillButton(actionLabel, onLaunch, enabled = ready)
-                    GenerateButton(continuation.label, true, onResume)
-                }
-            }
+    Column(
+        Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.End,
+        verticalArrangement = Arrangement.spacedBy(Layout.Space),
+    ) {
+        SkillFloatingButton(label, onLaunch, enabled = enabled, primary = continuation == null)
+        if (continuation != null) {
+            SkillFloatingButton(continuation.label, onResume)
         }
     }
 }
@@ -196,37 +162,24 @@ private fun TaskInputs(
     onPreview: (String) -> Unit,
     onEdit: (Experiment) -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth()) {
-        Box(Modifier.heightIn(min = Tokens.RequestTabHeight), contentAlignment = Alignment.CenterStart) {
-            BasicText(
-                "Задача", Modifier.semantics { heading() },
-                style = HbTypography.Label.copy(
-                    fontSize = Tokens.HeaderTitleText, fontWeight = FontWeight.SemiBold,
-                    lineHeight = Tokens.InputsTextLine, letterSpacing = Tokens.HeaderTitleTracking,
-                    color = Tokens.HeaderInk,
-                ),
-            )
-        }
-        Spacer(Modifier.height(Layout.ChromeInset))
-        Column(verticalArrangement = Arrangement.spacedBy(Layout.PaneGap)) {
-            TaskField(
-                "Исходный промпт", "Что должен сделать агент?", input.prompt,
-                Tokens.InputsPromptHeight, prompt, input.promptDetails, onPreview,
-                { name -> onEdit(input.withPromptDetails(input.promptDetails.remove(name))) },
-                dispatchers,
-                { file -> onEdit(input.withPromptDetails(input.promptDetails.removeFile(file.id))) },
-                { onEdit(input.copy(prompt = it)) },
-            )
-            TaskField(
-                "Ожидаемый результат", "Как проверить, что задача выполнена?", input.expected,
-                Tokens.InputsExpectedHeight, expected, input.expectedDetails, onPreview,
-                { name -> onEdit(input.copy(expectedDetails = input.expectedDetails.remove(name))) },
-                dispatchers,
-                { file -> onEdit(input.copy(expectedDetails = input.expectedDetails.removeFile(file.id))) },
-                { onEdit(input.copy(expected = it)) },
-            )
-            InstructionsInput(input.id, input.instructions) { onEdit(input.copy(instructions = it)) }
-        }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Layout.PaneGap)) {
+        TaskField(
+            "Исходный промпт", "Что должен сделать агент?", input.prompt,
+            Tokens.InputsPromptHeight, prompt, input.promptDetails, onPreview,
+            { name -> onEdit(input.withPromptDetails(input.promptDetails.remove(name))) },
+            dispatchers,
+            { file -> onEdit(input.withPromptDetails(input.promptDetails.removeFile(file.id))) },
+            { onEdit(input.copy(prompt = it)) },
+        )
+        TaskField(
+            "Ожидаемый результат", "Как проверить, что задача выполнена?", input.expected,
+            Tokens.InputsExpectedHeight, expected, input.expectedDetails, onPreview,
+            { name -> onEdit(input.copy(expectedDetails = input.expectedDetails.remove(name))) },
+            dispatchers,
+            { file -> onEdit(input.copy(expectedDetails = input.expectedDetails.removeFile(file.id))) },
+            { onEdit(input.copy(expected = it)) },
+        )
+        InstructionsInput(input.id, input.instructions) { onEdit(input.copy(instructions = it)) }
     }
 }
 
@@ -288,30 +241,4 @@ internal fun InputLabel(title: String) {
         fontSize = Tokens.HeaderTitleSize, fontWeight = FontWeight.SemiBold,
         lineHeight = Tokens.ComparisonDetailLine, color = Tokens.InputsLabel,
     ))
-}
-
-@Composable
-private fun GenerateButton(label: String, enabled: Boolean, onClick: () -> Unit) {
-    val source = remember { MutableInteractionSource() }
-    val hover by source.collectIsHoveredAsState()
-    val focus by source.collectIsFocusedAsState()
-    val surface = when {
-        !enabled -> Tokens.DisabledAction
-        hover -> Tokens.ActionHover
-        else -> Tokens.InputsAction
-    }
-    val shape = RoundedCornerShape(Tokens.ComposerRadius)
-    Row(
-        Modifier.clip(shape).background(surface)
-            .then(if (focus) Modifier.border(Layout.FrameStroke, Tokens.InputsFocus, shape) else Modifier)
-            .clickable(source, null, enabled = enabled, role = Role.Button, onClick = onClick)
-            .heightIn(min = Tokens.InputsButtonHeight).padding(horizontal = Layout.PaneGap),
-        horizontalArrangement = Arrangement.spacedBy(Layout.Space),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        BasicText(label, style = HbTypography.Label.copy(
-            color = Tokens.OnAction, fontWeight = FontWeight.Medium, fontSize = Tokens.HeaderTitleSize,
-        ))
-        HbIcon(HbIconGlyph.ArrowUp, Modifier.rotate(ForwardRotation), Tokens.OnAction, Layout.Glyph)
-    }
 }

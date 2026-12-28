@@ -68,6 +68,7 @@ private fun SkillWorkspace(
 ) {
     var panel by remember { mutableStateOf("") }
     var sidebar by remember { mutableStateOf(false) }
+    var collapsed by remember { mutableStateOf(false) }
     var failureDialog by remember { mutableStateOf(false) }
     var unlockDialog by remember { mutableStateOf(false) }
     val openFolder = rememberSkillFolderPicker { action ->
@@ -82,13 +83,14 @@ private fun SkillWorkspace(
             maxWidth < Layout.SidebarWithGap + SkillTokens.RequestPanelWidth + SkillTokens.QueueFooterBreakpoint
         val backdrop = if (state.settingsOpen) Modifier.blur(SkillTokens.AgentDialogBlur) else Modifier
         Row(Modifier.fillMaxSize().then(backdrop)) {
-            if (!narrow) SkillSidebar(state, openFolder, onAction)
+            if (!narrow && (!collapsed || state.current == null)) SkillSidebar(state, openFolder, onAction)
             Column(Modifier.weight(1f).fillMaxHeight()) {
                 val input = state.current
                 if (input != null) {
                     SkillHeader(
-                        requests, input, onAction, narrow, openFolder, { sidebar = true }, { panel = "Запросы" },
-                        onLog = { panel = "Работа агента" },
+                        requests, input, onAction, narrow || collapsed, openFolder,
+                        { if (narrow) sidebar = true else collapsed = !collapsed }, { panel = "Запросы" },
+                        onLog = { panel = "fullscreen" },
                     )
                 }
                 AssistantLayout(state, dispatchers, onAction, { panel = "Запросы" }) {
@@ -105,8 +107,8 @@ private fun SkillWorkspace(
         }
         FolderNameDialog(state.folderName, onAction)
         SkillRequests(requests, panel == "Запросы", onAction) { panel = "" }
-        if (panel == "Работа агента") {
-            AgentWorkDialog(state, onAction, { panel = "Запросы" }, { panel = "" })
+        if (panel == "Работа агента" || panel == "fullscreen") {
+            AgentWorkDialog(state, onAction, { panel = "Запросы" }, { panel = "" }, panel == "fullscreen")
         }
         if (state.settingsOpen) state.current?.let { input ->
             key(input.id) { AgentSettingsDialog(state, input, onAction) }
@@ -199,9 +201,17 @@ private fun ScreenStep(
             input, dispatchers, onAction, busy = state.busy != null || state.assistant.running,
             promptLibrary = state.promptLibrary, continuation = state.continuation, experiments = state.experiments,
         )
-        Step.Hypotheses -> Hypotheses(state, input, dispatchers, onAction)
+        Step.Hypotheses -> if (state.generatingHypotheses) {
+            CurrentProgress(state, onRequests) { onAction(SkillAction.Stop) }
+        } else Hypotheses(state, input, dispatchers, onAction)
         Step.Criteria -> SkillCriteria(state, input, onAction, onRequests)
         Step.Queue -> ExecutionQueue(state, input, onAction, onRequests, onLog)
         Step.Comparison -> SkillComparison(state, dispatchers, onAction)
     }
 }
+
+internal val SkillState.generatingHypotheses: Boolean
+    get() = when {
+        seriesRunning || automaticEdit != null -> false
+        else -> runningStage == SkillState.Stage.Generation && busy != null
+    }

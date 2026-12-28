@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -23,6 +22,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableDoubleStateOf
@@ -32,6 +32,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -120,27 +122,33 @@ internal fun SkillCriteria(
         }
     }
 
-    SkillPage(
-        onBack = { onAction(SkillAction.Navigate(Step.Hypotheses)) },
-        label = "К исполнению  →",
-        enabled = criteria.isNotEmpty() && editingId == null,
-        onProceed = { onAction(SkillAction.Navigate(Step.Queue)) },
-    ) {
-        if (generatingCriteria) {
-            CriteriaAgentLog(state, onRequests) { onAction(SkillAction.Stop) }
-        }
-        if (criteria.isNotEmpty()) {
-            CriteriaActions(
-                remaining = input.remainingCriteria,
-                enabled = canGenerate,
-                onAppend = { onAction(SkillAction.GenerateCriteria(append = true)) },
-                onReplace = { generating = true },
+    if (generatingCriteria) {
+        CurrentProgress(state, onRequests) { onAction(SkillAction.Stop) }
+        return
+    }
+
+    FloatingSkillPage(footer = {
+        if (canEdit && weighting == null) {
+            WizardActions(
+                addLabel = "Добавить критерий",
+                generateLabel = "Составить заново".takeIf { criteria.isNotEmpty() },
+                nextLabel = if (criteria.isEmpty()) "Составить критерии" else "К исполнению",
+                canProceed = criteria.isNotEmpty() || canGenerate,
+                canGenerate = canGenerate,
+                onBack = { onAction(SkillAction.Navigate(Step.Hypotheses)) },
+                onAdd = { startEdit(null) },
+                onGenerate = { generating = true },
+                onNext = {
+                    if (criteria.isEmpty()) onAction(SkillAction.GenerateCriteria())
+                    else onAction(SkillAction.Navigate(Step.Queue))
+                },
             )
         }
-        if (criteria.isEmpty() && editingId == null && !generatingCriteria) {
-            EmptyCriteria(canEdit, canGenerate, { onAction(SkillAction.GenerateCriteria()) }, { startEdit(null) })
+    }) {
+        if (criteria.isEmpty() && editingId == null) {
+            SkillText("Критериев пока нет", bold = true, size = TitleSize)
         }
-        if (input.taskChecks.isNotEmpty() && !generatingCriteria) {
+        if (input.taskChecks.isNotEmpty()) {
             Column(verticalArrangement = Arrangement.spacedBy(Layout.SmallGap)) {
                 SkillText("Что проверит мастер", bold = true, size = 14)
                 input.taskChecks.forEach { SkillText(it.label, size = 13) }
@@ -176,9 +184,6 @@ internal fun SkillCriteria(
                 CriterionEditor(value, editorError, { draft = it }, ::closeEdit, ::save)
             }
         }
-        if (criteria.isNotEmpty() && editingId == null) {
-            SkillButton("＋  Добавить критерий", { startEdit(null) }, enabled = canEdit && input.remainingCriteria > 0)
-        }
     }
 
     if (generating) {
@@ -204,64 +209,6 @@ internal fun SkillCriteria(
                 deleting = null
             }, primary = true)
             SkillButton("Отмена", { deleting = null })
-        }
-    }
-}
-
-@Composable
-private fun CriteriaActions(remaining: Int, enabled: Boolean, onAppend: () -> Unit, onReplace: () -> Unit) {
-    Column(
-        Modifier.fillMaxWidth(),
-        horizontalAlignment = Alignment.End,
-        verticalArrangement = Arrangement.spacedBy(Layout.Space),
-    ) {
-        FlowRow(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(Layout.Space, Alignment.End),
-            verticalArrangement = Arrangement.spacedBy(Layout.Space),
-        ) {
-            SkillButton("Составить заново", onReplace, enabled = enabled)
-            SkillButton(
-                "Дополнить критерии · осталось $remaining", onAppend,
-                primary = true, enabled = enabled && remaining > 0,
-            )
-        }
-        if (remaining == 0) {
-            SkillText(
-                "Лимит достигнут. Удалите критерии или увеличьте лимит в расширенных настройках.",
-                size = BodySize, color = Muted,
-            )
-        }
-    }
-}
-
-@Composable
-private fun CriteriaAgentLog(state: SkillState, onRequests: () -> Unit, onStop: () -> Unit) {
-    Column(
-        Modifier.fillMaxWidth()
-            .height(Tokens.CriterionLogHeight)
-            .border(Layout.Stroke, line, shape)
-            .clip(shape),
-    ) {
-        CurrentProgress(state, onRequests, onStop)
-    }
-}
-
-@Composable
-private fun EmptyCriteria(editable: Boolean, canGenerate: Boolean, onGenerate: () -> Unit, onAdd: () -> Unit) {
-    Column(
-        Modifier.fillMaxWidth().padding(vertical = Tokens.PageInset),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(Layout.ChromeInset),
-    ) {
-        SkillText("Критериев пока нет", bold = true, size = TitleSize)
-        SkillText("Составьте критерии агентом или добавьте вручную.", size = BodySize, color = Muted)
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(Layout.Space),
-            verticalArrangement = Arrangement.spacedBy(Layout.Space),
-        ) {
-            SkillButton("Составить критерии", onGenerate, primary = true, enabled = canGenerate)
-            SkillButton("＋  Добавить критерий", onAdd, enabled = editable)
         }
     }
 }
@@ -397,7 +344,12 @@ private fun CriterionEditor(
             .padding(Layout.MessageGap),
         verticalArrangement = Arrangement.spacedBy(Layout.ChromeInset),
     ) {
-        SkillField(value.title, "Название критерия", { onChange(value.copy(title = it)) }, height = 36)
+        val titleFocus = remember { FocusRequester() }
+        SideEffect(titleFocus) { titleFocus.requestFocus() }
+        SkillField(
+            value.title, "Название критерия", { onChange(value.copy(title = it)) },
+            Modifier.focusRequester(titleFocus), height = 36,
+        )
         SkillField(value.description, "Что проверяет критерий", { onChange(value.copy(description = it)) }, height = 80)
         WeightControl(value.weight, enabled = true) { onChange(value.copy(weight = it)) }
         Row(

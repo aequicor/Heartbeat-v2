@@ -14,6 +14,7 @@ internal fun PromptChanges(
     after: String?,
     path: String = "Исходный промпт",
     known: Boolean = true,
+    unified: Boolean = false,
 ) {
     if (known && before == after) return
     val file = remember(path, before, after, known) { DiffFile(path, before, after, known) }
@@ -21,7 +22,7 @@ internal fun PromptChanges(
         DiffViewState(if (known) Mode.Unified else Mode.After)
     }
     Column(Modifier.fillMaxWidth()) {
-        DiffHeader(file, state)
+        if (unified) SkillText(file.title, bold = true) else DiffHeader(file, state)
         if (state.expanded) {
             val mode = state.mode
             val rows = remember(file, mode, state.opened) { file.rows(mode, state.opened) }

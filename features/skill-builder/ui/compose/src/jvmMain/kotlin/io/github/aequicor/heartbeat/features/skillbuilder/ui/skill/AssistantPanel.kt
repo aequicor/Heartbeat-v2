@@ -26,7 +26,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -43,6 +45,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import io.github.aequicor.heartbeat.designsystem.components.HbOrientation
+import io.github.aequicor.heartbeat.designsystem.components.HbSplitter
+import io.github.aequicor.heartbeat.designsystem.components.HbSplitterLabels
 import io.github.aequicor.heartbeat.designsystem.components.HbTooltip
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
@@ -109,8 +114,12 @@ internal fun AssistantLayout(
     val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val visible = state.assistantOpen && id != null
-        val width = minOf(Tokens.RequestPanelWidth * scale, maxWidth)
-        val docked = visible && maxWidth - width >= Tokens.QueueFooterBreakpoint * scale
+        val preferred = Tokens.RequestPanelWidth * scale
+        val limit = maxWidth - Tokens.QueueFooterBreakpoint * scale
+        val docked = visible && limit >= preferred
+        var panelWidth by remember(scale) { mutableStateOf(preferred) }
+        val width = if (docked) panelWidth.coerceIn(Tokens.AgentWorkChatMinWidth, limit)
+        else minOf(preferred, maxWidth)
         Box(Modifier.fillMaxSize().then(if (docked) Modifier.padding(end = width) else Modifier)) {
             content()
         }
@@ -128,7 +137,13 @@ internal fun AssistantLayout(
                 val shield = if (docked) Modifier else Modifier.pointerInput(Unit) { detectTapGestures {} }
                 Row(Modifier.align(Alignment.CenterEnd).width(width).fillMaxHeight()
                     .background(Tokens.Canvas).then(shield)) {
-                    Spacer(Modifier.fillMaxHeight().width(Layout.Stroke).background(Tokens.Outline))
+                    if (docked) HbSplitter(
+                        orientation = HbOrientation.Vertical,
+                        onResize = { delta -> panelWidth = (width - width * (delta / width.value))
+                            .coerceIn(Tokens.AgentWorkChatMinWidth, limit) },
+                        onReset = { panelWidth = preferred },
+                        labels = HbSplitterLabels("Расширить чат", "Сузить чат", "Сбросить ширину чата"),
+                    ) else Spacer(Modifier.fillMaxHeight().width(Layout.Stroke).background(Tokens.Outline))
                     Column(Modifier.weight(1f).fillMaxHeight().onPreviewKeyEvent { event ->
                         if (event.key != Key.Escape || event.type != KeyEventType.KeyDown) false
                         else {

@@ -121,9 +121,10 @@ internal fun AgentWorkWindow(
     onClose: () -> Unit,
     headerTabs: List<WorkStage>,
     initialStage: WorkStage,
+    fullscreen: Boolean = false,
     content: @Composable (Boolean, AgentWorkLayoutState, WorkStage?) -> Unit,
 ) {
-    var expanded by rememberSaveable { mutableStateOf(false) }
+    var expanded by rememberSaveable { mutableStateOf(fullscreen) }
     var modalStageOrdinal by rememberSaveable { mutableIntStateOf(initialStage.ordinal) }
     var fullscreenStageOrdinal by rememberSaveable { mutableIntStateOf(initialStage.ordinal) }
     val modalStage = stageAt(headerTabs, modalStageOrdinal)
@@ -143,14 +144,14 @@ internal fun AgentWorkWindow(
         fullscreenStageOrdinal = modalStageOrdinal
         expanded = true
     }
-    AgentWorkModalLayer(
+    if (!fullscreen) AgentWorkModalLayer(
         title, expand, onClose, controller, headerTabs, modalStage,
         { stage -> modalStageOrdinal = headerTabs.indexOf(stage) }, content,
     )
     if (expanded) {
-        val dismiss = { expanded = false }
+        val dismiss = { if (fullscreen) onClose() else expanded = false }
         val selectFullscreen = { stage: WorkStage -> fullscreenStageOrdinal = headerTabs.indexOf(stage) }
-        if (host != null) {
+        if (host != null && !fullscreen) {
             AgentWorkFullscreenDialog(
                 title, controller, dismiss, onClose, headerTabs, fullscreenStage, selectFullscreen, content,
             )

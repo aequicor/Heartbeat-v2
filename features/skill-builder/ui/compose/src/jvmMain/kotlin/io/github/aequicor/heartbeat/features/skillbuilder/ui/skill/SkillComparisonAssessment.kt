@@ -101,6 +101,16 @@ private fun qualityValues(
     return listOf(range ?: "—", mean?.let { "${it.skillPoints()}%" } ?: "—")
 }
 
+internal fun ExecutionSnapshot.repeatValues(single: ExecutionVersion): List<String> = buildList {
+    val row = single.results.singleOrNull()?.takeIf { it.restored && it.review == null }
+    val quality = mean(single)
+    criteria.indices.forEach { add(row?.criterionScore(it, criteria.size)?.levelPoints() ?: "—") }
+    add(row?.gate?.label() ?: "—")
+    add(quality?.let { "${it.skillPoints()}%" } ?: "—")
+    if (!inputs.skipBaseline) add(gainText(quality, mean("baseline").takeIf { single.hypothesis != null }))
+    if (inputs.hasThroughHypotheses) add(gainText(quality, previousVersion(single)?.let(::mean)))
+}
+
 private fun gainText(value: Double?, reference: Double?): String {
     if (value == null || reference == null) return "—"
     val gain = value - reference
@@ -142,10 +152,11 @@ internal fun SkillAssessment(result: ExecutionResult, criteria: List<String>, ru
             failure != null -> "проверка прервана на этапе «${failure.stage.label}»"
             else -> "повтор не завершён"
         }
-        val advice = if (unfinished) {
-            "Дождитесь завершения повтора или перезапустите серию, чтобы получить доказательства."
-        } else {
-            "Повторите запуск, чтобы получить доказательства."
+        val advice = when {
+            unfinished -> "Дождитесь завершения повтора или перезапустите серию, чтобы получить доказательства."
+            failure?.stage == ExecutionResult.Failure.Stage.Evaluate && result.assessmentReady ->
+                "Продолжите оценку сохранённого результата без повторного запуска исполнителя."
+            else -> "Повторите запуск, чтобы получить доказательства."
         }
         SkillText(
             "Критерии не оценены: $reason. $advice",

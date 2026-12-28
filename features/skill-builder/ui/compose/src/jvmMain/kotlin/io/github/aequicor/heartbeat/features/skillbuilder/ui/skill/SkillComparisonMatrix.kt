@@ -1,7 +1,6 @@
 package io.github.aequicor.heartbeat.features.skillbuilder.ui.skill
 
 import androidx.compose.foundation.HorizontalScrollbar
-import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -47,6 +46,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import io.github.aequicor.heartbeat.designsystem.components.HbFocusIndication
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as Colors
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
 import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as SkillTokens
@@ -66,9 +66,10 @@ internal val ExecutionVersion.title: String
 internal fun SkillMatrix(
     snapshot: ExecutionSnapshot,
     selected: ExecutionVersion,
-    onSelect: (ExecutionVersion) -> Unit,
+    repeat: Int,
+    onSelect: (ExecutionVersion, Int) -> Unit,
 ) {
-    val environments = snapshot.versions
+    val environments = remember(snapshot) { snapshot.repeatColumns() }
     if (environments.isEmpty()) return
     val scroll = rememberScrollState()
     val density = LocalDensity.current
@@ -79,8 +80,8 @@ internal fun SkillMatrix(
             MatrixGeometry(snapshot, environments.size, maxWidth, density, measurer, theme)
         }
         val viewport = minOf(maxWidth - grid.criteriaWidth, grid.valueWidth * environments.size)
-        LaunchedEffect(selected.key, grid.valueWidth, viewport) {
-            val index = environments.indexOfFirst { it.key == selected.key }
+        LaunchedEffect(selected.key, repeat, grid.valueWidth, viewport) {
+            val index = environments.indexOfFirst { it.first.key == selected.key && it.second == repeat }
             val width = with(density) { grid.valueWidth.roundToPx() }
             val start = index * width
             val end = start + width - with(density) { viewport.roundToPx() }
@@ -93,9 +94,25 @@ internal fun SkillMatrix(
             SkillCriteriaColumn(grid)
             Column(Modifier.weight(1f)) {
                 Row(Modifier.fillMaxWidth().horizontalScroll(scroll)) {
-                    environments.forEachIndexed { index, version ->
-                        SkillEnvironmentColumn(snapshot, version, index + 1, selected.key == version.key, grid) {
-                            onSelect(version)
+                    snapshot.versions.forEach { version ->
+                        val count = maxOf(version.planned, version.results.size)
+                        val first = environments.indexOfFirst { it.first.key == version.key }
+                        Column {
+                            val name = version.hypothesis?.let { "${it.name} · v${version.number ?: it.version}" }
+                                ?: version.title
+                            Box(Modifier.width(grid.valueWidth * count).height(grid.groupHeight)
+                                .background(SkillTokens.ControlSurface), contentAlignment = Alignment.Center) {
+                                CellText(name, label = false, header = true)
+                            }
+                            Row {
+                                repeat(count) { index ->
+                                    val number = index + 1
+                                    val chosen = selected.key == version.key && number == repeat
+                                    SkillEnvironmentColumn(snapshot, version, number, first + number, chosen, grid) {
+                                        onSelect(version, number)
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -135,19 +152,14 @@ private class MatrixGeometry(
         val remaining = width.roundToPx() - valueWidth.roundToPx() * columns
         remaining.toDp().coerceIn(minimumCriteria, SkillTokens.MatrixCriteriaWidth * 1.7f * scale)
     }
-    val headerHeight = with(density) {
+    val groupHeight = with(density) {
         maxOf(summaryHeight, SkillTokens.ComparisonDetailLine.toDp() * HeaderLines + Layout.ControlGap * 2)
     }
+    val headerHeight = minHeight
     val labels = buildList<Pair<String, String?>> {
-        if (snapshot.completed < snapshot.planned) add("Завершено повторов" to null)
         snapshot.criteria.forEachIndexed { index, criterion -> add("${index + 1}. $criterion" to null) }
-        add("Сумма баллов" to null)
-        add("Полностью пройдено" to null)
-        add("Регрессии" to null)
-        add("Успешные исполнения" to null)
         add("Допуск" to null)
-        add("Диапазон оценок" to null)
-        add("Среднее качество" to "С частичным зачётом")
+        add("Итог" to "С частичным зачётом")
         if (!snapshot.inputs.skipBaseline) add("Прирост к исходной оценке" to "В процентных пунктах")
         if (snapshot.inputs.hasThroughHypotheses) add("К предыдущей версии" to "В процентных пунктах")
     }
@@ -168,7 +180,7 @@ private class MatrixGeometry(
 @Composable
 private fun SkillCriteriaColumn(grid: MatrixGeometry) {
     Column(Modifier.width(grid.criteriaWidth)) {
-        SkillMetricCell("Критерий", 0, 0, grid.headerHeight)
+        SkillMetricCell("Критерий", 0, 0, grid.groupHeight + grid.headerHeight)
         grid.labels.forEachIndexed { index, (title, note) ->
             SkillMetricCell(title, index + 1, 0, grid.rowHeights[index], emphasis = note != null, note = note)
         }
@@ -179,19 +191,23 @@ private fun SkillCriteriaColumn(grid: MatrixGeometry) {
 private fun SkillEnvironmentColumn(
     snapshot: ExecutionSnapshot,
     version: ExecutionVersion,
+    number: Int,
     column: Int,
     selected: Boolean,
     grid: MatrixGeometry,
     onSelect: () -> Unit,
 ) {
-    val name = version.title
-    val values = remember(snapshot, version.key) { snapshot.assessmentValues(version) }
-    val trends = remember(snapshot, version.key) { snapshot.criterionTrends(version) }
+    val title = version.hypothesis?.let { "${it.name} · v${version.number ?: it.version}" } ?: version.title
+    val name = if (version.planned == 1 && version.number != null) version.title else "$title · Повтор $number"
+    val single = remember(version, number) {
+        version.copy(results = listOfNotNull(version.results.getOrNull(number - 1)), planned = 1)
+    }
+    val values = remember(snapshot, single) { snapshot.repeatValues(single) }
+    val trends = remember(snapshot, single) { snapshot.criterionTrends(single) }
     Column(Modifier.width(grid.valueWidth).environmentSelection(name, selected, onSelect)) {
-        SkillMetricCell(name, 0, column, grid.headerHeight, selected = selected, onSelect = onSelect)
+        SkillMetricCell("Повтор $number", 0, column, grid.headerHeight, selected = selected, onSelect = onSelect)
         values.forEachIndexed { index, text ->
-            val offset = if (snapshot.completed < snapshot.planned) 1 else 0
-            val trend = trends.getOrNull(index - offset) ?: when {
+            val trend = trends.getOrNull(index) ?: when {
                 text.endsWith("п.п.") && text.startsWith("+") -> 1
                 text.endsWith("п.п.") && text.startsWith("-") -> -1
                 else -> 0
@@ -224,7 +240,7 @@ internal fun ExecutionSnapshot.criterionTrends(column: ExecutionVersion): List<I
 @Composable
 private fun Modifier.environmentSelection(name: String, selected: Boolean, onSelect: () -> Unit): Modifier {
     val source = remember { MutableInteractionSource() }
-    val focused by source.collectIsFocusedAsState()
+    val focused = source.collectIsFocusedAsState().value && HbFocusIndication.keyboardNavigation
     val hovered by source.collectIsHoveredAsState()
     val surface = when {
         selected -> SkillTokens.ComparisonColumnSelection
@@ -236,7 +252,7 @@ private fun Modifier.environmentSelection(name: String, selected: Boolean, onSel
         contentDescription = name
     }.background(surface)
         .then(if (focused) Modifier.border(Layout.FrameStroke, SkillTokens.MatrixMarker) else Modifier)
-        .clickable(source, LocalIndication.current, role = Role.Tab, onClick = onSelect)
+        .clickable(source, null, role = Role.Tab, onClick = onSelect)
 }
 
 @Composable

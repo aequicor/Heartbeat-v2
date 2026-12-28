@@ -1,5 +1,6 @@
 package io.github.aequicor.heartbeat.features.skillbuilder.ui.skill
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -22,6 +23,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import io.github.aequicor.heartbeat.designsystem.components.HbIcon
@@ -55,7 +57,7 @@ internal fun ExecutionQueue(
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         val plan = state.queuePlan ?: input
         val last = state.lastVisibleResult(plan)
-        val finished = last?.restored == true && state.editingResult == null && !running
+        val finished = state.finished(last, running)
         val newSeries: (() -> Unit)? = if (finished && reason == null) ({ confirm = true }) else null
         val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
         val inset = queueInset(maxWidth, scale)
@@ -76,7 +78,13 @@ internal fun ExecutionQueue(
                 QueuePolicy(input.conflictPolicy)
             }
         }
-        if (showQueueFooter(running, manual, newSeries)) {
+        if (finished && !manual) {
+            Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(Layout.ContentInset),
+                horizontalArrangement = Arrangement.SpaceBetween) {
+                SkillFloatingButton("Назад", { onAction(SkillAction.Navigate(Step.Criteria)) }, primary = false)
+                SkillFloatingButton("К сравнению", { onAction(SkillAction.Navigate(Step.Comparison)) })
+            }
+        } else if (showQueueFooter(running, manual, newSeries)) {
             QueueFooter(running, reason == null, reason, onAction, {
                 if (state.run != null) confirm = true else onAction(SkillAction.Start)
             }, Modifier.align(Alignment.BottomCenter))
@@ -175,11 +183,18 @@ private fun QueueVariant(
         state.throughProgress(id, input, results, remaining)
     }
     Column(verticalArrangement = Arrangement.spacedBy(SkillTokens.HeaderRowGap)) {
-        QueueHeading(name, position, note, snapshot?.let { results.count { row -> row.restored } }, planned)
-        repeat(planned) { index ->
+        var expanded by remember(id) { mutableStateOf(true) }
+        Row(Modifier.fillMaxWidth().clickable { expanded = !expanded },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Layout.Space)) {
+            HbIcon(HbIconGlyph.ChevronDown, Modifier.rotate(if (expanded) 0f else SkillTokens.QueueChevronClosed),
+                SkillTokens.QueueSecondary, SkillTokens.QueuePrimaryIcon)
+            QueueHeading(name, position, note, snapshot?.let { results.count { row -> row.restored } }, planned)
+        }
+        if (expanded) repeat(planned) { index ->
             val number = index + 1
             val row = results.firstOrNull { it.number == number }
-            val active = state.activeEnvironment == id && state.activeRepeat == number && state.busy != null
+            val active = state.activeInQueue(id, number)
             val version = row?.variant ?: state.activeVariant?.takeIf { active } ?: variant
             val last = row != null && row.id == snapshot?.results?.lastOrNull()?.id
             QueueRepeat(state, input, id, version, number, row, onRequests, onAction, onNewSeries.takeIf { last })
@@ -237,3 +252,9 @@ private fun SkillState.throughProgress(
         else -> "Лимит доработок $limit"
     }
 }
+
+private fun SkillState.finished(last: ExecutionResult?, running: Boolean): Boolean =
+    last?.restored == true && editingResult == null && !running
+
+private fun SkillState.activeInQueue(id: String, number: Int): Boolean =
+    activeEnvironment == id && activeRepeat == number && busy != null

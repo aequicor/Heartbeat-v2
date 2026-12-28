@@ -54,6 +54,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
+import io.github.aequicor.heartbeat.designsystem.components.HbFocusIndication
 import io.github.aequicor.heartbeat.designsystem.components.HbIcon
 import io.github.aequicor.heartbeat.designsystem.components.HbTooltip
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
@@ -67,7 +68,6 @@ import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.Ski
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState.Step
 
 private const val InactiveOpacity = 0.62f
-private const val ProfileFraction = 0.54f
 private const val EngineFraction = 0.39f
 private const val EffortFraction = 0.25f
 private const val RightAngle = -90f
@@ -86,10 +86,8 @@ internal fun SkillHeader(
 ) {
     val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
     BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.BottomStart) {
-        val stacked = maxWidth <= Tokens.HeaderWrapAt * scale
         val compact = maxWidth <= Tokens.HeaderNarrowAt * scale
         val inset = if (compact) Tokens.HeaderRowGap else Tokens.HeaderInset
-        val profileLimit = minOf(maxWidth * ProfileFraction, Tokens.HeaderProfileMaxWidth * scale)
         Spacer(Modifier.fillMaxWidth().height(Layout.Stroke).background(Tokens.Outline))
         Column(
             Modifier.fillMaxWidth().padding(start = inset, end = inset, top = Tokens.HeaderRowGap),
@@ -101,44 +99,35 @@ internal fun SkillHeader(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 HeaderIdentity(state, input, onAction, narrow, compact, onOpenFolder, onMenu, Modifier.weight(1f))
-                if (!stacked) {
-                    HeaderProfile(
-                        state, input, { onAction(SkillAction.OpenSettings) }, Modifier.widthIn(max = profileLimit),
-                    )
-                }
-            }
-            if (stacked) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(Tokens.HeaderGap),
-                ) {
-                    Box(Modifier.weight(1f)) {
-                        HeaderProfile(state, input, { onAction(SkillAction.OpenSettings) })
+                val active = state.busy != null
+                if (active || state.log.isNotEmpty() || state.activity.isNotEmpty()) {
+                    val label = state.busy ?: "Журнал"
+                    Row(Modifier.widthIn(max = this@BoxWithConstraints.maxWidth / 2)
+                        .semantics { contentDescription = "Журнал" }
+                        .headerButton(true, onClick = onLog).padding(Layout.Space),
+                        horizontalArrangement = Arrangement.spacedBy(Layout.Space),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        WorkingRobot(active)
+                        if (!compact) SkillText(label, bold = true)
                     }
-                    AgentControls(state, compact, onRequests) { onAction(SkillAction.Assistant.Toggle) }
+                    val localStop = when (state.step) {
+                        Step.Queue -> true
+                        Step.Criteria -> state.runningStage == Stage.Criteria
+                        Step.Hypotheses -> state.generatingHypotheses
+                        else -> false
+                    }
+                    if (active && !localStop) SkillButton("Остановить", { onAction(SkillAction.Stop) })
                 }
             }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                val tabs = if (stacked) Modifier else Modifier.widthIn(max = Tokens.HeaderTabsWidth * scale)
-                Box(Modifier.weight(1f)) { HeaderSteps(state, input, onAction, tabs) }
-                if (!stacked) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Tokens.HeaderGap)) {
+                Box(Modifier.weight(1f)) {
+                    HeaderProfile(state, input, { onAction(SkillAction.OpenSettings) },
+                        Modifier.widthIn(max = Tokens.HeaderProfileMaxWidth * scale))
+                }
                 AgentControls(state, compact, onRequests) { onAction(SkillAction.Assistant.Toggle) }
             }
-            }
-            val busy = state.busy
-            val showBusy = state.step != Step.Criteria && state.step != Step.Queue
-        if (busy != null && state.failure == null && showBusy) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(Layout.Space),
-                ) {
-                    SkillText(busy, Modifier.weight(1f), bold = true, size = 13)
-                    SkillButton("Журнал", onLog)
-                    SkillButton("Остановить", { onAction(SkillAction.Stop) })
-                }
-            }
+            HeaderSteps(state, input, onAction)
         }
     }
 }
@@ -182,7 +171,7 @@ private fun HeaderIdentity(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Tokens.CompactGap),
         ) {
-            if (narrow) SkillIcon(HbIconGlyph.More, "Проекты", onMenu)
+            SkillIcon(HbIconGlyph.More, if (narrow) "Проекты" else "Скрыть проекты", onMenu)
             HbTooltip(project?.name ?: "Выбрать проект") {
                 ProjectSelector(state, input, onOpenFolder, onAction)
             }
@@ -200,7 +189,7 @@ private fun HeaderIdentity(
 internal fun Modifier.headerButton(enabled: Boolean, profile: Boolean = false, onClick: () -> Unit): Modifier {
     val source = remember { MutableInteractionSource() }
     val hovered by source.collectIsHoveredAsState()
-    val focused by source.collectIsFocusedAsState()
+    val focused = source.collectIsFocusedAsState().value && HbFocusIndication.keyboardNavigation
     val shape = RoundedCornerShape(if (profile) Tokens.HeaderProfileRadius else Tokens.ComposerRadius)
     val fill = when {
         hovered && enabled -> Tokens.ControlSurface
@@ -344,10 +333,9 @@ private fun HeaderProfile(
                     Tokens.FieldMuted, Tokens.HeaderIcon)
             }
             if (compact) {
-                Column(button.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Layout.SmallGap)) {
+                Column(button, verticalArrangement = Arrangement.spacedBy(Layout.SmallGap)) {
                     Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(Layout.Space),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         RoleBadge(stage, role, Modifier.weight(1f, fill = false))

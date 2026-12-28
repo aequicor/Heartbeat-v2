@@ -23,20 +23,30 @@ internal fun VersionActions(
 ) {
     val enabled = state.busy == null && !state.blocked && !state.assistant.running
     val versions = card.versionsIn(input)
+    if (enabled) {
+        SkillChoice("Версия ${card.version}", versions.map {
+            val origin = it.parentVersion?.let { source -> " · из v$source" }.orEmpty()
+            it.version.toString() to "v${it.version}$origin · ${it.name}"
+        }, card.version.toString(), plain = true) { version ->
+            onAction(SkillAction.SelectVersion(card.id, version.toInt()))
+        }
+    } else {
+        SkillText("Версия ${card.version}", bold = true)
+    }
+}
+
+@Composable
+internal fun VersionTools(
+    input: Experiment,
+    card: Hypothesis,
+    state: SkillState,
+    onAction: (SkillAction) -> Unit,
+) {
+    val enabled = state.busy == null && !state.blocked && !state.assistant.running
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(Layout.Space),
         verticalArrangement = Arrangement.spacedBy(Layout.ControlGap),
     ) {
-        if (enabled) {
-            SkillChoice("Версия ${card.version}", versions.map {
-                val origin = it.parentVersion?.let { source -> " · из v$source" }.orEmpty()
-                it.version.toString() to "v${it.version}$origin · ${it.name}"
-            }, card.version.toString()) { version ->
-                onAction(SkillAction.SelectVersion(card.id, version.toInt()))
-            }
-        } else {
-            SkillText("Версия ${card.version}", bold = true)
-        }
         SkillButton("▶  Запустить", { onAction(SkillAction.RunVersion(card.id, card.version)) },
             enabled = enabled && input.project != ":unbound:" && input.prompt.isNotBlank())
         if (card.files.isNotEmpty()) {
@@ -65,7 +75,7 @@ internal fun SeriesChoice(
         val number = history.size - history.indexOfFirst { it.id == snapshot.id }
         DisableSelection {
             Box(Modifier.padding(bottom = Layout.PaneGap)) {
-                SkillChoice("Серия $number из ${history.size}", choices, snapshot.id, onSelect)
+                SkillChoice("Серия $number из ${history.size}", choices, snapshot.id, onSelect = onSelect)
             }
         }
     }

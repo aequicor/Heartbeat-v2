@@ -2,23 +2,24 @@ package io.github.aequicor.heartbeat.features.skillbuilder.ui.skill
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.selection.triStateToggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -26,14 +27,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.state.ToggleableState
 import io.github.aequicor.heartbeat.designsystem.components.HbIcon
+import io.github.aequicor.heartbeat.designsystem.components.HbMenu
+import io.github.aequicor.heartbeat.designsystem.components.HbMenuAction
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as Colors
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
 import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as SkillTokens
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
@@ -42,10 +44,9 @@ import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.Ski
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState.Step
 import io.github.aequicor.heartbeat.features.skillbuilder.ui.skill.SkillUi.ink
-import io.github.aequicor.heartbeat.features.skillbuilder.ui.skill.SkillUi.line
-import io.github.aequicor.heartbeat.features.skillbuilder.ui.skill.SkillUi.shape
 import kotlin.uuid.Uuid
 
+private const val VerticalMenuAngle = 90f
 private const val HypothesisTitleSize = 16
 
 @Composable
@@ -106,68 +107,47 @@ private fun HypothesesPage(
     onEdit: (Hypothesis) -> Unit,
     onDelete: (Hypothesis) -> Unit,
 ) {
-    var confirm by remember(input.id, state.run?.id) { mutableStateOf(false) }
-    val nextRun = state.reviewingDrafts
-    val hasHypotheses = input.hypotheses.isNotEmpty()
-    val needsCriteria = input.rubric.criteria.isEmpty()
-    val reason = if (hasHypotheses) startBlockReason(state, input, prepareCriteria = true) else null
-    val criteria = { onAction(SkillAction.Navigate(Step.Criteria)) }
-    fun proceed() {
-        when {
-            !hasHypotheses -> criteria()
-            state.run != null -> confirm = true
-            else -> onAction(SkillAction.RunExperiment)
-        }
-    }
-    val onProceed: () -> Unit = if (nextRun) {
-        { onAction(SkillAction.Navigate(Step.Queue)) }
-    } else {
-        ::proceed
-    }
-    SkillPage(
-        onBack = { onAction(SkillAction.Navigate(Step.Inputs)) },
-        label = input.proceedLabel(nextRun),
-        enabled = nextRun || reason == null,
-        onProceed = onProceed,
-    ) {
-        HypothesisActions(
-            input, nextRun, needsCriteria, reason,
-            canGenerate = !nextRun && !state.blocked && input.prompt.isNotBlank(),
-            onNew = { onEdit(input.newHypothesis()) },
-            onGenerate = { onAction(SkillAction.GenerateCriteria()) },
-            onCriteria = criteria,
-        )
-        HypothesisList(input, state, onAction, onEdit, onDelete)
-    }
-    if (confirm) ConfirmNewRun({ confirm = false }) { onAction(SkillAction.RunExperiment) }
-}
-
-@Composable
-private fun HypothesisList(
-    input: Experiment,
-    state: SkillState,
-    onAction: (SkillAction) -> Unit,
-    onEdit: (Hypothesis) -> Unit,
-    onDelete: (Hypothesis) -> Unit,
-) {
-    if (input.hypotheses.isEmpty() && input.drafts.isEmpty()) {
-        SkillText("Гипотез пока нет. Можно проверить исходное окружение.")
-    }
-    input.hypotheses.forEachIndexed { index, h ->
-        key(h.id, h.version) {
-            val previous = state.run?.inputs?.hypotheses?.firstOrNull { it.id == h.id }
-            HypothesisCard(h, input, state.before, previous, state.reviewingDrafts, index == 0, state.chats[h.id],
-                state, onAction, { onAction(SkillAction.Edit(input.withCardEdit(h, it))) }, onEdit, { onDelete(h) })
-        }
-    }
-    val confirmed = input.hypotheses.map { it.id }.toSet()
-    input.drafts.values.filterNot { it.id in confirmed }.forEach { draft ->
-        Row(horizontalArrangement = Arrangement.spacedBy(Layout.Space)) {
-            if (state.chats[draft.id]?.running == true) WorkingRobot()
-            val pending = if (draft.id in input.proposals) " · предложение агента" else ""
-            SkillButton("Черновик · ${draft.name.ifBlank { "Новая гипотеза" }}$pending", { onEdit(draft) },
-                Modifier.weight(1f))
-            SkillButton("Удалить черновик", { onAction(SkillAction.Draft(input.id, draft, discard = true)) })
+    val cards = input.hypotheses
+    val ids = cards.map { it.id }.toSet()
+    var opened by remember(input.id) { mutableStateOf(ids.take(1).toSet()) }
+    val selected = cards.count { it.selected }
+    val allOpen = opened.containsAll(ids)
+    FloatingSkillLayer(footer = { HypothesisActions(state, input, onAction, onEdit) }) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(
+            start = Layout.ContentInset, end = Layout.ContentInset, top = Layout.Space,
+            bottom = LocalSkillFooterHeight.current + Layout.ContentInset,
+        )) {
+            if (cards.isEmpty()) item { SkillText("Гипотез пока нет. Можно проверить исходное окружение.") }
+            else item {
+                SelectionActions(input, selected, allOpen, onAction) {
+                    opened = if (allOpen) setOf() else ids
+                }
+            }
+            cards.forEach { h ->
+                val expanded = h.id in opened
+                val save = { next: Hypothesis -> onAction(SkillAction.Edit(input.withCardEdit(h, next))) }
+                stickyHeader(key = "heading-${h.id}") {
+                    HypothesisHeading(h, input, state, expanded, save, onAction, onEdit, { onDelete(h) }) {
+                        opened = if (expanded) opened - h.id else opened + h.id
+                    }
+                }
+                if (expanded) item(key = "body-${h.id}-${h.version}") {
+                    HypothesisCard(h, input, state, onAction, save)
+                }
+            }
+            input.drafts.values.filterNot { it.id in ids }.forEach { draft ->
+                item(key = "draft-${draft.id}") {
+                    Row(horizontalArrangement = Arrangement.spacedBy(Layout.Space)) {
+                        if (state.chats[draft.id]?.running == true) WorkingRobot()
+                        val pending = if (draft.id in input.proposals) " · предложение агента" else ""
+                        SkillButton("Черновик · ${draft.name.ifBlank { "Новая гипотеза" }}$pending", { onEdit(draft) },
+                            Modifier.weight(1f))
+                        SkillButton("Удалить черновик", {
+                            onAction(SkillAction.Draft(input.id, draft, discard = true))
+                        })
+                    }
+                }
+            }
         }
     }
 }
@@ -193,88 +173,72 @@ private fun HypothesisDeleteDialog(value: Hypothesis, onClose: () -> Unit, onDel
 private fun HypothesisCard(
     h: Hypothesis,
     input: Experiment,
-    before: Map<String, String?>,
-    previous: Hypothesis?,
-    nextRun: Boolean,
-    initiallyExpanded: Boolean,
-    chat: SkillState.DraftChat?,
     state: SkillState,
     onAction: (SkillAction) -> Unit,
     onSave: (Hypothesis) -> Unit,
-    onEdit: (Hypothesis) -> Unit,
-    onDelete: () -> Unit,
 ) {
-    val reference = previous?.takeIf { nextRun }
-    val baselineBefore = if (reference != null) before + reference.files else before
-    val baselinePrompt = reference?.prompt ?: input.prompt
-    val baselineDescription = reference?.description ?: h.description
-    val baselineName = reference?.name ?: h.name
-    val changes = remember(
-        h.name, h.description, h.prompt, h.files, baselineBefore, baselinePrompt, baselineDescription, baselineName,
-    ) {
-        HypothesisChanges(h, baselineBefore, baselinePrompt, baselineDescription, baselineName)
+    val reference = state.run?.inputs?.hypotheses?.firstOrNull { it.id == h.id && state.reviewingDrafts }
+    val before = state.before + reference?.files.orEmpty()
+    val changes = remember(h, before, input.prompt, reference) {
+        HypothesisChanges(h, before, reference?.prompt ?: input.prompt,
+            reference?.description ?: h.description, reference?.name ?: h.name)
     }
-    val removed = reference?.files?.keys?.minus(h.files.keys).orEmpty()
-    val changeCount = changes.count + removed.size
-    var expanded by remember { mutableStateOf(initiallyExpanded) }
-    var menu by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth().border(Layout.Stroke, line, shape).clip(shape)) {
-        Column(Modifier.padding(Layout.MessageGap), verticalArrangement = Arrangement.spacedBy(Layout.ChromeInset)) {
-            HypothesisHeading(h, changeCount, expanded, h.id in input.drafts, h.id in input.proposals, chat,
-                onSave, { onEdit(h) }, { expanded = !expanded }, { menu = !menu })
-            if (menu) HypothesisMenu(h, onEdit, onDelete) { menu = false }
-            Column(
-                Modifier.padding(start = SkillTokens.HypothesisTextIndent),
-                verticalArrangement = Arrangement.spacedBy(Layout.ControlGap),
-            ) {
-                VersionActions(input, h, state, onAction)
-                HypothesisDescription(h.description)
-                HypothesisBadges(h, changes)
-                ThroughHypothesisSetting(h, input.throughRepeatLimit, onSave)
+    Column(Modifier.fillMaxWidth().padding(Layout.ContentInset),
+        verticalArrangement = Arrangement.spacedBy(Layout.Space)) {
+        HypothesisDescription(h.description)
+        ThroughHypothesisSetting(h, input.throughRepeatLimit, onSave)
+        DiffPreview {
+            changes.name?.let { PromptChanges(changes.originalName, it, "Название", unified = true) }
+            changes.description?.let { PromptChanges(changes.originalDescription, it, "Описание", unified = true) }
+            changes.prompt?.let { PromptChanges(changes.originalPrompt, it, unified = true) }
+            changes.files.forEach { (file, text) ->
+                PromptChanges(before[file], text, file, file in before, unified = true)
+            }
+            reference?.files?.keys?.minus(h.files.keys)?.forEach {
+                SkillText("Правка файла $it исключена из гипотезы.")
             }
         }
-        if (expanded && changeCount > 0) {
-            DiffPreview {
-                changes.name?.let { PromptChanges(changes.originalName, it, "Название") }
-                changes.description?.let { PromptChanges(changes.originalDescription, it, "Описание") }
-                changes.prompt?.let { PromptChanges(changes.originalPrompt, it) }
-                changes.files.forEach { (file, text) ->
-                    PromptChanges(baselineBefore[file], text, file, file in baselineBefore)
-                }
-                removed.forEach { SkillText("Правка файла $it исключена из гипотезы.") }
-            }
-        }
+        VersionTools(input, h, state, onAction)
     }
 }
 
 @Composable
 private fun HypothesisHeading(
     h: Hypothesis,
-    changeCount: Int,
+    input: Experiment,
+    state: SkillState,
     expanded: Boolean,
-    hasDraft: Boolean,
-    hasProposal: Boolean,
-    chat: SkillState.DraftChat?,
     onSave: (Hypothesis) -> Unit,
-    onEdit: () -> Unit,
-    onExpand: () -> Unit,
-    onMenu: () -> Unit,
+    onAction: (SkillAction) -> Unit,
+    onEdit: (Hypothesis) -> Unit,
+    onDelete: () -> Unit,
+    onToggle: () -> Unit,
 ) {
-    val changes = if (expanded) "Скрыть изменения · $changeCount" else "Изменения · $changeCount"
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val compact = maxWidth < SkillTokens.CriterionCompactWidth * LocalDensity.current.fontScale
-        Column(verticalArrangement = Arrangement.spacedBy(Layout.Space)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(Layout.ChromeInset),
-            ) {
-                HypothesisSelection(h, onSave)
-                SkillText(h.name, Modifier.weight(1f), true, HypothesisTitleSize)
-                DraftEditButton(hasDraft, hasProposal, chat, onEdit)
-                if (!compact && changeCount > 0) SkillButton(changes, onExpand)
-                SkillIcon(HbIconGlyph.More, "Действия", onMenu)
+    var menu by remember { mutableStateOf(false) }
+    val fill = if (h.selected) SkillTokens.SelectionSurface else SkillTokens.Canvas
+    Row(Modifier.fillMaxWidth().background(fill)
+        .clickable(remember { MutableInteractionSource() }, null, onClick = onToggle).padding(Layout.ChromeInset),
+        horizontalArrangement = Arrangement.spacedBy(Layout.Space),
+        verticalAlignment = Alignment.CenterVertically) {
+        HypothesisSelection(h, onSave)
+        HbIcon(HbIconGlyph.ChevronDown, Modifier.rotate(if (expanded) 0f else SkillTokens.QueueChevronClosed),
+            ink, SkillTokens.HeaderIcon)
+        SkillText(h.name, Modifier.weight(1f), true, HypothesisTitleSize)
+        VersionActions(input, h, state, onAction)
+        DraftEditButton(h.id in input.drafts, h.id in input.proposals, state.chats[h.id]) { onEdit(h) }
+        HbMenu(expanded = menu, onDismissRequest = { menu = false }, actions = listOf(
+            HbMenuAction("Клонировать", {
+                menu = false
+                onEdit(h.copy(id = Uuid.random().toString(), name = "${h.name} · Копия",
+                    generatedByAgent = false, version = 1, parentVersion = null,
+                    draft = null, conversation = listOf()))
+            }),
+            HbMenuAction("Удалить", { menu = false; onDelete() }),
+        )) { modifier ->
+            Box(modifier.semantics { contentDescription = "Действия" }
+                .headerButton(true) { menu = true }.size(SkillTokens.IconTarget), contentAlignment = Alignment.Center) {
+                HbIcon(HbIconGlyph.More, Modifier.rotate(VerticalMenuAngle), ink, Layout.PaneGap)
             }
-            if (compact && changeCount > 0) SkillButton(changes, onExpand)
         }
     }
 }
@@ -294,64 +258,64 @@ private fun HypothesisSelection(h: Hypothesis, onSave: (Hypothesis) -> Unit) {
 }
 
 @Composable
-private fun HypothesisMenu(
-    h: Hypothesis,
+private fun HypothesisActions(
+    state: SkillState,
+    input: Experiment,
+    onAction: (SkillAction) -> Unit,
     onEdit: (Hypothesis) -> Unit,
-    onDelete: () -> Unit,
-    onClose: () -> Unit,
 ) {
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Layout.Space)) {
-        SkillButton("Редактировать", { onEdit(h); onClose() })
-        SkillButton("Клонировать", {
-            onEdit(h.copy(id = Uuid.random().toString(), name = "${h.name} · Копия",
-                generatedByAgent = false, version = 1, parentVersion = null))
-            onClose()
-        })
-        SkillButton("Удалить", { onDelete(); onClose() })
+    val nextRun = state.reviewingDrafts
+    val create = !nextRun && input.rubric.criteria.isEmpty()
+    val ready = state.busy == null && !state.blocked && !state.assistant.running && input.prompt.isNotBlank()
+    val label = when {
+        nextRun -> "К исполнению"
+        create -> "Составить критерии"
+        else -> "К критериям"
     }
+    WizardActions(
+        addLabel = "Добавить вручную".takeUnless { nextRun },
+        generateLabel = "Создать с агентом".takeUnless { nextRun },
+        nextLabel = label,
+        canProceed = !create || ready,
+        canGenerate = ready,
+        onBack = { onAction(SkillAction.Navigate(Step.Inputs)) },
+        onAdd = { onEdit(input.newHypothesis()) },
+        onGenerate = { onAction(SkillAction.Generate()) },
+        onNext = {
+            if (create) onAction(SkillAction.GenerateCriteria())
+            else onAction(SkillAction.Navigate(if (nextRun) Step.Queue else Step.Criteria))
+        },
+    )
 }
 
 @Composable
-private fun HypothesisActions(
+private fun SelectionActions(
     input: Experiment,
-    nextRun: Boolean,
-    needsCriteria: Boolean,
-    reason: String?,
-    canGenerate: Boolean,
-    onNew: () -> Unit,
-    onGenerate: () -> Unit,
-    onCriteria: () -> Unit,
+    selected: Int,
+    allOpen: Boolean,
+    onAction: (SkillAction) -> Unit,
+    onToggle: () -> Unit,
 ) {
-    val hasHypotheses = input.hypotheses.isNotEmpty()
-    if (nextRun) {
-        SkillText("Гипотезы для следующего запуска", bold = true, size = HypothesisTitleSize)
-        SkillText("Текущая серия продолжится с прежними версиями гипотез. Можно обсудить изменения с агентом.")
-    }
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(Layout.Space),
-        verticalArrangement = Arrangement.spacedBy(Layout.Space),
-    ) {
-        SkillButton("＋  Новая гипотеза", { onNew() }, enabled = !nextRun)
-        if (hasHypotheses && needsCriteria) {
-            SkillButton(
-                "Составить критерии", { onGenerate() },
-                enabled = canGenerate,
-            )
-        } else if (hasHypotheses) {
-            SkillButton("К критериям  →", onCriteria)
+    val cards = input.hypotheses
+    Row(Modifier.fillMaxWidth().padding(Layout.ChromeInset),
+        horizontalArrangement = Arrangement.spacedBy(Layout.ChromeInset),
+        verticalAlignment = Alignment.CenterVertically) {
+        val all = selected == cards.size
+        val label = if (all) "Снять выбор" else "Выбрать все"
+        val mark = when {
+            all -> ToggleableState.On
+            selected == 0 -> ToggleableState.Off
+            else -> ToggleableState.Indeterminate
         }
+        Box(Modifier.size(SkillTokens.SelectionTarget).border(Layout.Stroke, ink)
+            .semantics { contentDescription = label }
+            .triStateToggleable(mark, role = Role.Checkbox) {
+                onAction(SkillAction.Edit(input.copy(hypotheses = cards.map { it.copy(selected = !all) })))
+            }, contentAlignment = Alignment.Center) {
+            if (selected > 0) HbIcon(if (all) HbIconGlyph.Check else HbIconGlyph.Minus,
+                tint = ink, size = SkillTokens.HeaderIcon)
+        }
+        SkillText("$selected из ${cards.size}", bold = true)
+        SkillButton(if (allOpen) "Свернуть все" else "Развернуть все", onToggle)
     }
-    val showCriteriaHint = hasHypotheses && needsCriteria && reason == null
-    if (!nextRun && showCriteriaHint) {
-        SkillText("При запуске мастер сначала составит критерии для проверки.", size = 13)
-    }
-    if (!nextRun && reason != null) SkillText(reason, size = 13, color = Colors.Warning)
-    if (input.selected.isEmpty() && !input.skipBaseline) SkillText("Только исходное окружение")
-}
-
-private fun Experiment.proceedLabel(nextRun: Boolean): String = when {
-    nextRun -> "К исполнению  →"
-    hypotheses.isEmpty() -> "К критериям  →"
-    hasThroughHypotheses -> "Запустить цикл"
-    else -> "Запустить эксперимент"
 }

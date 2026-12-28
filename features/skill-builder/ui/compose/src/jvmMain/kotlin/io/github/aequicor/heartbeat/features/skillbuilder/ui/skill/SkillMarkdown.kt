@@ -1,5 +1,6 @@
 package io.github.aequicor.heartbeat.features.skillbuilder.ui.skill
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -10,6 +11,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -208,6 +210,44 @@ private fun ReportBody(
         if (text.isNotEmpty()) {
             SkillText("Отчёт оценщика", Modifier.semantics { heading() }, bold = true)
             CompositionLocalProvider(LocalMarkdownMedia provides resolver) { MarkdownBody(text) }
+        }
+    }
+}
+
+@Composable
+internal fun ArticleEvidence(result: ExecutionResult, firstFigure: Int) {
+    val source = LocalReportSource.current
+    val media = LocalMarkdownMedia.current
+    val saved = source?.selection?.takeIf { it.execution == result.id }?.images
+    val needImages = result.reportMarkdown.isNotBlank() && !result.assessmentReady
+    if (source != null && saved == null && needImages) {
+        SideEffect(result.id) { source.request(SkillAction.LoadReportImages(result.id)) }
+    }
+    val images = if (result.assessmentReady) result.pendingImages else saved.orEmpty()
+    val resolver = remember(result.id, media, images) { media?.forReport(images) }
+    val blocks = remember(result.reportMarkdown) { parseMarkdown(result.reportMarkdown) }
+    ArticleBlocks(blocks)
+    images.filterValues { it.isNotBlank() }.entries.distinctBy { it.value }.forEachIndexed { index, (path, _) ->
+        val caption = blocks.filterIsInstance<MarkdownBlock.Picture>().firstOrNull { it.source == path }?.label
+            ?: result.pendingCaptions[path] ?: path
+        val bitmap by produceState<ImageBitmap?>(null, resolver, path) { value = resolver?.image(path) }
+        bitmap?.let { Image(it, caption, Modifier.fillMaxWidth()) }
+        FigureCaption(firstFigure + index, caption)
+    }
+}
+
+@Composable
+private fun ArticleBlocks(blocks: List<MarkdownBlock>) {
+    blocks.forEach { block ->
+        when (block) {
+            is MarkdownBlock.Text -> SkillText(block.text.text, bold = block.heading,
+                size = if (block.heading) 19 else 16)
+            is MarkdownBlock.Code -> SkillCode(block.text)
+            is MarkdownBlock.Table -> block.rows.forEach { row ->
+                val text = row.flatten().filterIsInstance<MarkdownBlock.Text>().joinToString(" · ") { it.text.text }
+                if (text.isNotBlank()) SkillText(text, size = 16)
+            }
+            is MarkdownBlock.Picture -> Unit
         }
     }
 }
