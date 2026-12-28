@@ -118,13 +118,13 @@ internal fun RevisionActions(
     id: String,
     onAction: (SkillAction) -> Unit,
     modifier: Modifier = Modifier,
-    onDecision: (Decision) -> Unit,
+    onEdit: () -> Unit,
 ) {
     val input = state.current ?: return
     val draft = input.drafts[id]
     var discard by remember { mutableStateOf(false) }
     if (draft == null) {
-        QueueButton("Доработать гипотезу", { onDecision(Decision.Edit) }, modifier, icon = HbIconGlyph.Pencil)
+        QueueButton("Доработать гипотезу", onEdit, modifier, icon = HbIconGlyph.Pencil)
     } else {
         QueueButton("Отменить черновик для доработки", { discard = true }, modifier)
         if (discard) {

@@ -25,6 +25,12 @@ internal fun hypothesisChatRequest(instruction: String, context: String?): Strin
     return if (extra.isEmpty() || extra == instruction.trim()) instruction else "$instruction\n\n$extra"
 }
 
+private fun discussionAnswer(text: String): String? {
+    if (text.none { it == '[' || it == '{' }) return text.takeUnless(String::isBlank)
+    val parsed = runCatching { Json.parseToJsonElement(text.jsonBody()) }.rethrowCancellation().getOrNull()
+    val message = (parsed as? JsonObject)?.get("reply") as? JsonPrimitive
+    return message?.content?.takeIf { message.isString && it.isNotBlank() }
+}
 internal class HypothesisInteractor(
     private val agent: AgentDataSource,
     private val workspace: WorkspaceDataSource,
@@ -51,13 +57,6 @@ internal class HypothesisInteractor(
             conversation = draft.conversation + Hypothesis.Exchange(instruction, message),
         )
     }.rethrowCancellation()
-
-    private fun discussionAnswer(text: String): String? {
-        if (text.none { it == '[' || it == '{' }) return text.takeUnless(String::isBlank)
-        val parsed = runCatching { Json.parseToJsonElement(text.jsonBody()) }.rethrowCancellation().getOrNull()
-        val message = (parsed as? JsonObject)?.get("reply") as? JsonPrimitive
-        return message?.content?.takeIf { message.isString && it.isNotBlank() }
-    }
 
     /** Reuse the active run's guard. A second generation journal would lock the same project. */
     @Throwable(CancellationException::class)
@@ -190,7 +189,7 @@ internal class HypothesisInteractor(
         proposals: List<Hypothesis>,
     ): Map<String, String?> {
         val paths = proposals.flatMapTo(mutableSetOf()) { it.files.keys }
-        if (paths.isEmpty()) return emptyMap()
+        if (paths.isEmpty()) return mapOf()
         val before = workspace.project(directory, index = false, reviewed = paths).before
         check(before.keys.containsAll(paths)) { "Не удалось безопасно прочитать настройки проекта." }
         return before

@@ -161,13 +161,7 @@ internal class ExecutionInteractor(
             throw cause.asStructuredFailure(failure)
         } finally {
             if (!finished) withContext(NonCancellable) {
-                // An interrupted worker may have partial edits. A failed capture already tried to read them.
-                if (artifacts == null && stage != ExecutionResult.Failure.Stage.Capture) {
-                    artifacts = runCatching { trial.capture() }.rethrowCancellation().getOrNull()
-                }
-                if (artifacts == null) {
-                    artifacts = ExecutionResult.Artifacts(missing = listOf("Захват артефактов прерван или недоступен."))
-                }
+                artifacts = trial.captureInterrupted(artifacts, stage)
                 val count = snapshot.rubric.criteria.size
                 val captured = checkpoint ?: ExecutionResult(
                     id, environment, number, response, variant = throughVariant,
@@ -222,16 +216,7 @@ internal class ExecutionInteractor(
         }
         val independent = pending.outcomes.filter { it.label == VerificationOutcome.Transfer }
         check(snapshot.independentTask == null || independent.isNotEmpty()) { "Продолжите серию с контрольной задачи." }
-        val updated = pending.copy(
-            feedback = feedback,
-            artifacts = if (reuse) pending.artifacts else before,
-            buildRepair = pending.buildRepair.takeIf { reuse },
-            levels = if (reuse) pending.levels else listOf(),
-            scores = if (reuse) pending.scores else listOf(),
-            evidence = if (reuse) pending.evidence else listOf(),
-            outcomes = (independent + evidence.outcomes).distinctBy { it.label to it.attempt },
-            pendingImages = evidence.images, pendingCaptions = evidence.captions, assessmentReady = true,
-        )
+        val updated = pending.withResumedEvidence(feedback, before, reuse, independent, evidence)
         finishAssessment(snapshot, updated, trial.directory, context) {
             val after = if (trial.directory == trial.sourceDirectory || retainedPatchHash != null) {
                 trial.interruptedChanges(pending, retainedPatchHash)
@@ -505,24 +490,53 @@ internal class ExecutionInteractor(
         )
     }
 
-    private fun ExecutionResult.admission(score: Gate, buildError: String?, assessmentError: String?): Gate = when {
-        buildError != null || finalOutcomes.any { it.passed == false } -> Gate.Failed
-        assessmentError != null || artifacts?.incomplete == true || finalOutcomes.any { it.passed == null } ->
-            Gate.Undetermined
-        else -> score
-    }
+}
 
-    private fun ExecutionResult.compilationFailure(assessment: AssessmentResponse): String? {
-        // Only legacy snapshots have host build checks. Tool calls describe attempts, not the final result.
-        val checks = finalOutcomes
-        val failure = checks.firstNotNullOfOrNull { it.buildFailure() }
-        return when {
-            failure != null -> failure
-            checks.any { it.passed == true && it.includesBuild() } -> null
-            else -> assessment.compilerError
-        }
+private fun ExecutionResult.admission(score: Gate, buildError: String?, assessmentError: String?): Gate = when {
+    buildError != null || finalOutcomes.any { it.passed == false } -> Gate.Failed
+    assessmentError != null || artifacts?.incomplete == true || finalOutcomes.any { it.passed == null } ->
+        Gate.Undetermined
+    else -> score
+}
+
+private fun ExecutionResult.compilationFailure(assessment: AssessmentResponse): String? {
+    // Only legacy snapshots have host build checks. Tool calls describe attempts, not the final result.
+    val checks = finalOutcomes
+    val failure = checks.firstNotNullOfOrNull { it.buildFailure() }
+    return when {
+        failure != null -> failure
+        checks.any { it.passed == true && it.includesBuild() } -> null
+        else -> assessment.compilerError
     }
 }
+
+private suspend fun WorkspaceDataSource.Trial.captureInterrupted(
+    artifacts: ExecutionResult.Artifacts?,
+    stage: ExecutionResult.Failure.Stage,
+): ExecutionResult.Artifacts {
+    // A failed capture already tried to read the partial edits.
+    val captured = if (artifacts == null && stage != ExecutionResult.Failure.Stage.Capture) {
+        runCatching { capture() }.rethrowCancellation().getOrNull()
+    } else artifacts
+    return captured ?: ExecutionResult.Artifacts(missing = listOf("Захват артефактов прерван или недоступен."))
+}
+
+private fun ExecutionResult.withResumedEvidence(
+    feedback: String,
+    before: ExecutionResult.Artifacts,
+    reuse: Boolean,
+    independent: List<VerificationOutcome>,
+    verified: VerificationInteractor.Evidence,
+): ExecutionResult = copy(
+    feedback = feedback,
+    artifacts = if (reuse) artifacts else before,
+    buildRepair = buildRepair.takeIf { reuse },
+    levels = if (reuse) levels else listOf(),
+    scores = if (reuse) scores else listOf(),
+    evidence = if (reuse) evidence else listOf(),
+    outcomes = (independent + verified.outcomes).distinctBy { it.label to it.attempt },
+    pendingImages = verified.images, pendingCaptions = verified.captions, assessmentReady = true,
+)
 
 private suspend fun WorkspaceDataSource.Trial.interruptedChanges(
     pending: ExecutionResult,

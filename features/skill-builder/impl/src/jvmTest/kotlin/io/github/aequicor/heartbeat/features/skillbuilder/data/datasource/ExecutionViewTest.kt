@@ -8,10 +8,12 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
-import kotlinx.coroutines.Dispatchers
+import io.github.aequicor.heartbeat.features.skillbuilder.SkillTestDispatchers
 import kotlinx.coroutines.runBlocking
 
 class ExecutionViewTest {
+
+    private val io = SkillTestDispatchers().io
 
     @Test
     fun snapshotCopyIsRetiredBeforeCleanupAndNeverReusedByTheNextTrial() = runBlocking {
@@ -20,7 +22,7 @@ class ExecutionViewTest {
             if (temp.fileSystem.separator == "\\") return@runBlocking
             val jobs = ArrayDeque<Runnable>()
             val workspace = WorkspaceDataSourceImpl(
-                Dispatchers.IO, ProjectSettingsDataSourceImpl(Dispatchers.IO), temp,
+                io, ProjectSettingsDataSourceImpl(io), temp,
                 cleanupExecutor = { jobs.add(it) }, openView = { _, _, _ -> null },
             )
             val root = Files.createDirectory(temp.resolve("source"))
@@ -29,11 +31,11 @@ class ExecutionViewTest {
             val key = workspace.executionFingerprint(path)
             val folder = workspace.temporary(path)
             workspace.prepare(folder, path, key)
-            val first = workspace.variant(folder, emptyMap())
+            val first = workspace.variant(folder, mapOf())
             assertTrue(first.capture().changedFiles.isEmpty())
             workspace.recover(folder, path, key, false)
             assertFalse(Files.exists(Path.of(first.directory)))
-            val next = workspace.variant(folder, emptyMap())
+            val next = workspace.variant(folder, mapOf())
             val file = Files.writeString(Path.of(next.directory, "file"), "edit")
             workspace.recover(folder, path, key, false)
             assertFalse(Files.exists(file))
@@ -49,11 +51,23 @@ class ExecutionViewTest {
         }
     }
 
+    private fun checkFirstListing(directory: String) {
+        // Reproduce ERROR_ALREADY_EXISTS: the provider writes before the first external listing.
+        // Identical contents must still yield an empty diff, and the local file must survive.
+        val local = Files.writeString(Path.of(directory, "AGENTS.md"), "original")
+        val client = ProcessBuilder("cmd.exe", "/d", "/c", "dir /s /b")
+            .directory(Path.of(directory).toFile()).redirectErrorStream(true).start()
+        val listing = client.inputStream.bufferedReader().use { it.readText() }
+        assertEquals(0, client.waitFor(), listing)
+        assertTrue("Review.kt" in listing)
+        assertEquals("original", Files.readString(local))
+    }
+
     @Test
     fun disposableTrialKeepsDirtyFilesIntactEvenDuringTerminalWrites() = runBlocking {
         val temp = Files.createTempDirectory("heartbeat-view").toRealPath()
-        val settings = ProjectSettingsDataSourceImpl(Dispatchers.IO)
-        val workspace = WorkspaceDataSourceImpl(Dispatchers.IO, settings, temp, cleanupExecutor = { it.run() })
+        val settings = ProjectSettingsDataSourceImpl(io)
+        val workspace = WorkspaceDataSourceImpl(io, settings, temp, cleanupExecutor = { it.run() })
         try {
             val root = Files.createDirectory(temp.resolve("source"))
             val source = Files.writeString(root.resolve("file.kt"), "uncommitted")
@@ -85,18 +99,8 @@ class ExecutionViewTest {
             assertEquals("original", report.configurationBefore["AGENTS.md"])
             workspace.recover(folder, root.toString(), key, false)
             assertFalse(Files.exists(view))
-            val next = workspace.variant(folder, emptyMap())
-            if (view.fileSystem.separator == "\\") {
-                // Reproduce ERROR_ALREADY_EXISTS: the provider writes before the first external listing.
-                // Identical contents must still yield an empty diff, and the local file must survive.
-                val local = Files.writeString(Path.of(next.directory, "AGENTS.md"), "original")
-                val client = ProcessBuilder("cmd.exe", "/d", "/c", "dir /s /b")
-                    .directory(Path.of(next.directory).toFile()).redirectErrorStream(true).start()
-                val listing = client.inputStream.bufferedReader().use { it.readText() }
-                assertEquals(0, client.waitFor(), listing)
-                assertTrue("Review.kt" in listing)
-                assertEquals("original", Files.readString(local))
-            }
+            val next = workspace.variant(folder, mapOf())
+            if (view.fileSystem.separator == "\\") checkFirstListing(next.directory)
             assertEquals("uncommitted", Files.readString(Path.of(next.directory, "file.kt")))
             val nested = Path.of(next.directory).resolve(deep)
             assertTrue(nested.toString().length > 260)
@@ -105,7 +109,7 @@ class ExecutionViewTest {
             Files.writeString(source, "external edit")
             val cleanup = ArrayDeque<Runnable>()
             val restarted = WorkspaceDataSourceImpl(
-                Dispatchers.IO, settings, temp, cleanupExecutor = { cleanup.add(it) },
+                io, settings, temp, cleanupExecutor = { cleanup.add(it) },
             )
             restarted.forceRecover(folder, root.toString(), key)
             restarted.clean(folder)
@@ -123,7 +127,7 @@ class ExecutionViewTest {
     @Test
     fun trialKeepsGitAndTerminalWritesInsideTheView() = runBlocking {
         val temp = Files.createTempDirectory("heartbeat-git-view").toRealPath()
-        val workspace = WorkspaceDataSourceImpl(Dispatchers.IO, ProjectSettingsDataSourceImpl(Dispatchers.IO), temp)
+        val workspace = WorkspaceDataSourceImpl(io, ProjectSettingsDataSourceImpl(io), temp)
         fun git(dir: Path, vararg args: String): String {
             val process = ProcessBuilder(listOf("git", "-C", dir.toString()) + args)
                 .redirectErrorStream(true).start()
@@ -184,7 +188,7 @@ class ExecutionViewTest {
             var closed = false
             var scans = 0
             val workspace = WorkspaceDataSourceImpl(
-                Dispatchers.IO, ProjectSettingsDataSourceImpl(Dispatchers.IO), temp,
+                io, ProjectSettingsDataSourceImpl(io), temp,
             ) { _, owner, excluded ->
                 assertEquals(setOf("*/out"), excluded) // the project's own exclusions reach the trial folder
                 object : ExecutionView {
@@ -210,7 +214,7 @@ class ExecutionViewTest {
             val folder = workspace.temporary(path)
             workspace.prepare(folder, path, key)
             assertFalse(Files.exists(Path.of(folder, "baseline")))
-            val trial = workspace.variant(folder, emptyMap())
+            val trial = workspace.variant(folder, mapOf())
             Files.writeString(Path.of(trial.directory, "logic.kt"), "after")
             trial.edited(setOf("logic.kt"))
             assertEquals(listOf("logic.kt"), trial.preview(refresh = false)?.changedFiles)
@@ -231,7 +235,7 @@ class ExecutionViewTest {
     @Test
     fun applyingReviewedSettingsDetectsNewLocalEdits() = runBlocking {
         val temp = Files.createTempDirectory("heartbeat-view-apply").toRealPath()
-        val workspace = WorkspaceDataSourceImpl(Dispatchers.IO, ProjectSettingsDataSourceImpl(Dispatchers.IO), temp)
+        val workspace = WorkspaceDataSourceImpl(io, ProjectSettingsDataSourceImpl(io), temp)
         try {
             val source = Files.createDirectory(temp.resolve("source"))
             val rules = Files.writeString(source.resolve("AGENTS.md"), "before")

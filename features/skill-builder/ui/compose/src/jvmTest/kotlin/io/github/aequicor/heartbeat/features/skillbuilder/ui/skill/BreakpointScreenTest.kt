@@ -95,7 +95,9 @@ internal class BreakpointScreenTest {
                     projects = listOf(SkillState.Project("p", "aurora_compose_uikit", "project")),
                 )
                 setContent {
-                    HbTheme(fontFamily = HbAuroraFont()) { ComposeWindowOverlayHost { SkillScreen(view, dispatchers) {} } }
+                    HbTheme(fontFamily = HbAuroraFont()) {
+                        ComposeWindowOverlayHost { SkillScreen(view, dispatchers) {} }
+                    }
                 }
                 onNodeWithText("Продолжить исполнение").assertIsDisplayed()
                 onNodeWithText("На брейкпоинте").assertIsDisplayed()
@@ -235,7 +237,9 @@ internal class BreakpointScreenTest {
     @Test
     fun reportBelongsToTheCompletedRepeatAndDisclosureOnlyShowsPhases() = runDesktopComposeUiTest(920, 800) {
         val rubric = Rubric(listOf(Criterion(title = "Цвет"), Criterion(title = "Размер")))
-        val current = input.copy(skipBaseline = true, repeats = 1, rubric = rubric, engine = "local", prompt = card.prompt)
+        val current = input.copy(
+            skipBaseline = true, repeats = 1, rubric = rubric, engine = "local", prompt = card.prompt,
+        )
         val result = row.copy(
             review = null, restored = true, variant = card, scores = listOf(1.0, 0.5),
             artifacts = ExecutionResult.Artifacts(changedFiles = listOf("sample.kt")),

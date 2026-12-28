@@ -72,11 +72,12 @@ internal class CloudFilesProvider(
         for (path in settings) {
             for (depth in 0 until path.nameCount) {
                 val relative = if (depth == 0) Path.of("") else path.subpath(0, depth)
-                if (index.isPopulated(relative)) continue
-                val folder = source.resolve(relative)
-                if (Files.notExists(folder, NOFOLLOW_LINKS)) break
-                check(folder.toRealPath() == folder)
-                populate(null, folder, relative, settings)
+                if (!index.isPopulated(relative)) {
+                    val folder = source.resolve(relative)
+                    if (Files.notExists(folder, NOFOLLOW_LINKS)) break
+                    check(folder.toRealPath() == folder)
+                    populate(null, folder, relative, settings)
+                }
             }
         }
     }
@@ -84,6 +85,8 @@ internal class CloudFilesProvider(
     // Store strong references for the full registration lifetime. The native table contains only pointers.
     private val data = Request { info, params -> respond(info, params, TransferData) }
     private val listing = Request { info, params -> respond(info, params, TransferPlaceholders) }
+
+    @Suppress("TooGenericExceptionCaught") // Nothing may unwind through the native rename callback.
     private val rename = Request { info, _ ->
         try {
             val path = Path.of(info.getPointer(32).getWideString(0) + info.getPointer(104).getWideString(0))
@@ -108,12 +111,14 @@ internal class CloudFilesProvider(
         includeDirectory: (Path) -> Boolean = { true },
         list: (Path) -> Map<String, Int> = { CloudFilesIndex.entries(api, root, it) },
     ): Set<Path> {
-        failure.get()?.let { throw IllegalStateException("Ошибка временной папки CfAPI.", it) }
+        val error = failure.get()
+        if (error != null) throw IllegalStateException("Ошибка временной папки CfAPI.", error)
         return index.changes(includeDirectory, list)
     }
 
     // CF_CALLBACK_INFO -> CF_OPERATION_INFO, 64-bit cfapi.h. Never trust a client-supplied path
     // to select backing data. Only identifiers issued by this view can be resolved.
+    @Suppress("TooGenericExceptionCaught") // Report every callback failure to CldApi before returning.
     private fun respond(info: Pointer, params: Pointer, operation: Int) {
         // Allocated before the transfer so even a failing callback can still reply the platform.
         val request = Memory(48).apply {
@@ -134,28 +139,28 @@ internal class CloudFilesProvider(
                 checkNotNull(identities[info.getPointer(88).getLong(0)])
             }
             val folder = if (child == null) source else source.resolve(child.path)
-                if (operation == TransferData) {
-                    if (child == null) {
-                        declineTransfer(api, log, request, offset, length, "запрос данных к корню синхронизации")
-                    } else {
-                        try {
-                            // A per-file read failure (the source changed size, was locked or
-                            // removed) declines this file's range; the view stays usable so the
-                            // change report - which never reads file contents - still completes.
-                            read(request, child, folder, offset, length)
-                        } catch (error: IOException) {
-                            declineTransfer(
-                                api, log, request, offset, length,
-                                "передача «${child.path}» не удалась: ${error.message}",
-                            )
-                        } catch (error: IllegalStateException) {
-                            declineTransfer(
-                                api, log, request, offset, length,
-                                "передача «${child.path}» не удалась: ${error.message}",
-                            )
-                        }
-                    }
+            if (operation == TransferData) {
+                if (child == null) {
+                    declineTransfer(api, log, request, offset, length, "запрос данных к корню синхронизации")
                 } else {
+                    try {
+                        // A per-file read failure (the source changed size, was locked or
+                        // removed) declines this file's range; the view stays usable so the
+                        // change report - which never reads file contents - still completes.
+                        read(request, child, folder, offset, length)
+                    } catch (error: IOException) {
+                        declineTransfer(
+                            api, log, request, offset, length,
+                            "передача «${child.path}» не удалась: ${error.message}",
+                        )
+                    } catch (error: IllegalStateException) {
+                        declineTransfer(
+                            api, log, request, offset, length,
+                            "передача «${child.path}» не удалась: ${error.message}",
+                        )
+                    }
+                }
+            } else {
                 // Structural failures of a listing poison the view: the change report cannot
                 // be trusted without them.
                 check(folder.toRealPath().startsWith(source))
@@ -168,8 +173,18 @@ internal class CloudFilesProvider(
         }
     }
 
-    /** Reply an unsuccessful range so the reader of one file fails without poisoning the view. */
-    internal fun populate(request: Pointer?, folder: Path, relative: Path, settings: Set<Path> = emptySet()) {
+    private fun child(path: Path, relative: Path, settings: Set<Path>): Child? {
+        val reserved = settings.isNotEmpty() && source.relativize(path) in settings
+        if (localGit && path == sourceGit || reserved) return null
+        val attrs = Files.readAttributes(path, BasicFileAttributes::class.java, NOFOLLOW_LINKS)
+        val supported = !attrs.isSymbolicLink && !attrs.isOther && (attrs.isDirectory || attrs.isRegularFile)
+        val name = path.fileName.toString()
+        return if (supported && !skip(relative, name, attrs.isDirectory)) {
+            Child(relative.resolve(name), name, attrs)
+        } else null
+    }
+
+    internal fun populate(request: Pointer?, folder: Path, relative: Path, settings: Set<Path> = setOf()) {
         if (request != null && index.isPopulated(relative)) {
             transfer(request, null, 0, 0, true)
             return
@@ -178,17 +193,7 @@ internal class CloudFilesProvider(
         // Filter before counting batches or assigning identities. An unpublished link must never
         // enter the index, otherwise its absence in the virtual folder looks like a deletion.
         val files = Files.newDirectoryStream(folder).use { children ->
-            children.mapNotNull { path ->
-                if (localGit && path == sourceGit) return@mapNotNull null
-                if (settings.isNotEmpty() && source.relativize(path) in settings) return@mapNotNull null
-                val attrs = Files.readAttributes(path, BasicFileAttributes::class.java, NOFOLLOW_LINKS)
-                if (attrs.isSymbolicLink || attrs.isOther || !(attrs.isDirectory || attrs.isRegularFile)) {
-                    null
-                } else {
-                    val name = path.fileName.toString()
-                    Child(relative.resolve(name), name, attrs).takeUnless { skip(relative, name, attrs.isDirectory) }
-                }
-            }
+            children.mapNotNull { path -> child(path, relative, settings) }
         }
         val names = linkedSetOf<String>()
         if (folder == source && localGit) names.add(git.toString())
@@ -210,7 +215,7 @@ internal class CloudFilesProvider(
                     id.setLong(0, handle)
                     val utf16 = (name + '\u0000').toByteArray(Charsets.UTF_16LE)
                     entries.write(next, utf16, 0, utf16.size)
-                    placeholder(entries.share(i * EntrySize), child.attrs, entries.share(next), id)
+                    Placeholder.write(entries.share(i * EntrySize), child.attrs, entries.share(next), id)
                     next += utf16.size
                 }
                 val result = if (request == null) {
@@ -258,12 +263,12 @@ internal class CloudFilesProvider(
     private fun transfer(request: Pointer, entries: Pointer?, count: Int, total: Int, final: Boolean): TransferResult {
         operationParameters().use { response ->
             // Process all siblings even when the trial has already written one of the files.
-            response.setInt(8, if (final) 2 else 0)
-            response.setLong(16, total.toLong())
-            if (count != 0) response.setPointer(24, entries)
-            response.setInt(32, count)
+            response.setInt(Placeholders.Flags, if (final) Placeholders.DisableOnDemand else 0)
+            response.setLong(Placeholders.Total, total.toLong())
+            if (count != 0) response.setPointer(Placeholders.Entries, entries)
+            response.setInt(Placeholders.Count, count)
             val result = api.CfExecute(request, response)
-            val processed = response.getInt(36)
+            val processed = response.getInt(Placeholders.Processed)
             if (result == RequestCancelled) {
                 check(processed in 0..count)
                 return TransferResult(processed, cancelled = true)
@@ -272,20 +277,6 @@ internal class CloudFilesProvider(
             check(processed == count)
             return TransferResult(processed, cancelled = false)
         }
-    }
-
-    /** CF_PLACEHOLDER_CREATE_INFO, with CF_FS_METADATA embedded at byte 8. */
-    private fun placeholder(entry: Pointer, attrs: BasicFileAttributes, name: Pointer, id: Pointer) {
-        entry.setPointer(0, name)
-        entry.setLong(8, ticks(attrs.creationTime().toMillis()))
-        entry.setLong(16, ticks(attrs.lastAccessTime().toMillis()))
-        entry.setLong(24, ticks(attrs.lastModifiedTime().toMillis()))
-        entry.setLong(32, entry.getLong(24))
-        entry.setInt(40, if (attrs.isDirectory) 0x10 else 0x80)
-        entry.setLong(48, if (attrs.isDirectory) 0 else attrs.size())
-        entry.setPointer(56, id)
-        entry.setInt(64, 8)
-        entry.setInt(68, 2) // CF_PLACEHOLDER_CREATE_FLAG_MARK_IN_SYNC
     }
 
     // Serve only the size the platform knows from the listing. A source file that changed size
@@ -314,8 +305,48 @@ internal class CloudFilesProvider(
         }
     }
 
-    private companion object {
+    // Offsets for the x64 CF_OPERATION_PARAMETERS.TransferPlaceholders union member.
+    private object Placeholders {
+        const val Flags = 8L
+        const val Total = 16L
+        const val Entries = 24L
+        const val Count = 32L
+        const val Processed = 36L
+        const val DisableOnDemand = 2
+    }
 
+    // x64 CF_PLACEHOLDER_CREATE_INFO, including the embedded CF_FS_METADATA.
+    private object Placeholder {
+        const val Created = 8L
+        const val Accessed = 16L
+        const val Written = 24L
+        const val Changed = 32L
+        const val Attributes = 40L
+        const val Size = 48L
+        const val Identity = 56L
+        const val IdentityLength = 64L
+        const val Flags = 68L
+        const val MarkInSync = 2
+        private const val FileAttributeDirectory = 0x10
+        private const val FileAttributeNormal = 0x80
+
+        /** CF_PLACEHOLDER_CREATE_INFO, with CF_FS_METADATA embedded at byte 8. */
+        fun write(entry: Pointer, attrs: BasicFileAttributes, name: Pointer, id: Pointer) {
+            entry.setPointer(0, name)
+            entry.setLong(Created, ticks(attrs.creationTime().toMillis()))
+            entry.setLong(Accessed, ticks(attrs.lastAccessTime().toMillis()))
+            val modified = ticks(attrs.lastModifiedTime().toMillis())
+            entry.setLong(Written, modified)
+            entry.setLong(Changed, modified)
+            entry.setInt(Attributes, if (attrs.isDirectory) FileAttributeDirectory else FileAttributeNormal)
+            entry.setLong(Size, if (attrs.isDirectory) 0 else attrs.size())
+            entry.setPointer(Identity, id)
+            entry.setInt(IdentityLength, Long.SIZE_BYTES)
+            entry.setInt(Flags, MarkInSync)
+        }
+    }
+
+    private companion object {
         const val TransferData = 0
         const val TransferPlaceholders = 4
         const val AlreadyExists = 0x800700B7.toInt() // HRESULT_FROM_WIN32(ERROR_ALREADY_EXISTS)
@@ -329,12 +360,20 @@ private const val RequestCancelled = 0x8007018E.toInt() // HRESULT_FROM_WIN32(ER
 private const val CloudFileUnsuccessful = -1073688814 // STATUS_CLOUD_FILE_UNSUCCESSFUL
 private const val ChunkSize = 1024L * 1024L
 
-private fun operationParameters() = Memory(40).apply {
+private const val ParameterSize = 40
+private const val TransferStatus = 12L
+private const val TransferBuffer = 16L
+private const val TransferOffset = 24L
+private const val TransferLength = 32L
+private const val WindowsEpochOffsetMillis = 11_644_473_600_000L
+private const val TicksPerMillisecond = 10_000L
+
+private fun operationParameters() = Memory(ParameterSize.toLong()).apply {
     clear()
-    setInt(0, 40)
+    setInt(0, ParameterSize)
 }
 
-private fun ticks(millis: Long): Long = (millis + 11644473600000L) * 10000L
+private fun ticks(millis: Long): Long = (millis + WindowsEpochOffsetMillis) * TicksPerMillisecond
 
 /** Serves the [from, to) range from [input] in aligned chunks, declining failures per file. */
 @Suppress("NestedBlockDepth")
@@ -366,9 +405,9 @@ private fun hydrate(
             return
         }
         operationParameters().use { response ->
-            response.setPointer(16, memory)
-            response.setLong(24, at)
-            response.setLong(32, filled.toLong())
+            response.setPointer(TransferBuffer, memory)
+            response.setLong(TransferOffset, at)
+            response.setLong(TransferLength, filled.toLong())
             val result = api.CfExecute(request, response)
             if (result == RequestCancelled) return
             if (filled.toLong() == count) result.checkCloudResult("Чтение файла")
@@ -387,9 +426,9 @@ private fun declineTransfer(
     reason: String,
 ) {
     operationParameters().use { response ->
-        response.setInt(12, CloudFileUnsuccessful)
-        response.setLong(24, offset)
-        response.setLong(32, length)
+        response.setInt(TransferStatus, CloudFileUnsuccessful)
+        response.setLong(TransferOffset, offset)
+        response.setLong(TransferLength, length)
         runCatching { api.CfExecute(request, response) }
     }
     log("CfAPI · передача отклонена: $reason (смещение $offset, длина $length)")

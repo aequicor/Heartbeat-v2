@@ -64,7 +64,7 @@ internal class BreakpointTest : ExperimentFixture() {
         Files.writeString(panel, "unsaved user work")
         Files.writeString(old, "old")
         store.dispatch(SkillAction.Edit(input.copy(
-            skipBaseline = false, hypotheses = emptyList(),
+            skipBaseline = false, hypotheses = listOf(),
             conflictPolicy = ConflictPolicy.Stop,
         )))
         agent.onExecution = { working ->
@@ -199,7 +199,9 @@ internal class BreakpointTest : ExperimentFixture() {
         assertEquals(3, agent.workers)
         assertEquals(1, agent.assessments)
         store.dispatch(SkillAction.Breakpoint(input.id, card.id, 1, false))
-        agent.assessmentScript = { """{"rows":[{"id":1,"level":3,"evidence":"verified"}],"regressions":[],"reportMarkdown":"OK"}""" }
+        agent.assessmentScript = {
+            """{"rows":[{"id":1,"level":3,"evidence":"verified"}],"regressions":[],"reportMarkdown":"OK"}"""
+        }
         store.dispatch(Review(next.id, Decision.Skip))
         assertNull(store.state.value.failure)
         val complete = assertNotNull(store.state.value.run)

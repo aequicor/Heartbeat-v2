@@ -46,9 +46,8 @@ internal class CloudFilesIndex(private val root: Path) {
     ): Set<Path> = buildSet {
         addAll(renamed)
         for ((relative, before) in listed.entries.toList()) {
-            if (!includeDirectory(relative)) continue
             val folder = root.resolve(relative)
-            if (!Files.isDirectory(folder, NOFOLLOW_LINKS)) continue
+            if (!includeDirectory(relative) || !Files.isDirectory(folder, NOFOLLOW_LINKS)) continue
             check(folder.toRealPath().startsWith(root))
             val entries = list(folder)
             // Listing a partial folder can itself trigger a retry. Only files published before
@@ -70,6 +69,7 @@ internal class CloudFilesIndex(private val root: Path) {
         private const val InSync = 8
         private const val SyncRoot = 2
         private const val Directory = 0x10000
+        private const val DirectoryAttribute = 0x10
         private const val FileNameOffset = 44L // WIN32_FIND_DATAW.cFileName
 
         // Use the extended Win32 namespace even if longPathAware is absent from the JVM manifest.
@@ -98,7 +98,7 @@ internal class CloudFilesIndex(private val root: Path) {
             return try {
                 val state = api.CfGetPlaceholderStateFromFindData(data.pointer)
                 check(state != -1)
-                if (data.pointer.getInt(0) and 0x10 != 0) state or Directory else state
+                if (data.pointer.getInt(0) and DirectoryAttribute != 0) state or Directory else state
             } finally {
                 Kernel32.INSTANCE.FindClose(handle)
             }

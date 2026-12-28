@@ -62,7 +62,7 @@ internal fun List<PromptAttachment>.positionsById(): Map<String, Int> =
 
 internal fun Experiment.hypothesisFileList(
     positions: Map<String, Int>,
-    renderedFields: Set<String> = emptySet(),
+    renderedFields: Set<String> = setOf(),
 ): String = buildString {
     if (positions.isEmpty()) return@buildString
     fun group(field: String, tag: String, details: Details) {

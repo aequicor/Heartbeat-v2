@@ -51,31 +51,32 @@ internal class ExecutionFingerprint(
             }
         }
         if (current == previous || ref == null || !ref.startsWith("refs/heads/")) return current
-        val commit = (loose ?: packedRevision(ref))?.decodeToString()?.trim() ?: return current
-        for (old in previousNames(ref, commit)) {
-            // Only the name comes from the log. Recheck the current revision, directory and both settings files.
-            val candidate = digest("view:") {
-                include(".git/HEAD", "ref: $old\n".toByteArray())
-                include(".git/$old", "$commit\n".toByteArray())
-            }
-            if (candidate == previous) return candidate
-        }
-        return current
+        val commit = (loose ?: packedRevision(ref))?.decodeToString()?.trim()
+        return if (commit != null && matchesPreviousName(ref, commit, previous)) previous else current
     }
 
+    private fun matchesPreviousName(name: String, commit: String, previous: String): Boolean =
+        previousNames(name, commit).any { old ->
+            // Only the name comes from the log. Recheck the current revision, directory and both settings files.
+            digest("view:") {
+                include(".git/HEAD", "ref: $old\n".toByteArray())
+                include(".git/$old", "$commit\n".toByteArray())
+            } == previous
+        }
+
     private fun previousNames(name: String, commit: String): List<String> {
-        val log = file(".git/logs/$name") ?: return emptyList()
+        val log = file(".git/logs/$name") ?: return listOf()
         val lines = Files.newByteChannel(log, READ, NOFOLLOW_LINKS).use { channel ->
             channel.position((channel.size() - ReflogTailBytes).coerceAtLeast(0))
             Channels.newInputStream(channel).readNBytes(ReflogTailBytes).decodeToString().lines()
         }
         val names = mutableListOf<String>()
         var target = name
-        for (line in lines.asReversed()) {
-            if (line.isEmpty()) continue
-            if (!line.startsWith("$commit $commit ")) break
+        for (line in lines.asReversed().filterNot(String::isEmpty)) {
             val action = line.substringAfter('\t', "")
-            if (!action.startsWith("Branch: renamed refs/heads/") || !action.endsWith(" to $target")) break
+            val renamed = line.startsWith("$commit $commit ") &&
+                action.startsWith("Branch: renamed refs/heads/") && action.endsWith(" to $target")
+            if (!renamed) break
             target = action.removePrefix("Branch: renamed ").removeSuffix(" to $target")
             names.add(target)
         }

@@ -23,12 +23,16 @@ internal class UnionView private constructor(
 
     override fun close() {
         detach(owner)
-        if (!child.waitFor(3, TimeUnit.SECONDS)) child.destroy()
+        if (!child.waitFor(StopSeconds, TimeUnit.SECONDS)) child.destroy()
     }
 
     companion object {
 
         private const val Hidden = "_HIDDEN~"
+        private const val StopSeconds = 3L
+        private const val UnmountSeconds = 10L
+        private const val ReadyAttempts = 200
+        private const val RetryMillis = 25L
         private val prefixes = listOf("/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/sbin")
 
         private fun executable(vararg names: String): String? = prefixes.asSequence()
@@ -38,12 +42,18 @@ internal class UnionView private constructor(
         private fun unmount(): String? = if (Platform.isMac()) executable("umount")
             else executable("fusermount3", "fusermount")
 
+        private fun canMount(source: Path, owner: Path): Boolean {
+            if (unmount() == null || !Platform.isMac() && !Files.exists(Path.of("/dev/fuse"))) return false
+            return listOf(source, owner).none { it.toString().any { ch -> ch in ":=,\\" || ch.isISOControl() } }
+        }
+
         fun open(source: Path, owner: Path): UnionView? {
-            val binary = executable("unionfs", "unionfs-fuse") ?: return null
-            if (unmount() == null || !Platform.isMac() && !Files.exists(Path.of("/dev/fuse"))) return null
-            if (listOf(source, owner).any { it.toString().any { ch -> ch in ":=,\\" || ch.isISOControl() } }) {
-                return null
-            }
+            val binary = executable("unionfs", "unionfs-fuse")
+            if (binary == null || !canMount(source, owner)) return null
+            return mount(binary, source, owner)
+        }
+
+        private fun mount(binary: String, source: Path, owner: Path): UnionView? {
             val upper = Files.createDirectory(owner.resolve("upper"))
             val mount = Files.createDirectory(owner.resolve("mount"))
             val probe = ".heartbeat-" + UUID.randomUUID()
@@ -54,7 +64,7 @@ internal class UnionView private constructor(
             val view = UnionView(owner, process)
             var ready = false
             try {
-                repeat(200) {
+                repeat(ReadyAttempts) {
                     if (!process.isAlive) return null
                     if (mount.resolve(probe).exists(NOFOLLOW_LINKS)) {
                         Files.delete(mount.resolve(probe))
@@ -62,13 +72,13 @@ internal class UnionView private constructor(
                         ready = true
                         return view
                     }
-                    Thread.sleep(25)
+                    Thread.sleep(RetryMillis)
                 }
                 error("Не удалось подключить виртуальную папку unionfs.")
             } finally {
                 if (!ready) {
                     process.destroy()
-                    if (!process.waitFor(3, TimeUnit.SECONDS)) process.destroyForcibly().waitFor()
+                    if (!process.waitFor(StopSeconds, TimeUnit.SECONDS)) process.destroyForcibly().waitFor()
                     detach(owner)
                 }
             }
@@ -85,7 +95,7 @@ internal class UnionView private constructor(
                 command.add(mount.toString())
                 val process = ProcessBuilder(command).redirectErrorStream(true)
                     .redirectOutput(ProcessBuilder.Redirect.DISCARD).start()
-                if (!process.waitFor(10, TimeUnit.SECONDS)) process.destroyForcibly()
+                if (!process.waitFor(UnmountSeconds, TimeUnit.SECONDS)) process.destroyForcibly()
             }
             // rmdir fails on a busy mount. Leave the guard in place in that case.
             Files.delete(mount)

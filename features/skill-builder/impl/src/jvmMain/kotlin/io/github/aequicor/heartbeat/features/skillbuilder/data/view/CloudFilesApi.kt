@@ -44,7 +44,7 @@ internal interface CloudFilesApi : Library {
     companion object {
 
         fun load(): CloudFilesApi {
-            check(Native.POINTER_SIZE == 8) { "Для CfAPI нужна 64-разрядная версия Heartbeat." }
+            check(Native.POINTER_SIZE == Long.SIZE_BYTES) { "Для CfAPI нужна 64-разрядная версия Heartbeat." }
             val dll = Path.of(System.getenv("SystemRoot"), "System32", "CldApi.dll")
             check(Files.isRegularFile(dll)) { "В этой версии Windows недоступен CfAPI (CldApi.dll)." }
             return try {
@@ -56,9 +56,11 @@ internal interface CloudFilesApi : Library {
     }
 }
 
+private const val HexRadix = 16
+
 internal fun Int.checkCloudResult(operation: String) {
     check(this >= 0) {
-        "CfAPI · $operation (HRESULT 0x" + toUInt().toString(16).uppercase() +
+        "CfAPI · $operation (HRESULT 0x" + toUInt().toString(HexRadix).uppercase() +
             "). Проверьте доступ к временной папке на NTFS и службу Cloud Files."
     }
 }

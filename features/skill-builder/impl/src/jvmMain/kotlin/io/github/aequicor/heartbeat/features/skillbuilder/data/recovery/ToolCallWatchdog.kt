@@ -48,7 +48,10 @@ internal class ToolCallWatchdog(
         val step = if (held || elapsed > FreezeNanos) 0L else elapsed
         val calls = active(state)
         timers.keys.retainAll(calls.map { it.id }.toSet())
-        if (awaited) return null
+        return if (awaited) null else firstExpired(calls, step)
+    }
+
+    private fun firstExpired(calls: List<SessionTimelineItem.ToolCall>, step: Long): Expired? {
         for (call in calls) {
             val limit = call.limitMillis() ?: continue
             val timer = timers.getOrPut(call.id) { Timer() }
@@ -99,6 +102,6 @@ internal class ToolCallWatchdog(
         private const val NameLimit = 60
         private const val NanosPerMilli = 1_000_000L
         /** Several polling intervals at once: the process did not run between the two checks. */
-        private val FreezeNanos = 4L * PollMillis * NanosPerMilli
+        private const val FreezeNanos = 4L * PollMillis * NanosPerMilli
     }
 }

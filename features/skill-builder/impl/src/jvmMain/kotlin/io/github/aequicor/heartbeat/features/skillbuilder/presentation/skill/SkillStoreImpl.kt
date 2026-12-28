@@ -24,7 +24,6 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.Veri
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.WizardRun
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.asStructuredFailure
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.failureOf
-import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.refinementFeedback
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.AgentRequest
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ConflictPolicy
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Criterion
@@ -170,6 +169,9 @@ internal class SkillStoreImpl(
     private val generation = Generation()
     private val drafts = Drafts()
     private val folders = Folders()
+    private val runActions = RunActions()
+    private val recovery = ProjectRecovery()
+    private val runGuard = RunGuard()
     private val execution = Execution()
     private val profiles = Profiles()
     private val projectSettings = ProjectSettingsEditor()
@@ -180,7 +182,7 @@ internal class SkillStoreImpl(
         mutable, lock, scope, defaultDispatcher, dao, workspace, verification,
         project = { input -> drafts.project(input).path },
         prepare = preparation::forAssistant,
-        control = ::assistantControl,
+        control = runActions::assistantControl,
         refresh = { input ->
             val history = dao.history(input.id)
             val run = history.firstOrNull()
@@ -224,73 +226,77 @@ internal class SkillStoreImpl(
             if (projectSettings.handle(action)) return@observeFailure
             if (profiles.handle(action)) return@observeFailure
             if (reviews.handle(action)) return@observeFailure
-            if (handleRunAction(action) || generation.handle(action)) return@observeFailure
-            dispatchExecution(action)
+            if (runActions.handleRunAction(action) || generation.handle(action)) return@observeFailure
+            runActions.dispatchExecution(action)
         }
     }
 
-    private suspend fun dispatchExecution(action: SkillAction) {
-        when (action) {
-            is SkillAction.Navigate -> navigate(action)
-            is SkillAction.RunVersion -> runWork("Запуск гипотезы") {
-                check(current.hypotheses.any { it.id == action.id && it.version == action.version }) {
-                    "Выбранная версия изменилась."
+    private inner class RunActions {
+
+        suspend fun dispatchExecution(action: SkillAction) {
+            when (action) {
+                is SkillAction.Navigate -> navigate(action)
+                is SkillAction.RunVersion -> runWork("Запуск гипотезы") {
+                    check(current.hypotheses.any { it.id == action.id && it.version == action.version }) {
+                        "Выбранная версия изменилась."
+                    }
+                    execution.runExperiment(action.id)
                 }
-                execution.runExperiment(action.id)
-            }
-            SkillAction.Start -> runWork("Проверка окружения") { execution.execute() }
-            SkillAction.RunExperiment -> runWork("Подготовка эксперимента") {
-                execution.runExperiment()
-            }
-            SkillAction.ResumeRun -> runWork("Продолжение серии") { execution.resume() }
-            else -> editState(action)
-        }
-    }
-
-    private suspend fun assistantControl(kind: WizardRun, runId: String?, result: String?) {
-        check(runId != null && runId == state.value.run?.id) { "Серия изменилась." }
-        when (kind) {
-            WizardRun.None -> execution.applyResult(SkillAction.Apply(runId, checkNotNull(result)))
-            WizardRun.Stop -> {
-                check(state.value.seriesRunning) { "Серия уже завершена." }
-                val active = checkNotNull(work)
-                active.cancel()
-                active.join()
-            }
-            WizardRun.Resume, WizardRun.ResumeEvaluation -> {
-                runWork("Продолжение по запросу", fromAssistant = true) {
-                    if (kind == WizardRun.Resume) execution.resume() else execution.resumeSavedEvaluation()
+                SkillAction.Start -> runWork("Проверка окружения") { execution.execute() }
+                SkillAction.RunExperiment -> runWork("Подготовка эксперимента") {
+                    execution.runExperiment()
                 }
-                val failure = state.value.failure
-                if (failure != null) error(failure.message)
+                SkillAction.ResumeRun -> runWork("Продолжение серии") { execution.resume() }
+                else -> editState(action)
             }
-            else -> error("Неизвестное действие")
         }
-    }
 
-    private suspend fun handleRunAction(action: SkillAction): Boolean {
-        when (action) {
-            SkillAction.CheckDelivery -> execution.checkDelivery()
-            SkillAction.IndexFiles -> drafts.indexFiles()
-            is SkillAction.LoadReportImages -> execution.loadReportImages(action.execution)
-            is SkillAction.SaveReportIllustration -> execution.illustrate(action)
-            SkillAction.Stop -> work?.cancel()
-            SkillAction.RestoreProject -> execution.restoreProject()
-            SkillAction.ReleaseProjectLock -> execution.releaseProjectLock()
-            is SkillAction.CompleteAssessment -> runWork("Дооценка критериев", action) {
-                execution.completeAssessment(action.execution)
+        suspend fun assistantControl(kind: WizardRun, runId: String?, result: String?) {
+            check(runId != null && runId == state.value.run?.id) { "Серия изменилась." }
+            when (kind) {
+                WizardRun.None -> execution.applyResult(SkillAction.Apply(runId, checkNotNull(result)))
+                WizardRun.Stop -> {
+                    check(state.value.seriesRunning) { "Серия уже завершена." }
+                    val active = checkNotNull(work)
+                    active.cancel()
+                    active.join()
+                }
+                WizardRun.Resume, WizardRun.ResumeEvaluation -> {
+                    runWork("Продолжение по запросу", fromAssistant = true) {
+                        if (kind == WizardRun.Resume) execution.resume() else execution.resumeSavedEvaluation()
+                    }
+                    val failure = state.value.failure
+                    if (failure != null) error(failure.message)
+                }
+                else -> error("Неизвестное действие")
             }
-            is SkillAction.Reassess -> runWork("Переоценка ответов", action) { execution.reassess(action.snapshot) }
-            SkillAction.ResumeEvaluation -> if (state.value.blocked) {
-                execution.resumeEvaluation()
-            } else {
-                runWork("Продолжение оценки", action) { execution.resumeSavedEvaluation() }
-            }
-            is SkillAction.ChangeConditions -> execution.changeConditions(action)
-            is SkillAction.Answer -> discussions.answer(action)
-            else -> return false
         }
-        return true
+
+        suspend fun handleRunAction(action: SkillAction): Boolean {
+            when (action) {
+                SkillAction.CheckDelivery -> execution.checkDelivery()
+                SkillAction.IndexFiles -> drafts.indexFiles()
+                is SkillAction.LoadReportImages -> execution.loadReportImages(action.execution)
+                is SkillAction.SaveReportIllustration -> execution.illustrate(action)
+                SkillAction.Stop -> work?.cancel()
+                SkillAction.RestoreProject -> recovery.restoreProject()
+                SkillAction.ReleaseProjectLock -> recovery.releaseProjectLock()
+                is SkillAction.CompleteAssessment -> runWork("Дооценка критериев", action) {
+                    execution.completeAssessment(action.execution)
+                }
+                is SkillAction.Reassess -> runWork("Переоценка ответов", action) { execution.reassess(action.snapshot) }
+                SkillAction.ResumeEvaluation -> resumeEvaluation(action)
+                is SkillAction.ChangeConditions -> execution.changeConditions(action)
+                is SkillAction.Answer -> discussions.answer(action)
+                else -> return false
+            }
+            return true
+        }
+
+        private suspend fun resumeEvaluation(action: SkillAction) {
+            if (state.value.blocked) recovery.resumeEvaluation()
+            else runWork("Продолжение оценки", action) { execution.resumeSavedEvaluation() }
+        }
     }
 
     // Navigation only updates the visible step. Reading saved repeats must not wait for workspace recovery.
@@ -357,7 +363,7 @@ internal class SkillStoreImpl(
             is SkillAction.RejectDraftProposal -> cards.rejectProposal(action)
             is SkillAction.Commit -> drafts.commit(action)
             is SkillAction.Rubric -> drafts.editRubric(action)
-            SkillAction.Check -> execution.checkWorkspace()
+            SkillAction.Check -> recovery.checkWorkspace()
             is SkillAction.ViewImage -> execution.image(action.execution)
             is SkillAction.Apply -> execution.applyResult(action)
             else -> Unit
@@ -398,7 +404,7 @@ internal class SkillStoreImpl(
 
         private suspend fun deleteProject(id: String) {
             val path = (state.value.projects + state.value.archivedProjects).firstOrNull { it.id == id }?.path
-            if (!path.isNullOrBlank()) execution.recoverWorkspace(path)
+            if (!path.isNullOrBlank()) recovery.recoverWorkspace(path)
             withContext(defaultDispatcher) { catalog.delete(id).getOrThrow() }
             refresh()
         }
@@ -446,12 +452,10 @@ internal class SkillStoreImpl(
 
         private suspend fun interruptedRun(experiments: List<Experiment>): ExecutionSnapshot? {
             if (experiments.size < 2) return null
-            val id = lastRunExperimentId() ?: return null
-            // The first experiment is the default selection. Only override it for a resumable series.
-            if (id == experiments.first().id) return null
-            val input = experiments.firstOrNull { it.id == id } ?: return null
-            val run = dao.currentRun(id) ?: return null
-            return run.takeIf {
+            val id = lastRunExperimentId()
+            // The first experiment is already selected by default.
+            val input = experiments.firstOrNull { it.id == id && id != experiments.first().id }
+            return input?.let { dao.currentRun(it.id) }?.takeIf {
                 val loaded = SkillState(current = input, run = it)
                 loaded.waiting != null || loaded.editingResult != null || loaded.canResumeRun
             }
@@ -602,11 +606,11 @@ internal class SkillStoreImpl(
 
         suspend fun commit(action: SkillAction.Commit) {
             val value = action.value.asDraftIn(current).copy(draft = null)
-            if (action.experiment != current.id || state.value.chats[value.id]?.running == true) return
+            val inactive = action.experiment != current.id || state.value.chats[value.id]?.running == true
             val original = current.hypotheses.firstOrNull { it.id == value.id }
             val reviewed = state.value.editedHypothesis?.takeIf { it.id == value.id }
             val manual = reviewed != null
-            if (reviewed != null && !value.changesExecution(reviewed)) return
+            if (inactive || reviewed != null && !value.changesExecution(reviewed)) return
             val active = state.value.run?.takeIf { state.value.seriesRunning || manual }
             if (active != null) {
                 if (original == null || !manual && current.drafts[value.id] != action.value) return
@@ -712,29 +716,7 @@ internal class SkillStoreImpl(
                 reviews.reopen(pending, row)
                 return
             }
-            val recovery = if (state.value.busy == null && pending != null) {
-                runCatching { execution.recoverWorkspace(directory) }.rethrowCancellation()
-            } else {
-                null
-            }
-            val recoveryFailure = recovery?.exceptionOrNull()
-            val guard = dao.guardFor(directory)
-            val restored = state.value.run
-            val retained = if (guard != null && restored != null && guard.snapshot == restored.id) {
-                execution.retainedPatch(guard, restored, directory)
-            } else null
-            val resumable = guard != null && restored != null && guard.snapshot == restored.id &&
-                restored.canResumeGuardedEvaluation(input, blocked = true, retainedPatchHash = retained)
-            val failure = recoveryFailure?.takeUnless { resumable }?.let { cause ->
-                failureOf(ExecutionResult.Failure.Stage.Restore, cause)
-            }
-            mutable.update {
-                val recovered = it.copy(
-                    blocked = guard != null, retainedPatchHash = retained, failure = failure,
-                    retry = if (recoveryFailure != null && !resumable) SkillAction.Check else null,
-                )
-                if (!showHistory && recovered.continuation != null) recovered.copy(step = Step.Queue) else recovered
-            }
+            recovery.restoreSelection(input, directory, pending, showHistory)
         }
 
         suspend fun save(
@@ -963,6 +945,14 @@ internal class SkillStoreImpl(
         }
     }
 
+    private fun initialStage(action: SkillAction?): Stage = when (action) {
+        is SkillAction.Generate -> Stage.Generation
+        is SkillAction.GenerateCriteria -> Stage.Criteria
+        SkillAction.ConfirmPreparation -> Stage.Preparation
+        SkillAction.ResumeEvaluation, is SkillAction.Reassess, is SkillAction.CompleteAssessment -> Stage.Assessment
+        else -> Stage.Execution
+    }
+
     private suspend fun runWork(
         label: String,
         retry: SkillAction? = null,
@@ -973,13 +963,7 @@ internal class SkillStoreImpl(
             if (state.value.assistant.running && !fromAssistant) return@coroutineScope
             if (!state.value.idle) return@coroutineScope
             mutable.update {
-                val stage = when (retry) {
-                    is SkillAction.Generate -> Stage.Generation
-                    is SkillAction.GenerateCriteria -> Stage.Criteria
-                    SkillAction.ConfirmPreparation -> Stage.Preparation
-                    SkillAction.ResumeEvaluation, is SkillAction.Reassess, is SkillAction.CompleteAssessment -> Stage.Assessment
-                    else -> Stage.Execution
-                }
+                val stage = initialStage(retry)
                 it.copy(busy = label, runningStage = stage, log = listOf(label), failure = null, retry = null,
                     subagents = listOf(), activity = listOf(), liveArtifacts = null)
             }
@@ -1158,12 +1142,11 @@ internal class SkillStoreImpl(
             val pending = state.value.preparation ?: return
             if (pending.next == Next.Assistant) {
                 lock.withLock { answer?.complete(pending.selected) }
-                return
-            }
-            if (!state.value.idle) return
-            check(pending.experiment == current.id) { "Эксперимент изменился. Запустите подготовку заново." }
-            runWork("Подготовка эксперимента", retry = SkillAction.ConfirmPreparation) {
-                execution.confirmPreparation(pending)
+            } else if (state.value.idle) {
+                check(pending.experiment == current.id) { "Эксперимент изменился. Запустите подготовку заново." }
+                runWork("Подготовка эксперимента", retry = SkillAction.ConfirmPreparation) {
+                    execution.confirmPreparation(pending)
+                }
             }
         }
     }
@@ -1531,6 +1514,11 @@ internal class SkillStoreImpl(
             }
         }
 
+        private fun Decision.reviewState(): ExecutionResult.Review = when (this) {
+            Decision.Keep -> ExecutionResult.Review.Kept
+            Decision.Edit -> ExecutionResult.Review.Editing
+            else -> ExecutionResult.Review.Skipped
+        }
         /** Release the checkout only after the review decision and saved result agree. */
         private suspend fun review(action: SkillAction.Review) {
             val snapshot = checkNotNull(state.value.run)
@@ -1554,12 +1542,7 @@ internal class SkillStoreImpl(
                 val recorded = if (decision == Decision.Evaluate) {
                     assess(snapshot, row, guard.journal, feedback)
                 } else {
-                    val review = when {
-                        decision == Decision.Keep -> ExecutionResult.Review.Kept
-                        edit -> ExecutionResult.Review.Editing
-                        else -> ExecutionResult.Review.Skipped
-                    }
-                    row.copy(review = review, assessmentReady = false, feedback = feedback)
+                    row.copy(review = decision.reviewState(), assessmentReady = false, feedback = feedback)
                 }
                 withContext(NonCancellable) {
                     agent.verifyRelease(snapshot.id)
@@ -1595,7 +1578,293 @@ internal class SkillStoreImpl(
 
     }
 
-    @Suppress("TooManyFunctions") // One owner keeps the run, its guard and its recovery together.
+    private inner class ProjectRecovery {
+
+        suspend fun restoreSelection(
+            input: Experiment,
+            directory: String,
+            pending: ExperimentDataSource.Guard?,
+            showHistory: Boolean,
+        ) {
+            val recovery = if (state.value.busy == null && pending != null) {
+                runCatching { recoverWorkspace(directory) }.rethrowCancellation()
+            } else {
+                null
+            }
+            val recoveryFailure = recovery?.exceptionOrNull()
+            val guard = dao.guardFor(directory)
+            val restored = state.value.run
+            val guarded = guard != null && restored != null && guard.snapshot == restored.id
+            val retained = if (guarded) retainedPatch(guard, restored, directory) else null
+            val resumable = guarded &&
+                restored.canResumeGuardedEvaluation(input, blocked = true, retainedPatchHash = retained)
+            val failure = recoveryFailure?.takeUnless { resumable }?.let { cause ->
+                failureOf(ExecutionResult.Failure.Stage.Restore, cause)
+            }
+            mutable.update {
+                val recovered = it.copy(
+                    blocked = guard != null, retainedPatchHash = retained, failure = failure,
+                    retry = if (recoveryFailure != null && !resumable) SkillAction.Check else null,
+                )
+                if (!showHistory && recovered.continuation != null) recovered.copy(step = Step.Queue) else recovered
+            }
+        }
+
+        private suspend fun requireNoReview(guard: ExperimentDataSource.Guard) {
+            val owner = dao.snapshot(guard.snapshot) ?: return
+            check(owner.results.lastOrNull()?.review != ExecutionResult.Review.Waiting) {
+                "Завершите ручную проверку в эксперименте ${owner.inputs.name}."
+            }
+        }
+
+        suspend fun restoreProject() = projectLock("Восстановление папки", SkillAction.RestoreProject) {
+            val path = drafts.project(current).path
+            val guard = checkNotNull(dao.guardFor(path)) { "Блокировка уже снята." }
+            val snapshot = checkNotNull(dao.snapshot(guard.snapshot)) {
+                "Снимок прерванного запуска недоступен."
+            }
+            workspace.exclusive(guard.journal, path, "", null) {
+                check(dao.guardFor(path) == guard) { "Состояние папки изменилось. Повторите проверку." }
+                requireNoReview(guard)
+                agent.verifyRecovery(snapshot.id)
+                workspace.forceRecover(guard.journal, path, snapshot.fingerprint)
+                confirmSavedResult(snapshot)
+                dao.release(snapshot.id)
+                execution.refresh()
+            }
+            mutable.update { it.copy(blocked = false) }
+            workspace.clean(guard.journal)
+        }
+
+        suspend fun releaseProjectLock() = projectLock("Снятие блокировки", SkillAction.ReleaseProjectLock) {
+            val path = drafts.project(current).path
+            val guard = checkNotNull(dao.guardFor(path)) { "Блокировка уже снята." }
+            workspace.exclusive(guard.journal, path, "", null) {
+                check(dao.guardFor(path) == guard) { "Состояние папки изменилось. Повторите проверку." }
+                requireNoReview(guard)
+                agent.verifyRecovery(guard.snapshot)
+                dao.release(guard.snapshot)
+                execution.refresh()
+            }
+            mutable.update { it.copy(blocked = false) }
+            workspace.clean(guard.journal)
+        }
+
+        /** A crash can leave the last edit receipts on disk before the execution row received a diff. */
+        private suspend fun retainedPatch(
+            guard: ExperimentDataSource.Guard,
+            snapshot: ExecutionSnapshot,
+            path: String,
+        ): String? {
+            val pending = snapshot.results.singleOrNull { !it.restored } ?: return null
+            val started = pending.failure == null || pending.failure.stage == ExecutionResult.Failure.Stage.Execute
+            val inspect = guard.operation == "run" && started && !pending.assessmentReady
+            return if (!inspect || pending.hasSavedChanges) null else runCatching {
+                val files = snapshot.variantFor(pending)?.files.orEmpty()
+                var hash: String? = null
+                workspace.exclusive(guard.journal, path, "", null) {
+                    check(dao.guardFor(path) == guard)
+                    hash = workspace.resume(guard.journal, path, files).captureRecorded().sha256
+                }
+                hash
+            }.rethrowCancellation().getOrNull()
+        }
+
+        suspend fun resumeEvaluation() = projectLock("Продолжение оценки", SkillAction.ResumeEvaluation) {
+            val path = drafts.project(current).path
+            val guard = checkNotNull(dao.guardFor(path)) { "Блокировка уже снята." }
+            val snapshot = checkNotNull(dao.snapshot(guard.snapshot)) {
+                "Снимок прерванного запуска недоступен."
+            }
+            check(guard.operation == "run" && state.value.run == snapshot && state.value.canResumeGuardedEvaluation) {
+                "Нет остановленного исполнения для оценки."
+            }
+            val pending = snapshot.results.single { !it.restored }
+            val files = snapshot.variantFor(pending)?.files.orEmpty()
+            workspace.exclusive(guard.journal, path, "", null) {
+                check(dao.guardFor(path) == guard) { "Состояние папки изменилось. Повторите проверку." }
+                agent.verifyRecovery(snapshot.id)
+                val trial = workspace.resume(guard.journal, path, files)
+                val result = withContext(defaultDispatcher) {
+                    runner.resume(snapshot, trial, pending, pending.number, state.value.retainedPatchHash).getOrThrow()
+                }
+                val fromExecution = pending.failure?.stage == ExecutionResult.Failure.Stage.Execute
+                if (state.value.retainedPatchHash == null && !fromExecution) {
+                    trial.markRestore()
+                }
+                agent.verifyRelease(snapshot.id)
+                workspace.recover(guard.journal, path, snapshot.fingerprint, applied = false)
+                dao.verified(result.id)
+                dao.release(snapshot.id)
+                execution.refresh()
+            }
+            mutable.update {
+                it.copy(blocked = false, retainedPatchHash = null, step = Step.Comparison, comparedResult = pending.id)
+            }
+            workspace.clean(guard.journal)
+        }
+
+        @Suppress("TooGenericExceptionCaught") // Any failure must keep the retry action available.
+        private suspend fun projectLock(label: String, action: SkillAction, block: suspend () -> Unit) {
+            check(state.value.idle && state.value.blocked) { "Нет активной блокировки папки." }
+            mutable.update { it.copy(busy = label, failure = null, retry = null) }
+            try {
+                block()
+            } catch (cause: Exception) {
+                mutable.update { it.copy(retry = action) }
+                throw cause
+            } finally {
+                mutable.update { it.copy(busy = null) }
+            }
+        }
+
+        /** Keep a completed assessment when the process stopped between saving it and confirming restoration. */
+        suspend fun confirmSavedResult(snapshot: ExecutionSnapshot) {
+            val unconfirmed = snapshot.results.singleOrNull { !it.restored } ?: return
+            if (unconfirmed.failure == null && unconfirmed.gate != null) dao.verified(unconfirmed.id)
+        }
+
+        suspend fun recoverWorkspace(path: String) {
+            val guard = dao.guardFor(path)
+            if (guard == null) return
+            val snapshot = checkNotNull(dao.snapshot(guard.snapshot)) {
+                "Снимок прерванного запуска недоступен. Проверьте проект."
+            }
+            check(snapshot.results.lastOrNull()?.review != ExecutionResult.Review.Waiting) {
+                "Завершите ручную проверку в эксперименте ${snapshot.inputs.name}."
+            }
+            workspace.exclusive(guard.journal, path, "", null) {
+                check(dao.guardFor(path) == guard) { "Состояние папки изменилось. Повторите проверку." }
+                when (guard.operation) {
+                    "run", "generate" -> agent.verifyRecovery(snapshot.id)
+                }
+                if (guard.operation == "run") {
+                    // A disconnected in-place writer might have edited the checkout after the application stopped.
+                    if (!snapshot.fingerprint.startsWith("view:")) {
+                        check(workspace.fingerprint(path) == snapshot.fingerprint) {
+                            "Запуск прерван. Проверьте изменения и выберите способ восстановления папки."
+                        }
+                    }
+                    confirmSavedResult(snapshot)
+                }
+                val applied = guard.operation == "version-applied" || guard.operation.startsWith("apply:") &&
+                    guard.operation.removePrefix("apply:") in snapshot.applied
+                if (guard.operation != "run" || snapshot.fingerprint.startsWith("view:")) {
+                    workspace.recover(guard.journal, path, snapshot.fingerprint, applied)
+                }
+                dao.release(snapshot.id)
+                execution.refresh()
+            }
+            workspace.clean(guard.journal)
+        }
+
+        suspend fun checkWorkspace() {
+            recoverWorkspace(drafts.project(current).path)
+            mutable.update { it.copy(blocked = false) }
+        }
+    }
+
+    private inner class RunGuard {
+
+        private suspend fun acquireGuard(
+            snapshot: ExecutionSnapshot,
+            path: String,
+            folder: String,
+            variant: String?,
+            resume: Boolean,
+        ) {
+            when {
+                variant != null -> dao.acquireApplication(path, snapshot, variant, folder)
+                resume -> dao.reacquire(snapshot, path, folder)
+                else -> dao.begin(snapshot, path, folder)
+            }
+        }
+
+        private suspend fun awaitingReview(snapshot: ExecutionSnapshot): Boolean =
+            dao.currentRun(snapshot.inputs.id)?.results?.lastOrNull()?.review == ExecutionResult.Review.Waiting
+
+        private suspend fun restore(
+            snapshot: ExecutionSnapshot,
+            path: String,
+            folder: String,
+            variant: String?,
+            assessmentOnly: Boolean,
+        ) {
+            if (variant == null) agent.verifyRelease(snapshot.id)
+            val latest = checkNotNull(dao.currentRun(snapshot.inputs.id))
+            check(latest.id == snapshot.id)
+            val applied = variant != null && variant in latest.applied
+            val refining = variant == null && state.value.runningStage == Stage.Generation
+            if (!assessmentOnly) {
+                workspace.recover(
+                    folder, path, snapshot.fingerprint, applied, intermediate = refining,
+                )
+            }
+            if (variant == null) recovery.confirmSavedResult(latest)
+            dao.release(snapshot.id)
+        }
+
+        suspend fun guarded(
+            snapshot: ExecutionSnapshot,
+            path: String,
+            variant: String?,
+            resume: Boolean = false,
+            assessmentOnly: Boolean = false,
+            operation: suspend (String) -> Unit,
+        ) {
+            val folder = workspace.temporary(path)
+            var retained = false
+            try {
+                val kind = if (variant == null) "run" else "apply"
+                workspace.exclusive(folder, path, snapshot.fingerprint, kind) {
+                    withContext(NonCancellable) {
+                        acquireGuard(snapshot, path, folder, variant, resume)
+                        retained = true
+                        mutable.update { it.copy(blocked = true) }
+                    }
+                    var completed = false
+                    try {
+                        operation(folder)
+                        completed = true
+                    } finally {
+                        withContext(NonCancellable) {
+                            if (variant == null && awaitingReview(snapshot)) {
+                                execution.refresh()
+                                return@withContext
+                            }
+                            suspend fun finish(): Unit {
+                                restore(snapshot, path, folder, variant, assessmentOnly)
+                                retained = false
+                                mutable.update { it.copy(blocked = false) }
+                            }
+                            if (completed) {
+                                observeFailure(ExecutionResult.Failure.Stage.Restore) { finish() }
+                            } else {
+                                // The primary failure must stay visible; keep a recovery note in the log.
+                                runCatching { finish() }.rethrowCancellation().onFailure { cause ->
+                                    mutable.update {
+                                        it.copy(
+                                            log = it.log + "Восстановление · " +
+                                                (cause.message ?: "не удалось подтвердить состояние папки"),
+                                        )
+                                    }
+                                }
+                            }
+                            execution.refresh()
+                            val finishedRun = completed && variant == null
+                            if (finishedRun && state.value.run?.results?.isNotEmpty() == true) {
+                                mutable.update { it.copy(step = Step.Comparison) }
+                            }
+                        }
+                    }
+                }
+            } finally {
+                if (!retained) withContext(NonCancellable) { workspace.clean(folder) }
+            }
+        }
+    }
+
+    @Suppress("TooManyFunctions") // Coordinates series preparation, execution and review.
     private inner class Execution {
 
         private val wizard = ThroughWizard(mutable)
@@ -1657,7 +1926,9 @@ internal class SkillStoreImpl(
                     val action = if (replace) SkillAction.Regenerate else SkillAction.Generate()
                     runCatching {
                         atStage(ExecutionResult.Failure.Stage.Generation) { generation.generatePrepared(replace) }
-                    }.rethrowCancellation().onFailure { mutable.update { it.copy(retry = action) } }.getOrThrow()
+                    }.rethrowCancellation().onFailure {
+                        mutable.update { state -> state.copy(retry = action) }
+                    }.getOrThrow()
                 }
                 Next.Assistant -> error("Подготовка диалога завершается в сессии агента.")
             }
@@ -1749,7 +2020,7 @@ internal class SkillStoreImpl(
             val path = drafts.project(current).path
             check(dao.currentRun(current.id) == snapshot) { "Серия изменилась. Откройте эксперимент заново." }
             // Use the frozen response and evidence without installing another trial.
-            guarded(snapshot, path, null, resume = true, assessmentOnly = true) {
+            runGuard.guarded(snapshot, path, null, resume = true, assessmentOnly = true) {
                 evaluateSaved(snapshot, pending, path)
             }
         }
@@ -1782,7 +2053,7 @@ internal class SkillStoreImpl(
             val variant = snapshot.variantFor(row)
             check(variant != null || row.environment == "baseline")
             val files = variant?.files.orEmpty()
-            guarded(snapshot, path, null, resume = true, assessmentOnly = true) { folder ->
+            runGuard.guarded(snapshot, path, null, resume = true, assessmentOnly = true) { folder ->
                 showAssessment(snapshot, row.copy(restored = false, review = null),
                     "Восстановление результата для оценки без запуска исполнителя.")
                 val trial = workspace.replaySaved(folder, path, checkNotNull(row.artifacts), files)
@@ -1800,7 +2071,7 @@ internal class SkillStoreImpl(
             }
             val path = drafts.project(current).path
             check(dao.currentRun(current.id) == snapshot) { "Серия изменилась. Откройте эксперимент заново." }
-            guarded(snapshot, path, null, resume = true, assessmentOnly = true) {
+            runGuard.guarded(snapshot, path, null, resume = true, assessmentOnly = true) {
                 withContext(defaultDispatcher) {
                     runner.reassess(snapshot, path) { row ->
                         showAssessment(snapshot, row, "Переоценка сохранённого ответа без запуска исполнителя.")
@@ -1837,7 +2108,7 @@ internal class SkillStoreImpl(
             currentCoroutineContext().ensureActive()
             val checkpoint = snapshot.nextCheckpoint()
             if (checkpoint != null) showActive(checkpoint, Phase.Prepare)
-            guarded(snapshot, path, null, resume) { folder ->
+            runGuard.guarded(snapshot, path, null, resume) { folder ->
                 mutable.update {
                     it.copy(blocked = true, seriesRunning = true, seriesStarting = false, run = snapshot, image = null,
                         earlierRuns = it.history.filterNot { run -> run.id == snapshot.id },
@@ -2004,114 +2275,6 @@ internal class SkillStoreImpl(
             refresh()
         }
 
-        private suspend fun requireNoReview(guard: ExperimentDataSource.Guard) {
-            val owner = dao.snapshot(guard.snapshot) ?: return
-            check(owner.results.lastOrNull()?.review != ExecutionResult.Review.Waiting) {
-                "Завершите ручную проверку в эксперименте ${owner.inputs.name}."
-            }
-        }
-
-        suspend fun restoreProject() = projectLock("Восстановление папки", SkillAction.RestoreProject) {
-            val path = drafts.project(current).path
-            val guard = checkNotNull(dao.guardFor(path)) { "Блокировка уже снята." }
-            val snapshot = checkNotNull(dao.snapshot(guard.snapshot)) {
-                "Снимок прерванного запуска недоступен."
-            }
-            workspace.exclusive(guard.journal, path, "", null) {
-                check(dao.guardFor(path) == guard) { "Состояние папки изменилось. Повторите проверку." }
-                requireNoReview(guard)
-                agent.verifyRecovery(snapshot.id)
-                workspace.forceRecover(guard.journal, path, snapshot.fingerprint)
-                confirmSavedResult(snapshot)
-                dao.release(snapshot.id)
-                refresh()
-            }
-            mutable.update { it.copy(blocked = false) }
-            workspace.clean(guard.journal)
-        }
-
-        suspend fun releaseProjectLock() = projectLock("Снятие блокировки", SkillAction.ReleaseProjectLock) {
-            val path = drafts.project(current).path
-            val guard = checkNotNull(dao.guardFor(path)) { "Блокировка уже снята." }
-            workspace.exclusive(guard.journal, path, "", null) {
-                check(dao.guardFor(path) == guard) { "Состояние папки изменилось. Повторите проверку." }
-                requireNoReview(guard)
-                agent.verifyRecovery(guard.snapshot)
-                dao.release(guard.snapshot)
-                refresh()
-            }
-            mutable.update { it.copy(blocked = false) }
-            workspace.clean(guard.journal)
-        }
-
-        /** A crash can leave the last edit receipts on disk before the execution row received a diff. */
-        suspend fun retainedPatch(
-            guard: ExperimentDataSource.Guard,
-            snapshot: ExecutionSnapshot,
-            path: String,
-        ): String? {
-            val pending = snapshot.results.singleOrNull { !it.restored } ?: return null
-            val started = pending.failure == null || pending.failure.stage == ExecutionResult.Failure.Stage.Execute
-            val inspect = guard.operation == "run" && started && !pending.assessmentReady
-            return if (!inspect || pending.hasSavedChanges) null else runCatching {
-                val files = snapshot.variantFor(pending)?.files.orEmpty()
-                var hash: String? = null
-                workspace.exclusive(guard.journal, path, "", null) {
-                    check(dao.guardFor(path) == guard)
-                    hash = workspace.resume(guard.journal, path, files).captureRecorded().sha256
-                }
-                hash
-            }.rethrowCancellation().getOrNull()
-        }
-
-        suspend fun resumeEvaluation() = projectLock("Продолжение оценки", SkillAction.ResumeEvaluation) {
-            val path = drafts.project(current).path
-            val guard = checkNotNull(dao.guardFor(path)) { "Блокировка уже снята." }
-            val snapshot = checkNotNull(dao.snapshot(guard.snapshot)) {
-                "Снимок прерванного запуска недоступен."
-            }
-            check(guard.operation == "run" && state.value.run == snapshot && state.value.canResumeGuardedEvaluation) {
-                "Нет остановленного исполнения для оценки."
-            }
-            val pending = snapshot.results.single { !it.restored }
-            val files = snapshot.variantFor(pending)?.files.orEmpty()
-            workspace.exclusive(guard.journal, path, "", null) {
-                check(dao.guardFor(path) == guard) { "Состояние папки изменилось. Повторите проверку." }
-                agent.verifyRecovery(snapshot.id)
-                val trial = workspace.resume(guard.journal, path, files)
-                val result = withContext(defaultDispatcher) {
-                    runner.resume(snapshot, trial, pending, pending.number, state.value.retainedPatchHash).getOrThrow()
-                }
-                val fromExecution = pending.failure?.stage == ExecutionResult.Failure.Stage.Execute
-                if (state.value.retainedPatchHash == null && !fromExecution) {
-                    trial.markRestore()
-                }
-                agent.verifyRelease(snapshot.id)
-                workspace.recover(guard.journal, path, snapshot.fingerprint, applied = false)
-                dao.verified(result.id)
-                dao.release(snapshot.id)
-                refresh()
-            }
-            mutable.update {
-                it.copy(blocked = false, retainedPatchHash = null, step = Step.Comparison, comparedResult = pending.id)
-            }
-            workspace.clean(guard.journal)
-        }
-
-        @Suppress("TooGenericExceptionCaught") // Any failure must keep the retry action available.
-        private suspend fun projectLock(label: String, action: SkillAction, block: suspend () -> Unit) {
-            check(state.value.idle && state.value.blocked) { "Нет активной блокировки папки." }
-            mutable.update { it.copy(busy = label, failure = null, retry = null) }
-            try {
-                block()
-            } catch (cause: Exception) {
-                mutable.update { it.copy(retry = action) }
-                throw cause
-            } finally {
-                mutable.update { it.copy(busy = null) }
-            }
-        }
-
         private suspend fun prepareRun(input: Experiment, path: String): ExecutionSnapshot {
             val armed = input.executionVariants.any { variant ->
                 input.breakpoints[variant?.id ?: "baseline"].orEmpty().any { it in 1..input.repeats }
@@ -2150,91 +2313,6 @@ internal class SkillStoreImpl(
                 return prepared
             } finally {
                 mutable.update { it.copy(seriesPreparation = null) }
-            }
-        }
-
-        private suspend fun acquireGuard(
-            snapshot: ExecutionSnapshot,
-            path: String,
-            folder: String,
-            variant: String?,
-            resume: Boolean,
-        ) {
-            when {
-                variant != null -> dao.acquireApplication(path, snapshot, variant, folder)
-                resume -> dao.reacquire(snapshot, path, folder)
-                else -> dao.begin(snapshot, path, folder)
-            }
-        }
-
-        private suspend fun guarded(
-            snapshot: ExecutionSnapshot,
-            path: String,
-            variant: String?,
-            resume: Boolean = false,
-            assessmentOnly: Boolean = false,
-            operation: suspend (String) -> Unit,
-        ) {
-            val folder = workspace.temporary(path)
-            var retained = false
-            try {
-                val kind = if (variant == null) "run" else "apply"
-                workspace.exclusive(folder, path, snapshot.fingerprint, kind) {
-                    withContext(NonCancellable) {
-                        acquireGuard(snapshot, path, folder, variant, resume)
-                        retained = true
-                        mutable.update { it.copy(blocked = true) }
-                    }
-                    var completed = false
-                    try {
-                        operation(folder)
-                        completed = true
-                    } finally {
-                        withContext(NonCancellable) {
-                            if (variant == null && dao.currentRun(snapshot.inputs.id)?.results?.lastOrNull()?.review ==
-                                ExecutionResult.Review.Waiting
-                            ) {
-                                refresh()
-                                return@withContext
-                            }
-                            suspend fun finish(): Unit {
-                                if (variant == null) agent.verifyRelease(snapshot.id)
-                                val latest = checkNotNull(dao.currentRun(snapshot.inputs.id))
-                                check(latest.id == snapshot.id)
-                                val applied = variant != null && variant in latest.applied
-                                val refining = variant == null && state.value.runningStage == Stage.Generation
-                                if (!assessmentOnly) {
-                                    workspace.recover(
-                                        folder, path, snapshot.fingerprint, applied, intermediate = refining,
-                                    )
-                                }
-                                if (variant == null) confirmSavedResult(latest)
-                                dao.release(snapshot.id)
-                                retained = false
-                                mutable.update { it.copy(blocked = false) }
-                            }
-                            if (completed) {
-                                observeFailure(ExecutionResult.Failure.Stage.Restore) { finish() }
-                            } else {
-                                // The primary failure must stay visible; keep a recovery note in the log.
-                                runCatching { finish() }.rethrowCancellation().onFailure { cause ->
-                                    mutable.update {
-                                        it.copy(
-                                            log = it.log + "Восстановление · " +
-                                                (cause.message ?: "не удалось подтвердить состояние папки"),
-                                        )
-                                    }
-                                }
-                            }
-                            refresh()
-                            if (completed && variant == null && state.value.run?.results?.isNotEmpty() == true) {
-                                mutable.update { it.copy(step = Step.Comparison) }
-                            }
-                        }
-                    }
-                }
-            } finally {
-                if (!retained) withContext(NonCancellable) { workspace.clean(folder) }
             }
         }
 
@@ -2334,51 +2412,6 @@ internal class SkillStoreImpl(
             mutable.update { it.copy(image = value, imageExecution = id) }
         }
 
-        /** Keep a completed assessment when the process stopped between saving it and confirming restoration. */
-        private suspend fun confirmSavedResult(snapshot: ExecutionSnapshot) {
-            val unconfirmed = snapshot.results.singleOrNull { !it.restored } ?: return
-            if (unconfirmed.failure == null && unconfirmed.gate != null) dao.verified(unconfirmed.id)
-        }
-
-        suspend fun recoverWorkspace(path: String) {
-            val guard = dao.guardFor(path)
-            if (guard == null) return
-            val snapshot = checkNotNull(dao.snapshot(guard.snapshot)) {
-                "Снимок прерванного запуска недоступен. Проверьте проект."
-            }
-            check(snapshot.results.lastOrNull()?.review != ExecutionResult.Review.Waiting) {
-                "Завершите ручную проверку в эксперименте ${snapshot.inputs.name}."
-            }
-            workspace.exclusive(guard.journal, path, "", null) {
-                check(dao.guardFor(path) == guard) { "Состояние папки изменилось. Повторите проверку." }
-                when (guard.operation) {
-                    "run", "generate" -> agent.verifyRecovery(snapshot.id)
-                }
-                if (guard.operation == "run") {
-                    // A disconnected in-place writer might have edited the checkout after the application stopped.
-                    if (!snapshot.fingerprint.startsWith("view:")) {
-                        check(workspace.fingerprint(path) == snapshot.fingerprint) {
-                            "Запуск прерван. Проверьте изменения и выберите способ восстановления папки."
-                        }
-                    }
-                    confirmSavedResult(snapshot)
-                }
-                val applied = guard.operation == "version-applied" || guard.operation.startsWith("apply:") &&
-                    guard.operation.removePrefix("apply:") in snapshot.applied
-                if (guard.operation != "run" || snapshot.fingerprint.startsWith("view:")) {
-                    workspace.recover(guard.journal, path, snapshot.fingerprint, applied)
-                }
-                dao.release(snapshot.id)
-                refresh()
-            }
-            workspace.clean(guard.journal)
-        }
-
-        suspend fun checkWorkspace() {
-            recoverWorkspace(drafts.project(current).path)
-            mutable.update { it.copy(blocked = false) }
-        }
-
         suspend fun previewVersion(action: SkillAction.PreviewVersion) {
             check(!state.value.blocked)
             val input = current
@@ -2450,7 +2483,7 @@ internal class SkillStoreImpl(
             }
             val directory = drafts.project(current).path
             withContext(defaultDispatcher) { hypotheses.checkSaved(listOf(variant), directory).getOrThrow() }
-            guarded(snapshot, directory, variant.id) { folder ->
+            runGuard.guarded(snapshot, directory, variant.id) { folder ->
                 withContext(defaultDispatcher) {
                     application.confirm(folder, directory, snapshot, result).getOrThrow()
                 }
@@ -2581,17 +2614,4 @@ private fun SkillAction.allowedOnPause(): Boolean = when (this) {
     is SkillAction.Select, SkillAction.Load, SkillAction.Stop -> true
     is SkillAction.Draft -> discard
     else -> false
-}
-
-private fun SkillState.discussionRequest(draft: Hypothesis, review: ExecutionResult?): Pair<String, String> {
-    val manual = editingResult?.takeIf { it.environment == draft.id }
-    val instruction = when {
-        review == null -> draft.draft.orEmpty().trim()
-        manual?.id == review.id -> "Доработай гипотезу по результату ручной проверки повтора №${manual.number}."
-        else -> "Доработай гипотезу по отчёту исполнения №${review.number}."
-    }
-    val source = review ?: manual ?: return instruction to instruction
-    if (review != null) check(draft.id !in checkNotNull(current).drafts)
-    val snapshot = history.single { source in it.results }
-    return instruction to snapshot.copy(results = listOf(source)).refinementFeedback(draft)
 }

@@ -64,18 +64,22 @@ internal object RecoveryFileCopy {
         val input = libc.open(source.toString(), LinuxNoFollow, 0)
         if (input < 0) return false
         try {
-            val output = libc.open(target.toString(), LinuxExclusiveWrite or LinuxNoFollow, OwnerReadWrite)
-            if (output < 0) return false
-            var cloned = false
-            try {
-                cloned = libc.ioctl(output, NativeLong(FileClone), input) == 0
-                return cloned
-            } finally {
-                libc.close(output)
-                if (!cloned) Files.delete(target)
-            }
+            return cloneTo(input, target)
         } finally {
             libc.close(input)
+        }
+    }
+
+    private fun cloneTo(input: Int, target: Path): Boolean {
+        val output = libc.open(target.toString(), LinuxExclusiveWrite or LinuxNoFollow, OwnerReadWrite)
+        if (output < 0) return false
+        var cloned = false
+        try {
+            cloned = libc.ioctl(output, NativeLong(FileClone), input) == 0
+            return cloned
+        } finally {
+            libc.close(output)
+            if (!cloned) Files.delete(target)
         }
     }
 }

@@ -149,10 +149,7 @@ private fun <T> SelectField(
         triggerRequester.requestFocus()
     }
 
-    val valueLabel = selected?.let { option ->
-        val name = optionLabel(option)
-        optionGroup?.invoke(option)?.let { "$it · $name" } ?: name
-    }
+    val valueLabel = selected?.let { selectedLabel(it, optionLabel, optionGroup) }
     Box(modifier = modifier) {
         SelectTrigger(
             aurora = anchorWidth != Dp.Unspecified,
@@ -194,6 +191,11 @@ private fun <T> SelectField(
             )
         }
     }
+}
+
+private fun <T> selectedLabel(option: T, optionLabel: (T) -> String, optionGroup: ((T) -> String?)?): String {
+    val name = optionLabel(option)
+    return optionGroup?.invoke(option)?.let { "$it · $name" } ?: name
 }
 
 @Composable

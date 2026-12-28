@@ -7,7 +7,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Rubric
 internal class AssessmentProgress(
     rubric: Rubric,
     saved: ExecutionResult? = null,
-    private val comparisons: Map<Int, JsonComparison> = emptyMap(),
+    private val comparisons: Map<Int, JsonComparison> = mapOf(),
 ) {
 
     private val counts = rubric.criteria.map { it.levels.size }

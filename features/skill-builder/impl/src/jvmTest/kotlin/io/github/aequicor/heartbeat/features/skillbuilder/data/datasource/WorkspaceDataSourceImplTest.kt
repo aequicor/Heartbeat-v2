@@ -35,7 +35,7 @@ class WorkspaceDataSourceImplTest {
             val journal = worker.temporary(directory)
             try {
                 worker.prepare(journal, directory, before, transactional = true)
-                worker.variant(journal, emptyMap())
+                worker.variant(journal, mapOf())
                 val saved = Path.of(journal, "baseline", "source.kt")
                 assertFalse(Files.isSameFile(saved, source))
                 val command = if (System.getProperty("os.name").startsWith("Windows")) {

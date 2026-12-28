@@ -323,7 +323,7 @@ class ExperimentTrialTest {
                 assertNull(guardFor(path))
                 assertEquals("after", Files.readString(file))
                 assertEquals(saved, list().single())
-                assertEquals(listOf(published.id, old.id), history(original.id).map { it.id })
+                assertEquals(listOf(published.id, old.id), history(original.id).map { run -> run.id })
                 assertEquals(published, currentRun(input.id))
             }
         } finally {

@@ -21,7 +21,7 @@ internal class AssessmentResponse(
     text: String,
     private val counts: List<Int>,
     through: Boolean = false,
-    comparisons: Map<Int, JsonComparison> = emptyMap(),
+    comparisons: Map<Int, JsonComparison> = mapOf(),
 ) {
 
     private val envelope = runCatching { Json.parseToJsonElement(text.jsonBody()) as? JsonObject }
@@ -38,7 +38,7 @@ internal class AssessmentResponse(
         val count = counts.getOrNull(id - 1) ?: return@mapNotNull null
         val level = row.levelFor(count) ?: return@mapNotNull null
         val checked = comparisons[id]
-        id.takeIf { stated[id]?.any { it != level } == true || (checked != null && checked.level != level) }
+        id.takeIf { stated[id]?.any { grade -> grade != level } == true || (checked != null && checked.level != level) }
     }.toSet()
 
     val problem: String? = when {

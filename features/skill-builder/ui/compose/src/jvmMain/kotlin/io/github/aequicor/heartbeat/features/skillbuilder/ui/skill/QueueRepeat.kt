@@ -64,7 +64,7 @@ internal fun QueueRepeat(
     var opened by remember(state.run?.id, number, review) { mutableStateOf(review) }
     val expanded = active || opened
     Column(Modifier.repeatCard(active || review)) {
-        RepeatHeader(state, plan, environment, name, variant?.version, number, result, active, expanded,
+        RepeatHeader(state, plan, environment, variant, number, result, active, expanded,
             { if (!active) opened = !opened }, { showLog = true }, onAction, send)
         when {
             active -> ActiveRepeat(state, variant, number, plan, environment, onRequests)
@@ -152,8 +152,7 @@ private fun RepeatHeader(
     state: SkillState,
     plan: Experiment,
     environment: String,
-    name: String,
-    version: Int?,
+    variant: Hypothesis?,
     number: Int,
     result: ExecutionResult?,
     active: Boolean,
@@ -179,8 +178,9 @@ private fun RepeatHeader(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Layout.FrameStroke),
         ) {
-            Breakpoint(input, environment, name, number, plan.repeats, onAction)
-            RepeatDisclosure(number, version, statusLabel(state, result, active, armed), waiting, assessed, expanded,
+            Breakpoint(input, environment, variant?.name ?: "Исходное окружение", number, plan.repeats, onAction)
+            RepeatDisclosure(
+                number, variant?.version, statusLabel(state, result, active, armed), waiting, assessed, expanded,
                 onExpand, Modifier.weight(1f))
             val elapsed = result?.elapsedMillis
             if (elapsed != null && showTime) {

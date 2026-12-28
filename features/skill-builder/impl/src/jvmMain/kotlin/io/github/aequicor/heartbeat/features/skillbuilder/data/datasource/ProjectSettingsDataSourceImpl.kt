@@ -201,14 +201,14 @@ internal class ProjectSettingsDataSourceImpl(
 
         fun candidatePath(root: Path, raw: String): String? {
             val portable = runCatching { SnapshotExclusions.normalize(raw) }.getOrNull() ?: return null
-            var path = root
-            for (part in portable.split('/')) {
-                // Never pass wildcard characters to the OS or enumerate matching directories.
-                if (SnapshotExclusions.isPattern(part)) return portable
-                path = path.resolve(part)
-                if (Files.isSymbolicLink(path)) return null
-            }
             return portable.takeIf {
+                var path = root
+                for (part in portable.split('/')) {
+                    // Wildcards must never reach the OS. Validate only their literal prefix.
+                    if (SnapshotExclusions.isPattern(part)) return@takeIf true
+                    path = path.resolve(part)
+                    if (Files.isSymbolicLink(path)) return@takeIf false
+                }
                 Files.isDirectory(path, NOFOLLOW_LINKS) || Files.isRegularFile(path, NOFOLLOW_LINKS)
             }
         }

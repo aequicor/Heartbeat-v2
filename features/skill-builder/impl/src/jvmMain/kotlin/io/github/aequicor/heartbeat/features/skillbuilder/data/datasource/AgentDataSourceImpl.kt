@@ -20,7 +20,7 @@ import io.github.aequicor.heartbeat.features.aiengine.api.session.ToolCallKind
 import io.github.aequicor.heartbeat.features.aiengine.api.session.ToolCallStatus
 import io.github.aequicor.heartbeat.features.aiengine.api.session.ToolOutput
 import io.github.aequicor.heartbeat.features.aienginefacade.api.AiEngineFacade
-import io.github.aequicor.heartbeat.features.skillbuilder.data.dao.AcpRequestTimeout
+import io.github.aequicor.heartbeat.features.skillbuilder.data.dao.ExperimentDao.Companion.AcpRequestTimeout
 import io.github.aequicor.heartbeat.features.skillbuilder.data.dao.ExperimentDao
 import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.activity.ExecutionActivityMapper
 import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.activity.activityTitle
@@ -236,7 +236,7 @@ internal class AgentDataSourceImpl(
         // Observe edits even when the run is expected to be read-only: an engine that ignores the
         // mode must still leave an ownership journal, otherwise capture cannot explain its writes.
         val edits = CompletedEdits(Path.of(directory), onEdited)
-        val turn = TurnResources(session, token, Path.of(directory), edits, activity)
+        val turn = TurnResources(session, token, directory, edits, activity, discussion)
         active = turn
         return coroutineScope {
             try {
@@ -251,35 +251,7 @@ internal class AgentDataSourceImpl(
                     )
                     verifyTurnSettings(session.state.value, settings)
                     log("$phase · ${dao.recordProfile(token, key, settings)}")
-                    val authoring = phase == HypothesisPhase || phase == DraftPhase || phase == PreparationPhase
-                    val message = turn.staged.prepare(input, prompt, outsideProject = authoring)
-                    check(!containsSecrets(message)) { "В запросе обнаружены секретные данные" }
-                    if (phase == "Оценка") {
-                        progress(ExecutionResult.Activity(
-                            id = "prompt:$id", phase = phase, kind = "prompt", title = "Промпт оценщика",
-                            detail = message.redactSecrets(), status = "done",
-                        ))
-                    }
-                    check(!discussion || prompt.frames.isEmpty() || session.supportsImagePrompts) {
-                        "Движок не поддерживает изображения. Выберите другой движок или уберите снимок."
-                    }
-                    val taskInView = phase == "Исполнение" && execution != null && isExecutionView(directory)
-                    // Keep names and bytes together until staging, even for a text-only transport.
-                    val resources = prompt.promptFiles(
-                        input, directory, taskInView || session.supportsEmbeddedResources, session.supportsImagePrompts,
-                        attachmentFiles, session.key.engine.connection,
-                    )
-                    val files = if (taskInView) {
-                        turn.staged.withTaskPaths(
-                            resources, session.supportsEmbeddedResources, session.supportsImagePrompts,
-                        )
-                    } else resources + prompt.assessmentImages(session.supportsImagePrompts)
-                    val body = if (isolatedReview && phase == "Оценка" && isExecutionView(directory)) {
-                        turn.staged.withImagePaths(message, files)
-                    } else message
-                    val request = SessionEvent.SendPrompt(
-                        body, turnId = id, promptFiles = files, validatedSettings = settings,
-                    )
+                    val request = turn.prepareRequest(input, prompt, id, phase, execution, isolatedReview, settings)
                     session.dispatch(request)
                     // A stage must not hang on one call. The operator watches a discussion and stops it.
                     val completed = awaitTurn(
@@ -358,11 +330,101 @@ internal class AgentDataSourceImpl(
                 continue
             }
             verifyTurnSettings(current, settings)
-            if (recovering && (current.turn?.accepted == true || current.turn?.status == SessionTurn.Status.Completed)) {
+            val connected = current.turn?.accepted == true || current.turn?.status == SessionTurn.Status.Completed
+            if (recovering && connected) {
                 resources.connection("Связь с агентом восстановлена", restored = true)
                 recovering = false
             }
             val submitted = sent.value
+            val pending = resources.updateRequests(current, submitted, journal, summaryOnly, automatic)
+            val ended = recovery.ended(current)
+            check(!ended || pending.isEmpty()) { "Доставка ответа не подтверждена. Запуск остановлен." }
+            if (ended) {
+                if (cut == null || current.turn?.status != SessionTurn.Status.Stopped) return current
+                // The watchdog stopped this turn. The same session continues from the state it is in.
+                guard?.restart()
+                if (recovery.continueAfterCut(session, current)) cut = null
+            } else {
+                val expired = resources.expiredCall(guard, current, pending)
+                if (expired != null) {
+                    resources.interrupt(checkNotNull(guard), expired)
+                    cut = expired
+                }
+                resources.awaitProgress(current, submitted, pending, guard)
+            }
+        }
+    }
+
+    @Suppress("TooManyFunctions") // One turn owns session, journal, requests, trials and delivery.
+    private inner class TurnResources(
+        initial: Session,
+        val token: String,
+        private val folder: String,
+        val edits: CompletedEdits?,
+        private val activity: ExecutionActivityMapper,
+        private val discussion: Boolean,
+    ) {
+
+        private val directory = Path.of(folder)
+        val sessions = MutableStateFlow(initial)
+        val session: Session get() = sessions.value
+        val staged = DeferredAttachments(directory)
+        var visible = listOf<Request>()
+            private set
+
+        fun expiredCall(
+            guard: ToolCallWatchdog?,
+            current: SessionState,
+            pending: List<Request>,
+        ) = guard?.observe(current, pending.isNotEmpty() || subagentsRunning())
+
+        suspend fun prepareRequest(
+            input: Experiment,
+            prompt: PromptMessage,
+            id: String,
+            phase: String,
+            execution: String?,
+            isolatedReview: Boolean,
+            settings: SessionSettings,
+        ): SessionEvent.SendPrompt {
+            val authoring = phase == HypothesisPhase || phase == DraftPhase || phase == PreparationPhase
+            val message = staged.prepare(input, prompt, outsideProject = authoring)
+            check(!containsSecrets(message)) { "В запросе обнаружены секретные данные" }
+            if (phase == "Оценка") {
+                progress(ExecutionResult.Activity(
+                    id = "prompt:$id", phase = phase, kind = "prompt", title = "Промпт оценщика",
+                    detail = message.redactSecrets(), status = "done",
+                ))
+            }
+            check(!discussion || prompt.frames.isEmpty() || session.supportsImagePrompts) {
+                "Движок не поддерживает изображения. Выберите другой движок или уберите снимок."
+            }
+            val taskInView = phase == "Исполнение" && execution != null && isExecutionView(folder)
+            // Keep names and bytes together until staging, even for a text-only transport.
+            val resources = prompt.promptFiles(
+                input, folder, taskInView || session.supportsEmbeddedResources, session.supportsImagePrompts,
+                attachmentFiles, session.key.engine.connection,
+            )
+            val files = if (taskInView) {
+                staged.withTaskPaths(
+                    resources, session.supportsEmbeddedResources, session.supportsImagePrompts,
+                )
+            } else resources + prompt.assessmentImages(session.supportsImagePrompts)
+            val body = if (isolatedReview && phase == "Оценка" && isExecutionView(folder)) {
+                staged.withImagePaths(message, files)
+            } else message
+            return SessionEvent.SendPrompt(
+                body, turnId = id, promptFiles = files, validatedSettings = settings,
+            )
+        }
+
+        suspend fun updateRequests(
+            current: SessionState,
+            submitted: Set<Pair<String, String>>,
+            journal: SessionJournal,
+            summaryOnly: Boolean,
+            automatic: Boolean,
+        ): List<Request> {
             val pending = pending(session, current, submitted)
             // Permissions on a summary turn still have no automatic answer; questionnaires on an
             // automatic stage are declined below, so they never reach this check.
@@ -375,26 +437,19 @@ internal class AgentDataSourceImpl(
                 if (session.state.value == current && sent.value == submitted) {
                     // Advance to the next decision immediately. If all replies are in flight, keep the
                     // disabled sending notice until the peer actually removes the last request.
-                    resources.show(pending.filterNot { it.sending }.ifEmpty { pending })
+                    show(pending.filterNot { it.sending }.ifEmpty { pending })
                 }
             }
-            resources.declineQuestionnaires(pending, automatic = automatic)
-            val ended = recovery.ended(current)
-            check(!ended || pending.isEmpty()) { "Доставка ответа не подтверждена. Запуск остановлен." }
-            if (ended) {
-                if (cut == null || current.turn?.status != SessionTurn.Status.Stopped) return current
-                // The watchdog stopped this turn. The same session continues from the state it is in.
-                guard?.restart()
-                if (recovery.continueAfterCut(session, current)) cut = null
-                continue
-            }
-            if (guard != null) {
-                val expired = guard.observe(current, pending.isNotEmpty() || resources.subagentsRunning())
-                if (expired != null) {
-                    interrupt(resources, guard, expired)
-                    cut = expired
-                }
-            }
+            declineQuestionnaires(pending, automatic = automatic)
+            return pending
+        }
+
+        suspend fun awaitProgress(
+            current: SessionState,
+            submitted: Set<Pair<String, String>>,
+            pending: List<Request>,
+            guard: ToolCallWatchdog?,
+        ) {
             if (pending.any { !it.sending }) {
                 // Show a submitted answer even before the engine acknowledges it.
                 session.state.combine(sent) { state, answers -> state to answers }
@@ -407,40 +462,23 @@ internal class AgentDataSourceImpl(
                 session.state.first { it != current }
             }
         }
-    }
 
-    /** Stops the turn; [awaitTurn] then asks the same session to continue. */
-    private suspend fun interrupt(
-        resources: TurnResources,
-        guard: ToolCallWatchdog,
-        expired: ToolCallWatchdog.Expired,
-    ) {
-        val limit = "${expired.limitMillis / MillisPerMinute} мин"
-        check(guard.interrupt()) {
-            "Вызов «${expired.name}» снова превысил предел времени ($limit). " +
-                "Этап остановлен после ${guard.interruptions} прерываний."
+        /** Stops the turn; [awaitTurn] then asks the same session to continue. */
+        suspend fun interrupt(
+            guard: ToolCallWatchdog,
+            expired: ToolCallWatchdog.Expired,
+        ) {
+            val limit = "${expired.limitMillis / MillisPerMinute} мин"
+            check(guard.interrupt()) {
+                "Вызов «${expired.name}» снова превысил предел времени ($limit). " +
+                    "Этап остановлен после ${guard.interruptions} прерываний."
+            }
+            notice(
+                "Вызов «${expired.name}» шёл дольше $limit и остановлен. Агент продолжит работу в той же сессии.",
+            )
+            currentCoroutineContext().ensureActive()
+            session.dispatch(SessionEvent.Cancel)
         }
-        resources.notice(
-            "Вызов «${expired.name}» шёл дольше $limit и остановлен. Агент продолжит работу в той же сессии.",
-        )
-        currentCoroutineContext().ensureActive()
-        resources.session.dispatch(SessionEvent.Cancel)
-    }
-
-    @Suppress("TooManyFunctions") // One turn owns session, journal, requests, trials and delivery.
-    private inner class TurnResources(
-        initial: Session,
-        val token: String,
-        private val directory: Path,
-        val edits: CompletedEdits?,
-        private val activity: ExecutionActivityMapper,
-    ) {
-
-        val sessions = MutableStateFlow(initial)
-        val session: Session get() = sessions.value
-        val staged = DeferredAttachments(directory)
-        var visible = listOf<Request>()
-            private set
 
         fun connection(message: String, restored: Boolean = false) {
             log(message)
@@ -530,6 +568,7 @@ internal class AgentDataSourceImpl(
             }
         }
 
+        @Suppress("TooGenericExceptionCaught") // Preserve the original failure if releasing the session also fails.
         suspend fun <T> use(
             engine: AiEngine,
             guarded: Boolean,

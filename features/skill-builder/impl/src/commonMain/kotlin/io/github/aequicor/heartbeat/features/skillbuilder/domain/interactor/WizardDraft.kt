@@ -189,10 +189,6 @@ internal class WizardDraft(
         return criteria
     }
 
-    // Echoing an existing field must not turn its surrounding whitespace into a rubric change.
-    private fun String?.criterionText(previous: String): String =
-        if (this == null || this == previous) previous else trim()
-
     private fun instructions(original: PromptTemplates, edit: JsonObject): PromptTemplates {
         edit.allowOnly("hypotheses", "hypothesesSystem", "criteria", "refinement", "preparation", "evaluation")
         return original.copy(
@@ -239,6 +235,10 @@ internal class WizardDraft(
 }
 
 /** A sparse edit by agent: the agents the reply omits keep their instructions. */
+// Echoing an existing field must not turn its surrounding whitespace into a rubric change.
+private fun String?.criterionText(previous: String): String =
+    if (this == null || this == previous) previous else trim()
+
 private fun AgentInstructions.patched(edit: JsonObject?): AgentInstructions {
     if (edit == null) return this
     edit.allowOnly(InstructionAgent.entries.map(InstructionAgent::key))

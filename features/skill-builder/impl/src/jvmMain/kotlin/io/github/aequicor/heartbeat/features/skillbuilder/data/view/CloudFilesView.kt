@@ -90,6 +90,9 @@ internal class CloudFilesView private constructor(
     companion object {
 
         private const val Folder = "cf-view"
+        private const val IdentityLengthOffset = 1052L
+        private const val IdentityOffset = 1056L
+        private const val IdentityCapacity = 65_536L
         private val live = ConcurrentHashMap<Path, CloudFilesView>()
 
         // The Windows JDK reports even a hydrated Cloud Files placeholder as isOther.
@@ -106,6 +109,7 @@ internal class CloudFilesView private constructor(
             return connect(CloudFilesApi.load(), source, owner, excluded)
         }
 
+        @Suppress("TooGenericExceptionCaught") // Release the native registration on every startup failure.
         internal fun connect(
             api: CloudFilesApi,
             source: Path,
@@ -159,10 +163,11 @@ internal class CloudFilesView private constructor(
             if (!CloudFilesIndex.isSyncRoot(api, dir)) return false
             val root = WString(dir.toString())
             val expected = dir.identity()
-            Memory(1056L + 65536).use { info ->
+            Memory(IdentityOffset + IdentityCapacity).use { info ->
                 api.CfGetSyncRootInfoByPath(root, 1, info, info.size().toInt(), null)
                     .checkCloudResult("Проверка регистрации")
-                check(info.getInt(1052) == expected.size && info.getByteArray(1056, expected.size).contentEquals(expected)) {
+                val length = info.getInt(IdentityLengthOffset)
+                check(length == expected.size && info.getByteArray(IdentityOffset, length).contentEquals(expected)) {
                     "Временная папка CfAPI принадлежит другому приложению."
                 }
             }

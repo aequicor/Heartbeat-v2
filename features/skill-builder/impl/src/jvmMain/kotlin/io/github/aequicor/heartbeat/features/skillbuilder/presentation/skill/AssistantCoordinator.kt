@@ -207,11 +207,14 @@ internal class AssistantCoordinator(
             answer(action)
             true
         }
-        action is SkillAction.Answer || action is SkillAction.Navigate || action == SkillAction.Stop -> false
-        action is SkillAction.LoadReportImages || action is SkillAction.ViewImage -> false
-        action == SkillAction.ConfirmPreparation || action == SkillAction.CancelPreparation ||
-            action is SkillAction.TogglePreparationPath -> false
-        else -> chat.running
+        else -> chat.running && !action.allowedDuringDiscussion()
+    }
+
+    private fun SkillAction.allowedDuringDiscussion() = when (this) {
+        is SkillAction.Answer, is SkillAction.Navigate, SkillAction.Stop,
+        is SkillAction.LoadReportImages, is SkillAction.ViewImage,
+        SkillAction.ConfirmPreparation, SkillAction.CancelPreparation, is SkillAction.TogglePreparationPath -> true
+        else -> false
     }
 
     private suspend fun confirmReset(confirmed: Boolean) {
@@ -222,12 +225,14 @@ internal class AssistantCoordinator(
 
     private fun requestReset(id: String): Boolean {
         val plan = thread.pending ?: return false
-        if (plan.view.id != id || !plan.view.clearsHistory || state.history.isEmpty()) return false
-        if (plan.reply.run != WizardRun.Start && plan.reply.run != WizardRun.Publish) return false
-        mutable.update {
-            it.copy(pendingCriteria = plan.reply.draft, assistant = it.assistant.copy(pendingReset = id))
-        }
-        return true
+        val publishing = plan.reply.run == WizardRun.Start || plan.reply.run == WizardRun.Publish
+        val clearsHistory = plan.view.clearsHistory && state.history.isNotEmpty()
+        return if (plan.view.id == id && clearsHistory && publishing) {
+            mutable.update {
+                it.copy(pendingCriteria = plan.reply.draft, assistant = it.assistant.copy(pendingReset = id))
+            }
+            true
+        } else false
     }
 
     private suspend fun dispatch(action: Assistant) {

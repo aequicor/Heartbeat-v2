@@ -23,7 +23,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
@@ -101,7 +101,7 @@ internal fun AssistantLayout(
     val id = state.current?.id
     val draft = remember(id) { AssistantDraft() }
     val unsent = state.assistant.unsent
-    LaunchedEffect(id, unsent?.id) {
+    SideEffect(id, unsent?.id) {
         if (unsent != null) draft.restore(unsent)
     }
     val edit = remember(id, state.assistant.proposal?.id) { AssistantDraft.Review() }

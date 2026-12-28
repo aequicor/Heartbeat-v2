@@ -59,7 +59,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 
 /** The working tree is never switched. The private journal holds preimages and confirmed edit receipts. */
-@Suppress("TooManyFunctions") // One adapter owns snapshots, trial capture, restore and apply.
+@Suppress("TooManyFunctions") // One owner controls trial, journal and restore under the same lease.
 internal class WorkspaceDataSourceImpl(
     private val ioDispatcher: CoroutineDispatcher,
     private val settingsSource: ProjectSettingsDataSource,
@@ -114,6 +114,7 @@ internal class WorkspaceDataSourceImpl(
     private val snapshots = WorkspaceSnapshots()
     private val artifacts = WorkspaceArtifacts()
     private val recovery = WorkspaceRecovery()
+    private val views = WorkspaceViews()
 
     internal fun isExecutionView(directory: String): Boolean =
         activeTrials.values.any { it.directory == directory }
@@ -143,7 +144,7 @@ internal class WorkspaceDataSourceImpl(
             val root = Path.of(directory).toRealPath()
             check(Files.isDirectory(root))
             val excluded = if (index || reviewed.isNotEmpty()) settingsSource.exclusions(root.toString())
-            else emptySet()
+            else setOf()
             paths.checkIncluded(reviewed, excluded)
             val files = if (index) snapshots.fileIndex(root, excluded) else listOf()
             WorkspaceDataSource.Project(root.toString(), files, artifacts.settings(root, reviewed))
@@ -287,7 +288,7 @@ internal class WorkspaceDataSourceImpl(
         val value = paths.journal(owner)
         check(value.operation == "run" && value.edits.isEmpty()) { "Предыдущий повтор ещё не восстановлен." }
         val root = checkNotNull(value.root)
-        if (value.isView()) return@withContext openTrial(owner, value, files, onPreparing)
+        if (value.isView()) return@withContext views.openTrial(owner, value, files, onPreparing)
         val previous = artifacts.settings(owner.resolve("baseline"), files.keys)
         check(files.keys.none { it in value.omitted }) { "Недоступен исходный файл настроек." }
         installConfiguration(folder, root, checkNotNull(value.fingerprint), files, previous, "trial")
@@ -314,7 +315,7 @@ internal class WorkspaceDataSourceImpl(
 
     override suspend fun validate(files: Map<String, String?>): Unit = withContext(ioDispatcher) {
         check(files.size <= ConfigurationFileLimit) { "В гипотезе больше $ConfigurationFileLimit файлов." }
-        paths.checkIncluded(files.keys, emptySet())
+        paths.checkIncluded(files.keys, setOf())
         for ((name, text) in files) {
             check(text.orEmpty().toByteArray().size <= ConfigurationContentLimit) {
                 "Размер файла $name превышает $ConfigurationContentLimit байт."
@@ -394,14 +395,14 @@ internal class WorkspaceDataSourceImpl(
         draftCopyLock.withLock { draftBaselines.values.remove(owner) }
         val key = checkNotNull(owner.directoryKey())
         val token = paths.journal(owner).owner
-        if (owner in activeViews.keys) discardView(owner)
+        if (owner in activeViews.keys) views.discardView(owner)
         val windows = owner.fileSystem.separator == "\\"
-        if (windows) discardOrphans(owner)
+        if (windows) views.discardOrphans(owner)
         ViewCleanup.finish(owner) {
             check(owner.directoryKey() == key && paths.journal(owner).owner == token)
             if (windows) {
                 check(CloudFilesView.roots(owner).isEmpty()) { "Временная папка CfAPI изменилась перед удалением." }
-            } else discardOrphans(owner)
+            } else views.discardOrphans(owner)
             io.removeTree(owner)
         }
     }
@@ -474,7 +475,7 @@ internal class WorkspaceDataSourceImpl(
             "Слишком много изменений для безопасного восстановления."
         }
         paths.writeJournal(owner, staged)
-        if (isolated) discardView(owner)
+        if (isolated) views.discardView(owner)
         installReview(owner, staged, retry = false)
     }
 
@@ -590,7 +591,8 @@ internal class WorkspaceDataSourceImpl(
                 if (change.before != change.after) {
                     io.install(root, name, change)
                     if (change.after != null) {
-                        io.copyAttributes(paths.safeTarget(owner.resolve("baseline"), name), paths.safeTarget(root, name))
+                        val baseline = paths.safeTarget(owner.resolve("baseline"), name)
+                        io.copyAttributes(baseline, paths.safeTarget(root, name))
                     }
                 }
             }
@@ -619,8 +621,8 @@ internal class WorkspaceDataSourceImpl(
             fingerprint = executionFingerprint(root.toString()), operation = "run",
             changes = mapOf(), directories = listOf(), edits = mapOf(),
         )
-        discardView(owner)
-        val trial = openTrial(owner, replay, files, {}, value.changes - files.keys)
+        views.discardView(owner)
+        val trial = views.openTrial(owner, replay, files, {}, value.changes - files.keys)
         trial.edited(value.changes.keys)
         trial
     }
@@ -646,7 +648,7 @@ internal class WorkspaceDataSourceImpl(
             WorkspaceJournalEntity.Change(null, bytes?.let(io::encode))
         }
         val replay = journal.copy(fingerprint = executionFingerprint(path), excluded = excluded.toList())
-        val trial = openTrial(owner, replay, files, {}, changes)
+        val trial = views.openTrial(owner, replay, files, {}, changes)
         trial.edited(names)
         trial
     }
@@ -795,13 +797,16 @@ internal class WorkspaceDataSourceImpl(
         }
 
         @Volatile
-        private var cached = SnapshotExclusions(emptySet())
+        private var cached = SnapshotExclusions(setOf())
 
         fun isExcluded(relative: Path, configured: Set<String>, directory: Boolean = false): Boolean {
-            if (relative.any { it.toString() in globallyExcluded }) return true
             val path = io.portable(relative)
-            if (path == ".heartbeat/private" || path.startsWith(".heartbeat/private/")) return true
-            if (configured.isEmpty()) return false
+            val privatePath = path == ".heartbeat/private" || path.startsWith(".heartbeat/private/")
+            if (privatePath || relative.any { it.toString() in globallyExcluded }) return true
+            return configured.isNotEmpty() && matchesExclusion(path, configured, directory)
+        }
+
+        private fun matchesExclusion(path: String, configured: Set<String>, directory: Boolean): Boolean {
             val matcher = cached.takeIf { it.rules == configured }
                 ?: SnapshotExclusions(configured).also { cached = it }
             return matcher.excludes(path, directory)
@@ -811,17 +816,21 @@ internal class WorkspaceDataSourceImpl(
             val configured = configuredRoot()
             val project = root?.let { Path.of(it).toRealPath() }
             if (project == null) return configured
-            // Clones require the same volume. A dev run may also place java.io.tmpdir inside the project.
             val outside = !configured.startsWith(project)
-            if (outside && (configured.fileSystem.separator == "\\" ||
-                    Files.getFileStore(configured) == Files.getFileStore(project))) return configured
+            val sameVolume = configured.fileSystem.separator == "\\" ||
+                outside && Files.getFileStore(configured) == Files.getFileStore(project)
+            return if (outside && sameVolume) configured else siblingBase(project) ?: configured.also {
+                check(outside) { "Не удалось разместить журнал вне проекта." }
+            }
+        }
+
+        private fun siblingBase(project: Path): Path? {
             val sibling = project.parent?.resolve(JournalDirectory)
             if (sibling != null && !sibling.startsWith(project) && !Files.isSymbolicLink(sibling)) {
                 val base = runCatching { Files.createDirectories(sibling).toRealPath() }.getOrNull()
                 if (base == sibling && Files.isWritable(base)) return base
             }
-            check(outside) { "Не удалось разместить журнал вне проекта." }
-            return configured
+            return null
         }
 
         fun owned(folder: String): Path {
@@ -1177,137 +1186,154 @@ internal class WorkspaceDataSourceImpl(
 
     private fun WorkspaceJournalEntity.isView(): Boolean = fingerprint?.startsWith("view:") == true
 
-    private suspend fun openTrial(
-        owner: Path,
-        journal: WorkspaceJournalEntity,
-        files: Map<String, String?>,
-        onPreparing: (String) -> Unit,
-        implementation: Map<String, WorkspaceJournalEntity.Change> = mapOf(),
-    ): WorkspaceDataSource.Trial {
-        val root = Path.of(checkNotNull(journal.root))
-        val excluded = journal.excluded.toSet()
-        validate(files)
-        paths.checkIncluded(files.keys, excluded)
-        check(executionFingerprint(root.toString(), journal.fingerprint) == journal.fingerprint) {
-            "Рабочая папка изменилась."
-        }
-        check(owner !in activeViews.keys)
-        if (journal.reviewId == null) paths.writeJournal(owner, journal.copy(operation = "trial"))
-        val original = artifacts.settings(root, files.keys)
-        check(original.keys == files.keys) { "Недоступен исходный файл настроек." }
-        val mounted = openView(root, owner, excluded)
-        val view = mounted ?: run {
-            check(root.fileSystem.separator != "\\") { "Не удалось подключить временную папку CfAPI." }
-            onPreparing("unionfs недоступен. Создаём отдельную копию проекта.")
-            materialize(root, owner, excluded)
-        }
-        activeViews[owner] = view
-        if (mounted != null) {
-            val provider = if (mounted is CloudFilesView) "CfAPI" else "unionfs"
-            onPreparing("Виртуальная папка · $provider")
-        }
-        val directory = view.directory
-        check(directory.startsWith(owner) && directory != owner && directory.toRealPath() == directory)
-        // CfAPI reserves these names for local writes. A deleted setting is absent from the start.
-        if (view is CloudFilesView) view.prepareSettings(files.keys + implementation.keys)
-        implementation.forEach { (name, change) ->
-            val target = paths.safeTarget(directory, name)
-            if (change.after == null) {
-                Files.deleteIfExists(target)
-            } else {
-                Files.createDirectories(target.parent)
-                io.replace(target, io.decode(change.after))
-            }
-        }
-        files.forEach { (name, text) ->
-            val target = paths.safeTarget(directory, name)
-            if (text == null) {
-                if (view !is CloudFilesView) Files.delete(target)
-            } else {
-                Files.createDirectories(target.parent)
-                io.replace(target, text.toByteArray())
-            }
-        }
-        check(artifacts.settings(directory, files.keys) == files) { "Не удалось установить настройки гипотезы." }
-        return ViewTrial(owner, root, view, files, excluded, original).also { activeTrials[owner] = it }
-    }
+    private inner class WorkspaceViews {
 
-    /** Without a mount driver do one independent copy. Never run an isolated worker in the source folder. */
-    private suspend fun materialize(source: Path, owner: Path, excluded: Set<String>): ExecutionView {
-        val destination = Files.createDirectory(owner.resolve("copy"))
-        val posix = Files.getFileStore(source).supportsFileAttributeView("posix")
-        suspend fun copy(from: Path, to: Path, skip: Set<String>) {
-            snapshots.walk(from, skip) { file, attrs ->
-                val target = to.resolve(from.relativize(file))
-                when {
-                    attrs.isDirectory -> Files.createDirectories(target)
-                    attrs.isRegularFile -> {
-                        RecoveryFileCopy.copy(file, target)
-                        if (posix) Files.setPosixFilePermissions(target, Files.getPosixFilePermissions(file))
-                        Files.setLastModifiedTime(target, attrs.lastModifiedTime())
+        suspend fun openTrial(
+            owner: Path,
+            journal: WorkspaceJournalEntity,
+            files: Map<String, String?>,
+            onPreparing: (String) -> Unit,
+            implementation: Map<String, WorkspaceJournalEntity.Change> = mapOf(),
+        ): WorkspaceDataSource.Trial {
+            val root = Path.of(checkNotNull(journal.root))
+            val excluded = journal.excluded.toSet()
+            validate(files)
+            paths.checkIncluded(files.keys, excluded)
+            check(executionFingerprint(root.toString(), journal.fingerprint) == journal.fingerprint) {
+                "Рабочая папка изменилась."
+            }
+            check(owner !in activeViews.keys)
+            if (journal.reviewId == null) paths.writeJournal(owner, journal.copy(operation = "trial"))
+            val original = artifacts.settings(root, files.keys)
+            check(original.keys == files.keys) { "Недоступен исходный файл настроек." }
+            val mounted = openView(root, owner, excluded)
+            val view = mounted ?: run {
+                check(root.fileSystem.separator != "\\") { "Не удалось подключить временную папку CfAPI." }
+                onPreparing("unionfs недоступен. Создаём отдельную копию проекта.")
+                materialize(root, owner, excluded)
+            }
+            activeViews[owner] = view
+            if (mounted != null) {
+                val provider = if (mounted is CloudFilesView) "CfAPI" else "unionfs"
+                onPreparing("Виртуальная папка · $provider")
+            }
+            val directory = view.directory
+            check(directory.startsWith(owner) && directory != owner && directory.toRealPath() == directory)
+            installTrialFiles(view, files, implementation)
+            return ViewTrial(owner, root, view, files, excluded, original).also { activeTrials[owner] = it }
+        }
+
+        private fun installTrialFiles(
+            view: ExecutionView,
+            files: Map<String, String?>,
+            implementation: Map<String, WorkspaceJournalEntity.Change>,
+        ) {
+            val directory = view.directory
+            // CfAPI reserves these names for local writes. A deleted setting is absent from the start.
+            if (view is CloudFilesView) view.prepareSettings(files.keys + implementation.keys)
+            implementation.forEach { (name, change) ->
+                val target = paths.safeTarget(directory, name)
+                if (change.after == null) {
+                    Files.deleteIfExists(target)
+                } else {
+                    Files.createDirectories(target.parent)
+                    io.replace(target, io.decode(change.after))
+                }
+            }
+            files.forEach { (name, text) ->
+                val target = paths.safeTarget(directory, name)
+                if (text == null) {
+                    if (view !is CloudFilesView) Files.delete(target)
+                } else {
+                    Files.createDirectories(target.parent)
+                    io.replace(target, text.toByteArray())
+                }
+            }
+            check(artifacts.settings(directory, files.keys) == files) { "Не удалось установить настройки гипотезы." }
+        }
+
+        /** Without a mount driver do one independent copy. Never run an isolated worker in the source folder. */
+        private suspend fun materialize(source: Path, owner: Path, excluded: Set<String>): ExecutionView {
+            val destination = Files.createDirectory(owner.resolve("copy"))
+            val posix = Files.getFileStore(source).supportsFileAttributeView("posix")
+            suspend fun copy(from: Path, to: Path, skip: Set<String>) {
+                snapshots.walk(from, skip) { file, attrs ->
+                    val target = to.resolve(from.relativize(file))
+                    when {
+                        attrs.isDirectory -> Files.createDirectories(target)
+                        attrs.isRegularFile -> {
+                            RecoveryFileCopy.copy(file, target)
+                            if (posix) Files.setPosixFilePermissions(target, Files.getPosixFilePermissions(file))
+                            Files.setLastModifiedTime(target, attrs.lastModifiedTime())
+                        }
+                        else -> error("Символические ссылки не поддерживаются в копии проекта.")
                     }
-                    else -> error("Символические ссылки не поддерживаются в копии проекта.")
+                }
+            }
+            copy(source, destination, excluded)
+            val git = source.resolve(".git")
+            if (Files.isDirectory(git, NOFOLLOW_LINKS)) copy(git, destination.resolve(".git"), setOf())
+            return object : ExecutionView {
+                override val directory = destination
+                override fun changes(includeDirectory: (Path) -> Boolean): Set<Path>? = null
+                override fun close() = Unit
+            }
+        }
+
+        fun discardView(owner: Path) {
+            activeTrials.remove(owner)
+            val view = activeViews[owner] ?: return discardOrphans(owner)
+            if (view is CloudFilesView) {
+                retireCloudRoot(view.directory)
+            } else {
+                view.close()
+                UnionView.detach(owner)
+                for (name in listOf("upper", "copy")) retire(owner.resolve(name))
+            }
+            activeViews.remove(owner, view)
+        }
+
+        private fun retire(path: Path) {
+            if (Files.notExists(path, NOFOLLOW_LINKS)) return
+            val key = path.directoryKey() ?: return io.removeTree(path)
+            val retired = moveToRetired(path)
+            if (retired == null) {
+                io.removeTree(path)
+            } else {
+                ViewCleanup.schedule(retired, cleanupExecutor) {
+                    check(retired.directoryKey() == key) { "Временная папка заменена перед удалением." }
+                    io.removeTree(retired)
                 }
             }
         }
-        copy(source, destination, excluded)
-        val git = source.resolve(".git")
-        if (Files.isDirectory(git, NOFOLLOW_LINKS)) copy(git, destination.resolve(".git"), emptySet())
-        return object : ExecutionView {
-            override val directory = destination
-            override fun changes(includeDirectory: (Path) -> Boolean): Set<Path>? = null
-            override fun close() = Unit
-        }
-    }
 
-    private fun discardView(owner: Path) {
-        activeTrials.remove(owner)
-        val view = activeViews[owner] ?: return discardOrphans(owner)
-        if (view is CloudFilesView) {
-            retireCloudRoot(view.directory)
-        } else {
-            view.close()
-            UnionView.detach(owner)
-            for (name in listOf("upper", "copy")) retire(owner.resolve(name))
-        }
-        activeViews.remove(owner, view)
-    }
-
-    private fun retire(path: Path) {
-        if (Files.notExists(path, NOFOLLOW_LINKS)) return
-        val key = path.directoryKey() ?: return io.removeTree(path)
-        val retired = path.resolveSibling("retired-" + UUID.randomUUID())
-        try {
-            Files.move(path, retired, ATOMIC_MOVE)
+        private fun moveToRetired(path: Path): Path? = try {
+            Files.move(path, path.resolveSibling("retired-" + UUID.randomUUID()), ATOMIC_MOVE)
         } catch (_: java.io.IOException) {
-            return io.removeTree(path)
+            null
         }
-        ViewCleanup.schedule(retired, cleanupExecutor) {
-            check(retired.directoryKey() == key) { "Временная папка заменена перед удалением." }
-            io.removeTree(retired)
-        }
-    }
 
-    private fun discardOrphans(owner: Path) {
-        if (owner.fileSystem.separator == "\\") {
-            for (dir in CloudFilesView.roots(owner)) {
-                if (ViewCleanup.removing(dir) || Files.notExists(dir, NOFOLLOW_LINKS)) continue
-                retireCloudRoot(dir)
+        fun discardOrphans(owner: Path) {
+            if (owner.fileSystem.separator == "\\") {
+                for (dir in CloudFilesView.roots(owner)) {
+                    if (ViewCleanup.removing(dir) || Files.notExists(dir, NOFOLLOW_LINKS)) continue
+                    retireCloudRoot(dir)
+                }
+            } else {
+                UnionView.detach(owner)
+                for (name in listOf("upper", "copy")) io.removeTree(owner.resolve(name))
             }
-        } else {
-            UnionView.detach(owner)
-            for (name in listOf("upper", "copy")) io.removeTree(owner.resolve(name))
         }
-    }
 
-    private fun retireCloudRoot(dir: Path) {
-        val key = checkNotNull(dir.directoryKey()) { "Не удалось подтвердить временную папку CfAPI." }
-        val unregister = CloudFilesView.prepareDetach(dir)
-        ViewCleanup.schedule(dir, cleanupExecutor) {
-            check(dir.directoryKey() == key) { "Папка CfAPI заменена перед снятием регистрации." }
-            unregister()
-            check(dir.directoryKey() == key) { "Папка CfAPI заменена перед удалением." }
-            io.removeTree(dir)
+        private fun retireCloudRoot(dir: Path) {
+            val key = checkNotNull(dir.directoryKey()) { "Не удалось подтвердить временную папку CfAPI." }
+            val unregister = CloudFilesView.prepareDetach(dir)
+            ViewCleanup.schedule(dir, cleanupExecutor) {
+                check(dir.directoryKey() == key) { "Папка CfAPI заменена перед снятием регистрации." }
+                unregister()
+                check(dir.directoryKey() == key) { "Папка CfAPI заменена перед удалением." }
+                io.removeTree(dir)
+            }
         }
     }
 
@@ -1323,7 +1349,7 @@ internal class WorkspaceDataSourceImpl(
         override val directory = view.directory.toString()
         override val sourceDirectory = source.toString()
         private val edits = ConcurrentHashMap.newKeySet<Path>()
-        private var previewChanges = emptySet<Path>()
+        private var previewChanges = setOf<Path>()
         private var lastPreview: ExecutionResult.Artifacts? = null
 
         override suspend fun edited(paths: Set<String>) {
@@ -1340,7 +1366,7 @@ internal class WorkspaceDataSourceImpl(
             check(lease.source == view.directory && copy.directoryKey() == lease.key)
             val names = snapshots.changedPaths(copy, view.directory, lease.excluded, lease.omitted)
             check(names.none { it in files || it.substringAfterLast('/') in setOf("AGENTS.md", "SKILL.md") })
-            artifacts.capture(copy, view.directory, emptyMap(), names)
+            artifacts.capture(copy, view.directory, mapOf(), names)
         }
 
         private suspend fun changes(): Set<Path>? {
@@ -1406,9 +1432,8 @@ internal class WorkspaceDataSourceImpl(
             val names = sortedSetOf<String>()
             for (path in changes) {
                 currentCoroutineContext().ensureActive()
-                if (path.root != null || path.toString().isBlank() || path != path.normalize() ||
-                    path.startsWith("..") || paths.isExcluded(path, excluded)
-                ) continue
+                val invalid = path.root != null || path.toString().isBlank() || path != path.normalize()
+                if (invalid || path.startsWith("..") || paths.isExcluded(path, excluded)) continue
                 names.add(io.portable(path))
                 for (base in listOf(source, view.directory)) {
                     val entry = base.resolve(path)
@@ -1785,7 +1810,7 @@ internal class WorkspaceDataSourceImpl(
             if (value.isView() && value.operation in setOf("run", "trial")) {
                 check(value.fingerprint == fingerprint && value.root == root)
                 if (value.operation == "run") return
-                discardView(owner)
+                views.discardView(owner)
                 paths.writeJournal(owner, value.copy(operation = "run"))
                 return
             }

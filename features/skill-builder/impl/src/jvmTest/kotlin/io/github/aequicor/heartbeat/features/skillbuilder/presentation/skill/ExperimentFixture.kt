@@ -104,7 +104,8 @@ internal open class ExperimentFixture {
         val settings = ProjectSettingsDataSourceImpl(io)
         return SkillStoreImpl(
             dao, { requests, log, _, _ -> agent.also { it.attach(requests, log) } }, this, testThreads.worker,
-            workspace ?: WorkspaceDataSourceImpl(io, settings), settings, SkillBuilderProjectCatalogImpl(connection, io),
+            workspace ?: WorkspaceDataSourceImpl(io, settings), settings,
+            SkillBuilderProjectCatalogImpl(connection, io),
             PromptLibrary(prefs, io), AgentWorkLayoutStore(prefs, io),
             CheckDataSource { _, _ -> CheckDataSource.Outcome(0, "") },
             ProjectCheckCatalogImpl(io), TaskCheckDataSourceImpl(io, WorkspaceDataSourceImpl(io, settings)),

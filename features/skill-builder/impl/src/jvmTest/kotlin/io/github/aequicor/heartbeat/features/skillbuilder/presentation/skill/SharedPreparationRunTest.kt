@@ -54,7 +54,7 @@ internal class SharedPreparationRunTest : ExperimentFixture() {
             " Follow the tool guidance given before these notes."))
         // The guidance travels in the instruction: before the notes, and recalled after them.
         assertTrue(prompt.indexOf("Follow it: Search inside src.") < prompt.indexOf("<project-research>"))
-        assertEquals("Search inside src.", after.run?.preparation?.tooling)
+        assertEquals("Search inside src.", after.run.preparation?.tooling)
         // The evaluator reads the same project: it receives the guidance without the notes.
         val evaluation = started.agent.assessmentPrompts.single()
         assertTrue("Tool guidance for this repository" in evaluation)

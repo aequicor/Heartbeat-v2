@@ -291,7 +291,7 @@ internal class AssistantTools(
             currentCoroutineContext().ensureActive()
             val prompt = WizardAgentProtocol.prompt(draft, report, request.text, history,
                 observations.toString(), trial, state().engines, files, transfers, earlier)
-            val response = discuss(base, completedBatch?.let { prompt.afterDelegation(it) } ?: prompt)
+            val response = discuss(base, completedBatch?.let { batch -> prompt.afterDelegation(batch) } ?: prompt)
             val parsed = WizardAgentProtocol.parse(response, draft, files, transfers, report)
             if (parsed.isFailure && !malformed) {
                 malformed = true
@@ -335,7 +335,8 @@ internal class AssistantTools(
                     return Outcome(sources.cite(answer), existing, next, sources.reports)
                 }
                 WizardKind.Delegate -> {
-                    val tasks = step.tasks.ifEmpty { listOf(DelegatedTask(step.message)) }.filter { it !in delegated }
+                    val tasks = step.tasks.ifEmpty { listOf(DelegatedTask(step.message)) }
+                        .filterNot(delegated::contains)
                     if (tasks.isEmpty() || step.target != completedBatch) {
                         observations.appendLine("No new work started. Use the completed results and return Answer now.")
                         retryingAnswer = true

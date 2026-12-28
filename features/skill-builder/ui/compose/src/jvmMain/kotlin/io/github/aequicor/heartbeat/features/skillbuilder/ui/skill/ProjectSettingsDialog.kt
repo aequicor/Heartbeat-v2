@@ -7,7 +7,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -67,7 +67,7 @@ internal fun ProjectSettingsDialog(state: SkillState, onAction: (SkillAction) ->
             exclusions = public,
             pattern = publicPattern,
             onPatternChange = { publicPattern = it },
-            onAdd = { onAction(SkillAction.AddProjectExclusion(it, SnapshotScope.Public)) },
+            onAdd = { onAction(SkillAction.AddProjectExclusion(publicPattern, SnapshotScope.Public)) },
             enabled = !saving,
             onPickDirectory = { pendingScope = SnapshotScope.Public; picker.launch() },
             onRemove = { onAction(SkillAction.RemoveProjectExclusion(it)) },
@@ -79,25 +79,34 @@ internal fun ProjectSettingsDialog(state: SkillState, onAction: (SkillAction) ->
             exclusions = private,
             pattern = privatePattern,
             onPatternChange = { privatePattern = it },
-            onAdd = { onAction(SkillAction.AddProjectExclusion(it, SnapshotScope.Private)) },
+            onAdd = { onAction(SkillAction.AddProjectExclusion(privatePattern, SnapshotScope.Private)) },
             enabled = !saving,
             onPickDirectory = { pendingScope = SnapshotScope.Private; picker.launch() },
             onRemove = { onAction(SkillAction.RemoveProjectExclusion(it)) },
         )
-        val error = state.projectSettingsError ?: pickerError
-        if (error != null) SkillText(error, color = Colors.Warning, size = 13)
-        else if (pending) {
-            SkillText("Добавьте шаблон в список или очистите поле.", size = 13, color = Tokens.FieldMuted)
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Layout.Space)) {
-            SkillButton("Отмена", { onAction(SkillAction.CloseProjectSettings) }, enabled = !saving)
-            SkillButton(
-                if (saving) "Сохранение…" else "Сохранить",
-                { onAction(SkillAction.SaveProjectSettings) },
-                primary = true,
-                enabled = !saving && !pending,
-            )
-        }
+        ProjectSettingsActions(state.projectSettingsError ?: pickerError, pending, saving, onAction)
+    }
+}
+
+@Composable
+private fun ProjectSettingsActions(
+    error: String?,
+    pending: Boolean,
+    saving: Boolean,
+    onAction: (SkillAction) -> Unit,
+) {
+    if (error != null) SkillText(error, color = Colors.Warning, size = 13)
+    else if (pending) {
+        SkillText("Добавьте шаблон в список или очистите поле.", size = 13, color = Tokens.FieldMuted)
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Layout.Space)) {
+        SkillButton("Отмена", { onAction(SkillAction.CloseProjectSettings) }, enabled = !saving)
+        SkillButton(
+            if (saving) "Сохранение…" else "Сохранить",
+            { onAction(SkillAction.SaveProjectSettings) },
+            primary = true,
+            enabled = !saving && !pending,
+        )
     }
 }
 
@@ -108,7 +117,7 @@ private fun ExclusionSection(
     exclusions: List<SnapshotExclusion>,
     pattern: String,
     onPatternChange: (String) -> Unit,
-    onAdd: (String) -> Unit,
+    onAdd: () -> Unit,
     enabled: Boolean,
     onPickDirectory: () -> Unit,
     onRemove: (String) -> Unit,
@@ -121,10 +130,11 @@ private fun ExclusionSection(
         SkillText(description, size = 13, color = Tokens.QueueStatusInk)
         val normalized = pattern.trim().replace('\\', '/').trimEnd('/')
         val listed = exclusions.any { it.path == normalized }
-        LaunchedEffect(exclusions) {
-            if (listed) onPatternChange("")
+        val updatePattern by rememberUpdatedState(onPatternChange)
+        SideEffect(exclusions) {
+            if (listed) updatePattern("")
         }
-        val add = { if (listed) onPatternChange("") else onAdd(pattern) }
+        val add = { if (listed) onPatternChange("") else onAdd() }
         val canAdd = enabled && pattern.isNotBlank()
         Row(
             Modifier.fillMaxWidth(),

@@ -10,7 +10,10 @@ internal class SnapshotExclusions(val rules: Set<String>) {
 
     fun excludes(path: String, directory: Boolean): Boolean {
         if (literals.any { path == it || path.startsWith("$it/") }) return true
-        if (patterns.isEmpty() || isProtected(path)) return false
+        return patterns.isNotEmpty() && !isProtected(path) && matchesPattern(path, directory)
+    }
+
+    private fun matchesPattern(path: String, directory: Boolean): Boolean {
         val parts = path.split('/')
         val depth = if (directory) parts.size else parts.lastIndex
         return patterns.any { pattern ->

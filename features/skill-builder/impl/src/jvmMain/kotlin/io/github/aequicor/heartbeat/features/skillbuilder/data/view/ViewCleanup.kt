@@ -11,22 +11,27 @@ import java.util.concurrent.TimeoutException
 /** A journal can outlive its store. Never remove it while a detached view still uses it. */
 internal object ViewCleanup {
 
+    private const val ShutdownTimeoutSeconds = 30L
     private val pending = ConcurrentHashMap<Path, CompletableFuture<Void>>()
 
     init {
         // IO dispatcher workers are daemons. Give an in-flight unregister a chance to finish on exit.
         Runtime.getRuntime().addShutdownHook(Thread({
-            val jobs = pending.values.toTypedArray()
             try {
-                CompletableFuture.allOf(*jobs).handle { _, _ -> Unit }.get(30, TimeUnit.SECONDS)
+                allJobs(pending.values).handle { _, _ -> Unit }.get(ShutdownTimeoutSeconds, TimeUnit.SECONDS)
             } catch (_: TimeoutException) {
                 System.err.println("heartbeat.skill: очистка временных папок не завершена перед выходом")
             }
         }, "skill-builder-cleanup"))
     }
 
+    // Java's allOf takes a vararg. Use one array snapshot for all outstanding cleanups.
+    @Suppress("SpreadOperator")
+    private fun allJobs(jobs: Collection<CompletableFuture<*>>) = CompletableFuture.allOf(*jobs.toTypedArray())
+
     fun removing(directory: Path): Boolean = pending.containsKey(directory)
 
+    @Suppress("TooGenericExceptionCaught") // Complete the journal's future even when a cleanup worker crashes.
     fun schedule(directory: Path, executor: Executor, remove: () -> Unit) {
         val task = CompletableFuture<Void>()
         check(pending.putIfAbsent(directory, task) == null)
@@ -35,11 +40,14 @@ internal object ViewCleanup {
                 remove()
                 task.complete(null)
                 pending.remove(directory, task)
-            } catch (failure: Throwable) {
-                // Keep a failed task until finish. A later recursive delete must not bypass a failed identity check.
+            } catch (failure: Error) {
                 task.completeExceptionally(failure)
                 report(directory, failure)
-                if (failure is Error) throw failure
+                throw failure
+            } catch (failure: Throwable) {
+                // A failed identity check must keep blocking recursive removal until finish.
+                task.completeExceptionally(failure)
+                report(directory, failure)
             }
         }
         try {
@@ -54,7 +62,7 @@ internal object ViewCleanup {
         if (jobs.isEmpty()) {
             clean()
         } else {
-            CompletableFuture.allOf(*jobs.values.toTypedArray()).thenRun(clean).whenComplete { _, failure ->
+            allJobs(jobs.values).thenRun(clean).whenComplete { _, failure ->
                 jobs.forEach { (dir, task) -> pending.remove(dir, task) }
                 if (failure != null && jobs.values.none { it.isCompletedExceptionally }) report(owner, failure)
             }

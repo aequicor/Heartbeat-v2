@@ -177,7 +177,7 @@ private fun ReviewButtons(
     ) {
         if (small) proceed()
         if (waiting && variant != null) {
-            RevisionActions(state, variant.id, onAction, wide, onDecision)
+            RevisionActions(state, variant.id, onAction, wide) { onDecision(Decision.Edit) }
         } else if (!waiting && !state.canRestartRevision) {
             QueueButton("Доработать гипотезу", {
                 onAction(SkillAction.RefineResult(result.id, automatic = false))

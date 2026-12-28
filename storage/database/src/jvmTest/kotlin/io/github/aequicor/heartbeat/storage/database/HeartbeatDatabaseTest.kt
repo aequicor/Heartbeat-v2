@@ -188,7 +188,9 @@ class HeartbeatDatabaseTest {
             skills.writeAssistant("e", "draft")
             skills.freeze("candidate", "e", 4, "{}", "fingerprint", 1)
             skills.markTrial("candidate", "folder", "previous")
-            skills.pruneSnapshots()
+            assertEquals(listOf("previous"), skills.publishedSeries("e").executeAsList())
+            skills.deleteInactiveTrials("e")
+            assertNull(skills.snapshotById("candidate").executeAsOneOrNull())
 
             assertEquals("draft", skills.assistantPayload("e").executeAsOne())
             assertEquals("previous", skills.activeSnapshot("e").executeAsOne().id)

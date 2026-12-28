@@ -87,12 +87,7 @@ internal fun <T> HbOptionList(
 
     HbOptionSurface(modifier = modifier) { maxHeight ->
         if (options.isEmpty() && emptyText != null) {
-            BasicText(
-                text = emptyText,
-                style = HbTypography.Detail,
-                color = { colors.text.secondary },
-                modifier = Modifier.padding(horizontal = HbSpacing.S, vertical = HbSpacing.Xs),
-            )
+            OptionListEmpty(emptyText, colors)
         } else {
             LazyColumn(
                 state = listState,
@@ -139,6 +134,16 @@ internal fun <T> HbOptionList(
             }
         }
     }
+}
+
+@Composable
+private fun OptionListEmpty(emptyText: String, colors: HbColors) {
+    BasicText(
+        text = emptyText,
+        style = HbTypography.Detail,
+        color = { colors.text.secondary },
+        modifier = Modifier.padding(horizontal = HbSpacing.S, vertical = HbSpacing.Xs),
+    )
 }
 
 @Composable

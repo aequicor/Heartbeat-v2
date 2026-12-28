@@ -18,11 +18,13 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
-import kotlinx.coroutines.Dispatchers
+import io.github.aequicor.heartbeat.features.skillbuilder.SkillTestDispatchers
 import kotlinx.coroutines.runBlocking
 
 /** Invoke the JNA callback pointers exactly as a 64-bit Cloud Files client would. */
 class CloudFilesViewTest {
+
+    private val io = SkillTestDispatchers().io
 
     @Test
     fun localGitRootResolvesBeforeFirstListingAndOnlyPublishesOneLevel() = withFolders { root, owner ->
@@ -51,7 +53,7 @@ class CloudFilesViewTest {
         val queue = ArrayDeque<Runnable>()
         val clients = mutableListOf<Client>()
         val workspace = WorkspaceDataSourceImpl(
-            Dispatchers.IO, ProjectSettingsDataSourceImpl(Dispatchers.IO), base, cleanupExecutor = { queue.add(it) },
+            io, ProjectSettingsDataSourceImpl(io), base, cleanupExecutor = { queue.add(it) },
         ) { root, owner, excluded ->
             CloudFilesView.connect(Client().also { clients.add(it) }, root, owner, excluded)
         }
@@ -61,13 +63,13 @@ class CloudFilesViewTest {
             val key = workspace.executionFingerprint(path)
             val folder = workspace.temporary(path)
             workspace.prepare(folder, path, key)
-            val trial = workspace.variant(folder, emptyMap())
+            val trial = workspace.variant(folder, mapOf())
             val first = Path.of(trial.directory)
             assertTrue(trial.capture().changedFiles.isEmpty())
             workspace.recover(folder, path, key, false)
             assertEquals(listOf("register", "connect", "disconnect"), clients.first().events)
             assertTrue(Files.exists(first))
-            val next = Path.of(workspace.variant(folder, emptyMap()).directory)
+            val next = Path.of(workspace.variant(folder, mapOf()).directory)
             assertTrue(next != first)
             val marker = Files.writeString(next.resolve("next"), "new")
             queue.removeFirst().run()
@@ -89,14 +91,14 @@ class CloudFilesViewTest {
         val queue = ArrayDeque<Runnable>()
         val api = Client()
         val workspace = WorkspaceDataSourceImpl(
-            Dispatchers.IO, ProjectSettingsDataSourceImpl(Dispatchers.IO), base, cleanupExecutor = { queue.add(it) },
+            io, ProjectSettingsDataSourceImpl(io), base, cleanupExecutor = { queue.add(it) },
         ) { root, owner, excluded -> CloudFilesView.connect(api, root, owner, excluded) }
         runBlocking {
             val path = source.toString()
             val key = workspace.executionFingerprint(path)
             val folder = workspace.temporary(path)
             workspace.prepare(folder, path, key)
-            val dir = Path.of(workspace.variant(folder, emptyMap()).directory)
+            val dir = Path.of(workspace.variant(folder, mapOf()).directory)
             workspace.recover(folder, path, key, false)
             Files.move(dir, base.resolve("original"))
             val marker = Files.writeString(Files.createDirectory(dir).resolve("foreign"), "keep")
@@ -209,10 +211,10 @@ class CloudFilesViewTest {
         api.cancelBatch = 1
         api.list()
         assertEquals(0, api.status)
-        assertTrue(provider.changes { emptyMap() }.isEmpty())
+        assertTrue(provider.changes { mapOf() }.isEmpty())
         api.list()
         assertEquals(setOf("original"), api.items.keys)
-        assertEquals(setOf(Path.of("original")), provider.changes { emptyMap() })
+        assertEquals(setOf(Path.of("original")), provider.changes { mapOf() })
     }
 
     @Test
@@ -270,7 +272,7 @@ class CloudFilesViewTest {
 
             Files.createDirectory(owner.resolve("links"))
             val changes = provider.changes { dir ->
-                if (dir == owner) mapOf("source.kt" to 1, "links" to 9) else emptyMap()
+                if (dir == owner) mapOf("source.kt" to 1, "links" to 9) else mapOf()
             }
             assertEquals(setOf(Path.of("source.kt")), changes)
         } finally {

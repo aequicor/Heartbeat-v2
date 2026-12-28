@@ -22,7 +22,6 @@ import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonObject
 
-internal const val AcpRequestTimeout = "ACP request timed out"
 private const val LegacyNoTextChanges = "Агент не изменил текстовые файлы проекта."
 private const val IllustrationPrefix = "report:illustration:"
 private const val MaxIllustrations = 6
@@ -37,6 +36,10 @@ internal class ExperimentDao(
     private val readIllustration: (String) -> String,
     private val recoverScreenshots: (Map<String, String>) -> Map<String, String> = { it },
 ) : ExperimentDataSource {
+
+    companion object {
+        const val AcpRequestTimeout = "ACP request timed out"
+    }
 
     suspend fun <T> access(block: SkillQueries.() -> T): T = withContext(ioDispatcher) {
         val queries = SkillQueries(connection.driver)
@@ -187,15 +190,9 @@ internal class ExperimentDao(
     // Older builds stored the final activity and captured files but lost the reply on a close timeout.
     // Reconstruct only the assessment checkpoint. The original failure remains until assessment succeeds.
     private fun SkillQueries.recoverTimedOutReply(snapshot: String, result: ExecutionResult): ExecutionResult {
-        val failure = result.failure ?: return result
-        val artifacts = result.artifacts ?: return result
         val last = result.activity.lastOrNull() ?: return result
-        val closeTimeout = failure.stage == ExecutionResult.Failure.Stage.Execute &&
-            failure.kind == ExecutionResult.Failure.Kind.Error && failure.message == AcpRequestTimeout
-        val answer = last.phase == "Исполнение" && last.kind == "message" && last.status == "done" &&
-            last.title.isNotBlank() && last.title != "[скрыто]"
-        val captured = result.hasSavedChanges || artifacts.missing.singleOrNull() == LegacyNoTextChanges
-        val recoverable = closeTimeout && answer && captured && result.response.isBlank() && !result.assessmentReady
+        val recoverable = result.capturedBeforeTimeout() && last.phase == "Исполнение" &&
+            last.kind == "message" && last.status == "done" && last.title.isNotBlank() && last.title != "[скрыто]"
         return if (recoverable && lastExecutionTurnCompleted(snapshot, result.id).executeAsOne()) {
             result.copy(response = last.title, assessmentReady = true)
         } else result
@@ -417,9 +414,7 @@ internal class ExperimentDao(
         val originals = if (single == null) snapshot.results else listOf(single)
         check(results.size == originals.size && results.isNotEmpty())
         val reports = results.zip(originals).map { (result, original) ->
-            check(result.id == original.id && result.environment == original.environment &&
-                result.number == original.number && result.response == original.response &&
-                result.artifacts == original.artifacts && result.failure == null && result.restored)
+            check(result.isAssessmentOf(original))
             val images = captureImages(result.reportMarkdown, path, artifacts.getValue(result.id))
             Json.encodeToString(result) to Json.encodeToString(images)
         }
@@ -537,6 +532,17 @@ internal class ExperimentDao(
     }
 }
 
+private fun ExecutionResult.capturedBeforeTimeout(): Boolean {
+    val error = failure ?: return false
+    val closeTimeout = error.stage == ExecutionResult.Failure.Stage.Execute &&
+        error.kind == ExecutionResult.Failure.Kind.Error && error.message == ExperimentDao.AcpRequestTimeout
+    val captured = artifacts != null && (hasSavedChanges || artifacts.missing.singleOrNull() == LegacyNoTextChanges)
+    return closeTimeout && captured && response.isBlank() && !assessmentReady
+}
+
+private fun ExecutionResult.isAssessmentOf(original: ExecutionResult): Boolean =
+    id == original.id && environment == original.environment && number == original.number &&
+        response == original.response && artifacts == original.artifacts && failure == null && restored
 /** Cards skipped for this run only can be re-enabled in the editable experiment without rewriting its evidence. */
 private fun ExecutionSnapshot.matchesPublication(value: Experiment): Boolean {
     if (value.revision != inputs.revision + 1 || value.hypotheses.size != inputs.hypotheses.size) return false
