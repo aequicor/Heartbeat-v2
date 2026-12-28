@@ -29,6 +29,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.draft.
 import io.github.aequicor.heartbeat.features.skillbuilder.data.mapper.toAnswerPictures
 import io.github.aequicor.heartbeat.features.skillbuilder.data.mapper.toArtifactMap
 import io.github.aequicor.heartbeat.features.skillbuilder.data.recovery.AgentTurnRecovery
+import io.github.aequicor.heartbeat.features.skillbuilder.data.recovery.ToolCallLimits
 import io.github.aequicor.heartbeat.features.skillbuilder.data.recovery.ToolCallWatchdog
 import io.github.aequicor.heartbeat.features.skillbuilder.data.recovery.interrupted
 import io.github.aequicor.heartbeat.features.skillbuilder.data.recovery.safeToContinue
@@ -857,12 +858,20 @@ internal class AgentDataSourceImpl(
             settings: SessionSettings,
             format: Format,
         ): AgentDataSource.Reply {
-            var previous = completed
-            return correction.correct(reply(completed, format), format) { number, instruction ->
+            // Background output belongs to the original reply and must not consume a format correction.
+            suspend fun settled(state: SessionState): SessionState {
+                val evaluation = format == Format.Assessment || format == Format.Regressions
+                if (!evaluation || state.turn?.status != SessionTurn.Status.Completed) return state
+                val ready = state.safeToContinue() && turn.session.state.value.safeToContinue()
+                return if (ready) state else awaitBackgroundCheck(turn, state, settings)
+            }
+
+            var previous = settled(completed)
+            return correction.correct(reply(previous, format), format) { number, instruction ->
                 val session = turn.session
                 val latest = session.state.value
                 verifyTurnSettings(latest, settings)
-                check(latest == previous && latest.status == SessionStatus.Idle && latest.safeToContinue()) {
+                check(latest.sameReply(previous) && latest.status == SessionStatus.Idle && latest.safeToContinue()) {
                     "Сессия недоступна для исправления ответа."
                 }
                 val request = SessionEvent.SendPrompt(
@@ -873,9 +882,39 @@ internal class AgentDataSourceImpl(
                 activity.notice(notice)
                 currentCoroutineContext().ensureActive()
                 session.dispatch(request)
-                previous = awaitTurn(turn, request, this, summaryOnly = true, automatic = true)
+                previous = settled(awaitTurn(turn, request, this, summaryOnly = true, automatic = true))
                 reply(previous, format)
             }
+        }
+
+        // A usage update can arrive after the last message without changing the answer or access mode.
+        private fun SessionState.sameReply(other: SessionState): Boolean =
+            this == other.copy(contextWindowUsage = contextWindowUsage)
+
+        // ACP can end the prompt while a background test still owns a tool call in the same session.
+        private suspend fun awaitBackgroundCheck(
+            turn: TurnResources,
+            completed: SessionState,
+            settings: SessionSettings,
+        ): SessionState {
+            val session = turn.session
+            turn.notice("Оценка · Ожидаю завершения фоновой проверки.")
+            return withTimeoutOrNull(ToolCallLimits().commandMillis) {
+                session.state.first { state ->
+                    verifyTurnSettings(state, settings)
+                    check(state.turn == completed.turn && state.status == SessionStatus.Idle &&
+                        state.settings == completed.settings && state.questionnaires.isEmpty()) {
+                        "Сессия оценщика изменилась во время фоновой проверки."
+                    }
+                    turn.edits?.observe(state)
+                    observe(state, listOf())
+                    // The tool status and streamed report arrive in separate updates. ACP has no
+                    // second end-of-turn signal, so allow one quiet poll before requesting text.
+                    state.safeToContinue() && withTimeoutOrNull(ToolCallWatchdog.PollMillis) {
+                        session.state.first { !it.sameReply(state) }
+                    } == null
+                }
+            } ?: error("Оценщик не сообщил о завершении фоновой проверки за отведённое время.")
         }
 
         suspend fun finishWithoutText(
