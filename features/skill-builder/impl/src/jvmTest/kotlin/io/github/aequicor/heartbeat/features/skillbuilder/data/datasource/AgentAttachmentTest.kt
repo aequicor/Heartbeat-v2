@@ -65,10 +65,14 @@ internal class AgentAttachmentTest {
     @Test
     fun executorDoesNotStageResourcesInTheSourceProject() = checkTaskFiles(inView = false)
 
+    @Test
+    fun transferWorkerKeepsOriginalTextAndImageGuidance() = checkTaskFiles(inView = false, phase = "Перенос")
+
     private fun checkTaskFiles(
         inView: Boolean = true,
         cancel: Boolean = false,
         embedded: Boolean = true,
+        phase: String = "Исполнение",
     ) = runBlocking {
         val folder = Files.createTempDirectory("task-files-").toRealPath()
         val connection = object : DatabaseConnection {
@@ -111,7 +115,7 @@ internal class AgentAttachmentTest {
             withTimeout(10_000) {
                 val request = async {
                     agent.ask(
-                        input.forRole(false), view.toString(), "Исполнение", input.render(PromptStage.Execution),
+                        input.forRole(false), view.toString(), phase, input.render(PromptStage.Execution),
                         snapshot = snapshot.id, execution = "execution",
                     )
                 }
@@ -156,6 +160,9 @@ internal class AgentAttachmentTest {
         assertEquals("deferred", Files.readString(Path.of(URI(link.uri))))
         val staged = Files.list(view).use { it.toList() }
         assertEquals(if (inView) 3 else 0, staged.size)
+        val guidance = assertIs<SessionEvent.PromptFile.Text>(turn.promptFiles.last()).content
+        assertTrue("text-only" in guidance)
+        assertFalse("Read the exact bytes" in guidance)
         if (inView) {
             val paths = assertIs<SessionEvent.PromptFile.Text>(turn.promptFiles.last()).content
             assertFalse(hidden.name in paths)
@@ -181,7 +188,7 @@ internal class AgentAttachmentTest {
             val engine = TestEngine(scripted = true, attachmentsSupported = true)
             val view = Files.createDirectory(folder.resolve("view"))
             val agent = AgentDataSourceImpl(
-                engine, dao, replyCorrection(), {}, {}, {}, {}, io,
+                engine, dao, replyCorrection(), {}, {}, { engine.events += it }, {}, io,
                 attachmentFiles = PromptAttachmentDataSourceImpl(folder.toString(), io),
                 isExecutionView = { it == view.toString() },
             )
@@ -209,6 +216,12 @@ internal class AgentAttachmentTest {
                 assertTrue(staged.fileName.toString() in turn.text)
                 assertTrue(attachment.name in turn.text)
                 assertContentEquals(png, Files.readAllBytes(staged))
+                val image = assertIs<SessionEvent.PromptFile.Resource>(turn.promptFiles.single())
+                val binary = assertIs<SessionEvent.PromptFile.Resource.Content.Binary>(image.content)
+                assertContentEquals(png, Base64.decode(binary.base64))
+                assertEquals(turn.text, engine.events.single { it.kind == "prompt" }.detail)
+                assertTrue("text-only" in turn.text)
+                assertFalse("Read these exact files with tools" in turn.text)
                 val report = """{"rows":[{"id":1,"level":3,"evidence":"verified"}],"regressions":[]}"""
                 val message = SessionTimelineItem.AgentMessage("r", listOf(SessionContent.Text(report)))
                 engine.completeWith(turn, listOf(message))
@@ -287,6 +300,7 @@ internal class AgentAttachmentTest {
         folder: Path,
         png: ByteArray,
     ) {
+        assertTrue("text-only" in turn.text)
         assertTrue("<expected_attachments>" in turn.text)
         val names = turn.text.substringAfter("<expected_attachments>")
             .substringBefore("</expected_attachments>")

@@ -16,6 +16,106 @@ import kotlinx.coroutines.test.runTest
 internal class ReplyFormatTest {
 
     @Test
+    fun emptyRequiredTextInLaterElementsRequestsCorrection() {
+        val criteria = """{"criteria":[{"title":"A","levels":["a","b","c"]},
+            {"title":"B","levels":["a"," ","c"]}]}"""
+        assertNotNull(Format.Criteria.problem(criteria))
+        assertNotNull(Format.Criteria.problem("""{"criteria":[{"title":" ","levels":["a","b","c"]}]}"""))
+        val question = """{"kind":"Question","message":"Which?","options":["One"," "]}"""
+        assertNotNull(Format.Command.problem(question))
+    }
+
+    @Test
+    fun draftReasonsMustBePresentWhenSupplied() {
+        val answer = """{"kind":"Proposal","message":"x","reasons":{"prompt":"ok","limit":""}}"""
+        assertNotNull(Format.Command.problem(answer))
+    }
+
+    @Test
+    fun typedNumbersAndBusinessRulesDoNotTriggerCorrection() {
+        val criteria = """{"criteria":[{"title":"A","levels":["a","b","c"],"weight":1.25,"gate":null},
+            {"title":"B","levels":["a","b","c"],"weight":0,"gate":5}]}"""
+        assertNull(Format.Criteria.problem(criteria))
+        assertNull(Format.Edits.problem("""{"edits":[{"line":1,"replacement":"x"}]}"""))
+        assertNull(Format.Files.problem("""{"files":[{"source":1,"edits":[{"line":1,"replacement":"y"}]}]}"""))
+        assertNull(Format.Command.problem("""{"kind":"Delegate","message":"x","tasks":["same","same"]}"""))
+        assertNull(Format.Hypotheses.problem("""[{"files":{"AGENTS.md":"Add rule"}}]"""))
+    }
+
+    @Test
+    fun mixedStringListsAndHypothesesRejectMisplacedObjects() {
+        assertNotNull(Format.Exclusions.problem("""{"paths":["cache",{"path":"tmp"}]}"""))
+        val malformed = """[{"prompt":"ok"},{"files":{"AGENTS.md":42}}]"""
+        assertNotNull(Format.Hypotheses.problem(malformed))
+        assertNotNull(Format.Discussion.problem(malformed))
+        assertNotNull(Format.Criteria.problem("""{"criteria":[{"title":"A","levels":["a","b",{}]}]}"""))
+    }
+
+    @Test
+    fun criteriaRejectQuotedWeightInSecondItem() {
+        val answer = """{"criteria":[{"title":"A","levels":["a","b","c"]},
+            {"title":"B","levels":["a","b","c"],"weight":"1.25"}]}"""
+        assertNotNull(Format.Criteria.problem(answer))
+    }
+
+    @Test
+    fun criteriaRejectQuotedGate() {
+        assertNotNull(Format.Criteria.problem("""{"criteria":[{"title":"B","levels":["a","b","c"],"gate":"2"}]}"""))
+    }
+
+    @Test
+    fun editRejectsQuotedLineInSecondItem() {
+        val text = """{"edits":[{"line":1,"replacement":"a"},{"line":"2","replacement":"b"}]}"""
+        assertNotNull(Format.Edits.problem(text))
+    }
+
+    @Test
+    fun fileBatchRejectsQuotedSource() {
+        assertNotNull(Format.Files.problem("""{"files":[{"source":1,"edits":[]},{"source":"2","edits":[]}]}"""))
+    }
+
+    @Test
+    fun commandChecksTransferIdType() {
+        assertNotNull(Format.Command.problem("""{"kind":"Proposal","message":"x","changes":{"transferId":5}}"""))
+        assertNull(Format.Command.problem("""{"kind":"Proposal","message":"x","changes":{"transferId":null}}"""))
+    }
+
+    @Test
+    fun commandChecksEachTask() {
+        assertNotNull(Format.Command.problem("""{"kind":"Delegate","message":"x","tasks":["ok"," "]}"""))
+        assertNotNull(Format.Command.problem("""{"kind":"Delegate","message":"x","tasks":["ok",{"task":4}]}"""))
+    }
+
+    @Test
+    fun evaluatorCorrectsWrongTypesAfterAValidRowWithoutOverwritingIt() = runTest {
+        val text = """{"rows":[{"id":1,"level":3,"evidence":"confirmed"},
+            {"id":2,"level":"2","evidence":"partial"}],"regressions":[]}"""
+        var calls = 0
+        val answer = Reply(text).correctFormat(Format.Assessment) { _, instruction ->
+            calls++
+            assertTrue("rows[1].level" in instruction)
+            Reply("""{"rows":[{"id":1,"level":1,"evidence":"changed"},
+                {"id":2,"level":2,"evidence":"partial"}],"regressions":[]}""")
+        }
+        assertEquals(1, calls)
+        val progress = AssessmentProgress(Rubric(listOf(Criterion(title = "A"), Criterion(title = "B"))))
+        progress.include(answer.text)
+        assertEquals(listOf(3, 2), progress.levels)
+        assertEquals(listOf("confirmed", "partial"), progress.evidence)
+        assertNull(progress.followUpIds)
+    }
+
+    @Test
+    fun evaluatorValidatesPresentReportFieldsAndStillAllowsPartialGrades() {
+        val partial = """{"rows":[{"id":2,"level":null,"evidence":"no data"}],"regressions":[]}"""
+        assertNull(Format.Assessment.problem(partial))
+        assertNotNull(Format.Assessment.problem(partial.replace("[]", "{}")))
+        assertNotNull(Format.Assessment.problem(partial.replace("null", "true")))
+        assertNotNull(Format.Assessment.problem(partial.replace("no data", "")))
+        assertNull(Format.Regressions.problem("""{"regressions":[]}"""))
+    }
+
+    @Test
     fun onlyMalformedStructuredRepliesNeedCorrection() {
         val invalid = mapOf(
             Format.Exclusions to "{}",
