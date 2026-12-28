@@ -15,12 +15,10 @@ import kotlinx.serialization.json.JsonObject
 /** Free text uses the last visible reply. ACP can deliver a single JSON value under several message ids. */
 internal fun SessionState.visibleAnswer(format: Format = Format.Text): String {
     val turn = messages.items.asReversed().asSequence().takeWhile { it !is UserMessage }
-    val combined = if (format == Format.Text) null else {
-        val parts = turn.takeWhile { it is AgentMessage }.filterIsInstance<AgentMessage>()
-            .filterNot { it.reasoning }.map { it.textContent() }.toList().asReversed()
-        parts.checkTurnFailure()
-        parts.joinedAnswer(format)
-    }
+    val parts = turn.takeWhile { it is AgentMessage }.filterIsInstance<AgentMessage>()
+        .filterNot { it.reasoning }.map { it.textContent() }.toList().asReversed()
+    parts.checkTurnFailure()
+    val combined = if (format == Format.Text) null else parts.joinedAnswer(format)
     val text = combined ?: turn.filterIsInstance<AgentMessage>().filterNot { it.reasoning }
         .map { it.textContent() }.firstOrNull { it.isNotBlank() }.orEmpty()
     return text.redactSecrets()

@@ -2,6 +2,7 @@ package io.github.aequicor.heartbeat.features.skillbuilder.data.datasource
 
 import io.github.aequicor.heartbeat.features.aiengine.api.AiEngineConnection
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionEvent.PromptFile
+import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionEvent.SendPrompt
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.PromptAttachmentDataSource
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptAttachment
@@ -14,6 +15,39 @@ import kotlin.io.encoding.Base64
 private const val MaxEmbeddedAttachmentBytes = 1_048_576
 private val PngSignature = byteArrayOf(0x89.toByte(), 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)
 private val JpegSignature = byteArrayOf(0xff.toByte(), 0xd8.toByte(), 0xff.toByte())
+
+private val ImageExtensions = setOf("png", "jpg", "jpeg", "gif", "webp", "bmp", "avif", "heic", "tif", "tiff")
+
+/** Keep task text verbatim and append transport instructions after all numbered attachments. */
+internal fun SendPrompt.withImageGuidance(format: PromptMessage.Format, noTools: Boolean): SendPrompt {
+    val guidance = promptFiles.imageGuidance(noTools) ?: return this
+    return if (format == PromptMessage.Format.Text) copy(promptFiles = promptFiles + PromptFile.Text(guidance))
+    else copy(text = "$text\n\n$guidance")
+}
+
+/** Some providers accept images in prompts but only text in tool results. Never open a deferred file here. */
+internal fun List<PromptFile>.imageGuidance(noTools: Boolean): String? {
+    if (none { it.isImageAttachment() }) return null
+    val direct = "Inspect images visible in the prompt directly. "
+    return if (noTools) {
+        direct + "Do not open files or call tools. If an image is unavailable, state that limitation."
+    } else {
+        direct + "Do not use Read or a viewer on image files. Never return image data from a tool. " +
+            "For measurements or deferred images, if file access and tools are already allowed, " +
+            "use a read-only script with text-only output. If an image is unavailable, state that limitation."
+    }
+}
+
+private fun PromptFile.isImageAttachment(): Boolean = when (this) {
+    is PromptFile.Image -> true
+    is PromptFile.Resource -> content is PromptFile.Resource.Content.Binary && isImageFile(name, mimeType)
+    is PromptFile.ResourceLink -> isImageFile(name, mimeType)
+    is PromptFile.Text -> false
+}
+
+private fun isImageFile(name: String, mimeType: String?): Boolean =
+    mimeType?.startsWith("image/", ignoreCase = true) == true ||
+        name.substringAfterLast('.', "").lowercase() in ImageExtensions
 
 /** Only user-supplied files from the task composer can accompany the worker's prompt. */
 internal fun PromptMessage.taskFiles(
