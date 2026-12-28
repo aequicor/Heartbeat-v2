@@ -68,7 +68,8 @@ private fun dumpRuntimeCache(runtimeHome: File, sdkHome: File, launcherJvmArgs: 
 
 private fun runDesktopProbe(launcher: File, work: File, phase: String, options: String) {
     val marker = work.resolve("$phase.drawn")
-    val needsDisplay = System.getProperty("os.name") == "Linux" && System.getenv("DISPLAY").isNullOrBlank()
+    val os = System.getProperty("os.name")
+    val needsDisplay = os == "Linux" && System.getenv("DISPLAY").isNullOrBlank()
     val command = if (needsDisplay) {
         listOf("xvfb-run", "-a", launcher.absolutePath)
     } else {
@@ -76,23 +77,44 @@ private fun runDesktopProbe(launcher: File, work: File, phase: String, options: 
     }
     val builder = ProcessBuilder(command).directory(work)
     builder.environment().apply {
+        // Keep both training launches independent of the build machine's Direct3D driver.
+        if (os.startsWith("Windows")) put("SKIKO_RENDER_API", "SOFTWARE_COMPAT")
         put("JAVA_TOOL_OPTIONS", options)
         put("HEARTBEAT_DATA_DIR", work.resolve("$phase-data").absolutePath)
         put("HEARTBEAT_STARTUP_PROBE", marker.absolutePath)
         put("TMP", work.absolutePath)
         put("TEMP", work.absolutePath)
     }
-    runProcess(builder, phase)
-    check(marker.isFile) { "AOT $phase did not draw the Heartbeat shell" }
+    runProcess(builder, phase, marker)
 }
 
-private fun runProcess(builder: ProcessBuilder, phase: String) {
-    val process = builder.inheritIO().start()
+private fun runProcess(builder: ProcessBuilder, phase: String, marker: File? = null) {
+    // Keep failed launcher output outside the disposable profile so the installer log can point to it.
+    val log = builder.directory().parentFile.resolve("aot-$phase.log")
+    val process = builder.redirectErrorStream(true).redirectOutput(log).start()
     try {
-        check(process.waitFor(3, TimeUnit.MINUTES)) { "Timed out during AOT $phase" }
-        check(process.exitValue() == 0) { "AOT $phase exited with ${process.exitValue()}" }
-    } finally {
-        process.descendants().forEach { it.destroyForcibly() }
-        process.destroyForcibly()
+        check(process.waitFor(3, TimeUnit.MINUTES)) {
+            val stage = when {
+                marker == null -> ""
+                marker.isFile -> " after the first shell draw"
+                else -> " before the first shell draw"
+            }
+            "Timed out during AOT $phase$stage. See $log"
+        }
+        check(process.exitValue() == 0) { "AOT $phase exited with ${process.exitValue()}. See $log" }
+        check(marker == null || marker.isFile) { "AOT $phase did not draw the Heartbeat shell. See $log" }
+        log.delete()
+    } catch (failure: Exception) {
+        if (process.isAlive) {
+            try {
+                process.descendants().use { children -> children.forEach { it.destroyForcibly() } }
+            } catch (cleanup: RuntimeException) {
+                // A sandbox can deny process enumeration. Still stop the launcher and report the timeout.
+                failure.addSuppressed(cleanup)
+            }
+            // Wait for Windows to release the mapped archive before restoring the original cache.
+            process.destroyForcibly().waitFor(10, TimeUnit.SECONDS)
+        }
+        throw failure
     }
 }

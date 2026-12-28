@@ -127,7 +127,7 @@ fun main() {
         val state = rememberWindowState(width = 1426.dp, height = 893.dp)
         val os = System.getProperty("os.name")
         val codeFont = remember(os) { if (os.startsWith("Windows")) FontFamily("Consolas") else FontFamily.Monospace }
-        val shellModifier = remember(onClose) { startupProbeModifier(onClose) }.fillMaxSize()
+        val shellModifier = remember { startupProbeModifier(::exitApplication) }.fillMaxSize()
         val content: @Composable () -> Unit = {
             HbTheme(appearance = appearance, fontFamily = HbAuroraFont(), codeFontFamily = codeFont) {
                 HbDesktopFocusIndication(Modifier.fillMaxSize()) {
@@ -143,8 +143,9 @@ fun main() {
     }
 }
 
-// The packaging probe records the first completed shell draw, then uses normal window shutdown.
-private fun startupProbeModifier(onClose: () -> Unit): Modifier {
+// Packaging uses a disposable profile. Its first draw can precede workspace loading,
+// so waiting for the interactive draft flush here can block the probe indefinitely.
+private fun startupProbeModifier(exitProbe: () -> Unit): Modifier {
     val marker = System.getenv("HEARTBEAT_STARTUP_PROBE") ?: return Modifier
     var reported = false
     return Modifier.drawWithContent {
@@ -152,7 +153,7 @@ private fun startupProbeModifier(onClose: () -> Unit): Modifier {
         if (!reported) {
             reported = true
             File(marker).writeText(System.currentTimeMillis().toString())
-            EventQueue.invokeLater(onClose)
+            EventQueue.invokeLater(exitProbe)
         }
     }
 }
