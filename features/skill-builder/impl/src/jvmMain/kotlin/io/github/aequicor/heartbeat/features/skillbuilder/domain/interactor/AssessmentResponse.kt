@@ -83,14 +83,38 @@ internal class AssessmentResponse(
 
     val hasAssessmentFields: Boolean get() = entries != null && hasRegressions
 
-    /** Partial reports use the existing missing-id follow-up, not another full assessment. */
+    /** Missing criteria are a separate follow-up. Every supplied row must still be decodable. */
     fun formatProblem(regressionsOnly: Boolean): String? = when {
         regressionsOnly -> MissingRegressions.takeUnless { hasRegressions }
-        envelope == null -> "Не удалось прочитать ответ оценщика в формате JSON."
+        envelope == null -> "Не удалось прочитать ответ оценщика в формате JSON. " +
+            "Верните один объект с массивами rows и regressions. " +
+            "Экранируйте кавычки, обратные слеши и переносы строк внутри reportMarkdown и evidence."
         compilerError != null -> null
         entries.isNullOrEmpty() -> "Ожидался объект с непустым массивом rows."
-        rows.any { it.id != null && it.reason != null && it.hasLevel } -> null
-        else -> "Для каждого элемента rows нужны целый id, числовой level или null и строка evidence."
+        "regressions" in envelope && !hasRegressions -> MissingRegressions
+        "checks" in envelope && !envelope["checks"].isStringArray() -> "Поле checks должно быть массивом строк."
+        "reportMarkdown" in envelope && (envelope["reportMarkdown"] as? JsonPrimitive)?.isString != true ->
+            "Поле reportMarkdown должно быть строкой."
+        else -> rows.withIndex().firstNotNullOfOrNull { (index, row) ->
+            row.formatError?.let { "rows[$index].$it" }
+        }
+    }
+
+    /** Only unambiguous, structurally valid grades can be carried over from a mixed reply. */
+    fun rememberGrades(saved: MutableMap<Int, JsonObject>) {
+        val occurrences = rows.groupingBy { it.id }.eachCount()
+        rows.forEachIndexed { index, row ->
+            val id = row.id ?: return@forEachIndexed
+            if (occurrences[id] == 1 && row.formatError == null && row.reported != null) {
+                saved.putIfAbsent(id, checkNotNull(entries)[index] as JsonObject)
+            }
+        }
+    }
+
+    fun restoreGrades(saved: Map<Int, JsonObject>, original: String): String {
+        if (entries == null || envelope == null || compilerError != null) return original
+        val additions = entries.filterIndexed { index, _ -> rows[index].id !in saved }
+        return JsonObject(envelope + ("rows" to JsonArray(saved.values + additions))).toString()
     }
 
     /** Only unique, justified levels are reusable. Never infer a criterion from the row position. */
@@ -123,7 +147,15 @@ internal class AssessmentResponse(
         private val rawLevel = levelField.number?.doubleOrNull?.takeIf { it % 1.0 == 0.0 }?.toInt()
         private val legacyScore = scoreField.number?.doubleOrNull?.takeIf { it in LegacyScores }
 
-        val hasLevel: Boolean get() = rawLevel != null || levelField == JsonNull || legacyScore != null
+        val formatError: String? get() = when {
+            id == null -> "id должен быть целым числом."
+            levelField == null && scoreField == null -> "level отсутствует. Укажите целое число или null."
+            levelField != null && levelField != JsonNull && rawLevel == null ->
+                "level должен быть целым числом или null."
+            levelField == null && scoreField != JsonNull && legacyScore == null -> "score имеет неверный формат."
+            reason == null -> "evidence должно быть непустой строкой."
+            else -> null
+        }
 
         val reported: Double? get() = rawLevel?.toDouble() ?: legacyScore
 

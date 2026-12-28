@@ -181,8 +181,8 @@ internal class CompilerEdits(private val site: CompilerSite, private val source:
                     else Json.decodeFromString<Proposal>(text.jsonBody())
                     null
                 } catch (_: kotlinx.serialization.SerializationException) {
-                    if (multiple) "Ожидался объект с массивом files и правками edits."
-                    else "Ожидался массив edits с полями line и replacement внутри объекта."
+                    if (multiple) "Ожидался объект с массивом files. Укажите source и line целыми числами без кавычек."
+                    else "Ожидался объект с массивом edits. Укажите line целым числом без кавычек, replacement строкой."
                 }
             }
         }
@@ -191,12 +191,20 @@ internal class CompilerEdits(private val site: CompilerSite, private val source:
         private data class Changes(val files: List<FileEdit>)
 
         @Serializable
-        private data class FileEdit(val source: Int, val edits: List<Edit>)
+        private data class FileEdit(
+            @Serializable(with = JsonNumberSerializer.Integer::class)
+            val source: Int,
+            val edits: List<Edit>,
+        )
     }
 
     @Serializable
     private data class Proposal(val edits: List<Edit>)
 
     @Serializable
-    private data class Edit(val line: Int, val replacement: String)
+    private data class Edit(
+        @Serializable(with = JsonNumberSerializer.Integer::class)
+        val line: Int,
+        val replacement: String,
+    )
 }

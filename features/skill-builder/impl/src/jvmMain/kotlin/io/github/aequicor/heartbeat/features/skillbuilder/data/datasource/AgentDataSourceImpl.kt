@@ -6,7 +6,6 @@ import io.github.aequicor.heartbeat.features.aiengine.api.AiEngineKey
 import io.github.aequicor.heartbeat.features.aiengine.api.AiEngineState
 import io.github.aequicor.heartbeat.features.aiengine.api.session.Session
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionConfig
-import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionContent
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionEvent
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionEvent.PromptFile
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionQuestionnaire
@@ -45,6 +44,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.AgentRequ
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptMessage
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptMessage.Format
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Subagent
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.containsSecrets
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.redactSecrets
@@ -851,10 +851,10 @@ internal class AgentDataSourceImpl(
             turn: TurnResources,
             completed: SessionState,
             settings: SessionSettings,
-            format: PromptMessage.Format,
+            format: Format,
         ): AgentDataSource.Reply {
             var previous = completed
-            return correction.correct(reply(completed), format) { number, instruction ->
+            return correction.correct(reply(completed, format), format) { number, instruction ->
                 val session = turn.session
                 val latest = session.state.value
                 verifyTurnSettings(latest, settings)
@@ -870,7 +870,7 @@ internal class AgentDataSourceImpl(
                 currentCoroutineContext().ensureActive()
                 session.dispatch(request)
                 previous = awaitTurn(turn, request, this, summaryOnly = true, automatic = true)
-                reply(previous)
+                reply(previous, format)
             }
         }
 
@@ -923,7 +923,10 @@ internal class AgentDataSourceImpl(
             return answer
         }
 
-        suspend fun reply(result: SessionState): AgentDataSource.Reply {
+        suspend fun reply(
+            result: SessionState,
+            format: Format = Format.Text,
+        ): AgentDataSource.Reply {
             result.contextWindowUsage?.also { log("$phase · Контекст: ${it.used} из ${it.size}") }
             check(result.turn?.status == SessionTurn.Status.Completed) {
                 when (result.turn?.stopReason) {
@@ -934,7 +937,7 @@ internal class AgentDataSourceImpl(
                     null -> "Агент не завершил задачу"
                 }
             }
-            val text = result.visibleAnswer()
+            val text = result.visibleAnswer(format)
             val usage = result.contextWindowUsage
             val charge = ExecutionResult.Charge(usage?.cost, usage?.currency)
             val pictures = if (phase == "Исполнение" || phase == "Оценка") {
@@ -989,15 +992,6 @@ private suspend fun Experiment.checkWriteAccess(
         "Для изменения файлов нужен журнал восстановления."
     }
 }
-
-/** Ignore empty trailing chunks, reasoning and replies belonging to a previous prompt. */
-private fun SessionState.visibleAnswer(): String =
-    messages.items.asReversed().asSequence()
-        .takeWhile { it !is SessionTimelineItem.UserMessage }
-        .filterIsInstance<SessionTimelineItem.AgentMessage>()
-        .filterNot { it.reasoning }
-        .map { message -> message.content.filterIsInstance<SessionContent.Text>().joinToString("") { it.text } }
-        .firstOrNull { it.isNotBlank() }.orEmpty().redactSecrets()
 
 private val EditingKinds = setOf(ToolCallKind.EDIT, ToolCallKind.DELETE, ToolCallKind.MOVE)
 

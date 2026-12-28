@@ -6,6 +6,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptMes
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.containsSecrets
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.JsonObject
 
 /** Shape checks only. Never attempt to fix access, workspace, transport or business failures. */
 internal fun Format.problem(text: String): String? = when {
@@ -20,7 +21,8 @@ private fun Format.validateShape(text: String): String? = when (this) {
     Format.Criteria -> try {
         CriteriaResponse.formatProblem(text)
     } catch (_: SerializationException) {
-        "Ожидался JSON-объект с массивом criteria. Проверьте поля title, levels, weight и gate."
+        "Ожидался JSON-объект с массивом criteria. Укажите title строкой, levels массивом строк, " +
+            "weight числом, gate целым числом или null. Числа передавайте без кавычек."
     }
     Format.Discussion -> if (discussionAnswer(text) != null) null else hypothesisFormatProblem(text)
     Format.Hypotheses -> hypothesisFormatProblem(text)
@@ -49,8 +51,11 @@ internal suspend fun Reply.correctFormat(
     request: suspend (Int, String) -> Reply,
 ): Reply {
     var answer = this
-    repeat(Corrections) { index ->
-        val problem = format.problem(answer.text) ?: return answer
+    val grades = mutableMapOf<Int, JsonObject>()
+    for (index in 0..Corrections) {
+        val problem = format.problem(answer.text) ?: break
+        check(index < Corrections) { "После двух исправлений ответ по-прежнему некорректен. $problem" }
+        if (format == Format.Assessment) AssessmentResponse(answer.text, listOf()).rememberGrades(grades)
         val next = request(
             index + 1,
             "Correct only the format of your last answer. $problem " +
@@ -64,7 +69,8 @@ internal suspend fun Reply.correctFormat(
             charge = next.charge.takeIf { it.amount != null } ?: answer.charge,
         )
     }
-    val problem = format.problem(answer.text)
-    check(problem == null) { "После двух исправлений ответ по-прежнему некорректен. $problem" }
-    return answer
+    return if (grades.isEmpty()) answer else {
+        val report = AssessmentResponse(answer.text, listOf())
+        answer.copy(text = report.restoreGrades(grades, answer.text))
+    }
 }

@@ -64,10 +64,14 @@ internal object CriteriaResponse {
 
     fun formatProblem(text: String): String? {
         val criteria = Json.decodeFromString<Proposals>(text.jsonBody()).criteria
-        return when {
-            criteria.isEmpty() -> "Ожидался объект с непустым массивом criteria."
-            criteria.any { it.levels.isEmpty() } -> "У каждого критерия должен быть непустой массив levels."
-            else -> null
+        if (criteria.isEmpty()) return "Ожидался объект с непустым массивом criteria."
+        return criteria.withIndex().firstNotNullOfOrNull { (index, item) ->
+            when {
+                item.title.isBlank() -> "criteria[$index].title должно быть непустой строкой."
+                item.levels.isEmpty() || item.levels.any(String::isBlank) ->
+                    "criteria[$index].levels должен быть непустым массивом непустых строк."
+                else -> null
+            }
         }
     }
 
@@ -137,7 +141,9 @@ private data class Proposal(
     val title: String,
     val description: String = "",
     val levels: List<String> = listOf(),
+    @Serializable(with = JsonNumberSerializer.Decimal::class)
     val weight: Double = 1.0,
+    @Serializable(with = JsonNumberSerializer.Integer::class)
     val gate: Int? = null,
 )
 

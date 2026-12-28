@@ -61,20 +61,15 @@ internal object WizardAgentProtocol {
         response.checkShape(kind)
         require(!response.textField("message").isNullOrBlank()) { "Ожидался непустой текст message." }
         response.child("changes")?.checkChangeTypes()
-        response.child("reasons")?.values?.forEach { it.wizardString() }
+        response.changeReasons()
         response.booleanField("append")
         response.booleanField("skipPromptOnly")
-        response.strings("options")
+        require(response.strings("options").orEmpty().none(String::isBlank)) { "Пустой вариант ответа." }
         response.choice<WizardRun>("run")
         response.textField("applyResult")
         val target = response.textField("target")
         if (kind == WizardKind.Read) require(!target.isNullOrBlank()) { "Не указан источник данных target." }
-        response.arrayField("tasks")?.forEach {
-            if (it is JsonObject) {
-                require(!it.textField("task").isNullOrBlank()) { "Не указано задание task." }
-                it.textField("effort")
-            } else it.wizardString()
-        }
+        response.delegatedTasks()
     }
 
     fun parse(
@@ -96,10 +91,7 @@ internal object WizardAgentProtocol {
             val next = WizardDraft(input, files, transfers, addingHypotheses).edit(it)
             validate(input, next, files, transfers).getOrThrow()
         } ?: input
-        val reasons = response.child("reasons").orEmpty().mapValues { it.value.wizardString() }
-        require(reasons.all { (field, reason) -> field.isNotBlank() && reason.isNotBlank() }) {
-            "Отсутствует обоснование правки."
-        }
+        val reasons = response.changeReasons()
         val pending = kind == WizardKind.Proposal
         WizardReply(
             kind = kind, message = AssistantLanguage.display(message, pending), draft = draft,
@@ -113,6 +105,14 @@ internal object WizardAgentProtocol {
             tasks = response.delegatedTasks(),
         ).checked(input, report)
     }.rethrowCancellation()
+
+    private fun JsonObject.changeReasons(): Map<String, String> {
+        val reasons = child("reasons").orEmpty().mapValues { it.value.wizardString() }
+        require(reasons.all { (field, reason) -> field.isNotBlank() && reason.isNotBlank() }) {
+            "Отсутствует обоснование правки."
+        }
+        return reasons
+    }
 
     private fun fieldReasons(reasons: Map<String, String>): Map<String, String> = buildMap {
         val profiles = listOf(
@@ -136,7 +136,7 @@ internal object WizardAgentProtocol {
                 DelegatedTask(item.textField("task").orEmpty().trim(), item.textField("effort").orEmpty().trim())
             } else DelegatedTask(item.wizardString().trim())
         } ?: return listOf()
-        require(tasks.isNotEmpty() && tasks.none { it.task.isBlank() } && tasks.distinct().size == tasks.size) {
+        require(tasks.isNotEmpty() && tasks.none { it.task.isBlank() }) {
             "Перечислите разные непустые задания для субагентов."
         }
         return tasks
@@ -159,6 +159,7 @@ internal object WizardAgentProtocol {
 
     private fun WizardReply.checked(input: Experiment, report: ExecutionSnapshot?): WizardReply {
         if (kind == WizardKind.Read) require(!target.isNullOrBlank()) { "Не указан источник данных." }
+        require(tasks.distinct().size == tasks.size) { "Перечислите разные непустые задания для субагентов." }
         if (kind == WizardKind.Question) {
             require(options.none(String::isBlank) && options.distinct().size == options.size) {
                 "Варианты ответа не должны быть пустыми или повторяться."

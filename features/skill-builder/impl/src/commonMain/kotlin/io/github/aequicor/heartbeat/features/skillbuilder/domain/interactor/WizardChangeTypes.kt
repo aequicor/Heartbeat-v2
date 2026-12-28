@@ -1,11 +1,14 @@
 package io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor
 
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ConflictPolicy
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 
 /** Check the JSON types without constructing or applying a draft, resolving ids or opening any files. */
 internal fun JsonObject.checkChangeTypes() {
-    listOf("name", "prompt", "expected", "rules", "platform", "conflictPolicy").forEach { textField(it) }
+    listOf("name", "prompt", "expected", "rules", "platform").forEach { textField(it) }
+    if (get("transferId") != JsonNull) textField("transferId")
+    choice<ConflictPolicy>("conflictPolicy")
     listOf("limit", "hypothesesPerGeneration", "repeats", "criteriaLimit", "throughRepeatLimit")
         .forEach { integerField(it) }
     listOf("skipBaseline", "sharedPreparation", "throughHypothesesEnabled").forEach { booleanField(it) }
