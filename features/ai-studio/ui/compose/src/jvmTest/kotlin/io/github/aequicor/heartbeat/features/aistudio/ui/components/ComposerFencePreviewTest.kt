@@ -152,7 +152,8 @@ internal class ComposerFencePreviewTest {
         assertEquals(sourceGrid.take(2), field.lineGrid().take(2))
         assertEquals(sourceGrid.last(), field.lineGrid().last())
         field.performKeyInput { pressKey(Key.DirectionLeft) }
-        assertEquals(source, field.layout())
+        assertEquals(source.replace("${Fence}val", "$Fence\nval"), field.layout())
+        assertEquals(source, state.text.toString())
         assertEquals(sourceGrid, field.lineGrid())
     }
 
@@ -179,7 +180,7 @@ internal class ComposerFencePreviewTest {
         assertTrue(Fence !in field.layout())
         assertEquals(sourceGrid, field.lineGrid())
         field.performKeyInput { pressKey(Key.DirectionLeft) }
-        assertEquals(source, field.layout())
+        assertEquals(source.replace("\r\n", "\n"), field.layout())
         assertEquals(sourceGrid, field.lineGrid())
     }
 
@@ -234,7 +235,7 @@ internal class ComposerFencePreviewTest {
         runOnIdle { state.edit { selection = TextRange(0) } }
         val layout = field.textLayout()
         // Only the fence markers disappear; both of their lines stay as the band and the bottom inset.
-        val display = layout.layoutInput.text.text.replace(EmSpace, "")
+        val display = layout.renderedLines().replace(EmSpace, "")
         val opening = source.indexOf(Fence)
         val closing = source.lastIndexOf(Fence)
         assertEquals(
@@ -243,16 +244,19 @@ internal class ComposerFencePreviewTest {
             display,
         )
         val bodyLine = layout.getLineForOffset(display.indexOf("fdfd"))
-        val headerLine = bodyLine - 1
-        val surfaceStart = layout.getLineTop(headerLine).roundToInt()
+        val surfaceStart = layout.getLineTop(bodyLine).roundToInt() - with(Density(2f)) {
+            (HbAuroraLayout.FilePaneHeader + HbAuroraLayout.Stroke + HbAuroraLayout.Space).roundToPx()
+        }
         val lastCodeLine = bodyLine + if (blankInside) 1 else 0
         // The retained closing line carries the block's bottom inset.
-        val surfaceEnd = layout.getLineBottom(lastCodeLine + 1).roundToInt()
+        val surfaceEnd = layout.getLineBottom(lastCodeLine).roundToInt() +
+            with(Density(2f)) { HbAuroraLayout.ContentInset.roundToPx() }
         val pixels = field.captureToImage().toPixelMap()
         val color = HbAuroraColors.WorkHover.toArgb()
         val rule = with(Density(2f)) { HbAuroraLayout.Stroke.toPx().roundToInt().coerceAtLeast(1) }
         val band = with(Density(2f)) { HbAuroraLayout.FilePaneHeader.toPx().roundToInt() }
         val divider = surfaceStart + band
+        assertTrue(divider + rule <= layout.getLineTop(bodyLine), "Code overlaps the header")
         val filled = ((surfaceStart until surfaceEnd).toList() - (divider until divider + rule).toSet())
         assertEquals(filled, (0 until pixels.height).filter { pixels[pixels.width / 2, it].toArgb() == color })
         assertEquals(HbAuroraColors.WorkDivider.toArgb(), pixels[pixels.width / 2, divider + rule / 2].toArgb())
@@ -287,7 +291,7 @@ internal class ComposerFencePreviewTest {
         val field = onNodeWithContentDescription("Сообщение")
         field.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
         val preview = listOf("BEFORE", "", "fdfd", trailingSpace, "AFTER").joinToString(lineBreak)
-        assertEquals(preview, field.layout().replace(EmSpace, ""))
+        assertEquals(preview.replace("\r\n", "\n"), field.layout().replace(EmSpace, ""))
         field.performKeyInput { pressKey(Key.Backspace) }
         assertEquals(source, state.text.toString())
         assertEquals(TextRange(after), state.selection)
@@ -299,7 +303,7 @@ internal class ComposerFencePreviewTest {
             assertEquals(sourceWithoutSpace, state.text.toString())
             assertEquals(TextRange(closeEnd), state.selection)
         }
-        assertEquals(sourceWithoutSpace, field.layout())
+        assertEquals(sourceWithoutSpace.replace("\r\n", "\n"), field.layout())
         field.performKeyInput { pressKey(Key.Backspace) }
         assertEquals(sourceWithoutSpace.removeRange(closeEnd - 1, closeEnd), state.text.toString())
     }
@@ -414,7 +418,7 @@ internal class ComposerFencePreviewTest {
         assertTrue(projection.displayCodeSurfaces(TextRange(source.length)).isEmpty())
     }
 
-    private fun SemanticsNodeInteraction.layout(): String = textLayout().layoutInput.text.text
+    private fun SemanticsNodeInteraction.layout(): String = textLayout().renderedLines()
 
     private fun SemanticsNodeInteraction.typeLineBreak() = performKeyInput {
         keyDown(Key.ShiftLeft)

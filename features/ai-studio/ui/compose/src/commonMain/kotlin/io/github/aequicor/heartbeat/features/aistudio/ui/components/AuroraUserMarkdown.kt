@@ -9,6 +9,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.TextLayoutResult
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ReplyHistoryContent
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.parseReplyMarkdown
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -21,13 +22,14 @@ internal fun AuroraUserMarkdown(
     measureTimestampTail: Boolean,
     onTextLayout: (TextLayoutResult) -> Unit = {},
 ) {
-    if (!markdown.plain) {
+    val extended = remember(text) { text.withNumericMarkers() }
+    if (!markdown.plain || extended != null) {
         val monospace = auroraCodeFontFamily()
         // Delivery updates replace the message and its lazy parser even when the source is unchanged.
         var blocks by remember(text, monospace) { mutableStateOf<List<PreparedBlock>?>(null) }
         LaunchedEffect(text, monospace) {
             blocks = withContext(Dispatchers.Default) {
-                val document = markdown.document()
+                val document = if (extended == null) markdown.document() else parseReplyMarkdown(extended)
                 if (document.plainText == null) {
                     document.prepareRichDocument(monospace, userMarkdown = text).blocks
                 } else emptyList()

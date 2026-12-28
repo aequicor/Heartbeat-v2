@@ -12,6 +12,9 @@ import androidx.compose.ui.input.key.type
 
 private val macOs = System.getProperty("os.name").startsWith("Mac", ignoreCase = true)
 
+internal actual fun KeyEvent.hasComposerParagraphModifier(): Boolean =
+    !isMetaPressed && if (macOs) isAltPressed && !isCtrlPressed else isCtrlPressed && !isAltPressed
+
 internal fun KeyEvent.isPasteShortcut(): Boolean = isPasteKey() && !isShiftPressed
 
 internal fun KeyEvent.isPlainPasteShortcut(): Boolean = isPasteKey() && isShiftPressed

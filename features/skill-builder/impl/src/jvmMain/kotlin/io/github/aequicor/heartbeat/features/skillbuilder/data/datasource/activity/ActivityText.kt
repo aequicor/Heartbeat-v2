@@ -24,7 +24,7 @@ internal fun String.activityMessage(phase: String, reasoning: Boolean): String {
     val visible = when {
         phase == AssistantPhase -> if (reasoning) "" else assistantMessagePreview()
         phase == SubagentPhase -> if (reasoning) "" else this
-        phase == "Исполнение" || phase == "Оценка" || reasoning -> this
+        phase == "Критерии" || phase == "Исполнение" || phase == "Оценка" || reasoning -> this
         else -> take(Structured.find(this)?.range?.first ?: length)
     }
     if (visible.contains("-----BEGIN") || containsSecrets(visible)) return Hidden

@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.text.selection.SelectionState
 import androidx.compose.runtime.Composable
@@ -23,6 +22,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
@@ -39,11 +39,11 @@ import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.lerp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as AuroraColors
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as AuroraLayout
@@ -141,6 +141,9 @@ internal fun AuroraRichBlocks(
                 val gap = when {
                     index == 0 && firstGroup -> Dp.Hairline
                     block is ReplyBlock.Heading -> AuroraLayout.DocumentHeadingGap
+                    block is ReplyBlock.ListBlock -> AuroraListLayout.BlockGap
+                    block is ReplyBlock.Paragraph && blocks.getOrNull(index - 1)?.source is ReplyBlock.ListBlock ->
+                        AuroraListLayout.BlockGap
                     (if (index == 0) followsHeading else blocks[index - 1].source is ReplyBlock.Heading) ->
                         AuroraLayout.Space
                     else -> AuroraLayout.ContentInset
@@ -218,7 +221,7 @@ private fun AuroraRichBlock(
             )
         }
         is ReplyBlock.ListBlock -> AuroraRichList(
-            block, prepared.children, touch, streaming, bodyStyle, measureTimestampTail,
+            block, prepared, touch, streaming, bodyStyle, measureTimestampTail,
             thinkingDisclosure, thinkingExpansion,
         )
         is ReplyBlock.Table -> AuroraReplyArrivalBlock {
@@ -261,7 +264,7 @@ private fun AuroraRichHeading(
 @Composable
 private fun AuroraRichList(
     block: ReplyBlock.ListBlock,
-    items: List<List<PreparedBlock>>,
+    prepared: PreparedBlock,
     touch: Boolean,
     streaming: Boolean,
     bodyStyle: TextStyle,
@@ -269,32 +272,30 @@ private fun AuroraRichList(
     thinkingDisclosure: ThinkingMarkdownDisclosure?,
     thinkingExpansion: Float,
 ) {
-    val markerWidth = if (block.ordered) {
-        maxOf(24, ((block.start.toLong() + block.items.lastIndex).toString().length + 1) * 9).dp
-    } else {
-        AuroraLayout.DocumentListIndent
-    }
-    Column(verticalArrangement = Arrangement.spacedBy(AuroraLayout.ControlGap * thinkingExpansion)) {
+    val items = prepared.children
+    val labels = prepared.listLabels
+    val density = LocalDensity.current
+    val measurer = rememberTextMeasurer()
+    val markerWidth = remember(labels, bodyStyle, density, measurer) { measurer.listColumn(labels, bodyStyle, density) }
+    val itemStyle = bodyStyle.copy(lineHeight = bodyStyle.listLineHeight)
+    Column(
+        modifier = Modifier.padding(start = block.markerInset),
+        verticalArrangement = Arrangement.spacedBy(AuroraListLayout.ItemGap * thinkingExpansion),
+    ) {
         items.forEachIndexed { index, item ->
             val checked = block.checked.getOrNull(index)
-            val marker = when {
-                checked == true -> "☑"
-                checked == false -> "☐"
-                block.ordered -> "${block.start.toLong() + index}."
-                else -> "•"
-            }
+            val marker = labels[index]
             Row {
-                DisableSelection {
-                    val status = if (checked == null) Modifier else Modifier.semantics {
-                        role = Role.Checkbox
-                        toggleableState = ToggleableState(checked)
-                    }
-                    AuroraReplyText(marker, Modifier.widthIn(min = markerWidth).then(status), bodyStyle,
-                        revealKey = "marker/$index")
+                val status = if (checked == null) Modifier else Modifier.semantics {
+                    role = Role.Checkbox
+                    toggleableState = ToggleableState(checked)
                 }
+                val label = remember(prepared, index) { listMarkerText(marker, prepared.listRows.getOrNull(index)) }
+                AuroraReplyText(label, Modifier.widthIn(min = markerWidth).then(status), itemStyle,
+                    revealKey = "marker/$index")
                 Column(Modifier.weight(1f, fill = false)) {
                     AuroraRichBlocks(
-                        item, touch, streaming, bodyStyle = bodyStyle,
+                        item, touch, streaming, bodyStyle = itemStyle,
                         measureTimestampTail = measureTimestampTail && index == items.lastIndex,
                         thinkingDisclosure = thinkingDisclosure, thinkingExpansion = thinkingExpansion,
                     )

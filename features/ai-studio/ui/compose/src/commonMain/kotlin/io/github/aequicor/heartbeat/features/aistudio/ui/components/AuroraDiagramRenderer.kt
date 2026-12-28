@@ -27,6 +27,8 @@ private const val MaxDiagramPixelScale = 8f
 // displays, and any floor above that would re-introduce minification (which drops thin connectors).
 private const val MinDiagramPixelScale = 1f
 
+internal fun String.exceedsDiagramLimit(): Boolean = length > MaxDiagramSourceLength
+
 @Composable
 internal expect fun BindAuroraDiagramContext()
 
@@ -45,7 +47,7 @@ internal suspend fun renderAuroraDiagram(
 ): RenderedDiagram {
     val language = format.lowercase()
     require(language == "mermaid" || language == "plantuml") { "Unknown diagram format" }
-    require(source.isNotBlank() && source.length <= MaxDiagramSourceLength) { "Invalid diagram source size" }
+    require(source.isNotBlank() && !source.exceedsDiagramLimit()) { "Invalid diagram source size" }
     require(pixelScale.isFinite() && pixelScale in MinDiagramPixelScale..MaxDiagramPixelScale) { "Invalid diagram pixel scale" }
     // The timeout must cover the queue wait too: a stuck owner would otherwise leave waiters in an
     // endless «Подготавливаю диаграмму…» with neither a result nor an error.

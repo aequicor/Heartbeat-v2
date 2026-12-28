@@ -36,6 +36,7 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.withSave
 import androidx.compose.ui.graphics.withSaveLayer
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -47,6 +48,8 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.isSpecified
 import io.github.aequicor.heartbeat.designsystem.foundation.HbMotionPreference
 import io.github.aequicor.heartbeat.designsystem.foundation.HbMotions
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors
@@ -460,7 +463,14 @@ internal fun AuroraReplyText(
     val fade = if (revision == null || revision.ranges.isEmpty()) Modifier
     else Modifier.drawReplyReveal(reveal, revision, layout, revealOffset, text.length)
     val code = if (text.hasStringAnnotations(InlineCodeAnnotation, 0, text.length)) {
-        Modifier.drawInlineCode(layout, LocalAuroraRichInk.current.codeBackground)
+        val ranges = remember(text) {
+            text.getStringAnnotations(InlineCodeAnnotation, 0, text.length).map { TextRange(it.start, it.end) }
+        }
+        Modifier.drawInlineCode(
+            layoutProvider = { layout.value?.takeIf { it.layoutInput.text.text == text.text } },
+            ranges = ranges,
+            background = LocalAuroraRichInk.current.codeBackground,
+        )
     } else Modifier
     val promptLinks = if (text.hasStringAnnotations(PromptLinkAnnotation, 0, text.length)) {
         remember(text) {
@@ -482,28 +492,42 @@ internal fun AuroraReplyText(
     // Paint the reference above code and attachment backgrounds, behind the glyphs.
     val source = modifier.then(arrival).then(fade).then(code).then(links)
         .auroraReferenceText(text, LocalReplyRevealBlock.current + revealOffset) { layout.value }
+    val (selectable, linkGesture) = selectableMessageLinks(rendered) { layout.value }
     BasicText(
-        rendered, source, style,
-        softWrap = softWrap, maxLines = maxLines, overflow = overflow,
-        onTextLayout = {
+        selectable, source.then(linkGesture), style,
+        softWrap = softWrap, maxLines = maxLines, overflow = overflow, onTextLayout = {
             layout.value = it
             onTextLayout(it)
         },
     )
 }
 
-private fun Modifier.drawInlineCode(layout: State<TextLayoutResult?>, background: Color): Modifier = drawWithCache {
-    val measured = layout.value
+internal fun Modifier.drawInlineCode(
+    layoutProvider: () -> TextLayoutResult?,
+    ranges: List<TextRange>,
+    background: Color,
+    lineHeight: TextUnit = TextUnit.Unspecified,
+    scrollProvider: () -> Float = { 0f },
+): Modifier = if (ranges.isEmpty()) this else drawWithCache {
+    val measured = layoutProvider()
     val paths = if (measured == null) emptyList() else {
-        val text = measured.layoutInput.text
-        text.getStringAnnotations(InlineCodeAnnotation, 0, text.length).map { span ->
-            measured.getPathForRange(span.start, span.end)
+        ranges.map { range ->
+            val path = measured.getPathForRange(range.start, range.end)
+            // The field can reserve a block gap below the last line of a paragraph.
+            // Exclude it from the inline fill, including when the code itself wraps.
+            val bottom = if (lineHeight.isSpecified) {
+                val last = measured.getLineForOffset(range.end - 1)
+                measured.getLineTop(last) + lineHeight.toPx()
+            } else measured.size.height.toFloat()
+            path to bottom
         }
     }
-    // BasicText paints selection before its glyphs. Paint code backgrounds before both.
+    // A SpanStyle background would cover the selection painted before the glyphs.
     onDrawBehind {
         clipRect {
-            for (path in paths) drawPath(path, background)
+            translate(top = -scrollProvider()) {
+                for ((path, bottom) in paths) clipRect(bottom = bottom) { drawPath(path, background) }
+            }
         }
     }
 }

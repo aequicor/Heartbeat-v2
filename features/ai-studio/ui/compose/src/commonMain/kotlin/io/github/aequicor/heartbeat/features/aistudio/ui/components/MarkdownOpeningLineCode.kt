@@ -51,7 +51,7 @@ internal fun ReplyDocument.openingLineCodeForHtml(source: String): String {
     return htmlSource.append(source, copiedUntil, source.length).toString()
 }
 
-private fun String.fenceMarkerStart(range: IntRange): Int? = range.firstOrNull { this[it] == '`' || this[it] == '~' }
+internal fun String.fenceMarkerStart(range: IntRange): Int? = range.firstOrNull { this[it] == '`' || this[it] == '~' }
 
 private fun List<ReplyBlock>.forEachCode(visit: (ReplyBlock.Code) -> Unit) {
     for (block in this) {

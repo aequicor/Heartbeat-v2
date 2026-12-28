@@ -1,9 +1,11 @@
 package io.github.aequicor.heartbeat.features.aistudio.ui.components
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.BoxWithConstraintsScope
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -110,7 +112,7 @@ internal fun AuroraReferenceEditor(
         }
     }
 
-    BoxWithConstraints(modifier.fillMaxWidth().heightIn(max = maxHeight).verticalScroll(scroll)) {
+    ReferenceScrollFrame(scroll, touch, modifier.fillMaxWidth().heightIn(max = maxHeight)) {
         val density = LocalDensity.current
         val style = auroraMessageStyle()
         val measurer = rememberTextMeasurer()
@@ -362,6 +364,18 @@ internal fun AuroraReferenceEditor(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ReferenceScrollFrame(
+    scroll: ScrollState,
+    touch: Boolean,
+    modifier: Modifier = Modifier,
+    content: @Composable BoxWithConstraintsScope.() -> Unit,
+) {
+    ComposerScrollFrame(scroll, touch, modifier) { input ->
+        BoxWithConstraints(input.verticalScroll(scroll), content = content)
     }
 }
 

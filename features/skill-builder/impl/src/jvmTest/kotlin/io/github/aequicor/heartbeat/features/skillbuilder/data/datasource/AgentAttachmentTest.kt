@@ -17,6 +17,7 @@ import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionTimelin
 import io.github.aequicor.heartbeat.features.aienginefacade.api.AiEngineFacade
 import io.github.aequicor.heartbeat.features.skillbuilder.SkillTestDispatchers
 import io.github.aequicor.heartbeat.features.skillbuilder.data.dao.ExperimentDao
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.replyCorrection
 import io.github.aequicor.heartbeat.features.skillbuilder.db.HeartbeatDatabase
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource.Companion.DraftPhase
@@ -79,7 +80,7 @@ internal class AgentAttachmentTest {
             val engine = TestEngine(scripted = true, attachmentsSupported = embedded)
             val view = Files.createDirectory(folder.resolve("work"))
             val agent = AgentDataSourceImpl(
-                engine, dao, {}, {}, {}, {}, io,
+                engine, dao, replyCorrection(), {}, {}, {}, {}, io,
                 attachmentFiles = PromptAttachmentDataSourceImpl(folder.toString(), io),
                 isExecutionView = { inView && it == view.toString() },
             )
@@ -180,7 +181,7 @@ internal class AgentAttachmentTest {
             val engine = TestEngine(scripted = true, attachmentsSupported = true)
             val view = Files.createDirectory(folder.resolve("view"))
             val agent = AgentDataSourceImpl(
-                engine, dao, {}, {}, {}, {}, io,
+                engine, dao, replyCorrection(), {}, {}, {}, {}, io,
                 attachmentFiles = PromptAttachmentDataSourceImpl(folder.toString(), io),
                 isExecutionView = { it == view.toString() },
             )
@@ -208,7 +209,9 @@ internal class AgentAttachmentTest {
                 assertTrue(staged.fileName.toString() in turn.text)
                 assertTrue(attachment.name in turn.text)
                 assertContentEquals(png, Files.readAllBytes(staged))
-                engine.complete(turn)
+                val report = """{"rows":[{"id":1,"level":3,"evidence":"verified"}],"regressions":[]}"""
+                val message = SessionTimelineItem.AgentMessage("r", listOf(SessionContent.Text(report)))
+                engine.completeWith(turn, listOf(message))
                 request.await()
                 assertTrue(Files.notExists(staged))
                 assertContentEquals(png, Files.readAllBytes(original))
@@ -231,7 +234,7 @@ internal class AgentAttachmentTest {
             val io = testThreads.io
             val dao = ExperimentDao(connection, io, { _, _, _ -> mapOf() }, { it })
             val agent = AgentDataSourceImpl(
-                engine, dao, {}, {}, {}, {}, io,
+                engine, dao, replyCorrection(), {}, {}, {}, {}, io,
                 attachmentFiles = PromptAttachmentDataSourceImpl(folder.toString(), io),
             )
             val workspace = WorkspaceDataSourceImpl(io, ProjectSettingsDataSourceImpl(io), folder.resolve("tmp"))
@@ -324,7 +327,7 @@ internal class AgentAttachmentTest {
             val project = Files.createDirectory(folder.resolve("project"))
             val engine = TestEngine(scripted = true)
             val dao = ExperimentDao(connection, testThreads.io, { _, _, _ -> mapOf() }, { it })
-            val agent = AgentDataSourceImpl(engine, dao, {}, {}, {}, {}, testThreads.io)
+            val agent = AgentDataSourceImpl(engine, dao, replyCorrection(), {}, {}, {}, {}, testThreads.io)
             val input = Experiment(
                 "project", engine = engine.key.id,
                 attachments = mapOf("note" to "Legacy text"), deferred = setOf("note"),
@@ -368,7 +371,7 @@ internal class AgentAttachmentTest {
                     return privateEngine.takeIf { created.size > 1 }
                 }
             }
-            val agent = AgentDataSourceImpl(facade, dao, {}, {}, {}, {}, io)
+            val agent = AgentDataSourceImpl(facade, dao, replyCorrection(), {}, {}, {}, {}, io)
             val input = Experiment("project", engine = shared.key.id)
             dao.save(input)
             suspend fun ask(directory: String) =
@@ -426,7 +429,7 @@ internal class AgentAttachmentTest {
                 val io = testThreads.io
                 val dao = ExperimentDao(connection, io, { _, _, _ -> mapOf() }, { it })
                 val workspace = WorkspaceDataSourceImpl(io, ProjectSettingsDataSourceImpl(io), folder.resolve("tmp"))
-                val agent = AgentDataSourceImpl(facade, dao, {}, {}, {}, {}, io, workspace::isDraftCopy)
+                val agent = AgentDataSourceImpl(facade, dao, replyCorrection(), {}, {}, {}, {}, io, workspace::isDraftCopy)
                 val input = Experiment("project", engine = shared.key.id)
                 dao.save(input)
                 val scratch = withTimeout(10_000L) {

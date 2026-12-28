@@ -42,18 +42,16 @@ private fun clipboard(): Transferable? =
 
 internal fun TextFieldValue.pasteFromClipboard(contents: Transferable, plain: Boolean): TextFieldValue? =
     if (plain) contents.clipboardText()?.let(::replaceSelection)
-    else contents.clipboardMarkdown()?.let(::insertPasted)
+    else contents.markdownText()?.let(::insertClipboardMarkdown) ?: contents.htmlMarkdown()?.let(::insertPasted)
 
 private fun Transferable.clipboardText(): String? =
     runCatching { getTransferData(DataFlavor.stringFlavor) as? String }.getOrNull()
 
-private fun Transferable.clipboardMarkdown(): String? =
-    markdownText()?.takeIf { it.isNotBlank() && it.length <= MaxClipboardTextLength } ?: htmlMarkdown()
-
-private fun Transferable.markdownText(): String? =
+internal fun Transferable.markdownText(): String? =
     transferDataFlavors
         .firstOrNull { it.isMimeTypeEqual("text/markdown") }
         ?.let { flavor -> runCatching { flavor.getReaderForText(this).use { it.readText() } }.getOrNull() }
+        ?.takeIf { it.isNotBlank() && it.length <= MaxClipboardTextLength }
 
 private fun Transferable.htmlMarkdown(): String? =
     runCatching { readHtml() }.getOrNull()

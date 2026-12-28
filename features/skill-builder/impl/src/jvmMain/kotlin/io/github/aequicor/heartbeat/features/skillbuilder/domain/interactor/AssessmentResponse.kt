@@ -83,6 +83,16 @@ internal class AssessmentResponse(
 
     val hasAssessmentFields: Boolean get() = entries != null && hasRegressions
 
+    /** Partial reports use the existing missing-id follow-up, not another full assessment. */
+    fun formatProblem(regressionsOnly: Boolean): String? = when {
+        regressionsOnly -> MissingRegressions.takeUnless { hasRegressions }
+        envelope == null -> "Не удалось прочитать ответ оценщика в формате JSON."
+        compilerError != null -> null
+        entries.isNullOrEmpty() -> "Ожидался объект с непустым массивом rows."
+        rows.any { it.id != null && it.reason != null && it.hasLevel } -> null
+        else -> "Для каждого элемента rows нужны целый id, числовой level или null и строка evidence."
+    }
+
     /** Only unique, justified levels are reusable. Never infer a criterion from the row position. */
     fun fillMissing(accepted: MutableList<Int?>, reasons: MutableList<String>) {
         if (entries == null) return
@@ -112,6 +122,8 @@ internal class AssessmentResponse(
         val reason = value?.get("evidence").text
         private val rawLevel = levelField.number?.doubleOrNull?.takeIf { it % 1.0 == 0.0 }?.toInt()
         private val legacyScore = scoreField.number?.doubleOrNull?.takeIf { it in LegacyScores }
+
+        val hasLevel: Boolean get() = rawLevel != null || levelField == JsonNull || legacyScore != null
 
         val reported: Double? get() = rawLevel?.toDouble() ?: legacyScore
 

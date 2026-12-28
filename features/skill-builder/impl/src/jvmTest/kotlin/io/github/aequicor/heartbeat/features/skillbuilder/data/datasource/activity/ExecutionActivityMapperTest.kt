@@ -8,6 +8,7 @@ import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionState
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionStatus
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionTimelineItem.AgentMessage
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionTimelineItem.ToolCall
+import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionTurn
 import io.github.aequicor.heartbeat.features.aiengine.api.session.ToolCallKind
 import io.github.aequicor.heartbeat.features.aiengine.api.session.ToolCallStatus
 import io.github.aequicor.heartbeat.features.aiengine.api.session.ToolOutput
@@ -133,6 +134,33 @@ class ExecutionActivityMapperTest {
         assertEquals(3, rows.size)
         assertTrue(rows.all { it.status == "failed" })
         assertTrue(rows.any { "error: test" in it.detail })
+    }
+
+    @Test
+    fun criteriaStreamShowsTheAnswerAfterThinkingWithoutWaitingForCompleteJson() {
+        val rows = mutableListOf<Activity>()
+        val mapper = ExecutionActivityMapper("run", "Критерии", "/project", { false }, rows::add)
+        val window = MessageWindow(listOf(), MessageWindowCursor(), HistorySyncStatus.LOCAL_ONLY)
+        val state = SessionState(SessionStatus.Running, window, turn = SessionTurn("id", SessionTurn.Status.Running))
+        val reason = AgentMessage("reason", listOf(SessionContent.Text("Thinking...")), reasoning = true)
+        val complete = """{"criteria":[{"title":"Проверка","levels":["Нет","Частично","Да"]}]}"""
+        val prefix = complete.substringBefore(",")
+        fun reply(text: String) = state.copy(
+            messages = window.copy(items = listOf(reason, AgentMessage("answer", listOf(SessionContent.Text(text))))),
+        )
+
+        mapper.observe(state.copy(messages = window.copy(items = listOf(reason))), listOf())
+        assertEquals("Thinking...", rows.last().title)
+        mapper.observe(reply(prefix), listOf())
+        assertEquals(prefix, rows.last().title)
+        assertEquals("running", rows.last().status)
+        val id = rows.last().id
+        mapper.observe(reply(complete), listOf())
+        assertEquals(id, rows.last().id)
+        assertEquals(complete, rows.last().title)
+        mapper.finish(reply(complete), "done")
+        assertEquals("done", rows.last().status)
+        assertEquals("[скрыто]", """{"criteria":["sk-12345678901234567890"]}""".activityMessage("Критерии", false))
     }
 
     @Test

@@ -508,7 +508,7 @@ internal fun AuroraCodeViewport(
     val characterWidth = remember(textStyle, measurer) { measurer.measure("0", textStyle).size.width }
     val lineCount = code.lines.size
     val numberColumn = with(LocalDensity.current) {
-        (lineCount.toString().length * characterWidth).toDp() + AuroraLayout.SmallGap
+        codeNumberColumn(lineCount, characterWidth)
     }
     val naturalWidth = with(LocalDensity.current) {
         (code.longestLine.toLong() * characterWidth).coerceAtMost(60_000L).toInt().toDp()

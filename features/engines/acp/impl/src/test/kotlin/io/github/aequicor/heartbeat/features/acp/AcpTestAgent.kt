@@ -54,7 +54,12 @@ internal object AcpTestAgent {
                 "session/prompt" -> {
                     check(params?.get("sessionId") == JsonPrimitive(Session))
                     if (params.toString().contains("exit")) return
-                    if (profile == "questions") {
+                    if (profile == "stops") {
+                        val prompt = params.getValue("prompt") as JsonArray
+                        val reason = prompt.first().jsonObject.getValue("text")
+                        chunk("agent_thought_chunk", "Thinking...")
+                        reply(id, """{"stopReason":$reason}""")
+                    } else if (profile == "questions") {
                         promptId = id
                         cancelled = false
                         val prompt = params.getValue("prompt") as JsonArray

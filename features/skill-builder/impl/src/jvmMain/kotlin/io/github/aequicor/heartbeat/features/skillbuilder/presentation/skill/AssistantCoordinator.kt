@@ -16,6 +16,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Assistant
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionSnapshot
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.GenerationPreparation
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Subagent
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.followSourcePrompt
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.generationInputsAfterEdit
@@ -57,7 +58,9 @@ internal class AssistantCoordinator(
     private val workspace: WorkspaceDataSource,
     private val verification: VerificationInteractor,
     private val project: suspend (Experiment) -> String,
-    private val prepare: suspend (AgentDataSource, Experiment, String) -> Unit,
+    private val prepare: suspend (
+        AgentDataSource, Experiment, String?, Boolean, GenerationPreparation?,
+    ) -> GenerationPreparation,
     private val control: suspend (WizardRun, String?, String?) -> Unit,
     private val refresh: suspend (Experiment) -> Unit,
     factory: (
@@ -70,6 +73,7 @@ internal class AssistantCoordinator(
     private val state get() = mutable.value
     private val chat get() = state.assistant
     private var thread = AssistantThread()
+    val hasPendingGeneration: Boolean get() = thread.generation != null
 
     @Volatile
     private var turn: Job? = null
@@ -94,7 +98,10 @@ internal class AssistantCoordinator(
     }
     private val tools by lazy {
         AssistantTools(dao, workspace, client, hypotheses, CriteriaInteractor(client, journal),
-            trials, { state }, project, prepare, ::status, delegation)
+            trials, { state }, project, prepare, ::status, delegation,
+            onGenerated = { plan -> save(plan.base.id, thread.copy(generation = null, pending = plan)) },
+            checkpoint = { saved -> save(saved.base.id, thread.copy(generation = saved)) },
+        )
     }
 
     private fun update(fn: (AssistantChat) -> AssistantChat) {
@@ -169,7 +176,7 @@ internal class AssistantCoordinator(
     }
 
     private fun AssistantThread.withoutReports(): AssistantThread = copy(
-        reports = mapOf(), pending = null, discussion = null,
+        reports = mapOf(), pending = null, discussion = null, generation = null,
         messages = messages.map { it.copy(reportId = null, reportIds = listOf()) },
     )
 
@@ -180,7 +187,8 @@ internal class AssistantCoordinator(
             thread = value
             update {
                 it.copy(
-                    messages = value.visibleMessages, proposal = value.pending?.view,
+                    messages = if (it.running && value.generation != null) it.messages else value.visibleMessages,
+                    proposal = value.pending?.view,
                     reports = value.reports, unsent = value.unsent,
                 )
             }
@@ -278,7 +286,10 @@ internal class AssistantCoordinator(
             withContext(NonCancellable) {
                 job.join()
                 turn = null
-                update { it.copy(running = false, requests = listOf(), activity = listOf(), status = null) }
+                update {
+                    it.copy(running = false, requests = listOf(), activity = listOf(),
+                        status = null, messages = thread.visibleMessages)
+                }
             }
         }
     }
@@ -330,7 +341,13 @@ internal class AssistantCoordinator(
 
     private suspend fun send(input: Experiment, action: Assistant.Send) {
         val request = AssistantMessage(text = action.text.trim(), user = true, files = action.files)
-        save(input.id, thread.copy(messages = thread.messages + request, unsent = null))
+        if (thread.generation != null && request.files.isEmpty() &&
+            request.text == AssistantThread.Generation.Resume
+        ) {
+            respond(input, request)
+            return
+        }
+        save(input.id, thread.copy(messages = thread.messages + request, unsent = null, generation = null))
         try {
             respond(input, request)
         } finally {
@@ -346,7 +363,8 @@ internal class AssistantCoordinator(
     }
 
     private suspend fun respond(input: Experiment, request: AssistantMessage) {
-        val outcome = tools.respond(input, thread, request)
+        val outcome = thread.generation?.let { tools.resumeGeneration(input, thread, it) }
+            ?: tools.respond(input, thread, request)
         currentCoroutineContext().ensureActive()
         check(state.current?.sameInputs(input) == true) { "Настройки изменились во время ответа." }
         val events = chat.activity.filterNot { it.kind == "message" || it.kind == "connection" }
@@ -354,6 +372,7 @@ internal class AssistantCoordinator(
         val prior = thread.pending?.trialId ?: thread.discussion?.trialId
         val next = thread.copy(
             messages = thread.messages + answer, pending = outcome.plan, discussion = outcome.discussion,
+            generation = null,
             reports = thread.reports + outcome.reports,
         )
         save(input.id, next)

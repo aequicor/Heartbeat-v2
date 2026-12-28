@@ -4,6 +4,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.EnginePro
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionSnapshot
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.GenerationPreparation
 
 @Suppress("TooManyFunctions") // One adapter owns the transaction boundary for a run, its guard and its evidence.
 internal interface ExperimentDataSource {
@@ -12,7 +13,15 @@ internal interface ExperimentDataSource {
 
     suspend fun list(): List<Experiment>
 
-    suspend fun save(value: Experiment, receipt: Pair<ExecutionSnapshot, ExecutionResult>? = null)
+    suspend fun save(
+        value: Experiment,
+        receipt: Pair<ExecutionSnapshot, ExecutionResult>? = null,
+        generated: Boolean = false,
+    )
+
+    suspend fun generation(id: String): GenerationPreparation?
+
+    suspend fun saveGeneration(input: Experiment, preparation: GenerationPreparation?)
 
     suspend fun saveDrafts(value: Experiment)
 

@@ -62,7 +62,7 @@ internal class CompilerEdits(private val site: CompilerSite, private val source:
             Use the displayed original line numbers. Include indentation but no numbers or pipe separator in the text.
             For an insertion include the existing line and a JSON newline in its replacement.
             At most $MaxEdits edits, including line ${site.line}. Use {"edits":[]} if no safe local fix is possible.
-        """.trimIndent())
+        """.trimIndent(), format = PromptMessage.Format.Edits)
     }
 
     fun apply(answer: String): String? {
@@ -140,7 +140,7 @@ internal class CompilerEdits(private val site: CompilerSite, private val source:
                 Use the numbered source IDs and their original line numbers. Address every listed source.
                 Keep indentation. For insertions include the old line and a JSON newline in its replacement.
                 At most $MaxEdits edits in total. If unsure return {"files":[]}.
-            """.trimIndent())
+            """.trimIndent(), format = PromptMessage.Format.Files)
         }
 
         fun apply(answer: String): Map<String, String>? {
@@ -171,6 +171,20 @@ internal class CompilerEdits(private val site: CompilerSite, private val source:
                 results[file.site.path] = edited
             }
             return results
+        }
+
+        companion object {
+            fun formatProblem(text: String, multiple: Boolean): String? {
+                if (text.length > MaxReply || containsSecrets(text)) return null
+                return try {
+                    if (multiple) Json.decodeFromString<Changes>(text.jsonBody())
+                    else Json.decodeFromString<Proposal>(text.jsonBody())
+                    null
+                } catch (_: kotlinx.serialization.SerializationException) {
+                    if (multiple) "Ожидался объект с массивом files и правками edits."
+                    else "Ожидался массив edits с полями line и replacement внутри объекта."
+                }
+            }
         }
 
         @Serializable

@@ -1,8 +1,10 @@
 package io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill
 
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.WizardReply
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.AssistantLanguage
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionSnapshot
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.GenerationPreparation
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesis
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.redactSecrets
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState.AssistantReport
@@ -15,7 +17,20 @@ internal data class AssistantThread(
     val discussion: Discussion? = null,
     val reports: Map<String, AssistantReport> = mapOf(),
     val unsent: AssistantMessage? = null,
+    val generation: Generation? = null,
 ) {
+
+    @Serializable
+    data class Generation(
+        val base: Experiment,
+        val step: WizardReply,
+        val preparation: GenerationPreparation,
+        val firstMessage: Int,
+    ) {
+        companion object {
+            const val Resume = "Продолжить создание гипотез"
+        }
+    }
 
     /** A strategy question pauses the same branch, including work already performed before it. */
     @Serializable
@@ -32,12 +47,18 @@ internal data class AssistantThread(
     // Keep historical file contents out of future model prompts and language normalization.
     val visibleMessages: List<AssistantMessage> get() = messages.map { item ->
         if (item.appliedDiff.isEmpty()) item else item.copy(text = item.text + "\n\n" + item.appliedDiff)
-    }
+    } + listOfNotNull(generation?.let {
+        AssistantMessage(
+            id = "generation-${it.base.id}",
+            text = "Подготовка завершена. Создание гипотез можно продолжить.",
+            options = listOf(Generation.Resume),
+        )
+    })
 
     /** Older versions appended every failed send to history and resent all of its files on every turn. */
     fun recoverUnansweredFiles(): AssistantThread {
         val tail = messages.takeLastWhile { it.user && !it.rejected }
-        if (tail.none { it.files.isNotEmpty() }) return this
+        if (generation != null || tail.none { it.files.isNotEmpty() }) return this
         val draft = tail.last().copy(
             text = tail.map { it.text }.filter(String::isNotBlank).joinToString("\n"),
             files = tail.flatMap { it.files }.distinctBy { it.id },

@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import io.github.aequicor.heartbeat.designsystem.components.HbAuroraFont
 import io.github.aequicor.heartbeat.designsystem.foundation.HbMotionPreference
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors
+import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.Reply
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ReplyStatus
@@ -175,7 +176,7 @@ internal class AuroraCodeLineNumbersTest {
         val pixels = onRoot().captureToImage().toPixelMap()
         val surface = HbAuroraColors.WorkHover.toArgb()
         val divider = HbAuroraColors.WorkDivider.toArgb()
-        val edge = (origin.left - 5f).roundToInt()
+        val edge = (origin.left + layout.getLineLeft(first) - 5f).roundToInt()
         for (line in first..last) {
             val top = (origin.top + layout.getLineTop(line)).roundToInt() + 2
             val bottom = (origin.top + layout.getLineBottom(line)).roundToInt() - 2
@@ -190,14 +191,18 @@ internal class AuroraCodeLineNumbersTest {
                 "No number drawn in the margin for line $line",
             )
         }
-        val header = layout.getLineForOffset(display.indexOf("kotlin"))
-        val row = (origin.top + layout.getLineTop(header) + 4f).roundToInt()
+        // The language is real selectable text in the band above the first code line.
+        val header = first - 1
+        assertEquals("kotlin", display.substring(layout.getLineStart(header), layout.getLineEnd(header)).trim())
+        val row = (origin.top + layout.getLineTop(first)).roundToInt() - with(Density(2f)) {
+            (HbAuroraLayout.FilePaneHeader + HbAuroraLayout.Stroke).roundToPx()
+        }
         assertEquals(
-            surface, pixels[(origin.left - 34f).roundToInt(), row].toArgb(),
+            surface, pixels[(origin.left + 24f).roundToInt(), row].toArgb(),
             "The card must reach left of the number column",
         )
         assertEquals(
-            surface, pixels[(origin.right + 12f).roundToInt(), row].toArgb(),
+            surface, pixels[(origin.right - 24f).roundToInt(), row].toArgb(),
             "The card must reach right of the code text",
         )
     }

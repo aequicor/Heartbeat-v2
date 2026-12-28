@@ -6,6 +6,13 @@ edit_uri: edit/master/docs/
 theme:
   name: mkdocs
   locale: ru
+markdown_extensions:
+  - attr_list
+  - md_in_html
+extra_css:
+  - assets/smart-auto-preview/guide.css
+extra_javascript:
+  - assets/smart-auto-preview/guide.js
 plugins:
   - search:
       lang: [ru]
@@ -14,7 +21,11 @@ nav:
   - Окружение и запуск: setup.md
   - Архитектура: specs/architecture.md
   - Навигация: specs/navigation.md
-  - Цитата в поле ввода: specs/composer-quotes.md
+  - Поле сообщения:
+      - Smart Auto-Preview: smart-auto-preview-input-field.md
+      - Цитаты: specs/composer-quotes.md
+      - Спецификация редактора: specs/smart-auto-preview.md
+      - Каталог сценариев: specs/smart-auto-preview-cases.md
   - Дизайн-система: https://github.com/aequicor/Heartbeat-design/blob/master/design-system.md
   - Поддерживаемые таргеты: specs/platforms.md
   - Выпуск: specs/releases.md

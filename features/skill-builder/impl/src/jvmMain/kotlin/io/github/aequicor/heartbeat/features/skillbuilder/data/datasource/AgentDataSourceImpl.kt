@@ -34,6 +34,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.data.recovery.ToolCall
 import io.github.aequicor.heartbeat.features.skillbuilder.data.recovery.interrupted
 import io.github.aequicor.heartbeat.features.skillbuilder.data.recovery.safeToContinue
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.ReplyCorrection
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource.Companion.AssistantPhase
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource.Companion.SubagentPhase
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource.Companion.DraftPhase
@@ -78,6 +79,7 @@ import kotlinx.serialization.json.Json
 internal class AgentDataSourceImpl(
     private val facade: AiEngineFacade,
     private val dao: ExperimentDao,
+    private val correction: ReplyCorrection,
     private val requests: (List<Request>) -> Unit,
     private val log: (String) -> Unit,
     private val progress: (ExecutionResult.Activity) -> Unit,
@@ -258,7 +260,7 @@ internal class AgentDataSourceImpl(
                         turn, request, journal, automatic = !discussion,
                         watchdog = watchdog().takeIf { !discussion },
                     )
-                    val reply = journal.reply(completed)
+                    val reply = journal.correctedReply(turn, completed, settings, prompt.format)
                     dao.access {
                         addEvent("turn:complete", "turn_complete", null, "", token)
                         acknowledge(token)
@@ -845,6 +847,33 @@ internal class AgentDataSourceImpl(
         private val seen = mutableSetOf<String>()
         private var open = setOf<String>()
 
+        suspend fun correctedReply(
+            turn: TurnResources,
+            completed: SessionState,
+            settings: SessionSettings,
+            format: PromptMessage.Format,
+        ): AgentDataSource.Reply {
+            var previous = completed
+            return correction.correct(reply(completed), format) { number, instruction ->
+                val session = turn.session
+                val latest = session.state.value
+                verifyTurnSettings(latest, settings)
+                check(latest == previous && latest.status == SessionStatus.Idle && latest.safeToContinue()) {
+                    "Сессия недоступна для исправления ответа."
+                }
+                val request = SessionEvent.SendPrompt(
+                    instruction, turnId = Uuid.random().toString(), validatedSettings = settings,
+                )
+                val notice = "Исправление формата ответа · $number из 2"
+                log("$phase · $notice")
+                activity.notice(notice)
+                currentCoroutineContext().ensureActive()
+                session.dispatch(request)
+                previous = awaitTurn(turn, request, this, summaryOnly = true, automatic = true)
+                reply(previous)
+            }
+        }
+
         suspend fun finishWithoutText(
             turn: TurnResources,
             completed: SessionState,
@@ -896,7 +925,15 @@ internal class AgentDataSourceImpl(
 
         suspend fun reply(result: SessionState): AgentDataSource.Reply {
             result.contextWindowUsage?.also { log("$phase · Контекст: ${it.used} из ${it.size}") }
-            check(result.turn?.status == SessionTurn.Status.Completed) { "Агент не завершил задачу" }
+            check(result.turn?.status == SessionTurn.Status.Completed) {
+                when (result.turn?.stopReason) {
+                    SessionTurn.StopReason.MaxTokens -> "Достигнут лимит токенов. Ответ агента прерван."
+                    SessionTurn.StopReason.MaxTurnRequests -> "Достигнут лимит запросов за один ход агента."
+                    SessionTurn.StopReason.Refusal -> "Модель отказалась выполнить запрос."
+                    SessionTurn.StopReason.Cancelled -> "Запрос отменён до получения итогового ответа."
+                    null -> "Агент не завершил задачу"
+                }
+            }
             val text = result.visibleAnswer()
             val usage = result.contextWindowUsage
             val charge = ExecutionResult.Charge(usage?.cost, usage?.currency)

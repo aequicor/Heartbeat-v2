@@ -16,12 +16,155 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 
 internal class HypothesisBatchTest : ExperimentFixture() {
+
+    @Test
+    fun changingTheExperimentNeverAppliesAnInterruptedAssistantDraft() =
+        withAssistant { connection, dao, agent, _ ->
+            val wizard = store(connection, dao, agent)
+            wizard.dispatch(SkillAction.Load)
+            val before = dao.list().single()
+            agent.assistantScript = {
+                """{"kind":"GenerateHypotheses","message":"Добавлю вариант","append":true}"""
+            }
+            agent.generationBatch = "broken"
+            wizard.dispatch(SkillAction.Assistant.Send(before.id, "Добавь ещё одну гипотезу"))
+            val resume = wizard.state.value.assistant.messages.last().options.single()
+            wizard.dispatch(SkillAction.Edit(before.copy(prompt = "Edited after failure")))
+            val edited = dao.list().single()
+            wizard.dispatch(SkillAction.Assistant.Send(before.id, resume))
+            assertNotNull(wizard.state.value.assistant.error)
+            assertEquals(1, agent.generations)
+            assertEquals("Edited after failure", dao.list().single().prompt)
+            assertEquals(edited, dao.list().single())
+        }
+
+    @Test
+    fun stoppingGenerationKeepsPreparationUntilExclusionsChange() =
+        withAssistant { connection, dao, agent, project ->
+            val store = store(connection, dao, agent)
+            store.dispatch(SkillAction.Load)
+            val entered = CompletableDeferred<Unit>()
+            agent.onGeneration = { _, _, _ ->
+                entered.complete(Unit)
+                awaitCancellation()
+            }
+            withTimeout(10_000) {
+                val job = launch { store.dispatch(SkillAction.Generate()) }
+                entered.await()
+                store.dispatch(SkillAction.Stop)
+                job.join()
+            }
+            agent.onGeneration = null
+            val resumed = store(connection, dao, agent)
+            resumed.dispatch(SkillAction.Load)
+            assertEquals(SkillAction.Generate(), resumed.state.value.continuation?.action)
+            val path = Files.createDirectories(project.resolve(".heartbeat/private"))
+            Files.createDirectory(project.resolve("cache"))
+            Files.writeString(path.resolve("skill-builder.json"), """{"snapshotExcludes":["cache"]}""")
+            resumed.dispatch(SkillAction.Generate())
+            assertEquals(2, agent.preparations)
+            assertNull(resumed.state.value.failure)
+            assertNull(dao.generation(dao.list().single().id))
+        }
+
+    @Test
+    fun automaticEntryResumesOnlyTheFailedBatch() =
+        withAssistant { connection, dao, agent, _ ->
+            val wizard = store(connection, dao, agent)
+            wizard.dispatch(SkillAction.Load)
+            wizard.dispatch(SkillAction.Edit(dao.list().single().copy(hypotheses = listOf())))
+            agent.generationBatch = "broken"
+            wizard.dispatch(SkillAction.RunExperiment)
+            val retry = assertNotNull(wizard.state.value.retry)
+            assertEquals(SkillAction.Generate(), retry)
+            agent.generationBatch = """[{"prompt":"corrected"}]"""
+            wizard.dispatch(retry)
+            assertEquals(1, agent.preparations)
+            assertEquals(2, agent.generations)
+            assertEquals(0, agent.workers)
+            assertEquals("corrected", dao.list().single().hypotheses.single().prompt)
+            assertNull(dao.generation(dao.list().single().id))
+        }
+
+    @Test
+    fun emptyPreparationCanResumeAnAppendAfterModelChangeButNotTaskChange() =
+        withAssistant { connection, dao, agent, _ ->
+            val wizard = store(connection, dao, agent)
+            wizard.dispatch(SkillAction.Load)
+            agent.generationBatch = "broken"
+            wizard.dispatch(SkillAction.Generate())
+            val previous = assertNotNull(wizard.state.value.current)
+            wizard.dispatch(SkillAction.Edit(previous.copy(generation = EngineProfile("test", "other"))))
+            val reopened = store(connection, dao, agent)
+            reopened.dispatch(SkillAction.Load)
+            val action = assertNotNull(reopened.state.value.continuation).action
+            assertEquals(SkillAction.Generate(), action)
+            reopened.dispatch(action)
+            assertEquals(1, agent.preparations)
+            reopened.dispatch(SkillAction.Edit(assertNotNull(reopened.state.value.current).copy(prompt = "New task")))
+            assertNull(reopened.state.value.continuation)
+            agent.generationBatch = """[{"prompt":"New proposal"}]"""
+            reopened.dispatch(SkillAction.Generate())
+            assertEquals(2, agent.preparations)
+            assertEquals(2, dao.list().single().hypotheses.size)
+        }
+
+    @Test
+    fun interruptedAssistantBatchResumesAsAReviewWithoutReplayingTheRequest() =
+        withAssistant { connection, dao, agent, _ ->
+            val wizard = store(connection, dao, agent)
+            wizard.dispatch(SkillAction.Load)
+            val before = dao.list().single()
+            agent.assistantScript = {
+                """{"kind":"GenerateHypotheses","message":"Добавлю вариант","append":true,
+                    "changes":{"expected":"Сохранить порядок"}}"""
+            }
+            agent.generationBatch = "broken"
+            wizard.dispatch(SkillAction.Assistant.Send(before.id, "Добавь ещё одну гипотезу"))
+            assertNotNull(wizard.state.value.assistant.error)
+            val reopened = store(connection, dao, agent)
+            reopened.dispatch(SkillAction.Load)
+            agent.assistantScript = { error("Unexpected replay") }
+            agent.generationBatch = """[{"prompt":"From chat"}]"""
+            val resume = reopened.state.value.assistant.messages.last().options.single()
+            reopened.dispatch(SkillAction.Assistant.Send(before.id, resume))
+            val proposal = reopened.proposal()
+            assertEquals(before, dao.list().single())
+            assertEquals(1, agent.preparations)
+            reopened.dispatch(SkillAction.Assistant.Approve(proposal.id))
+            assertEquals("From chat", dao.list().single().hypotheses.last().prompt)
+            assertEquals("Сохранить порядок", dao.list().single().expected)
+            assertNull(reopened.state.value.assistant.proposal)
+        }
+
+    @Test
+    fun failedGenerationResumesWithoutPreparingAgainAfterRestart() =
+        withAssistant { connection, dao, agent, project ->
+            Files.createDirectory(project.resolve("cache"))
+            agent.preparationReply = """{"paths":["cache"]}"""
+            val first = store(connection, dao, agent)
+            first.dispatch(SkillAction.Load)
+            first.dispatch(SkillAction.Regenerate)
+            agent.generationBatch = "broken"
+            first.dispatch(SkillAction.ConfirmPreparation)
+            assertNotNull(first.state.value.failure)
+            val reopened = store(connection, dao, agent)
+            reopened.dispatch(SkillAction.Load)
+            agent.generationBatch = """[{"prompt":"corrected"}]"""
+            reopened.dispatch(SkillAction.Regenerate)
+            assertEquals(1, agent.preparations)
+            assertEquals("corrected", dao.list().single().hypotheses.single().prompt)
+            reopened.dispatch(SkillAction.Generate())
+            assertEquals(2, agent.preparations)
+        }
 
     @Test
     fun projectSettingsAndPreparationShareDirectoryPatterns() =

@@ -90,12 +90,21 @@ internal fun AuroraHistoryScrollbar(
         .then(AuroraScrollbarPointer(scrollbar))) {
         val thumb = scrollbar.thumb(size.height) ?: return@Canvas
         val active = focusVisible || scrollbar.isHovered(thumb, size)
-        drawThumb(thumb, scrollbar.isDragging, active, touch && list.isScrollInProgress)
+        drawAuroraThumb(thumb, scrollbar.isDragging, active, touch && list.isScrollInProgress)
     }
 }
 
-private fun DrawScope.drawThumb(thumb: AuroraScrollbarThumb, dragging: Boolean, active: Boolean, scrolling: Boolean) {
-    val width = (if (dragging || active) AuroraLayout.ControlGap else AuroraLayout.SmallGap).toPx()
+internal fun DrawScope.drawAuroraThumb(
+    thumb: AuroraScrollbarThumb,
+    dragging: Boolean,
+    active: Boolean,
+    scrolling: Boolean,
+) {
+    val width = when {
+        dragging -> AuroraLayout.Space
+        active -> AuroraLayout.ControlGap
+        else -> AuroraLayout.SmallGap
+    }.toPx()
     val alpha = when {
         dragging -> 0.8f
         active -> 0.6f

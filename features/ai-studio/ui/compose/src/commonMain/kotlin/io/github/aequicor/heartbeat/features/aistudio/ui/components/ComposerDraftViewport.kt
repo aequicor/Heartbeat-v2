@@ -16,6 +16,7 @@ internal class ComposerDraftViewport {
     private var lastSelection = TextRange.Zero
     private var lastWindow = TextRange.Zero
     private var pendingAnchor: ScrollAnchor? = null
+    private var previousLayout: MeasuredWindow? = null
     private var placementScroll: PlacementScroll? by mutableStateOf(null)
     private var detachedCaret by mutableStateOf<Caret?>(null)
 
@@ -84,6 +85,24 @@ internal class ComposerDraftViewport {
         return changed
     }
 
+    fun seek(
+        source: String,
+        selection: TextRange,
+        offset: Int,
+        preview: ComposerDraftProjection,
+        readLayout: () -> TextLayoutResult?,
+        scroll: ScrollState,
+    ) {
+        val target = source.windowAround(offset)
+        detachedCaret = if (selection.end == offset) null else Caret(sourceGeneration, selection)
+        pendingAnchor = ScrollAnchor(sourceGeneration, offset, 0f, target)
+        scrollRequest = ScrollRequest(sourceGeneration, selection, target, navigation = false)
+        if (target == preview.window) {
+            restoreAnchor(preview, readLayout, selection, scroll)
+            finishPlacement(scroll)
+        }
+    }
+
     fun returnToCaret(source: String, selection: TextRange) {
         pendingAnchor = null
         placementScroll = null
@@ -99,15 +118,24 @@ internal class ComposerDraftViewport {
         selection: TextRange,
         scroll: ScrollState,
     ) {
-        val anchor = pendingAnchor ?: return
+        val layout = readLayout() ?: return
+        val previous = previousLayout
+        previousLayout = MeasuredWindow(sourceGeneration, preview, layout, selection)
+        val anchor = pendingAnchor
+            ?: previous?.reflowAnchor(sourceGeneration, preview, layout, selection, scroll)
+            ?: return
         if (anchor.generation != sourceGeneration) {
             pendingAnchor = null
-        } else if (anchor.window == preview.window) {
-            val layout = readLayout() ?: return
+        } else if (anchor.window.start >= preview.window.start && anchor.window.end <= preview.window.end) {
             pendingAnchor = null
             val offset = preview.displayOffset(anchor.sourceOffset, selection)
             val target = layout.getLineTop(layout.getLineForOffset(offset)) - anchor.screenY
             scroll.dispatchRawDelta(target - scroll.value)
+            if (detachedCaret != null && selection.end in preview.window) {
+                val top = target.coerceIn(0f, (layout.size.height - scroll.viewportSize).coerceAtLeast(0).toFloat())
+                val caret = layout.getCursorRect(preview.displayOffset(selection.end, selection))
+                if (caret.bottom > top && caret.top < top + scroll.viewportSize) detachedCaret = null
+            }
             // If the previous slice was shorter, Compose has not installed the new maximum yet.
             placementScroll = if (target > scroll.maxValue) PlacementScroll(sourceGeneration, target) else null
         }
@@ -124,6 +152,32 @@ internal class ComposerDraftViewport {
         lastSelection = selection
         lastWindow = window
         return window
+    }
+
+    // Reflow can hide a long URL above the clicked letter. Compare that same
+    // source position in the previous and current layouts, never two caret positions.
+    private class MeasuredWindow(
+        val generation: Long,
+        val projection: ComposerDraftProjection,
+        val layout: TextLayoutResult,
+        val selection: TextRange,
+    ) {
+        fun reflowAnchor(
+            currentGeneration: Long,
+            next: ComposerDraftProjection,
+            measured: TextLayoutResult,
+            caret: TextRange,
+            scroll: ScrollState,
+        ): ScrollAnchor? {
+            val sameSource = generation == currentGeneration && projection.window == next.window
+            val changed = layout.layoutInput.text.text != measured.layoutInput.text.text
+            if (!sameSource || !changed || !caret.collapsed) return null
+            val offset = projection.displayOffset(caret.end, selection).coerceIn(0, layout.layoutInput.text.length)
+            val y = layout.getLineTop(layout.getLineForOffset(offset)) - scroll.value
+            return if (y >= 0f && y < scroll.viewportSize) {
+                ScrollAnchor(generation, caret.end, y, projection.window)
+            } else null
+        }
     }
 
     private data class Caret(val generation: Long, val selection: TextRange)
@@ -166,7 +220,7 @@ private fun String.hasMoreLinesThan(count: Int, range: TextRange = TextRange(0, 
     return end + 1 < range.end
 }
 
-private fun String.windowAround(offset: Int): TextRange =
+internal fun String.windowAround(offset: Int): TextRange =
     TextRange(windowStart(offset), windowEnd(offset))
 
 private fun String.windowStart(offset: Int): Int {

@@ -19,6 +19,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.Agen
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource.Companion.PreparationPhase
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource.Reply
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.CheckDataSource
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.correctFormat
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.AgentRequest
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ConflictPolicy
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Criterion
@@ -255,7 +256,10 @@ internal open class ExperimentFixture {
                     if (rewrite) Reply("""[{"name":"A","prompt":"Версия 1","files":{}}]""")
                     else Reply("""[{"name":"A","prompt":"$original","files":{"AGENTS.md":"Keep useful actions."}}]""")
                 }
-                "Доработка гипотезы" -> refinementReply(prompt)
+                "Доработка гипотезы" -> refinementReply(prompt).correctFormat(prompt.format) { _, correction ->
+                    assertTrue("Correct only" in correction)
+                    refinementReply(prompt)
+                }
                 "Критерии" -> {
                     assertTrue(example in prompt.text)
                     plans++
@@ -312,7 +316,6 @@ internal open class ExperimentFixture {
                     """[{"name":"A","description":"Черновик"},"prompt":"Версия 2","files":{}}]"""
                 else -> """[{"name":"A","prompt":"Версия 2","files":{"AGENTS.md":"Keep useful actions."}}]"""
             }
-            if (malformedRefinement && refinements > 1) assertTrue("one valid array" in prompt.text)
             return Reply(extra)
         }
 

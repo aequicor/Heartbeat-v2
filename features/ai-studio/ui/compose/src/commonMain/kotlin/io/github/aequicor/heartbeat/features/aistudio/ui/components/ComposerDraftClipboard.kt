@@ -6,18 +6,28 @@ import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.Clipboard
 import androidx.compose.ui.text.TextRange
 
-/** Compose copies the visual selection. Restore its source when some of it is outside the layout. */
+/** Always copy the selected source interval, including markers hidden by the frozen preview. */
 @OptIn(ExperimentalComposeUiApi::class)
 internal class ComposerDraftClipboard(
     private val delegate: Clipboard,
     private val state: TextFieldState,
-    private val window: () -> TextRange,
+    private val beforePaste: () -> Unit,
 ) : Clipboard by delegate {
 
     private var collapsedSelection: Selection? = null
 
+    override suspend fun getClipEntry(): ClipEntry? {
+        val entry = delegate.getClipEntry()?.also { beforePaste() }
+        val markdown = entry?.draftMarkdown() ?: return entry
+        val selection = state.selection
+        val value = androidx.compose.ui.text.input.TextFieldValue(state.text.toString(), selection)
+        val pasted = value.insertClipboardMarkdown(markdown)
+        val end = pasted.text.length - (value.text.length - selection.max)
+        return draftClipEntry(pasted.text.substring(selection.min, end))
+    }
+
     fun beforeSelectionChanges(source: CharSequence, previous: TextRange, next: TextRange) {
-        collapsedSelection = if (next.collapsed && previous.crossesWindow(window())) {
+        collapsedSelection = if (next.collapsed && !previous.collapsed) {
             Selection(source, previous)
         } else null
     }
@@ -25,9 +35,8 @@ internal class ComposerDraftClipboard(
     override suspend fun setClipEntry(clipEntry: ClipEntry?) {
         val selection = state.selection
         val source = when {
-            selection.crossesWindow(window()) -> Selection(state.text, selection)
-            selection.collapsed -> collapsedSelection
-            else -> null
+            !selection.collapsed -> Selection(state.text, selection)
+            else -> collapsedSelection
         }
         collapsedSelection = null
         delegate.setClipEntry(
@@ -37,11 +46,11 @@ internal class ComposerDraftClipboard(
         )
     }
 
-    private fun TextRange.crossesWindow(window: TextRange): Boolean =
-        !collapsed && (min < window.start || max > window.end)
-
     private data class Selection(val text: CharSequence, val range: TextRange)
 }
 
 @OptIn(ExperimentalComposeUiApi::class)
 internal expect fun draftClipEntry(text: String): ClipEntry
+
+@OptIn(ExperimentalComposeUiApi::class)
+internal expect fun ClipEntry.draftMarkdown(): String?

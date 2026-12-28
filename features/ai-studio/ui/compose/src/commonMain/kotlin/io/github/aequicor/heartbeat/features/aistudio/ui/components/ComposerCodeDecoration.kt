@@ -12,139 +12,124 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
-import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
-import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout
 import kotlin.math.roundToInt
 
-/** Fence rhythm and chrome, sized from the same tokens as a code block in a message. */
-internal class ComposerCodeGeometry(
-    val header: SpanStyle,
-    val band: Dp,
-    val labelStyle: TextStyle,
-    val measurer: TextMeasurer,
-)
-
 internal fun Modifier.composerCodeSurfaces(
     layoutProvider: () -> TextLayoutResult?,
     surfaces: List<ComposerCodeSurface>,
-    gutter: Dp,
-    inset: Dp,
-    geometry: ComposerCodeGeometry,
+    lines: List<ComposerCodeLine>,
+    geometry: ComposerMarkdownGeometry,
+    numberStyle: TextStyle,
     scrollProvider: () -> Float,
 ): Modifier = drawBehind {
     val layout = layoutProvider() ?: return@drawBehind
     val scroll = scrollProvider()
-    val firstOffset = layout.getLineStart(layout.getLineForVerticalPosition(scroll))
-    val lastOffset = layout.getLineEnd(layout.getLineForVerticalPosition(scroll + size.height))
-    val firstRange = surfaces.binarySearch { surface -> if (surface.range.end < firstOffset) -1 else 1 }.inv()
-    val left = -(gutter.toPx() + inset.toPx())
-    val width = size.width - left + inset.toPx()
-    val radius = CornerRadius(HbAuroraLayout.SmallRadius.toPx())
-    val stroke = HbAuroraLayout.Stroke.toPx().roundToInt().coerceAtLeast(1).toFloat()
-    val band = geometry.band.toPx()
-    clipRect(left = left, top = 0f, right = size.width + inset.toPx(), bottom = size.height) {
-        for (index in firstRange until surfaces.size) {
-            val surface = surfaces[index]
-            val range = surface.range
-            if (range.start >= lastOffset) break
-            val headerLine = layout.getLineForOffset(range.start)
-            val lastChar = range.end - 1
-            // A retained trailing newline starts an intentional empty code line, even at EOF.
-            val lastOffset = if (layout.layoutInput.text[lastChar] == '\n') range.end else lastChar
-            val lastLine = layout.getLineForOffset(lastOffset)
-            val top = layout.getLineTop(headerLine) - scroll
-            val bottom = layout.getLineBottom(lastLine) - scroll
-            if (bottom > 0f && top < size.height) {
-                drawRoundRect(HbAuroraColors.WorkHover, Offset(left, top), Size(width, bottom - top), radius)
-                if (lastLine > headerLine) {
-                    val rule = top + band
-                    drawRect(HbAuroraColors.WorkDivider, Offset(left, rule), Size(width, stroke))
-                    surface.label?.let { label ->
-                        val measured = geometry.measurer.measure(label, geometry.labelStyle)
-                        drawText(
-                            measured,
-                            topLeft = Offset(-gutter.toPx(), rule - band + (band - measured.size.height) / 2f),
-                        )
-                    }
-                }
-            }
+    val first = layout.getLineForVerticalPosition(scroll)
+    val last = layout.getLineForVerticalPosition(scroll + size.height)
+    val gap = HbAuroraLayout.SmallGap.toPx()
+    clipRect {
+        for (surface in surfaces) {
+            val header = layout.getLineForOffset(surface.range.start)
+            val closing = if (surface.hasClosing) layout.getLineForOffset(surface.range.end) else layout.lineCount
+            if (header > last) break
+            if (closing < first) continue
+            val body = layout.getLineForOffset(surface.bodyStart)
+            drawCodeCard(layout, surface, geometry, header, body, closing, scroll)
+            drawFolds(layout, maxOf(body, first)..minOf(closing - 1, last), scroll)
+        }
+        for (line in lines) {
+            val index = layout.getLineForOffset(line.offset)
+            if (index < first) continue
+            if (index > last) break
+            val measured = geometry.measurer.measure(line.number.toString(), numberStyle)
+            drawText(
+                measured,
+                topLeft = Offset(
+                    layout.getLineLeft(index) - gap - measured.multiParagraph.maxIntrinsicWidth,
+                    layout.getLineTop(index) - scroll,
+                ),
+            )
         }
     }
 }
 
-internal fun Modifier.composerCodeGutter(
-    layoutProvider: () -> TextLayoutResult?,
-    surfaces: List<ComposerCodeSurface>,
-    lines: List<ComposerCodeLine>,
-    measurer: TextMeasurer,
-    numberStyle: TextStyle,
-    gutter: Dp,
-    scrollProvider: () -> Float,
-    divider: Color,
-    marker: Color,
-): Modifier = drawBehind {
-    val layout = layoutProvider() ?: return@drawBehind
-    if (gutter <= Dp.Hairline) return@drawBehind
-    val text = layout.layoutInput.text
-    val scroll = scrollProvider()
-    val inset = HbAuroraLayout.SmallGap.toPx()
+private fun DrawScope.drawFolds(layout: TextLayoutResult, rows: IntRange, scroll: Float) {
+    for (line in rows) {
+        val end = layout.getLineEnd(line)
+        if (end <= layout.getLineStart(line) || endsOnLineBreak(layout.layoutInput.text, end)) continue
+        val box = layout.getBoundingBox(end - 1)
+        // A wrap at the field edge has no reserved trailing cell. Use the folded
+        // space, or the empty number column of the continuation for an unbroken token.
+        val marker = when {
+            box.right + box.width <= size.width -> box.right
+            layout.layoutInput.text[end - 1].isWhitespace() && box.left + box.width <= size.width -> box.left
+            else -> null
+        }
+        val row = if (marker == null) line + 1 else line
+        val x = marker ?: (layout.getLineLeft(row) - HbAuroraLayout.SmallGap.toPx() - box.width)
+        drawCodeFoldMarker(
+            x, layout.getLineTop(row) - scroll, layout.getLineBottom(row) - scroll,
+            box.width, HbAuroraColors.MessageMuted,
+        )
+    }
+}
+
+private fun DrawScope.drawCodeCard(
+    layout: TextLayoutResult,
+    surface: ComposerCodeSurface,
+    geometry: ComposerMarkdownGeometry,
+    header: Int,
+    body: Int,
+    closing: Int,
+    scroll: Float,
+) {
+    val inset = HbAuroraLayout.ContentInset.toPx()
+    val radius = CornerRadius(HbAuroraLayout.SmallRadius.toPx())
     val stroke = HbAuroraLayout.Stroke.toPx().roundToInt().coerceAtLeast(1).toFloat()
-    clipRect(left = -gutter.toPx(), top = 0f, right = size.width, bottom = size.height) {
-        for (line in lines) {
-            val index = layout.getLineForOffset(line.offset)
-            val top = layout.getLineTop(index) - scroll
-            val bottom = layout.getLineBottom(index) - scroll
-            if (bottom <= 0f || top >= size.height) continue
-            val measured = measurer.measure(line.number.toString(), numberStyle)
-            drawText(
-                measured,
-                topLeft = Offset(
-                    -inset - measured.size.width,
-                    top + (bottom - top - measured.size.height) / 2f,
-                ),
+    val band = geometry.band.toPx()
+    val bodyTop = layout.getLineTop(body) - scroll
+    val bodyBottom = if (closing > body) layout.getLineBottom(closing - 1) - scroll else bodyTop
+    // Anchor the header to the actual code grid, including when the editable info string wraps.
+    val rule = bodyTop - HbAuroraLayout.Space.toPx() - stroke
+    val top = when {
+        !surface.hasHeader -> bodyTop
+        body > header + 1 -> layout.getLineTop(header) - scroll
+        else -> rule - band
+    }
+    val bottom = when {
+        !surface.hasClosing -> bodyBottom
+        surface.editing -> layout.getLineBottom(closing) - scroll
+        else -> bodyBottom + inset
+    }
+    drawRoundRect(HbAuroraColors.WorkHover, Offset(0f, top), Size(size.width, bottom - top), radius)
+    if (surface.hasHeader && body > header) {
+        drawRect(HbAuroraColors.WorkDivider, Offset(0f, rule), Size(size.width, stroke))
+        val label = surface.label
+        if (label != null) {
+            val measured = geometry.measurer.measure(
+                label, geometry.labelStyle, overflow = TextOverflow.Ellipsis, maxLines = 1,
+                constraints = Constraints(maxWidth = (size.width - 2 * inset).toInt().coerceAtLeast(0)),
             )
+            drawText(measured, topLeft = Offset(inset, top + (band - measured.size.height) / 2f))
         }
-        val edge = (-inset / 2f - stroke / 2f).roundToInt().toFloat()
-        val firstOffset = layout.getLineStart(layout.getLineForVerticalPosition(scroll))
-        val visibleEnd = layout.getLineEnd(layout.getLineForVerticalPosition(scroll + size.height))
-        val firstRange = surfaces.binarySearch { surface -> if (surface.range.end < firstOffset) -1 else 1 }.inv()
-        for (index in firstRange until surfaces.size) {
-            val range = surfaces[index].range
-            if (range.start >= visibleEnd) break
-            val lastChar = range.end - 1
-            if (lastChar < 0 || lastChar >= text.length) continue
-            val rangeEnd = if (text[lastChar] == '\n') range.end else lastChar
-            val top = layout.getLineTop(layout.getLineForOffset(range.start)) - scroll
-            val lastLine = layout.getLineForOffset(rangeEnd)
-            val bottom = layout.getLineBottom(lastLine) - scroll
-            if (bottom > 0f && top < size.height) {
-                drawRect(divider, Offset(edge, top), Size(stroke, bottom - top))
-            }
-            for (line in layout.getLineForOffset(range.start) until lastLine) {
-                val end = layout.getLineEnd(line)
-                val last = end - 1
-                if (last <= layout.getLineStart(line) || last < range.start) continue
-                if (endsOnLineBreak(text, end)) continue
-                drawCodeFoldMarker(
-                    layout.getBoundingBox(last).right,
-                    layout.getLineTop(line) - scroll,
-                    layout.getLineBottom(line) - scroll,
-                    layout.getBoundingBox(last).width,
-                    marker,
-                )
-            }
-        }
+    }
+    if (body < closing) {
+        val gap = HbAuroraLayout.SmallGap.toPx()
+        val edge = (layout.getLineLeft(body) - gap / 2f - stroke / 2f).roundToInt().toFloat()
+        drawRect(HbAuroraColors.WorkDivider, Offset(edge, bodyTop), Size(stroke, bodyBottom - bodyTop))
     }
 }
 
 private fun endsOnLineBreak(text: AnnotatedString, lineEnd: Int): Boolean =
-    (lineEnd in 1..text.length && text[lineEnd - 1] == '\n') ||
+    lineEnd == text.length || text.paragraphStyles.any { it.end == lineEnd } ||
+        (lineEnd in 1..text.length && text[lineEnd - 1] == '\n') ||
         (lineEnd < text.length && text[lineEnd] == '\n')
 
 /** Downward hook placed where a code line folds, leaving the folded space visible as a gap. */

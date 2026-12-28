@@ -31,6 +31,8 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.EnginePro
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionSnapshot
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.GenerationPreparation
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.preparationInputs
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.restartFrom
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.stopsAfter
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesis
@@ -704,10 +706,11 @@ internal class SkillStoreImpl(
                     before = mapOf(), writeEngine = null, deliveryUnknown = unknown, deliveryMessage = null,
                     requestReceipt = null, projectSettings = ProjectSettings(),
                     projectSettingsOpen = false, projectSettingsSaving = false, projectSettingsError = null,
-                    preparation = null)
+                    preparation = null, generationRetry = null)
             }
             if (input.project == ":unbound:") {
                 mutable.update { it.copy(blocked = false) }
+                preparation.restore(input)
                 return
             }
             val directory = project(input).path
@@ -717,6 +720,7 @@ internal class SkillStoreImpl(
                 return
             }
             recovery.restoreSelection(input, directory, pending, showHistory)
+            if (!state.value.blocked) preparation.restore(input)
         }
 
         suspend fun save(
@@ -726,6 +730,7 @@ internal class SkillStoreImpl(
             resumeSnapshotId: String? = null,
             criteriaConfirmed: Boolean = false,
             refinement: ExecutionResult? = null,
+            generated: Boolean = false,
         ) = writes.withLock {
             val previous = current
             check(previous.id == value.id)
@@ -745,7 +750,7 @@ internal class SkillStoreImpl(
             )
             val next = withContext(defaultDispatcher) { domain.validate(updated).getOrThrow() }
             withContext(NonCancellable) {
-                if (refinement == null) dao.save(next, receipt)
+                if (refinement == null) dao.save(next, receipt, generated)
                 else dao.saveRefinement(next, checkNotNull(resumeSnapshotId), refinement)
                 if (change) {
                     assistant.clearReports(next.id)
@@ -755,6 +760,10 @@ internal class SkillStoreImpl(
                     }
                 }
                 publishInput(next)
+                if (generated || state.value.generationRetry != null &&
+                    previous.preparationInputs() != next.preparationInputs()) {
+                    mutable.update { it.copy(generationRetry = null) }
+                }
             }
         }
 
@@ -946,7 +955,7 @@ internal class SkillStoreImpl(
     }
 
     private fun initialStage(action: SkillAction?): Stage = when (action) {
-        is SkillAction.Generate -> Stage.Generation
+        is SkillAction.Generate, SkillAction.Regenerate -> Stage.Generation
         is SkillAction.GenerateCriteria -> Stage.Criteria
         SkillAction.ConfirmPreparation -> Stage.Preparation
         SkillAction.ResumeEvaluation, is SkillAction.Reassess, is SkillAction.CompleteAssessment -> Stage.Assessment
@@ -1109,7 +1118,47 @@ internal class SkillStoreImpl(
 
         private var answer: CompletableDeferred<Set<String>?>? = null
 
-        suspend fun forAssistant(client: AgentDataSource, input: Experiment, path: String) {
+        suspend fun stamp(input: Experiment, path: String?, replace: Boolean): GenerationPreparation {
+            val exclusions = if (path == null) listOf() else {
+                settingsSource.settings(path, repairPrivateIgnore = false).exclusions
+                    .map { "${it.scope}:${it.path}" }.sorted()
+            }
+            return GenerationPreparation(replace, path, exclusions, input.preparationInputs())
+        }
+
+        suspend fun restore(input: Experiment): GenerationPreparation? {
+            val saved = dao.generation(input.id) ?: return null
+            val path = if (input.project == ":unbound:") null else drafts.project(input).path
+            val valid = saved == stamp(input, path, saved.replace)
+            if (!valid) dao.saveGeneration(input, null)
+            val action = if (saved.replace) SkillAction.Regenerate else SkillAction.Generate()
+            mutable.update { it.copy(generationRetry = action.takeIf { valid }) }
+            return saved.takeIf { valid }
+        }
+
+        suspend fun rememberBatch(input: Experiment, replace: Boolean) {
+            val path = if (input.project == ":unbound:") null else drafts.project(input).path
+            val saved = stamp(input, path, replace)
+            val action = if (replace) SkillAction.Regenerate else SkillAction.Generate()
+            withContext(NonCancellable) {
+                dao.saveGeneration(input, saved)
+                mutable.update { it.copy(generationRetry = action) }
+            }
+        }
+
+        suspend fun forAssistant(
+            client: AgentDataSource,
+            input: Experiment,
+            path: String?,
+            replace: Boolean,
+            saved: GenerationPreparation?,
+        ): GenerationPreparation {
+            if (saved != null && saved == stamp(input, path, replace)) return saved
+            if (path != null) confirmAssistantPaths(client, input, path)
+            return stamp(input, path, replace)
+        }
+
+        private suspend fun confirmAssistantPaths(client: AgentDataSource, input: Experiment, path: String) {
             val candidates = ExperimentPreparationInteractor(client, settingsSource).propose(input, path).getOrThrow()
             if (candidates.isEmpty()) return
             val pending = SkillState.Preparation(input.id, candidates, candidates.toSet(), Next.Assistant)
@@ -1258,7 +1307,11 @@ internal class SkillStoreImpl(
             // Discovery resolves defaults for all roles. A chat-only edit must not pin these defaults or
             // invalidate an existing report, a resumable queue or a pending trial.
             val next = if (edited.singleOrNull() == Stage.Assistant) current.withAssistantProfile(chat)
-            else current.withExecution(execution.profile)
+            else if (edited.singleOrNull() == Stage.Generation && (before.generationRetry != null ||
+                assistant.hasPendingGeneration)
+            ) {
+                current.copy(generation = choices.getValue(Stage.Generation).profile)
+            } else current.withExecution(execution.profile)
                 .withAssessment(choices.getValue(Stage.Assessment).profile)
                 .withCriteriaProfile(choices.getValue(Stage.Criteria).profile)
                 .withPreparation(choices.getValue(Stage.Preparation).profile)
@@ -1382,6 +1435,7 @@ internal class SkillStoreImpl(
                         proposals = if (replace) mapOf() else current.proposals.filterKeys { it in keptDrafts },
                     ),
                     replaceDrafts = true,
+                    generated = true,
                 )
                 mutable.update { it.copy(step = it.autoStep(Step.Hypotheses), reviewEditor = null) }
             }
@@ -1903,6 +1957,12 @@ internal class SkillStoreImpl(
         suspend fun prepare(next: Next, quickId: String? = null) {
             check(!state.value.blocked) { "Сначала проверьте состояние рабочей папки." }
             val input = current
+            if (next == Next.Generate || next == Next.Regenerate) {
+                val saved = preparation.restore(input)
+                if (saved != null && saved.replace == (next == Next.Regenerate)) {
+                    return continueAfterPreparation(next, quickId, resumed = true)
+                }
+            }
             if (input.project == ":unbound:") return continueAfterPreparation(next, quickId)
             mutable.update { it.copy(runningStage = Stage.Preparation, busy = "Подготовка эксперимента") }
             val proposed = atStage(ExecutionResult.Failure.Stage.Prepare) {
@@ -1912,17 +1972,18 @@ internal class SkillStoreImpl(
             check(current.sameInputs(input)) {
                 "Эксперимент изменён во время подготовки. Запустите подготовку заново."
             }
-            if (proposed.isEmpty()) return continueAfterPreparation(next, quickId)
-            mutable.update {
+            if (proposed.isEmpty()) continueAfterPreparation(next, quickId)
+            else mutable.update {
                 it.copy(preparation = SkillState.Preparation(input.id, proposed, proposed.toSet(), next, quickId))
             }
         }
 
-        private suspend fun continueAfterPreparation(next: Next, quickId: String? = null) {
+        private suspend fun continueAfterPreparation(next: Next, quickId: String? = null, resumed: Boolean = false) {
             when (next) {
                 Next.Execute -> execute(quickId)
                 Next.Generate, Next.Regenerate -> {
                     val replace = next == Next.Regenerate
+                    if (!resumed) preparation.rememberBatch(current, replace)
                     val action = if (replace) SkillAction.Regenerate else SkillAction.Generate()
                     runCatching {
                         atStage(ExecutionResult.Failure.Stage.Generation) { generation.generatePrepared(replace) }
@@ -1951,7 +2012,7 @@ internal class SkillStoreImpl(
         private suspend fun prepareStage(stage: ExecutionResult.Failure.Stage, block: suspend () -> Unit): Boolean {
             observeFailure(stage, block)
             if (state.value.failure == null) return true
-            mutable.update { if (it.blocked) it else it.copy(retry = SkillAction.RunExperiment) }
+            mutable.update { if (it.blocked) it else it.copy(retry = it.retry ?: SkillAction.RunExperiment) }
             return false
         }
 

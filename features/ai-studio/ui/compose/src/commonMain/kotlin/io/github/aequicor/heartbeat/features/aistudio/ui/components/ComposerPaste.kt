@@ -16,6 +16,11 @@ internal fun TextFieldValue.replaceSelection(replacement: String): TextFieldValu
     )
 }
 
+// When replacing the whole draft, a Markdown transfer is already a complete
+// document. Preserve indentation, line endings and explicit single-line fences.
+internal fun TextFieldValue.insertClipboardMarkdown(markdown: String): TextFieldValue =
+    if (selection.length == text.length) replaceSelection(markdown) else insertPasted(markdown)
+
 internal fun TextFieldValue.insertPasted(markdown: String): TextFieldValue {
     val normalized = markdown.replace("\r\n", "\n").replace('\r', '\n').trim()
     val codeBlock = if (normalized.startsWith('`') || normalized.startsWith("~~~")) {
@@ -101,15 +106,25 @@ private fun TextFieldBuffer.preserveOpeningFenceBreak(deleted: TextRange): Boole
     val breakStart = lineBreak.start
     val breakEnd = lineBreak.end
     if (deleted.min >= breakEnd || deleted.max <= breakStart) return false
-    val previousStart = source.lastIndexOf('\n', breakStart - 1) + 1
-    if (source.subSequence(previousStart, breakStart).isBlank()) return false
-    val text = source.toString()
-    if (!fencePrefix.containsMatchIn(text.substring(previousStart)) &&
-        !fencePrefix.containsMatchIn(text.substring(breakEnd))
-    ) return false
-    if (!parseReplyMarkdown(text).blocks.hasOpeningFenceBreak(breakStart, breakEnd)) return false
+    if (!source.toString().protectsFenceBreak(breakStart, breakEnd)) return false
     revertAllChanges()
     return true
+}
+
+/** Word shortcuts edit the state directly. Apply the same structural protections before committing. */
+internal fun String.protectsComposerBreak(range: TextRange): Boolean {
+    if (range.collapsed || lineBreakLengthAt(range.min) != range.length) return false
+    val after = getOrNull(range.max)
+    val joinsText = after != null && after != '\n' && after != '\r'
+    return protectsFenceBreak(range.min, range.max) || joinsText && endsAtClosingFence(range.min)
+}
+
+private fun String.protectsFenceBreak(start: Int, end: Int): Boolean {
+    val previousStart = lastIndexOf('\n', start - 1) + 1
+    val adjacent = fencePrefix.containsMatchIn(substring(previousStart)) || fencePrefix.containsMatchIn(substring(end))
+    if (!adjacent || substring(previousStart, start).isBlank()) return false
+    val blocks = parseReplyMarkdown(this).blocks
+    return blocks.hasOpeningFenceBreak(start, end) || blocks.hasClosingFenceAt(end, end)
 }
 
 private fun List<ReplyBlock>.hasOpeningFenceBreak(before: Int, after: Int): Boolean = any { block ->

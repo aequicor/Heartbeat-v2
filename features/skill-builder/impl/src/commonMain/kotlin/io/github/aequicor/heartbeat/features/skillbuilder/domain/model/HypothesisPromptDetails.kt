@@ -31,6 +31,7 @@ internal fun Experiment.hypothesisChatPrompt(draft: Hypothesis, instruction: Str
             append("\n</request>")
         },
         contract = hypothesesContract(limit = 1, discussion = true),
+        format = PromptMessage.Format.Discussion,
         attachedFiles = (system.attachedFiles + draft.fileAttachments).distinctBy { it.id },
     )
 }

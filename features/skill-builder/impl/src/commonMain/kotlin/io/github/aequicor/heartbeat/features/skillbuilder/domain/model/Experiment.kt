@@ -412,7 +412,7 @@ private fun Experiment.Details.fingerprintJson(): JsonObject = buildJsonObject {
     })
 }
 
-private fun String.fingerprint(): String {
+internal fun String.fingerprint(): String {
     var hash = FingerprintOffset
     for (byte in encodeToByteArray()) {
         hash = (hash xor byte.toUByte().toULong()) * FingerprintPrime

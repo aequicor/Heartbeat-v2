@@ -146,8 +146,9 @@ internal fun AuroraMessageMenu(
                     add(HbMenuAction("Цитировать", { references.quote(selected, region?.selection ?: selection) },
                         leadingIcon = { AuroraReferenceIcon(Res.drawable.chat_reference_quote) }))
                     add(HbMenuAction("Копировать выделенное", {
-                        val plain = selected?.selectedText ?: references.copiedSelection()
-                        val parts = (region?.selection ?: selection).selectedTexts.filterNot(AnnotatedString::isEmpty)
+                        val parts = (region?.selection ?: selection).selectedTexts
+                            .filterNot(AnnotatedString::isEmpty).listClipboardParts()
+                        val plain = parts.joinToString("\n") { it.text }.ifEmpty { references.copiedSelection() }
                         val sourceText = region?.rawText
                         val markdown = selected?.range?.let { range ->
                             sourceText?.let { text -> markdownFragment(text, range.start until range.endExclusive) }

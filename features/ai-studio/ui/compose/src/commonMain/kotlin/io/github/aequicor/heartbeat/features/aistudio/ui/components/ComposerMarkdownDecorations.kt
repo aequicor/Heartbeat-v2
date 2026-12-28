@@ -3,7 +3,6 @@ package io.github.aequicor.heartbeat.features.aistudio.ui.components
 import androidx.compose.ui.text.TextRange
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ReplyBlock
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ReplyDocument
-import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.parseReplyMarkdown
 
 /**
  * A closed, top-level fence is independent of the surrounding Markdown. When an edit stays on
@@ -19,6 +18,19 @@ internal class ComposerMarkdownDecorations(
     private var checkedSource: String? = null
     private var sections: ComposerMarkdownSections? = null
 
+    fun forWindow(text: String, window: TextRange, pendingSpace: Int?): List<MarkdownDecoration> {
+        if (pendingSpace != null && pendingSpace in window) {
+            // Keep source offsets stable while "1." can still become either a
+            // decimal or a list. The provisional space must not move the caret
+            // or cause the parser to indent this paragraph and its neighbours.
+            val placeholder = "\u200B"
+            val plain = text.replaceRange(pendingSpace, pendingSpace + 1, placeholder)
+            val space = MarkdownDecoration(pendingSpace..pendingSpace, placeholder, reveal = IntRange.EMPTY)
+            return (forWindow(plain, window) + space).sortedBy { it.construct.first }
+        }
+        return forWindow(text, window)
+    }
+
     fun forWindow(text: String, window: TextRange): List<MarkdownDecoration> {
         if (window.length == text.length || text.length < LargeDraftCharacters) return forSource(text)
         if (checkedSource != text) {
@@ -30,14 +42,14 @@ internal class ComposerMarkdownDecorations(
             forSource(text)
         } else {
             val fragment = text.substring(section.start, section.end)
-            decorate(parseReplyMarkdown(fragment), fragment).map { it.shifted(section.start) }
+            decorate(parseComposerMarkdown(fragment), fragment).map { it.shifted(section.start) }
         }
     }
 
     fun forSource(text: String): List<MarkdownDecoration> {
         if (source == text) return decorations
         if (!updateFence(text)) {
-            val document = parseReplyMarkdown(text)
+            val document = parseComposerMarkdown(text)
             decorations = decorate(document, text)
             fences = document.blocks.mapNotNull { it.fence() }
         }
@@ -65,7 +77,7 @@ internal class ComposerMarkdownDecorations(
             else -> nextClose
         }
         val fragment = text.substring(fence.start, nextLine)
-        val document = parseReplyMarkdown(fragment)
+        val document = parseComposerMarkdown(fragment)
         val parsed = document.blocks.singleOrNull()?.fence()
         if (parsed == null || parsed.end + fence.start != nextClose) return false
 

@@ -36,6 +36,11 @@ CREATE TABLE skill_snapshot (
 );
 CREATE INDEX skill_series ON skill_snapshot(experiment_id);
 
+CREATE TABLE skill_generation (
+    experiment_id TEXT NOT NULL PRIMARY KEY REFERENCES skill_experiment(id) ON DELETE CASCADE,
+    payload TEXT NOT NULL
+);
+
 CREATE TABLE skill_assistant (
     experiment_id TEXT NOT NULL PRIMARY KEY REFERENCES skill_experiment(id) ON DELETE CASCADE,
     payload TEXT NOT NULL
@@ -128,6 +133,15 @@ DELETE FROM skill_hypothesis WHERE experiment_id = ?;
 
 addVariant:
 INSERT INTO skill_hypothesis VALUES (?, ?, ?, ?);
+
+generationPayload:
+SELECT payload FROM skill_generation WHERE experiment_id = ?;
+
+writeGeneration:
+INSERT OR REPLACE INTO skill_generation(experiment_id, payload) VALUES (?, ?);
+
+clearGeneration:
+DELETE FROM skill_generation WHERE experiment_id = ?;
 
 assistantPayload:
 SELECT payload FROM skill_assistant WHERE experiment_id = ?;

@@ -25,7 +25,7 @@ internal fun hypothesisChatRequest(instruction: String, context: String?): Strin
     return if (extra.isEmpty() || extra == instruction.trim()) instruction else "$instruction\n\n$extra"
 }
 
-private fun discussionAnswer(text: String): String? {
+internal fun discussionAnswer(text: String): String? {
     if (text.none { it == '[' || it == '{' }) return text.takeUnless(String::isBlank)
     val parsed = runCatching { Json.parseToJsonElement(text.jsonBody()) }.rethrowCancellation().getOrNull()
     val message = (parsed as? JsonObject)?.get("reply") as? JsonPrimitive
@@ -75,12 +75,7 @@ internal class HypothesisInteractor(
         val draft = parent.copy(draft = request)
         val input = snapshot.inputs.copy(hypotheses = listOf(draft))
         val execution = snapshot.results.last { it.environment == draft.id }.id
-        // Only a decoding failure after release and restoration is retryable. Never replay the worker.
-        val next = try {
-            refineOnce(input, draft, folder, snapshot, execution, onPrompt, retry = false)
-        } catch (_: ExperimentInteractor.UnreadableProposal) {
-            refineOnce(input, draft, folder, snapshot, execution, onPrompt, retry = true)
-        }
+        val next = refineOnce(input, draft, folder, snapshot, execution, onPrompt)
         // Keep a short exchange, never a recursive copy of the whole evaluation history.
         next.copy(
             conversation = parent.conversation + Hypothesis.Exchange(feedback, next.description),
@@ -98,15 +93,9 @@ internal class HypothesisInteractor(
         snapshot: ExecutionSnapshot,
         execution: String,
         onPrompt: (String) -> Unit,
-        retry: Boolean = false,
     ): Hypothesis {
         val trial = workspace.variant(folder, mapOf())
-        return author(input, draft.id, trial.sourceDirectory) { prompt ->
-            val request = if (!retry) prompt else prompt.copy(
-                contract = prompt.contract + "\nThe previous reply was not a decodable JSON array. " +
-                    "Return one valid array containing exactly one object with name, description, " +
-                    "prompt and files. Keep all four fields inside that same object. No Markdown fences.",
-            )
+        return author(input, draft.id, trial.sourceDirectory) { request ->
             onPrompt(request.text)
             val response = agent.ask(
                 input.forGeneration().forStage(PromptStage.Refinement),

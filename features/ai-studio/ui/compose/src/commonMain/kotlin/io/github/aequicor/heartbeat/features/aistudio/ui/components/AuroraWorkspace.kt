@@ -44,6 +44,7 @@ import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
@@ -117,7 +118,8 @@ internal fun AuroraWorkspace(
     }
     val floatingBackdrop = if (touch) null else rememberAuroraFloatingBackdrop()
     val tooltipLabel = if (touch) LocalHbTooltipLabel.current else AuroraFloatingTooltipLabel
-    val surface = modifier.then(frame)
+    val composer = remember(chatId, state.sessionBootstrap?.id) { ComposerFocus() }
+    val surface = composer.observeChat(modifier.then(frame), LocalFocusManager.current)
     Box(if (touch) surface.auroraBackdrop(backdrop) else surface) {
         CompositionLocalProvider(
             LocalAuroraFloatingBackdrop provides floatingBackdrop,
@@ -132,7 +134,8 @@ internal fun AuroraWorkspace(
             if (bootstrap != null) {
                 key(bootstrap.id) {
                     AuroraBootstrapWorkspace(
-                        state, bootstrap, touch, showNavigation, Dp(preferredWidth), clearance, caption, onAction,
+                        state, bootstrap, touch, showNavigation, Dp(preferredWidth), clearance, caption,
+                        onAction, composer,
                     )
                 }
             } else if (subagent != null) {
@@ -151,6 +154,7 @@ internal fun AuroraWorkspace(
                     }
                     AuroraChatViewport(
                         state, draft, liveText, touch, chatAction, showNavigation, Dp(preferredWidth),
+                        composerFocus = composer,
                         focusInitialComposer = !touch && state.composerFocusAfterBootstrap == chatId &&
                             chatId != focusedBootstrapChatId && chatId !in state.submittingDrafts && state.request == null,
                         onInitialComposerFocusRequested = { focusedBootstrapChatId = chatId },
@@ -197,6 +201,7 @@ private fun AuroraChatViewport(
     onAction: (AiStudioAction) -> Unit,
     showNavigation: Boolean,
     preferredWidth: Dp,
+    composerFocus: ComposerFocus,
     focusInitialComposer: Boolean,
     onInitialComposerFocusRequested: () -> Unit,
     onWidthChange: (Dp) -> Unit,
@@ -266,6 +271,7 @@ private fun AuroraChatViewport(
                         modifier = Modifier.align(Alignment.BottomCenter).zIndex(1f)
                             .auroraLowerLayout(touch, corridor),
                         maxPanelHeight = viewportHeight * 0.76f, maxReferenceHeight = viewportHeight * 0.45f, inlineRequestStop = inlineStop,
+                        composerFocus = composerFocus,
                         onTail = tailFollow::returnToTail,
                         onPanelHeight = { next ->
                             if (!touch) list.preserveReadingOnComposerResize(lowerPanelPx, next)

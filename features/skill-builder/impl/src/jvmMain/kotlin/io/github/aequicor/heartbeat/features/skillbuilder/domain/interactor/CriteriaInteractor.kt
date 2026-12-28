@@ -62,6 +62,15 @@ internal object CriteriaResponse {
 
     fun parse(text: String): List<Criterion> = plan(text).criteria
 
+    fun formatProblem(text: String): String? {
+        val criteria = Json.decodeFromString<Proposals>(text.jsonBody()).criteria
+        return when {
+            criteria.isEmpty() -> "Ожидался объект с непустым массивом criteria."
+            criteria.any { it.levels.isEmpty() } -> "У каждого критерия должен быть непустой массив levels."
+            else -> null
+        }
+    }
+
     fun plan(text: String): Plan {
         val parsed = runCatching { Json.decodeFromString<Proposals>(text.jsonBody()) }
             .rethrowCancellation()

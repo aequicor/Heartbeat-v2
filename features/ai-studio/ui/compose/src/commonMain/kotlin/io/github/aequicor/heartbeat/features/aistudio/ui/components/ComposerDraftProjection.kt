@@ -1,5 +1,6 @@
 package io.github.aequicor.heartbeat.features.aistudio.ui.components
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.text.input.TextFieldBuffer
 import androidx.compose.ui.text.TextRange
 
@@ -9,14 +10,17 @@ internal class ComposerDraftProjection(
     val window: TextRange,
     decorations: List<MarkdownDecoration>,
     composition: TextRange?,
+    editing: Boolean = true,
     pressedSelection: () -> TextRange?,
 ) {
 
     private val text = source.substring(window.start, window.end)
+    private val inView = if (window.length == source.length) decorations else decorations.inWindow(window)
     private val markdown = MarkdownOutputTransformation(
-        if (window.length == source.length) decorations else decorations.inWindow(window),
+        inView,
         text,
         composition?.takeIf { it.min < window.end && it.max > window.start }?.relativeTo(window.start),
+        editing,
     ) { pressedSelection()?.relativeTo(window.start) }
 
     fun TextFieldBuffer.applyToBuffer() {
@@ -29,9 +33,22 @@ internal class ComposerDraftProjection(
         with(markdown) { applyMarkdown(originalSelection.relativeTo(window.start)) }
     }
 
+    fun visibleRange(range: TextRange, previous: TextRange, pointerDown: Boolean = false): TextRange {
+        if (range.min < window.start || range.max > window.end) return range
+        val trimmed = markdown.visibleRange(
+            range.relativeTo(window.start), previous.relativeTo(window.start), pointerDown,
+        )
+        return TextRange(trimmed.start + window.start, trimmed.end + window.start)
+    }
+
     fun displayText(selection: TextRange): String = markdown.displayText(selection.relativeTo(window.start))
 
     fun displayLinks(selection: TextRange): List<TextRange> = markdown.displayLinks(selection.relativeTo(window.start))
+
+    fun displayInlineCode(selection: TextRange): List<TextRange> =
+        markdown.displayInlineCode(selection.relativeTo(window.start))
+
+    fun displayDividers(selection: TextRange) = markdown.displayDividers(selection.relativeTo(window.start))
 
     fun displayCodeSurfaces(selection: TextRange): List<ComposerCodeSurface> =
         markdown.displayCodeSurfaces(selection.relativeTo(window.start))
@@ -46,11 +63,54 @@ internal class ComposerDraftProjection(
     fun sourceOffset(displayOffset: Int, selection: TextRange): Int =
         window.start + markdown.sourceOffset(displayOffset, selection.relativeTo(window.start))
 
-    fun linkStartingAt(offset: Int): IntRange? = markdown.linkStartingAt(offset - window.start)
-        ?.let { (it.first + window.start)..(it.last + window.start) }
+    fun adjacentLink(offset: Int, before: Boolean): IntRange? {
+        val position = offset - window.start
+        val link = if (before) markdown.linkEndingAt(position) else markdown.linkStartingAt(position)
+        return link?.let { (it.first + window.start)..(it.last + window.start) }
+    }
+}
 
-    fun linkEndingAt(offset: Int): IntRange? = markdown.linkEndingAt(offset - window.start)
-        ?.let { (it.first + window.start)..(it.last + window.start) }
+/**
+ * A visible cursor stop next to hidden syntax maps to the entire removed range in Compose.
+ * Keep a caret collapsed and don't let selection or deletion absorb invisible neighbours.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+internal fun TextFieldBuffer.resolveHiddenMarkers(
+    preview: ComposerDraftProjection,
+    pointerDown: Boolean,
+    lineEnd: Int?,
+    fenceWord: TextRange?,
+) {
+    val selectAll = !pointerDown && selection.length == length
+    val selecting = pointerDown || !selection.collapsed
+    if (changes.changeCount == 0 && selecting && !selectAll) {
+        val trimmed = preview.visibleRange(selection, originalSelection, pointerDown)
+        selection = resolvePointerRange(trimmed, lineEnd, fenceWord)
+    } else if (changes.changeCount == 1 && originalSelection.collapsed && changes.getRange(0).collapsed) {
+        val removed = changes.getOriginalRange(0)
+        val target = preview.visibleRange(removed, originalSelection)
+        if (target != removed) {
+            revertAllChanges()
+            if (!target.collapsed) {
+                replace(target.min, target.max, "")
+                selection = TextRange(target.min)
+            }
+        }
+    }
+}
+
+private fun TextFieldBuffer.resolvePointerRange(
+    trimmed: TextRange,
+    lineEnd: Int?,
+    fenceWord: TextRange?,
+): TextRange = when {
+    fenceWord != null && !trimmed.collapsed && fenceWord.end <= length &&
+        originalSelection.end in fenceWord.start..fenceWord.end -> fenceWord
+    lineEnd != null && trimmed.collapsed -> {
+        val end = if (originalText.getOrNull(lineEnd - 1) == '\r') lineEnd - 1 else lineEnd
+        TextRange(end)
+    }
+    else -> trimmed
 }
 
 private fun TextRange.relativeTo(offset: Int): TextRange = TextRange(

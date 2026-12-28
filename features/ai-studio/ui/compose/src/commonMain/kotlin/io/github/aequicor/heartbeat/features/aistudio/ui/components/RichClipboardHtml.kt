@@ -53,11 +53,18 @@ private fun AnnotatedString.clipboardStyles(): Array<ClipboardStyle> {
     for (range in getStringAnnotations(InlineCodeAnnotation, 0, length)) {
         for (index in range.start until range.end) code[index] = true
     }
+    collectLinks(link)
+    return Array(length) { ClipboardStyle(bold[it], italic[it], strike[it], code[it], link[it]) }
+}
+
+private fun AnnotatedString.collectLinks(link: Array<String?>) {
+    for (range in messageLinks()) {
+        for (index in range.start until range.end) link[index] = range.item
+    }
     for (range in getLinkAnnotations(0, length)) {
         val url = (range.item as? LinkAnnotation.Url)?.url ?: continue
         for (index in range.start until range.end) link[index] = url
     }
-    return Array(length) { ClipboardStyle(bold[it], italic[it], strike[it], code[it], link[it]) }
 }
 
 internal fun markdownToClipboardHtml(markdown: String): String {

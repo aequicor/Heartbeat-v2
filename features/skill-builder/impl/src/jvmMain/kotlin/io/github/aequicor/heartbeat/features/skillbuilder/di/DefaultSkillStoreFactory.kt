@@ -8,6 +8,7 @@ import io.github.aequicor.heartbeat.di.AppScope
 import io.github.aequicor.heartbeat.features.aienginefacade.api.AiEngineFacade
 import io.github.aequicor.heartbeat.features.skillbuilder.api.SkillBuilderProjectCatalog
 import io.github.aequicor.heartbeat.features.skillbuilder.data.dao.ExperimentDao
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.replyCorrection
 import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.AgentDataSourceImpl
 import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.CheckDataSourceImpl
 import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.ProjectCheckCatalogImpl
@@ -52,8 +53,8 @@ public class DefaultSkillStoreFactory(
             dao,
             { requests, log, progress, subagents ->
                 AgentDataSourceImpl(
-                    facade, dao, requests, log, progress, subagents, ioDispatcher, workspace::isDraftCopy,
-                    attachmentFiles, isExecutionView = workspace::isExecutionView,
+                    facade, dao, replyCorrection(), requests, log, progress, subagents, ioDispatcher,
+                    workspace::isDraftCopy, attachmentFiles, isExecutionView = workspace::isExecutionView,
                 )
             },
             scope,

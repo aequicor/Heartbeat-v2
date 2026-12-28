@@ -31,6 +31,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.DeleteSurroundingTextCommand
 import androidx.compose.ui.text.input.FinishComposingTextCommand
 import androidx.compose.ui.text.input.SetComposingTextCommand
 import androidx.compose.ui.text.input.TextFieldValue
@@ -94,7 +95,31 @@ internal class AuroraComposerKeyboardTest {
     @Test
     fun heldEnterAcceptsReferenceEditorCompletionWithoutSending() = verifyHeldCompletion(useMarkdown = false)
 
-    private fun verifyHeldCompletion(useMarkdown: Boolean) = runDesktopComposeUiTest {
+    @Test
+    fun escapeDismissesTheMenuWithoutDeletingTheQuery() = verifyHeldCompletion(useMarkdown = true, dismiss = true)
+
+    @Test
+    fun disabledSendStillAllowsEditing() = runDesktopComposeUiTest {
+        val state = TextFieldState("До")
+        var sends = 0
+        setContent {
+            HbTheme {
+                AuroraMarkdownField(
+                    state, { sends++ }, touch = false, canSend = false, maxTextHeight = 180.dp, focused = true,
+                    referenceDraftId = chatId, referenceProjectId = null, references = null, onAction = {},
+                    modifier = Modifier.width(400.dp),
+                )
+            }
+        }
+        val field = onNodeWithContentDescription("Сообщение").focusField()
+        field.performKeyInput { pressKey(Key.Enter) }
+        assertEquals("До", state.text.toString())
+        field.performKeyInput { keyDown(Key.ShiftLeft); pressKey(Key.Enter); keyUp(Key.ShiftLeft) }
+        assertEquals("До\n", state.text.toString())
+        assertEquals(0, sends)
+    }
+
+    private fun verifyHeldCompletion(useMarkdown: Boolean, dismiss: Boolean = false) = runDesktopComposeUiTest {
         val state = TextFieldState("@re", TextRange(3))
         val legacy = mutableStateOf(TextFieldValue("@re", TextRange(3)))
         var sends = 0
@@ -123,6 +148,15 @@ internal class AuroraComposerKeyboardTest {
         }
         val field = onNodeWithContentDescription("Сообщение").focusField()
         onNodeWithText("report.txt").assertExists()
+        if (dismiss) {
+            field.performKeyInput { pressKey(Key.Escape) }
+            onNodeWithText("report.txt").assertDoesNotExist()
+            assertEquals("@re", state.text.toString())
+            field.performTextInput("x")
+            assertEquals("@rex", state.text.toString())
+            assertEquals(0, sends)
+            return@runDesktopComposeUiTest
+        }
         field.performKeyInput { keyDown(Key.Enter) }
         runOnIdle {
             val text = if (useMarkdown) state.text.toString() else legacy.value.text
@@ -133,6 +167,35 @@ internal class AuroraComposerKeyboardTest {
         field.performKeyInput { pressKey(Key.Enter) }
         runOnIdle { assertEquals(1, sends) }
         field.assertIsFocused()
+    }
+
+    @Test
+    fun nativeBackspaceClearsANewListItemBeforeFollowingText() = runDesktopComposeUiTest {
+        val list = "1) один\n2) ава\n3) авававав\n   вваав"
+        val state = TextFieldState("$list\nПривет", TextRange(list.length))
+        var input: PlatformTextInputMethodRequest? = null
+        setContent {
+            HbTheme {
+                InterceptPlatformTextInput(interceptor = { request, _ ->
+                    input = request
+                    awaitCancellation()
+                }) {
+                    AuroraMarkdownField(
+                        state, {}, touch = false, canSend = true, maxTextHeight = 180.dp, focused = true,
+                        referenceDraftId = chatId, referenceProjectId = null, references = null, onAction = {},
+                    )
+                }
+            }
+        }
+        val field = onNodeWithContentDescription("Сообщение").focusField()
+        waitUntil { input != null }
+        field.performKeyInput { keyDown(Key.ShiftLeft); pressKey(Key.Enter); keyUp(Key.ShiftLeft) }
+        runOnIdle {
+            assertEquals("$list\n4) \nПривет", state.text.toString())
+            assertNotNull(input).onEditCommand(listOf(DeleteSurroundingTextCommand(1, 0)))
+            assertEquals("$list\n\nПривет", state.text.toString())
+            assertEquals(TextRange(list.length + 1), state.selection)
+        }
     }
 
     @Test

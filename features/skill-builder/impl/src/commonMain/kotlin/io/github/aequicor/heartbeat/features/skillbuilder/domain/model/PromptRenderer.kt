@@ -69,6 +69,7 @@ internal fun Experiment.renderPrompt(
     val contract = if (ids != null && ids.isEmpty()) RegressionContract else stage.outputContract(limit, count, ids)
     return PromptMessage(
         body, contract, values.files.toMap(), substitutions, attachedFiles = values.attachedFiles,
+        format = stage.replyFormat(ids),
         attachmentDescriptionsInBody = stage == PromptStage.Hypotheses || stage == PromptStage.Refinement,
     )
 }

@@ -74,10 +74,10 @@ internal class TestEngine(
     var closeTimeouts = 0
     var disposed = 0
 
-    fun interrupt(status: SessionStatus, outcome: SessionTurn.Status) {
+    fun interrupt(status: SessionStatus, outcome: SessionTurn.Status, reason: SessionTurn.StopReason? = null) {
         val current = active.state.value
         val turn = checkNotNull(current.turn).copy(
-            status = outcome, accepted = outcome == SessionTurn.Status.Failed,
+            status = outcome, accepted = outcome == SessionTurn.Status.Failed, stopReason = reason,
         )
         active.state.value = current.copy(status = status, turn = turn)
     }
@@ -89,6 +89,10 @@ internal class TestEngine(
             status = SessionStatus.Running,
             messages = current.messages.copy(items = current.messages.items + items),
         )
+    }
+
+    fun requestPermission(permission: PendingPermission) {
+        active.state.value = active.state.value.copy(status = SessionStatus.AwaitingPermission(listOf(permission)))
     }
 
     /** The agent asks an unattended questionnaire mid-turn. */

@@ -27,6 +27,20 @@ private data class HypothesisProposal(
 
 private val ProposalJson = Json { ignoreUnknownKeys = true }
 
+internal fun hypothesisFormatProblem(text: String): String? {
+    val proposals = try {
+        ProposalJson.decodeFromString<List<HypothesisProposal>>(text.jsonBody())
+    } catch (_: SerializationException) {
+        return "Ожидался JSON-массив гипотез. Укажите строки name, description, prompt и объект files."
+    }
+    val empty = proposals.indexOfFirst { it.prompt.isBlank() && it.files.isEmpty() }
+    return when {
+        proposals.isEmpty() -> "Агент вернул пустой список гипотез. Нужен непустой массив."
+        empty >= 0 -> "В гипотезе №${empty + 1} нет промпта и изменений инструкций."
+        else -> null
+    }
+}
+
 internal class ExperimentInteractor {
 
     class UnreadableProposal : IllegalArgumentException(

@@ -106,6 +106,9 @@ public val SkillState.continuation: SkillState.Continuation?
     get() = when {
         busy == null && (canResumeEditedResult || canResumeGuardedEvaluation) ->
             SkillState.Continuation("Продолжить исполнение", SkillAction.ResumeEvaluation)
+        step == SkillState.Step.Inputs && generationRetry != null && !blocked && busy == null &&
+            preparation == null && !assistant.running ->
+            SkillState.Continuation("Продолжить создание гипотез", generationRetry)
         !canResumeRun -> null
         run?.pendingEvaluation() != null -> SkillState.Continuation("Продолжить оценку", SkillAction.ResumeEvaluation)
         else -> SkillState.Continuation("Продолжить серию", SkillAction.ResumeRun)

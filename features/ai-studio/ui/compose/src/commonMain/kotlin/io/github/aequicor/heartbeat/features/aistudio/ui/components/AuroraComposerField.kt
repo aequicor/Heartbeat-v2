@@ -197,6 +197,12 @@ internal fun AuroraComposerField(
                     onCancelEdit()
                     return@onPreviewKeyEvent true
                 }
+                if (layout != null) {
+                    field.composerWordEdit(event, quoteDisplay ?: transformation, layout, readOnly)?.let { next ->
+                        onEdit(next)
+                        return@onPreviewKeyEvent true
+                    }
+                }
                 if (plain && quoteCaretPosition == null && field.selection.collapsed &&
                     ((event.key == Key.DirectionDown && field.selection.end == field.text.length) ||
                         (event.key == Key.DirectionUp && field.selection.end == 0))

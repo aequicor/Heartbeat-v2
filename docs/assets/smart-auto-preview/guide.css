@@ -1,0 +1,209 @@
+/* Keep examples and keyboard shortcuts readable on narrow screens. */
+.preview-guide {
+    max-width: 51rem;
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+}
+
+.preview-guide h1 {
+    font-size: clamp(1.875rem, 4vw, 2.5rem);
+}
+
+.preview-guide h2 {
+    margin: 1.8em 0 .6em;
+    font-weight: 450;
+}
+
+.preview-guide h3 {
+    margin-top: 1.25em;
+    font-size: 1.35rem;
+    font-weight: 500;
+}
+
+.preview-guide .enter-guide {
+    padding: .8rem 1rem;
+    border-inline-start: .25rem solid var(--bs-primary);
+    background: var(--bs-tertiary-bg);
+}
+
+.preview-guide kbd {
+    white-space: nowrap;
+}
+
+.preview-guide li + li {
+    margin-top: .45em;
+}
+
+.preview-guide img {
+    display: block;
+    height: auto;
+    padding: 0;
+    margin: 0 0 1.5rem;
+    background: transparent;
+    border: 0;
+}
+
+.preview-guide details {
+    margin: 1rem 0;
+    border: 1px solid var(--bs-border-color);
+    border-radius: .45rem;
+    padding: .7rem 1rem;
+}
+
+.preview-guide summary {
+    font-weight: 500;
+    cursor: pointer;
+}
+
+.preview-guide details[open] summary {
+    margin-bottom: 1rem;
+}
+
+.preview-guide pre {
+    border-radius: .45rem;
+    background: var(--bs-tertiary-bg);
+    padding: .8rem;
+}
+
+.preview-guide pre code {
+    background: transparent;
+    padding: 0;
+    font-size: .875rem;
+}
+
+.preview-guide .example-actions {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: .45rem .8rem;
+    border: 1px solid var(--bs-border-color);
+    border-bottom: none;
+    border-radius: .45rem .45rem 0 0;
+    font-size: .875rem;
+    color: var(--bs-secondary-color);
+}
+
+.preview-guide .example-actions + pre {
+    border-top-left-radius: 0;
+    border-top-right-radius: 0;
+}
+
+@media (min-width: 768px) {
+    .preview-guide .guide-jumps { display: none; }
+}
+
+@media (max-width: 480px) {
+    .preview-guide table { font-size: .9rem; }
+    .preview-guide td { padding: .45rem .35rem; }
+}
+
+#preview-catalog .case-tools {
+    display: grid;
+    grid-template-columns: minmax(12rem, 2fr) minmax(9rem, 1fr) auto auto;
+    gap: .6rem;
+    margin: 1.5rem 0;
+}
+
+#preview-catalog output {
+    grid-column: 1 / -1;
+    color: var(--bs-secondary-color);
+}
+
+#preview-catalog .case-set {
+    overflow-wrap: anywhere;
+    margin-bottom: 2.5rem;
+}
+
+#preview-catalog h2 {
+    font-size: 1.6rem;
+    font-weight: 500;
+}
+
+#preview-catalog table {
+    table-layout: fixed;
+    line-height: 1.5;
+    font-size: .9375rem;
+}
+
+#preview-catalog th:first-child { width: 15%; }
+#preview-catalog th:nth-child(2) { width: 23%; }
+#preview-catalog th:nth-child(3) { width: 23%; }
+#preview-catalog td:first-child a { font-weight: 650; }
+#preview-catalog td:first-child span { color: var(--bs-secondary-color); }
+#preview-catalog a[id] { scroll-margin-top: 1rem; }
+#preview-catalog tr:has(:target) > td {
+    background-color: var(--bs-warning-bg-subtle);
+}
+
+.col-md-9:has(#catalog),
+.col-md-9:has(#coverage) {
+    overflow-wrap: anywhere;
+}
+
+.col-md-3:has(a[href="#catalog"]) .bs-sidebar {
+    max-height: 66vh;
+}
+
+@media (max-width: 1199px) {
+    #preview-catalog .case-tools {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    }
+
+    #preview-catalog tbody,
+    #preview-catalog tr:not([hidden]),
+    #preview-catalog td {
+        display: block;
+    }
+
+    #preview-catalog thead {
+        position: absolute;
+        clip-path: inset(50%);
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+    }
+
+    #preview-catalog tr { margin-bottom: 1.25rem; }
+    #preview-catalog td:first-child br { display: none; }
+    #preview-catalog td:first-child span { margin: 0 .75rem; }
+    #preview-catalog td:not(:first-child)::before {
+        display: block;
+        font-weight: 600;
+        font-size: .8125rem;
+        margin-bottom: .2rem;
+    }
+    #preview-catalog td:nth-child(2)::before { content: "До"; }
+    #preview-catalog td:nth-child(3)::before { content: "Действие"; }
+    #preview-catalog td:nth-child(4)::before { content: "Что проверить"; }
+    #preview-catalog .case-set:last-child td:nth-child(4)::before { content: "Сравнение"; }
+}
+
+@media (max-width: 540px) {
+    #preview-catalog .case-tools :is(input, select) { grid-column: 1 / -1; }
+    #preview-catalog button { font-size: .875rem; }
+}
+
+@media (max-width: 760px) {
+    .col-md-9:has(#coverage) table {
+        table-layout: fixed;
+        font-size: .9rem;
+    }
+
+    .col-md-9:has(#coverage) :is(th, td) {
+        padding: .4rem .3rem;
+        overflow-wrap: anywhere;
+    }
+
+    .col-md-9:has(#coverage) code {
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
+}
+
+
+@media (min-width: 761px) {
+    .col-md-9:has(#multilevel) th:first-child { min-width: 9rem; }
+    .col-md-9:has(#multilevel) th:last-child { min-width: 6.25rem; }
+}
+
+.col-md-9:has(#multilevel) pre { padding: .75rem; }

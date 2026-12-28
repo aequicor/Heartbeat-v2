@@ -3,6 +3,7 @@
 Heartbeat Lab — KMP AI Studio для кодинга и исследований в проектах. Приложение рассчитано на Android, iOS, Linux, Windows и macOS. Расширение Chromium использует Kotlin/Wasm.
 
 - [Окружение и первый запуск](setup.md) описывает требования, подготовку окружения и запуск dev-версии.
+- [Smart Auto-Preview в чате](smart-auto-preview-input-field.md) — как редактировать Markdown, продолжать списки и работать с кодом, таблицами и диаграммами.
 - [Архитектура](specs/architecture.md) описывает платформы и запуск приложения.
 - [Выпуск](specs/releases.md) описывает каналы `alpha`, `beta` и `release`.
 - [Работа агента](specs/agent-workflow.md) описывает путь от задачи до ручного ревью.

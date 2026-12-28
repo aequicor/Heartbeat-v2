@@ -88,6 +88,7 @@ internal fun AuroraLowerControls(
     maxPanelHeight: Dp,
     maxReferenceHeight: Dp,
     modifier: Modifier = Modifier,
+    composerFocus: ComposerFocus? = null,
     inlineRequestStop: Boolean = true,
     onPanelHeight: (Int) -> Unit = {},
     onTail: () -> Unit = { list.requestScrollToItem(0) },
@@ -206,6 +207,7 @@ internal fun AuroraLowerControls(
         } else {
             AuroraComposer(
                 state = markdownState,
+                composerFocus = composerFocus,
                 messageReferences = references,
                 replacesFailedMessage = snapshot.replacesFailedMessage,
                 editingMessageId = snapshot.editingMessageId.takeIf { snapshot.replacesFailedMessage },
@@ -300,6 +302,7 @@ internal fun AuroraBootstrapComposer(
     maxTextHeight: Dp,
     onAction: (AiStudioAction) -> Unit,
     modifier: Modifier = Modifier,
+    composerFocus: ComposerFocus? = null,
 ) {
     val field = remember(bootstrap.id, bootstrap.project) { TextFieldState(bootstrap.text) }
     val currentOnAction by rememberUpdatedState(onAction)
@@ -324,6 +327,7 @@ internal fun AuroraBootstrapComposer(
         AuroraComposer(
             Activity.Idle, bootstrap.attachments, touch, maxTextHeight,
             state = field,
+            composerFocus = composerFocus,
             submitting = submitting,
             retainDraftAttachments = true,
             onAction = { action ->
@@ -368,6 +372,7 @@ private fun AuroraComposer(
     state: TextFieldState,
     onAction: (AiStudioAction) -> Unit,
     modifier: Modifier = Modifier,
+    composerFocus: ComposerFocus? = null,
     sendBlocked: Boolean = false,
     confirmingAttachment: Boolean,
     submitting: Boolean = false,
@@ -503,6 +508,8 @@ private fun AuroraComposer(
             } else {
                 AuroraMarkdownField(
                     state = state,
+                    chatFocus = composerFocus,
+                    listChoiceId = "$referenceDraftId/${editingMessageId.orEmpty()}",
                     onSend = {
                         onAction(AiStudioAction.EditDraft(referenceDraftId, state.text.toString()))
                         onAction(AiStudioAction.Send)

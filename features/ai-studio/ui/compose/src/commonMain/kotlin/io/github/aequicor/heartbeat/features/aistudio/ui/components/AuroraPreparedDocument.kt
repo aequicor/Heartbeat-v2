@@ -93,6 +93,8 @@ internal class PreparedBlock(
     val table: PreparedTable? = null,
     val code: AuroraPreparedCode? = null,
     val codeHeading: String? = null,
+    val listLabels: List<String> = listOf(),
+    val listRows: List<ComposerListItem?> = listOf(),
 ) {
     val hasOwnViewport: Boolean =
         source is ReplyBlock.Code || source is ReplyBlock.Diagram || source is ReplyBlock.Table
@@ -128,7 +130,10 @@ internal suspend fun ReplyDocument.prepareRichDocument(
     previous: List<PreparedBlock> = listOf(),
     ink: AuroraRichInk = MessageRichInk,
     userMarkdown: String? = null,
-): PreparedDocument = PreparedDocument(monospace, ink, prepareBlocks(blocks, previous, monospace, ink, userMarkdown))
+): PreparedDocument {
+    val visible = if (userMarkdown == null) blocks else blocks.userListParagraphs(userMarkdown)
+    return PreparedDocument(monospace, ink, prepareBlocks(visible, previous, monospace, ink, userMarkdown))
+}
 
 private suspend fun prepareBlocks(
     blocks: List<ReplyBlock>,
@@ -137,6 +142,8 @@ private suspend fun prepareBlocks(
     ink: AuroraRichInk,
     userMarkdown: String?,
     selectionOwner: Int? = null,
+    listLevel: Int = 0,
+    listRow: ComposerListItem? = null,
 ): List<PreparedBlock> {
     val context = currentCoroutineContext()
     val byId by lazy(LazyThreadSafetyMode.NONE) { previous.associateBy { it.source.id } }
@@ -155,7 +162,8 @@ private suspend fun prepareBlocks(
                     }
                     addStringAnnotation(SelectionBlockAnnotation, owner.toString(), 0, length)
                 }
-                if (text.isEmpty()) null else PreparedBlock(block, text = text)
+                val item = listRow.takeIf { index == 0 }
+                if (text.isEmpty()) null else PreparedBlock(block, text = text.withListBody(item))
             }
             is ReplyBlock.Heading -> PreparedBlock(block, text = prepareText(block.text, monospace, owner, ink))
             is ReplyBlock.Quote -> PreparedBlock(
@@ -163,14 +171,24 @@ private suspend fun prepareBlocks(
                 children = listOf(
                     prepareBlocks(
                         block.blocks, prior?.children?.firstOrNull().orEmpty(), monospace, ink, userMarkdown, owner,
+                        listLevel,
                     ),
                 ),
             )
-            is ReplyBlock.ListBlock -> PreparedBlock(block, children = block.items.mapIndexed { itemIndex, item ->
-                prepareBlocks(
-                    item, prior?.children?.getOrNull(itemIndex).orEmpty(), monospace, ink, userMarkdown, owner,
+            is ReplyBlock.ListBlock -> {
+                val rows = userMarkdown?.let { block.listRows(it) }.orEmpty()
+                PreparedBlock(
+                    block,
+                    listLabels = block.markerLabels(rows, listLevel),
+                    listRows = rows,
+                    children = block.items.mapIndexed { itemIndex, item ->
+                        prepareBlocks(
+                            item, prior?.children?.getOrNull(itemIndex).orEmpty(), monospace, ink, userMarkdown, owner,
+                            listLevel + 1, rows.getOrNull(itemIndex),
+                        )
+                    },
                 )
-            })
+            }
             is ReplyBlock.Table -> PreparedTable.prepare(block, monospace, owner, ink)?.let {
                 PreparedBlock(block, table = it)
             }
@@ -196,6 +214,10 @@ private fun prepareText(
 
 private val safeLinkPrefixes = listOf("https://", "http://", "mailto:")
 
+internal fun ReplyInline.safeUrl(): String? = url?.takeIf { candidate ->
+    !candidate.any(Char::isISOControl) && safeLinkPrefixes.any { candidate.startsWith(it, ignoreCase = true) }
+}
+
 @Suppress("CyclomaticComplexMethod")
 private fun AnnotatedString.Builder.appendReplySpans(
     spans: List<ReplyInline>, monospace: FontFamily, ink: AuroraRichInk,
@@ -214,15 +236,12 @@ private fun AnnotatedString.Builder.appendReplySpans(
             span.originalRange?.let { addReferenceOffsets(it.first, it.last + 1, start, length) }
             continue
         }
-        val emphasis = span.bold || span.italic || span.strike
-        if (!emphasis && !span.code && span.url == null) {
+        if (!span.hasInlineStyle) {
             append(span.text)
             span.originalRange?.let { addReferenceOffsets(it.first, it.last + 1, start, length) }
             continue
         }
-        val url = span.url?.takeIf { candidate ->
-            !candidate.any(Char::isISOControl) && safeLinkPrefixes.any { candidate.startsWith(it, ignoreCase = true) }
-        }
+        val url = span.safeUrl()
         withStyle(span.replyInlineSpanStyle(monospace)) {
             if (url == null) append(span.text) else withLink(linkForSpan(url, span.strike, ink)) { append(span.text) }
         }
@@ -231,6 +250,9 @@ private fun AnnotatedString.Builder.appendReplySpans(
     }
 }
 
+internal val ReplyInline.hasInlineStyle: Boolean
+    get() = bold || italic || strike || code || url != null
+
 internal fun ReplyInline.replyInlineSpanStyle(monospace: FontFamily) = SpanStyle(
     fontWeight = if (bold) FontWeight.SemiBold else null,
     fontStyle = if (italic) FontStyle.Italic else null,
@@ -238,16 +260,26 @@ internal fun ReplyInline.replyInlineSpanStyle(monospace: FontFamily) = SpanStyle
     textDecoration = if (strike) TextDecoration.LineThrough else null,
 )
 
-private fun linkForSpan(url: String, strike: Boolean, ink: AuroraRichInk): LinkAnnotation.Url {
+/** In the editor a link is editable text, with the same resting style as the clickable message link. */
+internal fun ReplyInline.composerSpanStyle(monospace: FontFamily, ink: AuroraRichInk): SpanStyle {
+    val base = replyInlineSpanStyle(monospace)
+    return if (safeUrl() == null) base else base.merge(linkStyle(strike, ink))
+}
+
+private fun linkStyle(strike: Boolean, ink: AuroraRichInk): SpanStyle {
     val underline = if (strike) {
         TextDecoration.combine(listOf(TextDecoration.Underline, TextDecoration.LineThrough))
     } else {
         TextDecoration.Underline
     }
+    return SpanStyle(color = ink.link, textDecoration = underline)
+}
+
+private fun linkForSpan(url: String, strike: Boolean, ink: AuroraRichInk): LinkAnnotation.Url {
     return LinkAnnotation.Url(
         url,
         TextLinkStyles(
-            style = SpanStyle(color = ink.link, textDecoration = underline),
+            style = linkStyle(strike, ink),
             focusedStyle = SpanStyle(background = ink.linkFocus),
             hoveredStyle = SpanStyle(background = ink.linkHover),
         ),

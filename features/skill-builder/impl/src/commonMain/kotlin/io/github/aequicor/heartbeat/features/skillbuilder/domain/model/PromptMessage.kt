@@ -14,7 +14,13 @@ public data class PromptMessage(
     val attachedFiles: List<PromptAttachment> = listOf(),
     /** The hypothesis agent already sees descriptions next to the names in the prompt. */
     val attachmentDescriptionsInBody: Boolean = false,
+    /** Chosen by the caller, never inferred from a translated phase label or the agent's text. */
+    val format: Format = Format.Text,
 ) {
+
+    public enum class Format {
+        Text, Exclusions, Hypotheses, Discussion, Criteria, Assessment, Regressions, Command, Edits, Files,
+    }
 
     public enum class Kind { Value, Pending, Unknown, Empty }
 
@@ -27,4 +33,13 @@ public data class PromptMessage(
             body.isEmpty() -> contract
             else -> "$body\n\n$contract"
         }
+}
+
+internal fun PromptStage.replyFormat(ids: List<Int>?): PromptMessage.Format = when (this) {
+    PromptStage.Preparation -> PromptMessage.Format.Exclusions
+    PromptStage.Hypotheses, PromptStage.Refinement -> PromptMessage.Format.Hypotheses
+    PromptStage.Criteria -> PromptMessage.Format.Criteria
+    PromptStage.Evaluation -> if (ids != null && ids.isEmpty()) PromptMessage.Format.Regressions
+        else PromptMessage.Format.Assessment
+    PromptStage.Execution -> PromptMessage.Format.Text
 }

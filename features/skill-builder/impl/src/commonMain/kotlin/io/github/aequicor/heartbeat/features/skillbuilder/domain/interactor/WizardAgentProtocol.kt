@@ -29,6 +29,7 @@ internal object WizardAgentProtocol {
         return PromptMessage(
             body = context.message(instruction, history, observations, engines, files, transfers),
             contract = WizardInstructions.contract,
+            format = PromptMessage.Format.Command,
             attachedFiles = files.distinctBy { it.id },
         )
     }
@@ -52,6 +53,29 @@ internal object WizardAgentProtocol {
     ): Result<Experiment> = runCatching {
         WizardDraftValidator.validate(base, draft, files, transfers)
     }.rethrowCancellation()
+
+    /** Validate only the command envelope. Authorisation and draft business rules run once, after decoding. */
+    fun checkFormat(text: String) {
+        val response = WizardJson.decode(text)
+        val kind = requireNotNull(response.choice<WizardKind>("kind")) { "Не указан тип ответа." }
+        response.checkShape(kind)
+        require(!response.textField("message").isNullOrBlank()) { "Ожидался непустой текст message." }
+        response.child("changes")?.checkChangeTypes()
+        response.child("reasons")?.values?.forEach { it.wizardString() }
+        response.booleanField("append")
+        response.booleanField("skipPromptOnly")
+        response.strings("options")
+        response.choice<WizardRun>("run")
+        response.textField("applyResult")
+        val target = response.textField("target")
+        if (kind == WizardKind.Read) require(!target.isNullOrBlank()) { "Не указан источник данных target." }
+        response.arrayField("tasks")?.forEach {
+            if (it is JsonObject) {
+                require(!it.textField("task").isNullOrBlank()) { "Не указано задание task." }
+                it.textField("effort")
+            } else it.wizardString()
+        }
+    }
 
     fun parse(
         text: String,

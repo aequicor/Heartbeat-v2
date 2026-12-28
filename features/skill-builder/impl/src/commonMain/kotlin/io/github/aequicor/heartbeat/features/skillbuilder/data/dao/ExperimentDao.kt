@@ -9,9 +9,11 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.EnginePro
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionSnapshot
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.GenerationPreparation
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesis
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.canResumeWith
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.completeTrial
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.preparationInputs
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.sameCriteria
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.withRunVersions
 import kotlinx.coroutines.CoroutineDispatcher
@@ -67,8 +69,29 @@ internal class ExperimentDao(
         }
     }
 
-    override suspend fun save(value: Experiment, receipt: Pair<ExecutionSnapshot, ExecutionResult>?): Unit = access {
+    override suspend fun generation(id: String): GenerationPreparation? = access {
+        generationPayload(id).executeAsOneOrNull()?.let { Json.decodeFromString<GenerationPreparation>(it) }
+    }
+
+    override suspend fun saveGeneration(input: Experiment, preparation: GenerationPreparation?): Unit = access {
+        check(experiment(input.id).executeAsOne().revision == input.revision) {
+            "Эксперимент изменён. Откройте его заново."
+        }
+        if (preparation == null) clearGeneration(input.id)
+        else writeGeneration(input.id, Json.encodeToString(preparation))
+    }
+
+    override suspend fun save(
+        value: Experiment,
+        receipt: Pair<ExecutionSnapshot, ExecutionResult>?,
+        generated: Boolean,
+    ): Unit = access {
         persistExperiment(value, receipt)
+        val preparation = generationPayload(value.id).executeAsOneOrNull()
+        if (preparation != null) {
+            val saved = Json.decodeFromString<GenerationPreparation>(preparation)
+            if (generated || saved.inputs != value.preparationInputs()) clearGeneration(value.id)
+        }
         deleteInactiveTrials(value.id)
     }
 

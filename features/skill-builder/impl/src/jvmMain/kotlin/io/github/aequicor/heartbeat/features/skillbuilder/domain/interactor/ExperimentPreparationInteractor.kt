@@ -46,6 +46,13 @@ internal object PreparationResponse {
 
     private val json = Json { ignoreUnknownKeys = true }
 
+    fun formatProblem(text: String): String? = try {
+        json.decodeFromString<Proposal>(text.jsonBody())
+        null
+    } catch (_: kotlinx.serialization.SerializationException) {
+        "Ожидался объект с массивом строк paths. Если исключений нет, верните пустой массив paths."
+    }
+
     fun parse(text: String): List<String> {
         val parsed = runCatching { json.decodeFromString<Proposal>(text.jsonBody()) }
             .rethrowCancellation()
@@ -56,7 +63,7 @@ internal object PreparationResponse {
     }
 
     @Serializable
-    private data class Proposal(val paths: List<String> = listOf())
+    private data class Proposal(val paths: List<String>)
 }
 
 private const val MaxPreparationPaths = 16

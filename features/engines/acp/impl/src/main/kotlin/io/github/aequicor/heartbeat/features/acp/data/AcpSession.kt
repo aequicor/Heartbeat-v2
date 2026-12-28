@@ -391,11 +391,11 @@ internal class AcpSession(
             } finally {
                 synchronized(lock) {
                     if (generation == promptGeneration && status == SessionStatus.Running) {
-                        val outcome = when (stopReason) {
-                            StopReason.END_TURN -> SessionTurn.Status.Completed
-                            StopReason.MAX_TOKENS, StopReason.MAX_TURN_REQUESTS, StopReason.REFUSAL,
-                            StopReason.CANCELLED -> SessionTurn.Status.Stopped
-                            null -> promptFailureStatus(failure)
+                        val reason = stopReason?.toTurnStopReason()
+                        val outcome = when {
+                            stopReason == null -> promptFailureStatus(failure)
+                            reason != null -> SessionTurn.Status.Stopped
+                            else -> SessionTurn.Status.Completed
                         }
                         if (outcome == SessionTurn.Status.Stopped) timeline.cancelTools()
                         timeline.breakMessage()
@@ -404,7 +404,7 @@ internal class AcpSession(
                         if (acknowledged || outcome == SessionTurn.Status.Failed) {
                             promptAccepted = true
                         }
-                        turn = turn?.copy(status = outcome)
+                        turn = turn?.copy(status = outcome, stopReason = reason)
                         clearRequests()
                         publish()
                     }
@@ -547,6 +547,14 @@ internal class AcpSession(
         sessionState.value = current
         onStatus(current.status)
     }
+}
+
+private fun StopReason.toTurnStopReason(): SessionTurn.StopReason? = when (this) {
+    StopReason.END_TURN -> null
+    StopReason.MAX_TOKENS -> SessionTurn.StopReason.MaxTokens
+    StopReason.MAX_TURN_REQUESTS -> SessionTurn.StopReason.MaxTurnRequests
+    StopReason.REFUSAL -> SessionTurn.StopReason.Refusal
+    StopReason.CANCELLED -> SessionTurn.StopReason.Cancelled
 }
 
 // An internal or unknown error alone cannot confirm whether a turn was admitted.

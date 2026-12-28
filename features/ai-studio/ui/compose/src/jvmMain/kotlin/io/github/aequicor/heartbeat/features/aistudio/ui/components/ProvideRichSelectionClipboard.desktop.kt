@@ -30,17 +30,12 @@ private class RichSelectionClipboard(
 ) : Clipboard by delegate {
 
     override suspend fun setClipEntry(clipEntry: ClipEntry?) {
-        val parts = selection.selectedTexts.filterNot(AnnotatedString::isEmpty)
+        val parts = selection.selectedTexts.filterNot(AnnotatedString::isEmpty).listClipboardParts()
         if (parts.isEmpty()) {
             delegate.setClipEntry(clipEntry)
             return
         }
-        val region = row?.regions?.firstOrNull { it.selection === selection }
-        val mapped = row?.selected(region)
-        val sourceText = region?.rawText
-        val markdown = mapped?.range?.let { range ->
-            sourceText?.let { text -> markdownFragment(text, range.start until range.endExclusive) }
-        }
+        val markdown = row?.clipboardMarkdown(selection)
         delegate.setClipEntry(
             ClipEntry(
                 ClipboardTransferable(

@@ -215,12 +215,14 @@ private fun AuroraExpandTableIcon() {
 }
 
 @Composable
-private fun AuroraTableContent(
+@Suppress("NoNullableLambdaWithDefaultNull") // Null retains the bubble's links and native text selection.
+internal fun AuroraTableContent(
     table: PreparedTable,
     touch: Boolean,
     horizontal: ScrollState,
     vertical: LazyListState,
     expanded: Boolean = false,
+    onEditCell: ((Int, Int) -> Unit)? = null,
 ) {
     val rowStyle = auroraMessageStyle()
     val headerStyle = rowStyle.copy(fontWeight = FontWeight.SemiBold)
@@ -248,7 +250,10 @@ private fun AuroraTableContent(
             Box(if (expanded) Modifier.weight(1f, fill = false) else Modifier) {
                 Column(Modifier.fillMaxWidth().padding(end = reserve).horizontalScroll(horizontal)) {
                     Box(Modifier.onSizeChanged { headerHeight = it.height }) {
-                        AuroraTableRow(table.header, table.alignments, widths, headerStyle, headingRow = true)
+                        AuroraTableRow(
+                            table.header, table.alignments, widths, headerStyle, headingRow = true,
+                            onEditCell = onEditCell,
+                        )
                     }
                     val body = if (expanded) {
                         Modifier.weight(1f, fill = false)
@@ -259,6 +264,7 @@ private fun AuroraTableContent(
                         itemsIndexed(table.rows) { index, row ->
                             AuroraTableRow(
                                 row, table.alignments, widths, rowStyle, headingRow = false, revealRow = index,
+                                onEditCell = onEditCell,
                             )
                         }
                     }
@@ -307,6 +313,7 @@ private fun auroraTableColumnWidths(table: PreparedTable, rowStyle: TextStyle, h
 }
 
 @Composable
+@Suppress("NoNullableLambdaWithDefaultNull")
 private fun AuroraTableRow(
     cells: List<AnnotatedString>,
     alignments: List<ReplyAlignment>,
@@ -314,6 +321,7 @@ private fun AuroraTableRow(
     style: TextStyle,
     headingRow: Boolean,
     revealRow: Int = -1,
+    onEditCell: ((Int, Int) -> Unit)? = null,
 ) {
     val background = if (headingRow) Modifier.background(AuroraColors.WorkHistory) else Modifier
     Row(background.drawBehind {
@@ -326,9 +334,14 @@ private fun AuroraTableRow(
                 ReplyAlignment.Center -> TextAlign.Center
                 else -> TextAlign.Left
             }
+            val edit = if (onEditCell == null) Modifier else Modifier.composerBlockClick {
+                onEditCell(revealRow + 1, index)
+            }
+            val text = cells.getOrNull(index) ?: AnnotatedString("")
             AuroraReplyText(
-                cells.getOrNull(index) ?: AnnotatedString(""),
-                Modifier.width(width).padding(horizontal = AuroraLayout.ContentInset, vertical = AuroraLayout.Space)
+                if (onEditCell == null) text else AnnotatedString(text.text, text.spanStyles),
+                Modifier.width(width).then(edit)
+                    .padding(horizontal = AuroraLayout.ContentInset, vertical = AuroraLayout.Space)
                     .then(if (headingRow) Modifier.semantics { heading() } else Modifier),
                 style.copy(textAlign = align),
                 revealKey = "table/$revealRow/$index",

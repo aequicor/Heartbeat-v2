@@ -19,6 +19,40 @@ import kotlin.test.assertTrue
 class HeartbeatDatabaseTest {
 
     @Test
+    fun generationMigrationPreservesExperimentsAndResumesAfterReopen() {
+        val folder = Files.createTempDirectory("heartbeat-generation")
+        val source = folder.resolve("before.db")
+        val copy = folder.resolve("after.db")
+        try {
+            JdbcSqliteDriver("jdbc:sqlite:$source").use { driver ->
+                val previous = HeartbeatDatabase(driver)
+                previous.transaction {
+                    HeartbeatDatabase.Schema.migrate(driver, 1, 28)
+                    previous.skillQueries.createExperiment("e", "p", "Original", 4, "{}")
+                    driver.execute(null, "PRAGMA user_version = 28", 0)
+                }
+            }
+            Files.copy(source, copy)
+            val url = "jdbc:sqlite:$copy"
+            JdbcSqliteDriver(url, Properties(), HeartbeatDatabase.Schema).use { driver ->
+                driver.execute(null, "PRAGMA foreign_keys = ON", 0)
+                val queries = HeartbeatDatabase(driver).skillQueries
+                assertNull(queries.generationPayload("e").executeAsOneOrNull())
+                queries.writeGeneration("e", "prepared")
+            }
+            JdbcSqliteDriver(url, Properties(), HeartbeatDatabase.Schema).use { driver ->
+                val queries = HeartbeatDatabase(driver).skillQueries
+                assertEquals("Original", queries.experiment("e").executeAsOne().name)
+                assertEquals("prepared", queries.generationPayload("e").executeAsOne())
+                queries.clearGeneration("e")
+                assertNull(queries.generationPayload("e").executeAsOneOrNull())
+            }
+        } finally {
+            folder.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
     fun aggregateSchemaCreatesEveryFeatureTable() {
         val driver = JdbcSqliteDriver(
             JdbcSqliteDriver.IN_MEMORY,
@@ -64,7 +98,7 @@ class HeartbeatDatabaseTest {
         )
         val database = HeartbeatDatabase(second)
 
-        assertEquals(28L, HeartbeatDatabase.Schema.version)
+        assertEquals(29L, HeartbeatDatabase.Schema.version)
         assertEquals("Before restart", database.noteQueries.selectById("n1").executeAsOneOrNull()?.title)
         assertNull(database.noteQueries.selectById("missing").executeAsOneOrNull())
         second.close()
@@ -209,6 +243,7 @@ class HeartbeatDatabaseTest {
         assertTrue("studio_session" in tables)
         assertTrue("studio_workspace" in tables)
         assertTrue("preference" in tables)
+        assertTrue("skill_generation" in tables)
         assertTrue("skill_assistant" in tables)
         assertTrue("skill_trial" in tables)
     }

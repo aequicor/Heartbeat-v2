@@ -33,6 +33,7 @@ internal fun AuroraBootstrapWorkspace(
     captionClearance: Dp,
     caption: HbWindowCaption,
     onAction: (AiStudioAction) -> Unit,
+    composerFocus: ComposerFocus,
 ) {
     val title = stringResource(Res.string.new_session)
     val project = bootstrap.projectTitle ?: stringResource(Res.string.ungrouped_sessions)
@@ -59,7 +60,7 @@ internal fun AuroraBootstrapWorkspace(
         )
         AuroraBootstrapComposer(
             state, bootstrap, chat, touch, maxHeight * BootstrapComposerHeightFraction, onAction,
-            Modifier.align(Alignment.BottomCenter).auroraLowerLayout(touch, corridor),
+            Modifier.align(Alignment.BottomCenter).auroraLowerLayout(touch, corridor), composerFocus,
         )
     }
 }

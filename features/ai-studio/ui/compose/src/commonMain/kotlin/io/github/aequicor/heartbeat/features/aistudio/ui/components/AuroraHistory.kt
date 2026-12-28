@@ -340,8 +340,8 @@ private fun AuroraMessageRow(
         Modifier.auroraCommitReplyHeight(message.id, reflow) { selection.selectedTexts.isNotEmpty() }
     } else Modifier
     val row = remember(referenceSource, selection) { AuroraReferenceRow(referenceSource, selection) }
-    val interactive = LocalAuroraReferenceInteraction.current != null && !touch
-    CompositionLocalProvider(LocalAuroraReferenceRow provides row.takeIf { interactive }) {
+    // Clipboard mapping also needs the source region without a desktop reference menu.
+    CompositionLocalProvider(LocalAuroraReferenceRow provides row) {
         AuroraMessageMenu(
             message, touch, onMenuAction, readingWidth, AuroraLayout.Transcript + extraWidth,
             selection, modifier.then(geometry).zIndex(if (workAccessVisible) 1f else 0f), liveText,
@@ -470,7 +470,7 @@ internal fun AuroraUserBubble(
             references?.reply?.let { source ->
                 AuroraReplyReference(source, onOpen = { referenceInteraction?.jump(source) })
             }
-            if (references?.hasQuotes == true) SelectionContainer(state = selection) {
+            if (references?.hasQuotes == true) UserSelection(selection) {
                 val lastVisiblePart = references.nodes.indexOfLast { it !is Part.Text || it.value.isNotEmpty() }
                 Column(verticalArrangement = Arrangement.spacedBy(AuroraLayout.SmallGap)) {
                     references.nodes.forEachIndexed { index, part ->
@@ -489,7 +489,7 @@ internal fun AuroraUserBubble(
                         }
                     }
                 }
-            } else if (textPresent) SelectionContainer(state = selection) {
+            } else if (textPresent) UserSelection(selection) {
                 AuroraUserMarkdown(
                     user.text, user.markdownContent, touch,
                     measureTimestampTail = measureTimestampTail, onTextLayout = onTextLayout,
@@ -497,6 +497,11 @@ internal fun AuroraUserBubble(
             }
         }
     }
+}
+
+@Composable
+private fun UserSelection(selection: SelectionState, content: @Composable () -> Unit) {
+    ProvideRichSelectionClipboard(selection) { SelectionContainer(state = selection, content = content) }
 }
 
 @Composable

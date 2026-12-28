@@ -19,6 +19,7 @@ import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionQuestio
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionStatus
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionSubagents
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionTimelineItem
+import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionTurn
 import io.github.aequicor.heartbeat.features.aiengine.api.session.ToolCallStatus
 import io.github.aequicor.heartbeat.features.acp.data.AcpSession
 import io.github.aequicor.heartbeat.features.acp.data.datasource.AcpAgentDataSource
@@ -54,6 +55,25 @@ internal class AcpAiEngineTest {
     }
 
     private val directory = Path.of("").toAbsolutePath()
+
+    @Test
+    fun preservesTheStopReasonForEachPrompt() = withAgent("stops") { engine ->
+        val session = engine.getOrCreateSession(SessionConfig(directory.toString()))
+        val reasons = mapOf(
+            "max_tokens" to SessionTurn.StopReason.MaxTokens,
+            "max_turn_requests" to SessionTurn.StopReason.MaxTurnRequests,
+            "refusal" to SessionTurn.StopReason.Refusal,
+            "cancelled" to SessionTurn.StopReason.Cancelled,
+            "end_turn" to null,
+        )
+        for ((id, reason) in reasons) {
+            session.dispatch(SessionEvent.SendPrompt(id, turnId = id))
+            val state = session.state.first { it.turn?.id == id && it.turn?.status != SessionTurn.Status.Running }
+            val expected = if (reason == null) SessionTurn.Status.Completed else SessionTurn.Status.Stopped
+            assertEquals(expected, state.turn?.status, id)
+            assertEquals(reason, state.turn?.stopReason, id)
+        }
+    }
 
     @Test
     fun promptWaitsForDurableDispatchBoundary() = withAgent { engine ->

@@ -18,6 +18,7 @@ import io.github.aequicor.heartbeat.features.aiengine.api.session.ToolCallStatus
 import io.github.aequicor.heartbeat.features.aiengine.api.session.ToolOutput
 import io.github.aequicor.heartbeat.features.skillbuilder.SkillTestDispatchers
 import io.github.aequicor.heartbeat.features.skillbuilder.data.dao.ExperimentDao
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.replyCorrection
 import io.github.aequicor.heartbeat.features.skillbuilder.data.recovery.ToolCallLimits
 import io.github.aequicor.heartbeat.features.skillbuilder.data.recovery.ToolCallWatchdog
 import io.github.aequicor.heartbeat.features.skillbuilder.db.HeartbeatDatabase
@@ -28,6 +29,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Execution
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionSnapshot
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptMessage
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptStage
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.forRole
 import java.nio.file.Files
 import kotlin.test.Test
@@ -71,7 +73,7 @@ class AgentPermissionTest {
             val engine = TestEngine()
             val requests = Channel<List<AgentRequest>>(Channel.UNLIMITED)
             val agent = AgentDataSourceImpl(
-                engine, dao,
+                engine, dao, replyCorrection(),
                 { entries -> if (entries.none { it.acknowledged }) requests.trySend(entries) },
                 {}, {}, {}, testThreads.io,
             )
@@ -144,7 +146,7 @@ class AgentPermissionTest {
         try {
             val dao = ExperimentDao(connection, testThreads.io, { _, _, _ -> mapOf() }, { it })
             val engine = TestEngine(scripted = true).apply { closeTimeouts = 1 }
-            val agent = AgentDataSourceImpl(engine, dao, {}, {}, {}, {}, testThreads.io)
+            val agent = AgentDataSourceImpl(engine, dao, replyCorrection(), {}, {}, {}, {}, testThreads.io)
             val input = Experiment("project", engine = engine.key.id)
             dao.save(input)
             val snapshot = ExecutionSnapshot(input, "fingerprint", usesVariantPrompt = true)
@@ -180,7 +182,7 @@ class AgentPermissionTest {
             val engine = TestEngine(scripted = true)
             val events = mutableListOf<ExecutionResult.Activity>()
             val agent = AgentDataSourceImpl(
-                engine, dao, {}, {}, { events += it }, {}, testThreads.io,
+                engine, dao, replyCorrection(), {}, {}, { events += it }, {}, testThreads.io,
             )
             val input = Experiment("project", engine = engine.key.id)
             dao.save(input)
@@ -213,7 +215,7 @@ class AgentPermissionTest {
             val dao = ExperimentDao(connection, testThreads.io, { _, _, _ -> mapOf() }, { it })
             val engine = TestEngine(scripted = true)
             val agent = AgentDataSourceImpl(
-                engine, dao, {}, {}, {}, {}, testThreads.io,
+                engine, dao, replyCorrection(), {}, {}, {}, {}, testThreads.io,
             )
             val base = Experiment("project", engine = engine.key.id)
             val input = base.withAssessment(
@@ -293,6 +295,25 @@ class AgentPermissionTest {
         assertEquals("done", run.await().text)
         assertEquals(2, engine.prompts.size)
         assertEquals(1, engine.closed)
+    }
+
+    @Test
+    fun stoppedCriteriaReportTheReasonWithoutResending() {
+        val reasons = mapOf(
+            SessionTurn.StopReason.MaxTokens to "лимит токенов",
+            SessionTurn.StopReason.MaxTurnRequests to "лимит запросов",
+            SessionTurn.StopReason.Refusal to "отказалась",
+            SessionTurn.StopReason.Cancelled to "отменён",
+        )
+        for ((reason, text) in reasons) {
+            withAgent(phase = "Критерии") { engine, ask ->
+                val run = async { assertFailsWith<IllegalStateException> { ask() } }
+                engine.sent.receive()
+                engine.interrupt(SessionStatus.Idle, SessionTurn.Status.Stopped, reason)
+                assertTrue(text in run.await().message.orEmpty(), reason.name)
+                assertEquals(1, engine.prompts.size)
+            }
+        }
     }
 
     @Test
@@ -646,9 +667,72 @@ class AgentPermissionTest {
         var nanos = 0L
     }
 
+    @Test
+    fun brokenHypothesesAreCorrectedTwiceInTheSameSession() = withAgent(phase = "Гипотезы") { engine, ask ->
+        val run = async { ask() }
+        val original = engine.sent.receive()
+        engine.complete(original)
+        val first = engine.sent.receive()
+        assertEquals(0, engine.closed)
+        assertTrue(first.promptFiles.isEmpty())
+        assertFalse(original.text in first.text)
+        engine.completeWith(first, listOf())
+        val second = engine.sent.receive()
+        assertEquals(0, engine.closed)
+        val text = """[{"prompt":"New"}]"""
+        engine.completeWith(second, listOf(SessionTimelineItem.AgentMessage("new", listOf(SessionContent.Text(text)))))
+        assertEquals(text, run.await().text)
+        assertEquals(3, engine.prompts.size)
+        assertEquals(1, engine.closed)
+    }
+
+    @Test
+    fun unreadableHypothesesStopAfterThreeCompletedTurns() = withAgent(phase = "Гипотезы") { engine, ask ->
+        val run = async { assertFailsWith<IllegalStateException> { ask() } }
+        repeat(3) { engine.completeWith(engine.sent.receive(), listOf()) }
+        assertTrue("двух исправлений" in run.await().message.orEmpty())
+        assertEquals(3, engine.prompts.size)
+        assertEquals(1, engine.closed)
+    }
+
+    @Test
+    fun correctionDoesNotReopenADisconnectedSession() = withAgent(phase = "Гипотезы") { engine, ask ->
+        val run = async { assertFailsWith<IllegalStateException> { ask() } }
+        engine.complete(engine.sent.receive())
+        engine.sent.receive()
+        engine.interrupt(SessionStatus.Unavailable, SessionTurn.Status.Failed)
+        run.await()
+        assertEquals(0, engine.reopened)
+        assertEquals(2, engine.prompts.size)
+    }
+
+    @Test
+    fun interruptedAuthoringTurnIsNeverCorrected() = withAgent(phase = "Гипотезы") { engine, ask ->
+        val run = async { assertFailsWith<IllegalStateException> { ask() } }
+        engine.sent.receive()
+        engine.interrupt(SessionStatus.Idle, SessionTurn.Status.Stopped, SessionTurn.StopReason.MaxTokens)
+        assertTrue("лимит токенов" in run.await().message.orEmpty())
+        assertEquals(1, engine.prompts.size)
+    }
+
+    @Test
+    fun unexpectedPermissionDuringFormatCorrectionStopsTheTurn() = withAgent(phase = "Гипотезы") { engine, ask ->
+        val run = async { assertFailsWith<IllegalStateException> { ask() } }
+        engine.complete(engine.sent.receive())
+        engine.sent.receive()
+        val permission = PendingPermission(
+            "extra", "tool", "Unexpected", listOf(PermissionOption("yes", "Yes", "allow_once")),
+        )
+        engine.requestPermission(permission)
+        assertTrue("новое действие" in run.await().message.orEmpty())
+        assertTrue(engine.answers.isEmpty())
+        assertEquals(2, engine.prompts.size)
+    }
+
     private fun withAgent(
         hasChanges: (suspend () -> Boolean)? = null,
         watchdog: () -> ToolCallWatchdog = { ToolCallWatchdog() },
+        phase: String = "Исполнение",
         block: suspend TestScope.(TestEngine, suspend () -> AgentDataSource.Reply) -> Unit,
     ) = runTest(timeout = 10.seconds) {
         val io = StandardTestDispatcher(testScheduler)
@@ -660,7 +744,7 @@ class AgentPermissionTest {
             val dao = ExperimentDao(connection, io, { _, _, _ -> mapOf() }, { it })
             val engine = TestEngine(scripted = true)
             val agent = AgentDataSourceImpl(
-                engine, dao, {},
+                engine, dao, replyCorrection(), {},
                 { line ->
                     engine.logs += line
                     if (line.startsWith("Восстановление связи")) engine.recovering.trySend(line)
@@ -670,7 +754,9 @@ class AgentPermissionTest {
             val input = Experiment("project", engine = engine.key.id)
             dao.save(input)
             block(engine) {
-                agent.ask(input, folder.toString(), "Исполнение", PromptMessage("ORIGINAL_USER_PROMPT", ""),
+                val message = if (phase == "Гипотезы") input.copy(prompt = "Original").render(PromptStage.Hypotheses)
+                else PromptMessage("ORIGINAL_USER_PROMPT", "")
+                agent.ask(input, folder.toString(), phase, message,
                     hasExecutionChanges = hasChanges)
             }
         } finally {

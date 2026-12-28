@@ -1,8 +1,6 @@
 package io.github.aequicor.heartbeat.features.aistudio.ui.components
 
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -15,11 +13,14 @@ import androidx.compose.foundation.text.input.OutputTransformation
 import androidx.compose.foundation.text.input.TextFieldDecorator
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.then
+import androidx.compose.foundation.text.selection.LocalTextSelectionColors
+import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,13 +47,12 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.PointerType
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextLayoutResult
@@ -62,14 +62,11 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.text.style.BaselineShift
 import androidx.compose.ui.text.style.LineHeightStyle
-import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as AuroraColors
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as AuroraLayout
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioAction
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.PromptReferences
@@ -101,6 +98,8 @@ internal fun AuroraMarkdownField(
     onAction: (AiStudioAction) -> Unit,
     modifier: Modifier = Modifier,
     readOnly: Boolean = false,
+    chatFocus: ComposerFocus? = null,
+    listChoiceId: String? = null,
     onCancelEdit: (() -> Unit)? = null,
 ) {
     val messageStyle = auroraMessageStyle()
@@ -111,7 +110,11 @@ internal fun AuroraMarkdownField(
     val focusManager = LocalFocusManager.current
     val onActionLatest by rememberUpdatedState(onAction)
     val enterPress = remember(state) { ComposerEnterPress() }
+    val choiceStore = listChoiceId?.let { rememberListChoiceStore(it) }
+    val listEditing = remember(state, choiceStore) { ComposerListEditing(state, choiceStore) }
+    val listMenu = remember(listEditing) { ComposerListMenu(listEditing) }
     val value = TextFieldValue(state.text.toString(), state.selection, state.composition)
+    SideEffect { listEditing.choices.update(value.text) }
     var dismissed by remember(referenceDraftId, value.text) { mutableStateOf<PromptReferenceQuery?>(null) }
     val query = value.promptReferenceQuery()?.takeIf { focused && !readOnly && it != dismissed }
     val results = references?.takeIf {
@@ -146,22 +149,8 @@ internal fun AuroraMarkdownField(
     val ink = LocalAuroraRichInk.current
     val codeMeasurer = rememberTextMeasurer()
     val density = LocalDensity.current
-    val codeGeometry = remember(style, codeHeaderStyle, codeMeasurer, density) {
-        // BaselineShift is measured in ascents. Reserve the header on the existing line
-        // so both the source marker and its painted label occupy the same vertical space.
-        val ascent = codeMeasurer.measure("M", style.copy(lineHeight = TextUnit.Unspecified))
-            .firstBaseline.coerceAtLeast(1f)
-        val extra = with(density) {
-            (AuroraLayout.FilePaneHeader + AuroraLayout.Space).toPx() - style.lineHeight.toPx()
-        }
-        ComposerCodeGeometry(
-            header = SpanStyle(
-                baselineShift = BaselineShift(-extra.coerceAtLeast(0f) / ascent),
-            ),
-            band = AuroraLayout.FilePaneHeader,
-            labelStyle = codeHeaderStyle,
-            measurer = codeMeasurer,
-        )
+    val geometry = remember(style, codeHeaderStyle, codeStyle, codeMeasurer, density, touch) {
+        ComposerMarkdownGeometry(style, codeHeaderStyle, codeStyle, codeMeasurer, density, touch)
     }
     val headingStyle = remember(style.fontSize, touch) {
         { level: Int ->
@@ -169,25 +158,53 @@ internal fun AuroraMarkdownField(
             SpanStyle(fontSize = size.sp, fontWeight = FontWeight.SemiBold)
         }
     }
-    val markdown = remember(state, headingStyle, codeStyle, chipStyle, ink, codeGeometry) {
+    val markdown = remember(state, headingStyle, codeStyle, chipStyle, ink, geometry) {
         ComposerMarkdownDecorations { document, source ->
-            document.markdownDecorations(source, headingStyle, codeStyle, chipStyle, ink, codeGeometry)
+            document.markdownDecorations(source, headingStyle, codeStyle, chipStyle, ink, geometry)
         }
     }
+    val scrollState = rememberScrollState()
     var pressedSelection by remember(state) { mutableStateOf<TextRange?>(null) }
+    val inEditor = rememberComposerEditing(state, scrollState, focused, pressedSelection != null, chatFocus)
+    val editing by rememberUpdatedState(inEditor && !readOnly)
+    var pressedWhileEditing by remember(state) { mutableStateOf(false) }
+    var pressedLineEnd by remember(state) { mutableStateOf<Int?>(null) }
+    var pressedWord by remember(state) { mutableStateOf<TextRange?>(null) }
     val previewInputs by remember(state) {
         derivedStateOf(structuralEqualityPolicy()) { state.text.toString() to state.composition }
     }
     val viewport = remember(state) { ComposerDraftViewport() }
-    val window by remember(state, viewport) {
+    val baseWindow by remember(state, viewport) {
         derivedStateOf(structuralEqualityPolicy()) { viewport.window(state.text.toString(), state.selection) }
     }
-    val preview by remember(markdown, state, viewport) {
+    val decorations by remember(markdown, state, viewport) {
+        derivedStateOf {
+            val source = previewInputs.first
+            markdown.forWindow(source, baseWindow, listEditing.pendingDecimalSpace(source))
+        }
+    }
+    // Keep the last collapsed view for the whole selection, including after
+    // mouse-up and between repeated Shift commands. A press must not move its target.
+    var lastReveal by remember(state) { mutableStateOf<TextRange?>(null) }
+    SideEffect {
+        if (pressedSelection == null && value.selection.collapsed) {
+            lastReveal = value.selection.takeIf { editing }
+        }
+    }
+    val selecting by remember(state) { derivedStateOf { !state.selection.collapsed } }
+    val blocks = remember(state, density) { ComposerBlocks(state, density) }
+    val window by remember(blocks, viewport, markdown) {
+        derivedStateOf(structuralEqualityPolicy()) { blocks.layoutWindow(baseWindow, decorations) }
+    }
+    val preview by remember(markdown, state, viewport, blocks) {
         derivedStateOf {
             val (source, composition) = previewInputs
-            ComposerDraftProjection(source, window, markdown.forWindow(source, window), composition) {
-                pressedSelection
-            }
+            val locked = pressedSelection != null || selecting
+            val active = if (pressedSelection == null) editing else pressedWhileEditing
+            val reveal = active && (!locked || lastReveal != null)
+            val styled = blocks.decorate(source, decorations, window)
+            val frozen = if (locked) lastReveal else null
+            ComposerDraftProjection(source, window, styled, composition, reveal) { frozen }
         }
     }
     // Keep Compose's layout and selection state attached to the field across text edits.
@@ -203,16 +220,11 @@ internal fun AuroraMarkdownField(
         }
     }
     val displayLinks = visiblePreview.displayLinks(value.selection)
+    val inlineCode = visiblePreview.displayInlineCode(value.selection)
+    val dividers = visiblePreview.displayDividers(value.selection)
     val displayCode = visiblePreview.displayCodeSurfaces(value.selection)
     val codeLines = visiblePreview.displayCodeLines(value.selection)
-    val digitWidth = remember(codeStyle, codeMeasurer, density) {
-        with(density) { codeMeasurer.measure("0", codeStyle).size.width.toDp() }
-    }
     val numberStyle = remember(codeStyle) { codeStyle.copy(color = AuroraColors.MessageMuted) }
-    val gutter = if (codeLines.isEmpty()) Dp.Hairline else {
-        digitWidth * codeLines.maxOf { it.number }.toString().length + AuroraLayout.SmallGap
-    }
-    val codeInset = if (displayCode.isEmpty()) Dp.Hairline else AuroraLayout.ContentInset
     val linkIcon = painterResource(Res.drawable.prompt_reference_link)
     val caret = if (query == null) {
         null
@@ -223,7 +235,30 @@ internal fun AuroraMarkdownField(
             layout.getCursorRect(offset)
         }
     }
-    val scrollState = rememberScrollState()
+    val cursorOffset = visiblePreview.displayOffset(value.selection.end, value.selection)
+    val colors = LocalTextSelectionColors.current
+    val hasGaps = decorations.any { it.style?.baselineShift != null }
+    val paintedSelection = if (value.selection.collapsed) null else {
+        val anchor = visiblePreview.displayOffset(value.selection.start, value.selection)
+        TextRange(anchor, cursorOffset).takeIf {
+            !it.collapsed && (hasGaps || it.needsComposerSelection(displayedText, displayCode))
+        }
+    }
+    val selectionColors = if (paintedSelection == null) colors else {
+        TextSelectionColors(colors.handleColor, Color.Transparent)
+    }
+    val headerLine = value.selection.collapsed && displayCode.any {
+        it.hasHeader && cursorOffset in it.range.start until it.bodyStart
+    }
+    val cursorBrush = when {
+        blocks.hasFocus(decorations) || value.selection.end !in window.start..window.end ||
+            !viewport.showsCaret(value.selection) ->
+            SolidColor(Color.Unspecified)
+        headerLine || hasGaps -> layoutMatchesPreview()?.let {
+            geometry.cursorBrush(it, cursorOffset, headerLine, AuroraColors.Primary)
+        } ?: SolidColor(Color.Transparent)
+        else -> SolidColor(AuroraColors.Primary)
+    }
     val scrollViewport = remember(state, viewport, markdown, scrollState) {
         object : NestedScrollConnection {
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
@@ -238,11 +273,23 @@ internal fun AuroraMarkdownField(
         }
     }
     val systemClipboard = LocalClipboard.current
+    val undo = remember(state) { ComposerUndo(state) }
     val draftClipboard = remember(state, viewport, systemClipboard) {
-        ComposerDraftClipboard(systemClipboard, state) { window }
+        ComposerDraftClipboard(systemClipboard, state, undo::beforePaste)
     }
-    val inputTransformation = remember(state, viewport, draftClipboard) {
+    val inputTransformation = remember(state, viewport, draftClipboard, markdown) {
         InputTransformation {
+            resolveHiddenMarkers(
+                preview, pointerDown = pressedSelection != null, lineEnd = pressedLineEnd, fenceWord = pressedWord,
+            )
+            if (changes.changeCount == 0 && !selection.collapsed) {
+                selection = blocks.expandSelection(selection, decorations)
+            }
+            if (!originalSelection.collapsed && changes.changeCount == 1 && changes.getRange(0).collapsed) {
+                renumberDeletedItems(changes.getOriginalRange(0))
+            }
+            listEditing.onInput(this)
+            undo.onInput(this)
             draftClipboard.beforeSelectionChanges(originalText, originalSelection, selection)
             if (changes.changeCount == 1 && originalSelection.collapsed && changes.getRange(0).collapsed) {
                 val current = window
@@ -282,6 +329,11 @@ internal fun AuroraMarkdownField(
             }
         }
     }
+    val uriHandler = LocalUriHandler.current
+    val linkMenu = composerGestureMenu(
+        currentLink = { decorations.linkAt(state.selection.min) },
+        onOpen = uriHandler::openComposerLink,
+    )
     val decorator = object : TextFieldDecorator {
         @Composable
         override fun Decoration(innerTextField: @Composable () -> Unit) {
@@ -296,25 +348,36 @@ internal fun AuroraMarkdownField(
                 }
                 val codeDecoration = if (displayCode.isEmpty()) Modifier else {
                     Modifier.composerCodeSurfaces(
-                        layoutMatchesPreview, displayCode, gutter, codeInset, codeGeometry,
-                    ) { scrollState.value.toFloat() }.composerCodeGutter(
-                        layoutMatchesPreview, displayCode, codeLines, codeMeasurer, numberStyle, gutter,
-                        { scrollState.value.toFloat() }, AuroraColors.WorkDivider, AuroraColors.MessageMuted,
-                    )
+                        layoutMatchesPreview, displayCode, codeLines, geometry, numberStyle,
+                    ) { scrollState.value.toFloat() }
                 }
                 Box(
-                    Modifier.fillMaxWidth().then(if (displayLinks.isEmpty()) codeDecoration else {
+                    Modifier.fillMaxWidth().composerDividers(
+                        layoutMatchesPreview, dividers,
+                    ) { scrollState.value.toFloat() }.drawInlineCode(
+                        layoutMatchesPreview, inlineCode, ink.codeBackground, style.lineHeight,
+                    ) { scrollState.value.toFloat() }.then(if (displayLinks.isEmpty()) codeDecoration else {
                         codeDecoration.promptLinkDecoration(
                             layoutProvider = layoutMatchesPreview,
                             links = displayLinks,
                             icon = linkIcon,
                             scrollProvider = { scrollState.value.toFloat() },
                         )
-                    }),
+                    }).composerSelection(
+                        layoutMatchesPreview, paintedSelection, displayCode, geometry, colors.backgroundColor,
+                    ) { scrollState.value.toFloat() },
                     propagateMinConstraints = true,
                 ) {
                     innerTextField()
                 }
+                Box(Modifier.matchParentSize()) {
+                    blocks.Overlay(
+                        decorations, visiblePreview, layoutMatchesPreview, scrollState, touch, editing,
+                        editingSelection = pressedSelection ?: state.selection,
+                    )
+                }
+                linkMenu.popup()
+                listMenu.Popup()
                 if (query != null && caret != null && results != null) {
                     AuroraPromptReferencePopup(
                         caret.translate(0f, -scrollState.value.toFloat()), choices, highlighted,
@@ -332,10 +395,7 @@ internal fun AuroraMarkdownField(
             viewport.restoreAnchor(preview, readLayout, state.selection, scrollState)
         }
     }
-    val fieldModifier = modifier
-        .then(richPaste)
-        .nestedScroll(scrollViewport)
-        .retainMarkdownThroughMouseClick(state) { pressedSelection = it }
+    val fieldModifier = Modifier.then(richPaste)
         .layout { measurable, constraints ->
             val field = measurable.measure(constraints)
             layout(field.width, field.height) {
@@ -344,8 +404,28 @@ internal fun AuroraMarkdownField(
             }
         }
         .heightIn(max = maxTextHeight)
-        .padding(start = gutter + codeInset, end = codeInset)
         .padding(vertical = composerFieldVerticalPadding(touch))
+        .then(linkMenu.modifier)
+        .then(listMenu.modifier(readOnly) { point ->
+            val layout = layoutMatchesPreview()
+            val glyph = layout?.glyphAt(point.copy(y = point.y + scrollState.value))
+            glyph?.let { preview.sourceOffset(it, state.selection) }
+        })
+        .retainMarkdownThroughGesture(
+            state, readOnly, onWord = { pressedWord = it },
+            onOpen = uriHandler::openComposerLink,
+            onLongPress = linkMenu.onLongPress,
+            onMarkerHold = { position, offset -> listMenu.show(position, offset) },
+        ) { selection, point ->
+            if (selection != null) pressedWhileEditing = editing
+            pressedSelection = selection
+            val position = point?.copy(y = point.y + scrollState.value)
+            val layout = if (position == null) null else readTextLayout?.invoke()
+            pressedLineEnd = if (position == null) null else layout?.paragraphEndAt(position)?.let { end ->
+                preview.sourceOffset(end, state.selection)
+            }
+            if (position == null || layout == null) null else state.composerHit(position, layout, preview, decorations)
+        }
         .semantics { contentDescription = "Сообщение" }
         .onFocusChanged { if (!it.isFocused) enterPress.clear() }
         .onPreviewKeyEvent { event ->
@@ -354,6 +434,14 @@ internal fun AuroraMarkdownField(
             val plain = !event.isShiftPressed && !event.isAltPressed && !event.isCtrlPressed && !event.isMetaPressed
             val enter = event.isComposerEnter
             if (plain && repeatedEnter) return@onPreviewKeyEvent true
+            if (!readOnly && blocks.onKey(event, decorations, preview, layoutMatchesPreview)) {
+                return@onPreviewKeyEvent true
+            }
+            if (!readOnly && listMenu.onKey(event, value.selection.end) {
+                    layoutMatchesPreview()?.getCursorRect(cursorOffset)?.bottomLeft ?: Offset.Zero
+                }
+            ) return@onPreviewKeyEvent true
+            if (!readOnly && listEditing.onKey(event)) return@onPreviewKeyEvent true
             if (enter && !event.isAltPressed && !event.isMetaPressed &&
                 (event.isCtrlPressed || event.isShiftPressed)
             ) {
@@ -386,6 +474,10 @@ internal fun AuroraMarkdownField(
                 onCancelEdit()
                 return@onPreviewKeyEvent true
             }
+            if (!readOnly && undo.onKey(event)) return@onPreviewKeyEvent true
+            if (state.navigateComposerParagraph(event, layoutMatchesPreview, blocks, decorations)) {
+                return@onPreviewKeyEvent true
+            }
             if (window.length < value.text.length) {
                 if (state.navigateDraftDocument(event)) return@onPreviewKeyEvent true
                 event.draftNavigationDirection()?.let { towardEnd ->
@@ -402,6 +494,9 @@ internal fun AuroraMarkdownField(
                     }
                 }
             }
+            if (state.navigateComposerWord(event, preview, decorations, layoutMatchesPreview, readOnly, blocks)) {
+                return@onPreviewKeyEvent true
+            }
             if (plain && value.selection.collapsed &&
                 ((event.key == Key.DirectionDown && value.selection.end == value.text.length) ||
                     (event.key == Key.DirectionUp && value.selection.end == 0))
@@ -410,6 +505,16 @@ internal fun AuroraMarkdownField(
             }
             if (plain && !readOnly && value.selection.collapsed) {
                 val caret = value.selection.end
+                val codeEdge = when (event.key) {
+                    Key.DirectionLeft -> decorations.any { it.inlineCode && it.reveal.last == caret }
+                    Key.DirectionRight -> decorations.any { it.inlineCode && it.reveal.first == caret }
+                    else -> false
+                }
+                if (codeEdge) {
+                    val step = if (event.key == Key.DirectionLeft) -1 else 1
+                    state.edit { selection = TextRange(caret + step) }
+                    return@onPreviewKeyEvent true
+                }
                 if (event.key == Key.DirectionLeft) {
                     value.text.caretLeftOfClosingFenceSuffix(caret)?.let { target ->
                         state.edit { selection = TextRange(target) }
@@ -417,8 +522,8 @@ internal fun AuroraMarkdownField(
                     }
                 }
                 val chip = when (event.key) {
-                    Key.DirectionRight, Key.Delete -> preview.linkStartingAt(caret)
-                    Key.DirectionLeft, Key.Backspace -> preview.linkEndingAt(caret)
+                    Key.DirectionRight, Key.Delete -> preview.adjacentLink(caret, before = false)
+                    Key.DirectionLeft, Key.Backspace -> preview.adjacentLink(caret, before = true)
                     else -> null
                 }
                 if (chip != null) {
@@ -445,23 +550,31 @@ internal fun AuroraMarkdownField(
             }
             false
         }
-    CompositionLocalProvider(LocalClipboard provides draftClipboard) {
-        BasicTextField(
-            state = state,
-            modifier = fieldModifier,
-            readOnly = readOnly,
-            textStyle = style,
-            cursorBrush = SolidColor(
-                if (value.selection.end in window.start..window.end &&
-                    viewport.showsCaret(value.selection)
-                ) AuroraColors.Primary else Color.Unspecified,
-            ),
-            inputTransformation = inputTransformation,
-            outputTransformation = transformation,
-            decorator = decorator,
-            scrollState = scrollState,
-            onTextLayout = onTextLayout,
-        )
+    CompositionLocalProvider(
+        LocalClipboard provides draftClipboard,
+        LocalTextSelectionColors provides selectionColors,
+    ) {
+        ComposerScrollFrame(
+            scrollState, touch,
+            modifier.nestedScroll(scrollViewport).onGloballyPositioned { chatFocus?.field = it },
+            window, value.text.length,
+            onSeek = { offset ->
+                viewport.seek(value.text, state.selection, offset, preview, layoutMatchesPreview, scrollState)
+            },
+        ) { input ->
+            BasicTextField(
+                state = state,
+                modifier = input.then(fieldModifier),
+                readOnly = readOnly,
+                textStyle = style,
+                cursorBrush = cursorBrush,
+                inputTransformation = inputTransformation,
+                outputTransformation = transformation,
+                decorator = decorator,
+                scrollState = scrollState,
+                onTextLayout = onTextLayout,
+            )
+        }
     }
 }
 
@@ -488,27 +601,4 @@ private fun KeyEvent.documentEdge(length: Int): Int? = when (key) {
     Key.DirectionUp, Key.NumPadDirectionUp -> 0.takeIf { isMetaPressed && !isCtrlPressed }
     Key.DirectionDown, Key.NumPadDirectionDown -> length.takeIf { isMetaPressed && !isCtrlPressed }
     else -> null
-}
-
-private fun Modifier.retainMarkdownThroughMouseClick(
-    state: TextFieldState,
-    update: (TextRange?) -> Unit,
-): Modifier = pointerInput(state) {
-    awaitEachGesture {
-        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-        if (down.type != PointerType.Mouse) return@awaitEachGesture
-        // The text field locates a mouse press and release separately. Preserve their shared
-        // layout so releasing on a revealed marker cannot move the caret to another character.
-        update(state.selection)
-        try {
-            while (true) {
-                val change = awaitPointerEvent(PointerEventPass.Final).changes.firstOrNull { it.id == down.id }
-                if (change == null || !change.pressed ||
-                    (change.position - down.position).getDistance() > viewConfiguration.touchSlop
-                ) break
-            }
-        } finally {
-            update(null)
-        }
-    }
 }
