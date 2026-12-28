@@ -58,7 +58,7 @@ class AutomaticEditTest {
             }
         }
         onAllNodesWithText(title).assertCountEquals(1)
-        onAllNodesWithText("Журнал").assertCountEquals(1)
+        onNodeWithContentDescription("Журнал").assertExists()
         onAllNodesWithText("Остановить").assertCountEquals(1)
         onNodeWithText("Остановить").performClick()
         waitForIdle()

@@ -75,7 +75,6 @@ class AssistantProfileTest {
         }
         onNodeWithContentDescription(running).assertIsNotEnabled()
         onNodeWithContentDescription(settings).assertDoesNotExist()
-        onNodeWithText("Расширенные настройки").performScrollTo().performClick()
         onNodeWithText("Параметры агентов").performScrollTo().assertIsNotEnabled()
         runOnIdle { current = state }
         onNodeWithContentDescription(settings).assertIsEnabled()

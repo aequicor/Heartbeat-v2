@@ -27,7 +27,9 @@ class ConflictPolicyTest {
             }
         }
 
+        onNode(hasText("Остановить и показать выбор") and hasClickAction()).performClick()
         onNode(hasText("Продолжить, затем восстановить папку") and hasClickAction()).performClick()
+        waitForIdle()
 
         assertEquals(ConflictPolicy.ContinueAndRestore, input.conflictPolicy)
     }

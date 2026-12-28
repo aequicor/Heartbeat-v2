@@ -1,25 +1,40 @@
 package io.github.aequicor.heartbeat.features.skillbuilder.ui.skill
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asSkiaBitmap
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.runComposeUiTest
+import androidx.compose.ui.test.v2.runDesktopComposeUiTest
+import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Criterion
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Rubric
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillAction
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState
+import java.io.File
 import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import org.jetbrains.skia.Image
 
 /**
  * E2E экрана «Критерии»: добавление, вес, число уровней, допуск и удаление.
@@ -28,6 +43,93 @@ import kotlin.test.Test
  */
 @OptIn(ExperimentalTestApi::class)
 class CriteriaScreenTest {
+
+    @Test
+    fun generationOwnsTheWorkAreaUntilItStops() = runDesktopComposeUiTest(800, 580) {
+        val input = Experiment("project", prompt = "task", rubric = Rubric(listOf(Criterion(title = "Логика"))))
+        var state by mutableStateOf(
+            SkillState(current = input, busy = "Составление критериев", runningStage = SkillState.Stage.Criteria),
+        )
+        val actions = mutableListOf<SkillAction>()
+        setContent { HbTheme { SkillCriteria(state, input, { actions += it }) } }
+
+        onNodeWithText("Составление критериев").assertIsDisplayed()
+        onNodeWithText("Логика").assertDoesNotExist()
+        onNodeWithText("Составить заново").assertDoesNotExist()
+        onNodeWithText("Остановить").performClick()
+        runOnIdle {
+            assertEquals(listOf<SkillAction>(SkillAction.Stop), actions)
+            state = SkillState(current = input)
+        }
+        onNodeWithText("Логика").assertIsDisplayed()
+        onNodeWithText("Составить заново").assertIsEnabled()
+    }
+
+    @Test
+    fun manualAdditionAndReplacementRemainAvailableAtLimit() = runDesktopComposeUiTest(900, 600) {
+        val input = Experiment(
+            "project", prompt = "task", criteriaLimit = 1,
+            rubric = Rubric(List(8) { Criterion(title = "Проверка $it") }),
+        )
+        val actions = mutableListOf<SkillAction>()
+        setContent {
+            HbTheme {
+                SkillCriteria(SkillState(current = input), input, { actions += it })
+            }
+        }
+        onNodeWithText("Добавить критерий", substring = true).assertIsEnabled().assertIsDisplayed().performClick()
+        onNodeWithContentDescription("Название критерия").assertIsDisplayed().performTextInput("Свой критерий")
+        waitForIdle()
+        onNodeWithContentDescription("Название критерия").assertTextEquals("Свой критерий")
+        onNodeWithText("Сохранить").performScrollTo().assertIsDisplayed()
+        waitForIdle()
+        onNodeWithText("Сохранить").performClick()
+        waitForIdle()
+        assertEquals("Свой критерий", (actions.single() as SkillAction.Rubric.Add).draft.title)
+        onNodeWithText("Дополнить критерии", substring = true).assertDoesNotExist()
+        onNodeWithText("Составить заново").assertIsDisplayed().performClick()
+        onNodeWithText("Отмена").performClick()
+        waitForIdle()
+        assertEquals(1, actions.size)
+        onNodeWithText("Составить заново").performClick()
+        onNodeWithText("Заменить критерии").performClick()
+        waitForIdle()
+        assertEquals(SkillAction.GenerateCriteria(append = false), actions.last())
+        assertEquals(2, actions.size)
+    }
+
+    @Test
+    fun floatingActionsAdaptToAvailableWidth() {
+        for (width in listOf(440, 960)) {
+            runDesktopComposeUiTest(width, 640) {
+                val input = Experiment(
+                    "project", prompt = "task", criteriaLimit = 1,
+                    rubric = Rubric(List(6) { Criterion(title = "Критерий ${it + 1}") }),
+                )
+                setContent {
+                    HbTheme {
+                        Box(Modifier.fillMaxSize().background(HbSkillBuilder.Canvas)) {
+                            SkillCriteria(SkillState(current = input), input, {})
+                        }
+                    }
+                }
+                val bounds = listOf("Назад", "Добавить критерий", "Составить заново", "К исполнению").map {
+                    onNodeWithText(it).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+                }
+                bounds.forEachIndexed { index, box ->
+                    assertTrue(box.left >= 0 && box.right <= width && box.bottom <= 640)
+                    assertTrue(bounds.take(index).none { it.overlaps(box) })
+                }
+                assertEquals(width == 440, bounds[1].bottom <= bounds[0].top)
+                val directory = System.getenv("HEARTBEAT_CRITERIA_CAPTURE_DIR") ?: return@runDesktopComposeUiTest
+                Image.makeFromBitmap(onRoot().captureToImage().asSkiaBitmap()).use { image ->
+                    checkNotNull(image.encodeToData()).use { data ->
+                        File(directory, "criteria-$width.png").writeBytes(data.bytes)
+                    }
+                }
+            }
+        }
+    }
 
     @Test
     fun addCriterionWeightLevelsGateAndDelete() = runComposeUiTest {

@@ -1,11 +1,19 @@
 package io.github.aequicor.heartbeat.features.skillbuilder.ui.skill
 
 import androidx.compose.runtime.mutableStateOf
+import io.github.aequicor.heartbeat.designsystem.components.HbDesktopFocusIndication
 import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.graphics.asSkiaBitmap
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.performScrollToIndex
+import kotlin.test.assertTrue
+import androidx.compose.ui.test.assertIsSelected
+import org.jetbrains.skia.Image
+import java.io.File
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -46,6 +54,95 @@ class WorkInProgressTest {
         verification = ExecutionResult.Verification.Assessed, gate = Gate.Passed,
         scores = listOf(1.0), levels = listOf(3), weightedScore = 100.0,
     )
+
+    @Test
+    fun selectionAndDisclosureRemainIndependent() = runDesktopComposeUiTest(1050, 760) {
+        val second = Hypothesis("Проверка", "Задача", selected = false)
+        val current = mutableStateOf(input.copy(hypotheses = listOf(hypothesis, second)))
+        setContent {
+            HbTheme {
+                HbDesktopFocusIndication {
+                    SkillScreen(state.copy(current = current.value, step = Step.Hypotheses), dispatchers) {
+                        if (it is SkillAction.Edit) current.value = it.value
+                    }
+                }
+            }
+        }
+        onNodeWithText("1 из 2").assertExists()
+        onNodeWithText("Развернуть все").performClick()
+        onNodeWithText("1 из 2").assertExists()
+        onNodeWithContentDescription("Выбрать все").performClick()
+        onNodeWithText("2 из 2").assertExists()
+        onNodeWithText("Свернуть все").performClick()
+        onNodeWithText("2 из 2").assertExists()
+        onNodeWithContentDescription("Снять выбор").performClick()
+        onNodeWithText("0 из 2").assertExists()
+        onNodeWithText("Развернуть все").performClick()
+        val directory = System.getenv("HEARTBEAT_CRITERIA_CAPTURE_DIR") ?: return@runDesktopComposeUiTest
+        Image.makeFromBitmap(onRoot().captureToImage().asSkiaBitmap()).use { image ->
+            checkNotNull(image.encodeToData()).use { File(directory, "hypotheses.png").writeBytes(it.bytes) }
+        }
+    }
+
+    @Test
+    fun repeatColumnSwitchesSavedEvidence() = runDesktopComposeUiTest(1180, 1080) {
+        val plan = input.copy(repeats = 2)
+        val other = result.copy(id = "second", number = 2, evidence = listOf("Другая проверка"))
+        val snapshot = ExecutionSnapshot(plan, "hash", rubric = plan.rubric, results = listOf(result, other))
+        val visible = state.copy(current = plan, run = snapshot, step = Step.Comparison)
+        setContent { HbTheme { HbDesktopFocusIndication { SkillScreen(visible, dispatchers) {} } } }
+        onNodeWithContentDescription("Гипотеза A · v1 · Повтор 1").performClick()
+        onNodeWithText("Проверено").assertExists()
+        onNodeWithContentDescription("Гипотеза A · v1 · Повтор 2").performClick().assertIsSelected()
+        onNodeWithText("Другая проверка").assertExists()
+        onNodeWithText("Проверено").assertDoesNotExist()
+        onNodeWithText("Отчёт").performScrollTo()
+        val directory = System.getenv("HEARTBEAT_CRITERIA_CAPTURE_DIR") ?: return@runDesktopComposeUiTest
+        Image.makeFromBitmap(onRoot().captureToImage().asSkiaBitmap()).use { image ->
+            checkNotNull(image.encodeToData()).use { File(directory, "comparison.png").writeBytes(it.bytes) }
+        }
+    }
+
+    @Test
+    fun stickyPathCentersTheBeginningOfALongFile() = runDesktopComposeUiTest(1050, 800) {
+        val lines = (1..90).joinToString("\n") { "+line $it" }
+        val artifacts = ExecutionResult.Artifacts(
+            changedFiles = listOf("Main.kt"), implementationDiff = "--- a/Main.kt\n+++ b/Main.kt\n$lines",
+            configurationBefore = mapOf("AGENTS.md" to "old"),
+        )
+        val row = result.copy(artifacts = artifacts)
+        val snapshot = ExecutionSnapshot(input, "hash", rubric = input.rubric, results = listOf(row))
+        val visible = state.copy(run = snapshot, step = Step.Comparison)
+        setContent { HbTheme { SkillComparison(visible, dispatchers) {} } }
+        val list = onNode(hasScrollToIndexAction())
+        list.performScrollToIndex(35)
+        val path = onNodeWithText("Main.kt")
+        val pinned = path.fetchSemanticsNode().boundsInRoot.top
+        path.performClick()
+        waitForIdle()
+        val viewport = list.fetchSemanticsNode().boundsInRoot
+        val centered = path.fetchSemanticsNode().boundsInRoot.top
+        assertTrue(pinned < viewport.center.y && centered >= viewport.center.y)
+        list.performScrollToIndex(35)
+        onNodeWithText("Изменения").performClick()
+        waitForIdle()
+        assertTrue(onNodeWithText("AGENTS.md").fetchSemanticsNode().boundsInRoot.top >= viewport.center.y)
+    }
+
+    @Test
+    fun foldedMenuRemainsAvailableOnNarrowScreens() = runDesktopComposeUiTest(440, 720) {
+        val actions = mutableListOf<SkillAction>()
+        val visible = state.copy(step = Step.Hypotheses)
+        setContent { HbTheme { SkillScreen(visible, dispatchers) { actions += it } } }
+        onNodeWithText("Свернуть все").performClick()
+        onNodeWithText("AGENTS.md").assertDoesNotExist()
+        onNodeWithContentDescription("Действия").performClick()
+        onNodeWithText("Клонировать").assertExists()
+        onNodeWithText("Удалить").performClick()
+        onNodeWithText("Отмена").performClick()
+        onNodeWithText("К критериям").performClick()
+        assertEquals(SkillAction.Navigate(Step.Criteria), actions.last())
+    }
 
     @Test
     fun versionsMenuAndQuickLaunchAddressTheSavedCard() = runDesktopComposeUiTest(1050, 760) {
@@ -141,7 +238,7 @@ class WorkInProgressTest {
         setContent { HbTheme { SkillScreen(busy, dispatchers) {} } }
 
         onNodeWithContentDescription("Изменить критерий").assertExists()
-        onNodeWithText("＋  Добавить критерий").performScrollTo().assertIsEnabled()
+        onNodeWithText("Добавить критерий").assertIsEnabled()
     }
 
     @Test
@@ -191,7 +288,7 @@ class WorkInProgressTest {
 
         onNodeWithText("Исходный промпт").assertExists()
         runOnIdle { current.value = current.value.copy(step = Step.Hypotheses, reviewingDrafts = true) }
-        onNodeWithText("Гипотезы для следующего запуска").assertExists()
+        onNodeWithText("К исполнению").assertExists()
         onNodeWithText("Гипотеза A").assertExists()
         runOnIdle { current.value = current.value.copy(step = Step.Criteria, reviewingDrafts = false) }
         onNodeWithText("Критерий").assertExists()
@@ -210,8 +307,9 @@ class WorkInProgressTest {
         )
         setContent { HbTheme { SkillScreen(view, dispatchers) {} } }
 
-        onNodeWithText("Скрыть изменения · 1").assertExists()
-        onAllNodesWithText("Описание").assertCountEquals(2)
+        onNodeWithText("Свернуть все").assertExists()
+        onNodeWithText("Описание").assertExists()
+        onNodeWithText("Старое описание", substring = true).assertExists()
         onNodeWithText("Исходный промпт").assertDoesNotExist()
     }
 

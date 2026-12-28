@@ -15,6 +15,21 @@ class RubricInteractorTest {
     private val rubric = RubricInteractor()
 
     @Test
+    fun manualCriteriaCanExceedGenerationLimitWithoutChangingAgentCapacity() {
+        val input = rubric.applyGenerated(experiment(limit = 1), listOf(generated("A")), append = false).getOrThrow()
+        val first = rubric.add(input, draft(title = "B")).getOrThrow()
+        val second = rubric.add(first, draft(title = "C")).getOrThrow()
+
+        assertEquals(listOf("A", "B", "C"), second.rubric.criteria.map { it.title })
+        assertEquals(listOf(true, false, false), second.rubric.criteria.map { it.generatedByAgent })
+        assertEquals(input.rubric.version + 2, second.rubric.version)
+        assertEquals(1, rubric.capacity(second, append = false))
+        assertTrue(ExperimentInteractor().validate(second).isSuccess)
+        assertTrue(rubric.add(second, draft(title = " b ")).isFailure)
+        assertTrue(rubric.applyGenerated(second, listOf(generated("D"), generated("E")), append = false).isFailure)
+    }
+
+    @Test
     fun addCreatesThreeLevelCriterion() {
         val next = rubric.add(experiment(), draft()).getOrThrow()
 

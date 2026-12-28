@@ -1,28 +1,35 @@
 package io.github.aequicor.heartbeat.features.skillbuilder.ui.skill
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asSkiaBitmap
 import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollAction
-import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
+import androidx.compose.ui.unit.dp
+import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Criterion
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
@@ -35,8 +42,11 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Rubric
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.VerificationPlan
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillAction
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState
+import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import org.jetbrains.skia.Image
 
 @OptIn(ExperimentalTestApi::class)
 class VerificationSettingsTest {
@@ -57,7 +67,36 @@ class VerificationSettingsTest {
     )
 
     @Test
-    fun parametersOnlyOfferInstructionsForThreeRoles() = runDesktopComposeUiTest(440, 760) {
+    fun resizingKeepsTaskAndSettingsAboveAgentInstructions() = runDesktopComposeUiTest(1200, 850) {
+        val width = mutableIntStateOf(1160)
+        setContent {
+            HbTheme {
+                Box(Modifier.width(width.intValue.dp).background(HbSkillBuilder.Canvas)) {
+                    SkillInputs(input, dispatchers, {}, busy = false)
+                }
+            }
+        }
+        val task = onNodeWithContentDescription("Что должен сделать агент?")
+        task.performTextReplacement("Проверить экран выбора языка")
+        for (size in listOf(1160, 460, 1160)) {
+            runOnIdle { width.value = size }
+            waitForIdle()
+            task.assertTextEquals("Проверить экран выбора языка")
+            val prompt = task.fetchSemanticsNode().boundsInRoot
+            val count = onNodeWithText("Гипотез за раз").fetchSemanticsNode().boundsInRoot
+            if (size == 460) assertTrue(count.top > prompt.bottom) else assertTrue(count.left > prompt.right)
+            onNodeWithText("Инструкции агентам").assertExists()
+            val dir = System.getenv("HEARTBEAT_CRITERIA_CAPTURE_DIR") ?: continue
+            Image.makeFromBitmap(onRoot().captureToImage().asSkiaBitmap()).use { image ->
+                checkNotNull(image.encodeToData()).use { data ->
+                    File(dir, "inputs-$size.png").writeBytes(data.bytes)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun parametersShowSeriesSettingsAndInstructionsForFourRoles() = runDesktopComposeUiTest(440, 760) {
         setContent {
             HbTheme { SkillInputs(input, dispatchers, onAction = {}, busy = false) }
         }
@@ -69,11 +108,10 @@ class VerificationSettingsTest {
         onNodeWithContentDescription("./gradlew assemble").assertDoesNotExist()
         onNodeWithContentDescription("Когда правило применять нельзя").assertDoesNotExist()
         onNodeWithText("Исполнение").assertDoesNotExist()
-        onNodeWithText("04").assertDoesNotExist()
-
-        onNodeWithText("Инструкции агентам").assertDoesNotExist()
-        onNodeWithText("Гипотез за раз").assertDoesNotExist()
-        onNodeWithText("Расширенные настройки").performScrollTo().performClick()
+        onNodeWithText("Задача").assertDoesNotExist()
+        onNodeWithText("Расширенные настройки").assertDoesNotExist()
+        onNodeWithText("Инструкции агентам").assertExists()
+        onNodeWithText("Критериев от агента").assertExists()
         onNodeWithText("Гипотез за раз").assertExists()
         val stages = listOf("01" to "Гипотезы", "02" to "Критерии", "03" to "Оценка", "04" to "Подготовка")
         for ((number, label) in stages) {
@@ -95,9 +133,6 @@ class VerificationSettingsTest {
         setContent { HbTheme { SkillInputs(input, dispatchers, { changes += it }, busy = false) } }
         val checkbox = onNodeWithText("Сквозные гипотезы")
         val limit = onNodeWithContentDescription("Лимит сквозных повторов")
-        val advanced = onNodeWithText("Расширенные настройки")
-        checkbox.assertDoesNotExist()
-        advanced.performScrollTo().performClick()
         checkbox.performScrollTo().assertIsOn()
         limit.performScrollTo().assertTextEquals("2")
         limit.performTextReplacement("20")
@@ -109,8 +144,6 @@ class VerificationSettingsTest {
         checkbox.assertIsOff()
         limit.assertDoesNotExist()
         checkbox.performClick()
-        advanced.performScrollTo().performClick()
-        advanced.performScrollTo().performClick()
         limit.assertTextEquals("4")
         val saved = (changes.last() as SkillAction.Edit).value
         assertEquals(4, saved.defaultThroughRepeatLimit)
@@ -124,17 +157,13 @@ class VerificationSettingsTest {
         setContent { HbTheme { SkillInputs(current.value, dispatchers, { actions += it }, busy = false) } }
         onNodeWithText("Дополнительные инструкции · необязательно").assertExists()
         onNodeWithText("Примеры · необязательно").assertDoesNotExist()
-        onNodeWithText("Повторов").assertDoesNotExist()
+        onNodeWithText("Повторов").assertExists()
         onNodeWithText("Запустить эксперимент").assertDoesNotExist()
         onNodeWithText("Сформировать гипотезы").performClick()
         runOnIdle { current.value = input.copy(revision = 1) }
         onNodeWithText("К гипотезам").performClick()
         waitForIdle()
         assertEquals(listOf(SkillAction.Generate(), SkillAction.Navigate(SkillState.Step.Hypotheses)), actions)
-        onNodeWithText("Расширенные настройки").performScrollTo().performClick()
-        onNodeWithText("Повторов").assertExists()
-        onNodeWithText("Расширенные настройки").performScrollTo().performClick()
-        onNodeWithText("Повторов").assertDoesNotExist()
     }
 
     @Test
@@ -146,7 +175,6 @@ class VerificationSettingsTest {
         val busy = mutableStateOf(false)
         setContent { HbTheme { SkillInputs(current.value, dispatchers, { actions += it }, busy = busy.value) } }
 
-        onNodeWithText("Расширенные настройки").performScrollTo().performClick()
         waitForIdle()
         onNodeWithContentDescription("Гипотез за раз").assertTextEquals("1")
         val append = onNode(hasText("Дополнить гипотезы") and hasClickAction())
@@ -179,11 +207,16 @@ class VerificationSettingsTest {
         val current = mutableStateOf(generated)
         setContent { HbTheme { SkillInputs(current.value, dispatchers, { actions += it }, busy = false) } }
         val next = onNodeWithText("К гипотезам")
+        val replace = onNodeWithText("Заменить гипотезы")
         val navigate = SkillAction.Navigate(SkillState.Step.Hypotheses)
         val saved = generated.copy(revision = 1, expected = "Сумма строк совпадает с итогом")
         runOnIdle { current.value = saved }
         onNodeWithContentDescription("Как проверить, что задача выполнена?").assertTextEquals(saved.expected)
-        next.performClick()
+        replace.performClick()
+        onNodeWithText("Отмена").performClick()
+        runOnIdle { assertTrue(actions.isEmpty()) }
+        replace.performClick()
+        onNodeWithText("Заменить").performClick()
         runOnIdle { assertEquals(listOf<SkillAction>(SkillAction.Regenerate), actions) }
 
         val byTotal = Hypothesis("Суммы", saved.prompt, generatedByAgent = true)
@@ -198,7 +231,8 @@ class VerificationSettingsTest {
         val withImage = refreshed.copy(revision = 3, expectedDetails = Experiment.Details(files = listOf(image)))
         runOnIdle { current.value = withImage }
         onNodeWithContentDescription("Изменить вложение эталон.png").assertExists()
-        next.performClick()
+        replace.performClick()
+        onNodeWithText("Заменить").performClick()
         val byImage = Hypothesis("Эталон", input.prompt, generatedByAgent = true)
         runOnIdle { current.value = withImage.copy(revision = 4).withGeneratedHypotheses(listOf(byImage)) }
         next.performClick()
@@ -219,7 +253,7 @@ class VerificationSettingsTest {
         assertEquals(listOf<SkillAction>(SkillAction.GenerateCriteria()), actions)
         onNodeWithText("Составить критерии").performClick()
         runOnIdle { current.value = current.value.copy(current = input) }
-        onNodeWithText("К исполнению  →").performClick()
+        onNodeWithText("К исполнению").performClick()
         waitForIdle()
         assertEquals(
             listOf(
@@ -279,23 +313,18 @@ class VerificationSettingsTest {
     }
 
     @Test
-    fun editorKeepsAndChangesTheHypothesisPrompt() = runDesktopComposeUiTest(940, 760) {
+    fun confirmedPromptCanOnlyBeRefinedWithTheAgent() = runDesktopComposeUiTest(940, 760) {
         val actions = mutableListOf<SkillAction>()
         setContent {
             HbTheme { Hypotheses(state, input, dispatchers) { actions += it } }
         }
-        onNodeWithText("Промпт").assertExists()
+        onNodeWithText("Промпт").assertDoesNotExist()
         onNodeWithText("Исходный промпт").assertExists()
         onNodeWithContentDescription("Доработать гипотезу").performClick()
         onNodeWithContentDescription("Что ещё изменить?").assertExists()
-        onNodeWithText("Редактировать").performClick()
-        onNodeWithContentDescription("Название").assertExists()
-        onAllNodesWithText("Сквозная гипотеза").assertCountEquals(2)
-        onNode(hasText(variant.prompt) and hasSetTextAction())
-            .performTextReplacement("Уточнение задачи")
-        onNodeWithText("Сохранить").performClick()
-        waitForIdle()
-        assertEquals("Уточнение задачи", actions.filterIsInstance<SkillAction.Commit>().single().value.prompt)
+        onNodeWithText("Редактировать").assertDoesNotExist()
+        onNodeWithContentDescription("Название").assertDoesNotExist()
+        assertEquals(0, actions.filterIsInstance<SkillAction.Commit>().size)
         assertEquals("Исходное задание", input.prompt)
     }
 

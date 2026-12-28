@@ -2,11 +2,15 @@ package io.github.aequicor.heartbeat.features.skillbuilder.ui.skill
 
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.onAllNodesWithText
@@ -33,6 +37,9 @@ class SkillInstructionsTest {
     private val dispatchers = testSkillDispatchers()
     private val hint = "Пожелания и уточнения: что вы хотите видеть в результате?"
     private val segments = listOf("Гипотезы", "Критерии", "Подготовка", "Оценка")
+    private val instructionChoice = isSelectable() and
+        SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton) and
+        segments.map { hasText(it) }.reduce { left, right -> left or right }
     private val input = Experiment("project", prompt = "Исходное задание", hypotheses = listOf())
 
     private fun List<SkillAction>.instructions(): AgentInstructions =
@@ -47,9 +54,9 @@ class SkillInstructionsTest {
         onNodeWithText("Дополнительные инструкции · необязательно").assertExists()
         onNodeWithText("Примеры · необязательно").assertDoesNotExist()
         onAllNodesWithText("Примеры").assertCountEquals(0)
-        onAllNodes(isSelectable()).assertCountEquals(segments.size)
-        segments.forEach { onNodeWithText(it).assertExists() }
-        onNodeWithText("Гипотезы").assertIsSelected()
+        onAllNodes(instructionChoice).assertCountEquals(segments.size)
+        segments.forEach { onNode(instructionChoice and hasText(it)).assertExists() }
+        onNode(instructionChoice and hasText("Гипотезы")).assertIsSelected()
         val receiver = "Текст получит только агент «%s». " +
             "Исполнитель получит промпт своей версии задачи и исходные вложения."
         onNodeWithText(receiver.format(Locale.ROOT, "Гипотезы")).assertExists()
@@ -58,9 +65,9 @@ class SkillInstructionsTest {
         field.performTextInput("Изучи архитектуру")
         assertEquals(AgentInstructions(hypotheses = "Изучи архитектуру"), actions.instructions())
 
-        onNodeWithText("Оценка").performClick()
-        onNodeWithText("Оценка").assertIsSelected()
-        onNodeWithText("Гипотезы").assertIsNotSelected()
+        onNode(instructionChoice and hasText("Оценка")).performClick()
+        onNode(instructionChoice and hasText("Оценка")).assertIsSelected()
+        onNode(instructionChoice and hasText("Гипотезы")).assertIsNotSelected()
         field.performTextInput("Проверь сборку")
         assertEquals(
             AgentInstructions(hypotheses = "Изучи архитектуру", evaluation = "Проверь сборку"),
@@ -68,9 +75,9 @@ class SkillInstructionsTest {
         )
         onNodeWithText(receiver.format(Locale.ROOT, "Оценка")).assertExists()
 
-        onNodeWithText("Гипотезы").performClick()
+        onNode(instructionChoice and hasText("Гипотезы")).performClick()
         field.assertTextEquals("Изучи архитектуру")
-        onNodeWithText("Оценка").performClick()
+        onNode(instructionChoice and hasText("Оценка")).performClick()
         field.assertTextEquals("Проверь сборку")
     }
 
@@ -80,18 +87,18 @@ class SkillInstructionsTest {
         val current = mutableStateOf(input)
         setContent { HbTheme { SkillInputs(current.value, dispatchers, { actions += it }, busy = false) } }
 
-        onNodeWithText("Гипотезы").performClick().requestFocus()
-        onNodeWithText("Гипотезы").performKeyInput { pressKey(Key.DirectionRight) }
-        onNodeWithText("Критерии").assertIsSelected()
-        onNodeWithText("Гипотезы").assertIsNotSelected()
-        onAllNodes(isSelectable() and isSelected()).assertCountEquals(1)
+        onNode(instructionChoice and hasText("Гипотезы")).performClick().requestFocus()
+        onNode(instructionChoice and hasText("Гипотезы")).performKeyInput { pressKey(Key.DirectionRight) }
+        onNode(instructionChoice and hasText("Критерии")).assertIsSelected()
+        onNode(instructionChoice and hasText("Гипотезы")).assertIsNotSelected()
+        onAllNodes(instructionChoice and isSelected()).assertCountEquals(1)
 
-        onNodeWithText("Критерии").performKeyInput { pressKey(Key.DirectionLeft) }
-        onNodeWithText("Гипотезы").assertIsSelected()
+        onNode(instructionChoice and hasText("Критерии")).performKeyInput { pressKey(Key.DirectionLeft) }
+        onNode(instructionChoice and hasText("Гипотезы")).assertIsSelected()
         // The first segment is the limit: the choice cannot leave the control.
-        onNodeWithText("Гипотезы").performKeyInput { pressKey(Key.DirectionLeft) }
-        onNodeWithText("Гипотезы").assertIsSelected()
-        onAllNodes(isSelectable() and isSelected()).assertCountEquals(1)
+        onNode(instructionChoice and hasText("Гипотезы")).performKeyInput { pressKey(Key.DirectionLeft) }
+        onNode(instructionChoice and hasText("Гипотезы")).assertIsSelected()
+        onAllNodes(instructionChoice and isSelected()).assertCountEquals(1)
         // Choosing a segment is not an edit of the experiment.
         assertTrue(actions.isEmpty())
     }

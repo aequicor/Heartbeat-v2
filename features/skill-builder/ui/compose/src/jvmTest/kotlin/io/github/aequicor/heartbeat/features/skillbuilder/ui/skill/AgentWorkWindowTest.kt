@@ -116,6 +116,28 @@ class AgentWorkWindowTest {
     }
 
     @Test
+    fun headerOpensLiveWorkDirectlyAndEscapeKeepsTheCurrentStep() = runDesktopComposeUiTest(1160, 800) {
+        val actions = mutableListOf<SkillAction>()
+        val state = SkillState(
+            current = input, experiments = listOf(input), step = Step.Criteria,
+            runningStage = SkillState.Stage.Generation, busy = "Создание гипотез", log = listOf("Чтение проекта"),
+        )
+        val dispatchers = testSkillDispatchers()
+        setContent {
+            HbTheme {
+                ComposeWindowOverlayHost { SkillScreen(state, dispatchers) { actions += it } }
+            }
+        }
+        onNodeWithContentDescription("Журнал").performClick()
+        val handle = onNodeWithContentDescription("Правая граница окна «Работа агента»")
+        handle.assertExists()
+        onNode(isFocused()).performKeyInput { pressKey(Key.Escape) }
+        handle.assertDoesNotExist()
+        onNodeWithText("Добавить критерий").assertExists()
+        assertTrue(actions.none { it == SkillAction.Stop || it is SkillAction.Navigate })
+    }
+
+    @Test
     fun agentWorkClosesOnEscape() = runDesktopComposeUiTest(900, 700) {
         val state = SkillState(
             projects = listOf(SkillState.Project("project", "Проект", "/example")),
