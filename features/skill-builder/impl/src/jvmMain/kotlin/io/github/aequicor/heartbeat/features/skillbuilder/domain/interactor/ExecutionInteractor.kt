@@ -226,15 +226,32 @@ internal class ExecutionInteractor(
     }.rethrowCancellation()
 
     @Throwable(CancellationException::class)
+    suspend fun resumeSaved(
+        snapshot: ExecutionSnapshot,
+        pending: ExecutionResult,
+        path: String,
+        folder: String,
+    ): Result<ExecutionResult> = runCatching {
+        check(pending in snapshot.results && !pending.restored)
+        workspace.withRestoredResult(snapshot, pending, path, folder) { trial ->
+            resumeAssessment(snapshot, pending, trial.directory) {
+                agent.verifyReplay(snapshot, pending, trial)
+            }.getOrThrow()
+        }
+    }.rethrowCancellation()
+
+    /** The caller supplies an isolated assessment directory, never the original project. */
+    @Throwable(CancellationException::class)
     suspend fun resumeAssessment(
         snapshot: ExecutionSnapshot,
         pending: ExecutionResult,
         directory: String,
+        verify: suspend () -> Unit = {},
     ): Result<ExecutionResult> = runCatching {
         check(pending in snapshot.results && !pending.restored)
         val saved = snapshot.forAssessment(pending)
         evaluating(saved.number)
-        finishAssessment(snapshot, saved, directory, PromptContext()) {}
+        finishAssessment(snapshot, saved, directory, PromptContext(), verify)
     }.rethrowCancellation()
 
     /** Both first assessment after editing and filling gaps use the same frozen result and private view. */
@@ -274,7 +291,8 @@ internal class ExecutionInteractor(
             }
         }
         val previous = if (row.missingGrades) dao.reportImages(snapshot.inputs.id, row.id).orEmpty() else mapOf()
-        val images = review.artifacts + evidence.images + previous
+        val sources = review.artifacts + evidence.images + previous
+        val images = dao.captureReportImages(result.reportMarkdown, trial.directory, sources)
         dao.replaceAssessments(snapshot, path, listOf(result), mapOf(row.id to images))
     }.rethrowCancellation()
 
@@ -283,6 +301,7 @@ internal class ExecutionInteractor(
     suspend fun reassess(
         snapshot: ExecutionSnapshot,
         directory: String,
+        folder: String,
         onStart: (ExecutionResult) -> Unit,
     ): Result<Unit> = runCatching {
         val graded = mutableListOf<ExecutionResult>()
@@ -302,18 +321,23 @@ internal class ExecutionInteractor(
             onStart(pending)
             evaluating(pending.number)
             val started = TimeSource.Monotonic.markNow()
-            val review = assess(snapshot, directory, pending, PromptContext(), null)
-            check(review.result.verification != Verification.Unavailable) {
-                "Оценщик не вернул корректный отчёт. Прежние оценки сохранены."
+            workspace.withRestoredResult(snapshot, saved, directory, folder) { trial ->
+                val review = assess(snapshot, trial.directory, pending, PromptContext(), null)
+                check(review.result.verification != Verification.Unavailable) {
+                    "Оценщик не вернул корректный отчёт. Прежние оценки сохранены."
+                }
+                agent.verifyReplay(snapshot, saved, trial)
+                val evidence = VerificationInteractor.Evidence(
+                    saved.outcomes, saved.pendingImages, saved.pendingCaptions,
+                ).withIllustrations(review.illustrations, "Изображение от оценщика")
+                val duration = (saved.elapsedMillis ?: 0L) + started.elapsedNow().inWholeMilliseconds
+                val result = snapshot.copy(results = graded).withComparison(review.result)
+                    .withEvidence(evidence.images, evidence.captions, duration)
+                graded += result.copy(restored = true)
+                images[saved.id] = dao.captureReportImages(
+                    result.reportMarkdown, trial.directory, review.artifacts + evidence.images,
+                )
             }
-            agent.verifyRelease(snapshot.id)
-            val evidence = VerificationInteractor.Evidence(saved.outcomes, saved.pendingImages, saved.pendingCaptions)
-                .withIllustrations(review.illustrations, "Изображение от оценщика")
-            val duration = (saved.elapsedMillis ?: 0L) + started.elapsedNow().inWholeMilliseconds
-            val result = snapshot.copy(results = graded).withComparison(review.result)
-                .withEvidence(evidence.images, evidence.captions, duration)
-            graded += result.copy(restored = true)
-            images[saved.id] = review.artifacts + evidence.images
         }
         dao.replaceAssessments(snapshot, directory, graded, images)
     }.rethrowCancellation()
@@ -407,7 +431,7 @@ internal class ExecutionInteractor(
             checks = checks, assessmentIds = ids,
             executorResponse = pending.response,
         ).copy(frames = frames.values.toList())
-        if (snapshot.availableChecks != null) {
+        if (snapshot.availableChecks != null && !workspace.isExecutionView(directory)) {
             return workspace.isolated(directory, copyProject = false) { empty ->
                 agent.ask(snapshot.inputs.forRole(evaluating = true), empty, "Оценка", request, snapshot.id, pending.id)
             }
@@ -418,16 +442,6 @@ internal class ExecutionInteractor(
             snapshot.inputs.forRole(evaluating = true), directory, "Оценка", guided, snapshot.id, pending.id,
             isolatedReview = true,
         )
-    }
-
-    private fun verifyEvidence(before: ExecutionResult.Artifacts, after: ExecutionResult.Artifacts) {
-        check(before == after) {
-            val added = after.changedFiles - before.changedFiles.toSet()
-            val removed = before.changedFiles - after.changedFiles.toSet()
-            val paths = (added + removed).ifEmpty { before.changedFiles }
-            val detail = paths.takeIf { it.isNotEmpty() }?.joinToString(prefix = " Файлы — ", limit = 8).orEmpty()
-            "Изменения проекта во время оценки. Результат не подтверждён.$detail"
-        }
     }
 
     private suspend fun withLivePreview(

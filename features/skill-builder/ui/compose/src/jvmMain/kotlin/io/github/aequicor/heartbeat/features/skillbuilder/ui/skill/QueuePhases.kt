@@ -34,7 +34,9 @@ internal fun QueuePhases(state: SkillState, row: ExecutionResult?, active: Boole
     val phase = state.phase.takeIf { active }
     val failure = row?.displayFailure?.takeUnless { active }
     val complete = row?.restored == true && !paused
-    val executed = complete || paused || phase == Phase.Evaluate || phase == Phase.Restore
+    val recovered = row?.workspaceRestored == true && !active && !paused
+    val executed = complete || paused || phase == Phase.Evaluate || phase == Phase.Restore ||
+        failure?.stage == ExecutionResult.Failure.Stage.Evaluate
     val prepared = executed || phase == Phase.Execute
     val skipped = row?.review != null && complete
     val manual = reviewMarker(state, row, paused, executed)
@@ -46,7 +48,7 @@ internal fun QueuePhases(state: SkillState, row: ExecutionResult?, active: Boole
             failure?.stage == ExecutionResult.Failure.Stage.Execute))
         PhaseLine("Ручная проверка", manual)
         PhaseLine(if (skipped) "Без оценки" else "Оценка", evaluation)
-        PhaseLine("Восстановление", marker(complete, phase == Phase.Restore,
+        PhaseLine("Восстановление", marker(recovered, phase == Phase.Restore,
             failure?.stage == ExecutionResult.Failure.Stage.Restore), last = true)
     }
 }

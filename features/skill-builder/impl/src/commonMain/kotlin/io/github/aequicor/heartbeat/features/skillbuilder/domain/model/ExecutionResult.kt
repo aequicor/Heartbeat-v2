@@ -14,6 +14,7 @@ public data class ExecutionResult(
     val gate: Gate? = null,
     val evidence: List<String> = listOf(),
     val regressions: List<String> = listOf(),
+    /** The repeat has a committed outcome and is no longer pending in the queue. */
     val restored: Boolean = false,
     val log: List<String> = listOf(),
     val artifacts: Artifacts? = null,
@@ -36,7 +37,11 @@ public data class ExecutionResult(
     val buildRepair: BuildRepair? = null,
     val review: Review? = null,
     val feedback: String = "",
+    /** The workspace was recovered even though this repeat still needs an assessment. */
+    internal val recoveredAfterInterruption: Boolean = false,
 ) {
+
+    public val workspaceRestored: Boolean get() = restored || recoveredAfterInterruption
 
     public enum class Review { Waiting, Skipped, Editing, Kept }
 
@@ -162,3 +167,6 @@ public data class ExecutionResult(
 }
 
 private const val LegacyInterruptedEvidence = "Проверка прервана. Доказательства неполные"
+
+internal fun ExecutionResult.Artifacts.matchesReplay(actual: ExecutionResult.Artifacts): Boolean =
+    this == actual || this == ExecutionResult.Artifacts() && actual.copy(missing = listOf()) == this

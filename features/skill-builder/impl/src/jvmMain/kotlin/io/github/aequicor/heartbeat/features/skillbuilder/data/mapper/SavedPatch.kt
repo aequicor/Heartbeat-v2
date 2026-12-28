@@ -54,3 +54,29 @@ private fun toPatchedText(source: String, lines: List<String>): String = buildSt
     }
     while (offset < original.size) append(original[offset++])
 }
+
+/** In-place runs may leave the implementation installed. Recover preimages only from a full diff.
+ * The caller verifies the entire original tree against the saved digest before opening the view.
+ */
+internal fun ExecutionResult.Artifacts.toOriginalFiles(): Map<String, String?> {
+    if (changedFiles.isEmpty()) return configurationBefore
+    val compact = checkNotNull(compactDiff) { "Нет полных исходных файлов для восстановления." }
+    check(implementationDiff.endsWith('\n') && !omittedFiles && !compactOmitted) {
+        "Нет полных исходных файлов для восстановления."
+    }
+    val sections = compact.removePrefix(Start).split("\n$Start")
+    check(sections.size == changedFiles.size)
+    val lines = implementationDiff.split('\n')
+    var index = 0
+    val originals = changedFiles.zip(sections).associate { (name, section) ->
+        check(lines.getOrNull(index++) == "--- a/$name" && lines.getOrNull(index++) == "+++ b/$name") {
+            "Состав исходных файлов изменился."
+        }
+        val first = index
+        while (lines[index].startsWith('-') && !lines[index].startsWith("--- a/")) index++
+        val original = lines.subList(first, index).joinToString("\n") { it.drop(1) }
+        while (lines[index].startsWith('+')) index++
+        name to original.takeUnless { section.substringAfter('\n').startsWith("new file mode ") }
+    }
+    return originals + configurationBefore
+}

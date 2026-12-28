@@ -93,14 +93,17 @@ internal interface WorkspaceDataSource {
     suspend fun replay(folder: String, execution: String, files: Map<String, String?>): Trial =
         error("Ручная проверка недоступна.")
 
-    /** Recreate the executor's tree after the manual checkout and its temporary journal have been released. */
+    fun isExecutionView(directory: String): Boolean = false
+
+    /** Scope each restored result to one assessment, including any follow-up in the same view. */
     @Throwable(CancellationException::class)
-    suspend fun replaySaved(
+    suspend fun <T> withSavedTrial(
         folder: String,
         path: String,
         artifacts: ExecutionResult.Artifacts,
         files: Map<String, String?>,
-    ): Trial = error("Восстановление результата недоступно.")
+        assess: suspend (Trial) -> T,
+    ): T = error("Восстановление результата недоступно.")
 
     interface Trial {
 

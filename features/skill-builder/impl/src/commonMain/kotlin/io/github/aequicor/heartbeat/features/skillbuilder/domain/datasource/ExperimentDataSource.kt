@@ -74,6 +74,13 @@ internal interface ExperimentDataSource {
         artifacts: Map<String, String> = mapOf(),
     )
 
+    /** Resolve links before the isolated workspace for this repeat is discarded. */
+    suspend fun captureReportImages(
+        report: String,
+        directory: String,
+        artifacts: Map<String, String>,
+    ): Map<String, String>
+
     /** Commit all regraded rows or the single pending manual review, atomically with the report images. */
     suspend fun replaceAssessments(
         snapshot: ExecutionSnapshot,
@@ -90,6 +97,8 @@ internal interface ExperimentDataSource {
 
     /** A null source removes an existing local illustration by its display name. */
     suspend fun saveReportIllustration(experiment: String, execution: String, name: String, sourcePath: String?)
+
+    suspend fun confirmRecovery(snapshot: String, id: String)
 
     suspend fun verified(id: String)
 }

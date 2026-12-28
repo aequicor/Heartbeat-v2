@@ -1779,9 +1779,10 @@ internal class SkillStoreImpl(
         }
 
         /** Keep a completed assessment when the process stopped between saving it and confirming restoration. */
-        suspend fun confirmSavedResult(snapshot: ExecutionSnapshot) {
+        suspend fun confirmSavedResult(snapshot: ExecutionSnapshot, recovered: Boolean = true) {
             val unconfirmed = snapshot.results.singleOrNull { !it.restored } ?: return
             if (unconfirmed.failure == null && unconfirmed.gate != null) dao.verified(unconfirmed.id)
+            else if (recovered && !unconfirmed.workspaceRestored) dao.confirmRecovery(snapshot.id, unconfirmed.id)
         }
 
         suspend fun recoverWorkspace(path: String) {
@@ -1805,13 +1806,13 @@ internal class SkillStoreImpl(
                             "Запуск прерван. Проверьте изменения и выберите способ восстановления папки."
                         }
                     }
-                    confirmSavedResult(snapshot)
                 }
                 val applied = guard.operation == "version-applied" || guard.operation.startsWith("apply:") &&
                     guard.operation.removePrefix("apply:") in snapshot.applied
                 if (guard.operation != "run" || snapshot.fingerprint.startsWith("view:")) {
                     workspace.recover(guard.journal, path, snapshot.fingerprint, applied)
                 }
+                if (guard.operation == "run") confirmSavedResult(snapshot)
                 dao.release(snapshot.id)
                 execution.refresh()
             }
@@ -1860,7 +1861,7 @@ internal class SkillStoreImpl(
                     folder, path, snapshot.fingerprint, applied, intermediate = refining,
                 )
             }
-            if (variant == null) recovery.confirmSavedResult(latest)
+            if (variant == null) recovery.confirmSavedResult(latest, recovered = !assessmentOnly)
             dao.release(snapshot.id)
         }
 
@@ -2086,9 +2087,8 @@ internal class SkillStoreImpl(
             showActive(RunCheckpoint(snapshot.variantFor(pending), pending.number, refine = false), Phase.Prepare)
             val path = drafts.project(current).path
             check(dao.currentRun(current.id) == snapshot) { "Серия изменилась. Откройте эксперимент заново." }
-            // Use the frozen response and evidence without installing another trial.
-            runGuard.guarded(snapshot, path, null, resume = true, assessmentOnly = true) {
-                evaluateSaved(snapshot, pending, path)
+            runGuard.guarded(snapshot, path, null, resume = true, assessmentOnly = true) { folder ->
+                evaluateSaved(snapshot, pending, path, folder)
             }
         }
 
@@ -2123,9 +2123,10 @@ internal class SkillStoreImpl(
             runGuard.guarded(snapshot, path, null, resume = true, assessmentOnly = true) { folder ->
                 showAssessment(snapshot, row.copy(restored = false, review = null),
                     "Восстановление результата для оценки без запуска исполнителя.")
-                val trial = workspace.replaySaved(folder, path, checkNotNull(row.artifacts), files)
-                withContext(defaultDispatcher) {
-                    runner.assessSavedResult(snapshot, row, path, trial).getOrThrow()
+                workspace.withSavedTrial(folder, path, checkNotNull(row.artifacts), files) { trial ->
+                    withContext(defaultDispatcher) {
+                        runner.assessSavedResult(snapshot, row, path, trial).getOrThrow()
+                    }
                 }
             }
         }
@@ -2138,9 +2139,9 @@ internal class SkillStoreImpl(
             }
             val path = drafts.project(current).path
             check(dao.currentRun(current.id) == snapshot) { "Серия изменилась. Откройте эксперимент заново." }
-            runGuard.guarded(snapshot, path, null, resume = true, assessmentOnly = true) {
+            runGuard.guarded(snapshot, path, null, resume = true, assessmentOnly = true) { folder ->
                 withContext(defaultDispatcher) {
-                    runner.reassess(snapshot, path) { row ->
+                    runner.reassess(snapshot, path, folder) { row ->
                         showAssessment(snapshot, row, "Переоценка сохранённого ответа без запуска исполнителя.")
                     }.getOrThrow()
                 }
@@ -2151,9 +2152,12 @@ internal class SkillStoreImpl(
             snapshot: ExecutionSnapshot,
             saved: ExecutionResult,
             path: String,
+            folder: String,
         ): ExecutionResult {
-            showAssessment(snapshot, saved, "Продолжение оценки по сохранённым данным без запуска исполнителя.")
-            return withContext(defaultDispatcher) { runner.resumeAssessment(snapshot, saved, path).getOrThrow() }
+            showAssessment(snapshot, saved, "Восстановление результата для оценки без запуска исполнителя.")
+            return withContext(defaultDispatcher) {
+                runner.resumeSaved(snapshot, saved, path, folder).getOrThrow()
+            }
         }
 
         private fun showAssessment(snapshot: ExecutionSnapshot, saved: ExecutionResult, message: String) {
@@ -2308,7 +2312,7 @@ internal class SkillStoreImpl(
                     check(workspace.executionFingerprint(path, snapshot.fingerprint) == snapshot.fingerprint) {
                         "Папка изменилась перед оценкой."
                     }
-                    evaluateSaved(snapshot, saved, path)
+                    evaluateSaved(snapshot, saved, path, folder)
                 } else {
                     val armed = current.stopsAfter(variant?.id ?: "baseline", number)
                     val baseline = if (armed) workspace.prepareReview(folder, path) else null

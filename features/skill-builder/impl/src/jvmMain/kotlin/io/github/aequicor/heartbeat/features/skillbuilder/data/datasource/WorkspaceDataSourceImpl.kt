@@ -6,6 +6,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.data.entity.WorkspaceJ
 import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.draft.DeferredDirectoryRemoval
 import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.draft.DraftEngineLease
 import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.draft.afterCleanup
+import io.github.aequicor.heartbeat.features.skillbuilder.data.mapper.toOriginalFiles
 import io.github.aequicor.heartbeat.features.skillbuilder.data.mapper.toReplayFiles
 import io.github.aequicor.heartbeat.features.skillbuilder.data.mapper.toCompactPatch
 import io.github.aequicor.heartbeat.features.skillbuilder.data.workspace.ExecutionFingerprint
@@ -13,6 +14,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.Proj
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.WorkspaceDataSource
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesis
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.matchesReplay
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.SnapshotExclusions
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.sensitiveName
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.containsSecrets
@@ -50,6 +52,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -116,7 +119,7 @@ internal class WorkspaceDataSourceImpl(
     private val recovery = WorkspaceRecovery()
     private val views = WorkspaceViews()
 
-    internal fun isExecutionView(directory: String): Boolean =
+    override fun isExecutionView(directory: String): Boolean =
         activeTrials.values.any { it.directory == directory }
 
     /** A draft session may only write in a disposable project copy leased by this workspace. */
@@ -627,16 +630,58 @@ internal class WorkspaceDataSourceImpl(
         trial
     }
 
-    override suspend fun replaySaved(
+    override suspend fun <T> withSavedTrial(
         folder: String,
         path: String,
         artifacts: ExecutionResult.Artifacts,
         files: Map<String, String?>,
+        assess: suspend (WorkspaceDataSource.Trial) -> T,
+    ): T {
+        val owner = withContext(ioDispatcher) { paths.owned(folder) }
+        val journal = withContext(ioDispatcher) { paths.journal(owner) }
+        check(journal.root == path && journal.operation == "run") { "Рабочая область занята." }
+        val fingerprint = checkNotNull(journal.fingerprint)
+        suspend fun evaluate(source: String): T {
+            try {
+                val trial = replaySaved(owner, journal, source, artifacts, files)
+                return assess(trial)
+            } finally {
+                withContext(NonCancellable + ioDispatcher) { views.discardView(owner) }
+            }
+        }
+        val hasFiles = artifacts.changedFiles.isNotEmpty() || files.isNotEmpty()
+        if (!hasFiles || executionFingerprint(path, fingerprint) == fingerprint) return evaluate(path)
+        check(!journal.isView()) { "Проект изменился после исполнения. Проверьте исходную версию." }
+        // A legacy in-place run can leave the changed files in the checkout. Rebuild only in a private copy.
+        return isolated(path, copyProject = true) { copy ->
+            restoreBaseline(Path.of(copy), artifacts, files.keys)
+            check(fingerprint(copy) == fingerprint) { "Не удалось подтвердить исходное состояние проекта." }
+            evaluate(copy)
+        }
+    }
+
+    private fun restoreBaseline(root: Path, saved: ExecutionResult.Artifacts, settings: Set<String>) {
+        check(saved.configurationBefore.keys == settings)
+        val originals = saved.toOriginalFiles()
+        paths.checkIncluded(originals.keys, setOf())
+        for ((name, text) in originals) {
+            val file = paths.safeTarget(root, name)
+            if (text == null) Files.deleteIfExists(file) else {
+                Files.createDirectories(file.parent)
+                io.replace(file, text.toByteArray())
+            }
+        }
+    }
+
+    private suspend fun replaySaved(
+        owner: Path,
+        journal: WorkspaceJournalEntity,
+        path: String,
+        artifacts: ExecutionResult.Artifacts,
+        files: Map<String, String?>,
     ): WorkspaceDataSource.Trial = withContext(ioDispatcher) {
-        val owner = paths.owned(folder)
         val root = Path.of(path)
-        val journal = paths.journal(owner)
-        check(journal.root == path && journal.operation == "run" && root.toRealPath() == root)
+        check(root.toRealPath() == root)
         val excluded = settingsSource.exclusions(path)
         val names = artifacts.changedFiles.toSet()
         paths.checkIncluded(names, excluded)
@@ -647,9 +692,12 @@ internal class WorkspaceDataSourceImpl(
             check(bytes == null || bytes.size <= ArtifactFileLimit)
             WorkspaceJournalEntity.Change(null, bytes?.let(io::encode))
         }
-        val replay = journal.copy(fingerprint = executionFingerprint(path), excluded = excluded.toList())
-        val trial = views.openTrial(owner, replay, files, {}, changes)
+        val replay = journal.copy(root = path, fingerprint = executionFingerprint(path), excluded = excluded.toList())
+        val trial = views.openTrial(owner, replay, files, {}, changes, savedReview = true)
         trial.edited(names)
+        val actual = trial.capture()
+        // Empty results in early versions lack the newer explanatory message.
+        check(artifacts.matchesReplay(actual)) { "Не удалось восстановить сохранённые изменения для оценки." }
         trial
     }
 
@@ -1194,6 +1242,7 @@ internal class WorkspaceDataSourceImpl(
             files: Map<String, String?>,
             onPreparing: (String) -> Unit,
             implementation: Map<String, WorkspaceJournalEntity.Change> = mapOf(),
+            savedReview: Boolean = false,
         ): WorkspaceDataSource.Trial {
             val root = Path.of(checkNotNull(journal.root))
             val excluded = journal.excluded.toSet()
@@ -1203,7 +1252,8 @@ internal class WorkspaceDataSourceImpl(
                 "Рабочая папка изменилась."
             }
             check(owner !in activeViews.keys)
-            if (journal.reviewId == null) paths.writeJournal(owner, journal.copy(operation = "trial"))
+            // Saved reviews never install edits in the checkout. Keep the owning run journal intact.
+            if (!savedReview && journal.reviewId == null) paths.writeJournal(owner, journal.copy(operation = "trial"))
             val original = artifacts.settings(root, files.keys)
             check(original.keys == files.keys) { "Недоступен исходный файл настроек." }
             val mounted = openView(root, owner, excluded)

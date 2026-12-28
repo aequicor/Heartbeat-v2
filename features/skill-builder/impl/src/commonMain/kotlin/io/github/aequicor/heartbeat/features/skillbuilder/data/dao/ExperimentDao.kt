@@ -424,6 +424,12 @@ internal class ExperimentDao(
         }
     }
 
+    override suspend fun captureReportImages(
+        report: String,
+        directory: String,
+        artifacts: Map<String, String>,
+    ): Map<String, String> = withContext(ioDispatcher) { captureImages(report, directory, artifacts) }
+
     override suspend fun replaceAssessments(
         snapshot: ExecutionSnapshot,
         path: String,
@@ -438,7 +444,7 @@ internal class ExperimentDao(
         check(results.size == originals.size && results.isNotEmpty())
         val reports = results.zip(originals).map { (result, original) ->
             check(result.isAssessmentOf(original))
-            val images = captureImages(result.reportMarkdown, path, artifacts.getValue(result.id))
+            val images = artifacts.getValue(result.id)
             Json.encodeToString(result) to Json.encodeToString(images)
         }
         access {
@@ -548,6 +554,16 @@ internal class ExperimentDao(
             "Проект занят или недоступен."
         }
         return owner.session_key
+    }
+
+    override suspend fun confirmRecovery(snapshot: String, id: String): Unit = access {
+        val row = results(snapshot).executeAsList().single { it.execution_id == id }
+        check(row.restored == 0L)
+        if (row.evidence.isNotBlank()) {
+            val saved = Json.decodeFromString<ExecutionResult>(row.evidence)
+            val updated = saved.copy(recoveredAfterInterruption = true)
+            check(saveEvidence(row.phase, Json.encodeToString(updated), id).value == 1L)
+        }
     }
 
     override suspend fun verified(id: String): Unit = access {

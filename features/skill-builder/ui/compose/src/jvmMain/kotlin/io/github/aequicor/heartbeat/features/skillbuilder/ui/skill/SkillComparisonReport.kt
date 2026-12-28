@@ -103,7 +103,7 @@ private fun SkillReportSummary(result: ExecutionResult) {
                 SkillText("Сборка и проверка интерфейса завершены", size = ReportTextSize)
             }
             OutcomeDetails(result)
-            val restoration = if (result.restored) "Окружение восстановлено"
+            val restoration = if (result.workspaceRestored) "Окружение восстановлено"
             else "Восстановление не подтверждено"
             SkillText(restoration, size = ReportTextSize, color = SkillTokens.QueueStatusInk)
         }
