@@ -1,0 +1,3 @@
+interface:
+  display_name: "Visual Self Check"
+  short_description: "Проверка отрисовки и поведения интерфейса"

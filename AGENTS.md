@@ -5,6 +5,12 @@
 Read the matching skill before starting.
 
 - Development, fixes and verification — [coding-pipeline](.agents/skills/coding-pipeline/SKILL.md)
+- Adding a sandbox component or porting one from a reference —
+  [sandbox-reference-component](.agents/skills/sandbox-reference-component/SKILL.md)
+- Reproducing Compose Desktop UI from a screenshot or browser reference —
+  read [browser-visual-test](.agents/skills/browser-visual-test/SKILL.md) before the first edit.
+- Checking rendered UI and interactions after builds and tests —
+  [visual-self-check](.agents/skills/visual-self-check/SKILL.md)
 - Code review — [code-review](.agents/skills/code-review/SKILL.md)
 - Product terminology — [dictionary](.agents/skills/dictionary/SKILL.md)
 - Stress-testing a plan on request — [grilling](.agents/skills/grilling/SKILL.md)

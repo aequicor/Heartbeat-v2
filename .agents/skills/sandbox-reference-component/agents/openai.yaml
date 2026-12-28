@@ -1,0 +1,3 @@
+interface:
+  display_name: "Sandbox Reference Component"
+  short_description: "Перенос UI-компонента по референсу в песочницу Aurora"
