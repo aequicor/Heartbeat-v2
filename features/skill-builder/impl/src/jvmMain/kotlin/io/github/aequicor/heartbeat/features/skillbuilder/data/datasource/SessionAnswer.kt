@@ -18,12 +18,37 @@ internal fun SessionState.visibleAnswer(format: Format = Format.Text): String {
     val combined = if (format == Format.Text) null else {
         val parts = turn.takeWhile { it is AgentMessage }.filterIsInstance<AgentMessage>()
             .filterNot { it.reasoning }.map { it.textContent() }.toList().asReversed()
+        parts.checkTurnFailure()
         parts.joinedAnswer(format)
     }
     val text = combined ?: turn.filterIsInstance<AgentMessage>().filterNot { it.reasoning }
         .map { it.textContent() }.firstOrNull { it.isNotBlank() }.orEmpty()
     return text.redactSecrets()
 }
+
+/** Some ACP bridges finish the turn normally but deliver the provider failure as the final message. */
+private fun List<String>.checkTurnFailure() {
+    val start = indexOfLast {
+        val prefix = it.trimStart().take(TurnFailure.length)
+        prefix.isNotEmpty() && TurnFailure.startsWith(prefix)
+    }
+    if (start < 0) return
+    val notice = subList(start, size).joinToString("").trim()
+    if (notice.startsWith(TurnFailure) && notice.endsWith("]") && IncompleteReply in notice) {
+        val reason = notice.removePrefix(TurnFailure).substringBefore(IncompleteReply).trim()
+        if ("unsupported_parameter" in reason && "input_image" in reason && "function_call_output" in reason) {
+            error(
+                "Провайдер отклонил изображение в результате вызова инструмента (unsupported_parameter). " +
+                    "В function_call_output поддерживается только текст. Передача input_image недоступна.",
+            )
+        }
+        error("Движок не завершил запрос. ${reason.redactSecrets().take(FailureDetailLimit)}")
+    }
+}
+
+private const val TurnFailure = "[Turn failed:"
+private const val IncompleteReply = "This reply was not completed"
+private const val FailureDetailLimit = 300
 
 private fun AgentMessage.textContent(): String =
     content.filterIsInstance<SessionContent.Text>().joinToString("") { it.text }
