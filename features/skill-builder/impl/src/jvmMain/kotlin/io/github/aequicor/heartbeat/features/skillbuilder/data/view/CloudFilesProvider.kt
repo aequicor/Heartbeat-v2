@@ -66,19 +66,19 @@ internal class CloudFilesProvider(
     }
 
     // Writes by the provider process can bypass FETCH_PLACEHOLDERS. Publish just the ancestors
-    // of the settings first, so a local directory cannot hide its original siblings.
+    // of the settings first, so a local directory cannot hide its original siblings. The root is
+    // always published: a file created beside the settings must be reported to capture.
     fun prepareSettings(paths: Set<String>) {
         val settings = paths.mapTo(mutableSetOf()) { Path.of(it) }
+        val folders = mutableSetOf(Path.of(""))
         for (path in settings) {
-            for (depth in 0 until path.nameCount) {
-                val relative = if (depth == 0) Path.of("") else path.subpath(0, depth)
-                if (!index.isPopulated(relative)) {
-                    val folder = source.resolve(relative)
-                    if (Files.notExists(folder, NOFOLLOW_LINKS)) break
-                    check(folder.toRealPath() == folder)
-                    populate(null, folder, relative, settings)
-                }
-            }
+            for (depth in 1 until path.nameCount) folders.add(path.subpath(0, depth))
+        }
+        for (relative in folders) {
+            val folder = source.resolve(relative)
+            if (index.isPopulated(relative) || Files.notExists(folder, NOFOLLOW_LINKS)) continue
+            check(folder.toRealPath() == folder)
+            populate(null, folder, relative, settings)
         }
     }
 
