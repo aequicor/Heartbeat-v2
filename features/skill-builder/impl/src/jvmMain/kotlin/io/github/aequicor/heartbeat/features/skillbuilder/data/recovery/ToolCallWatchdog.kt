@@ -40,20 +40,25 @@ internal class ToolCallWatchdog(
      * Returns the first expired call, once per turn, or null.
      *
      * @param held the agent waits for the operator or for a running subagent, so a call is not stuck.
+     * @param ownLimits a call bounded by the agent is left to that limit instead of being ignored.
      */
-    fun observe(state: SessionState, held: Boolean): Expired? {
+    fun observe(state: SessionState, held: Boolean, ownLimits: Boolean = false): Expired? {
         val now = nanos()
         val elapsed = last?.let { (now - it).coerceAtLeast(0) } ?: 0L
         last = now
         val step = if (held || elapsed > FreezeNanos) 0L else elapsed
         val calls = active(state)
         timers.keys.retainAll(calls.map { it.id }.toSet())
-        return if (awaited) null else firstExpired(calls, step)
+        return if (awaited) null else firstExpired(calls, step, ownLimits)
     }
 
-    private fun firstExpired(calls: List<SessionTimelineItem.ToolCall>, step: Long): Expired? {
+    private fun firstExpired(
+        calls: List<SessionTimelineItem.ToolCall>,
+        step: Long,
+        ownLimits: Boolean,
+    ): Expired? {
         for (call in calls) {
-            val limit = call.limitMillis() ?: continue
+            val limit = call.limitMillis() ?: call.timeoutMillis?.takeIf { ownLimits } ?: continue
             val timer = timers.getOrPut(call.id) { Timer() }
             timer.nanos += step
             if (timer.nanos >= limit * NanosPerMilli) {

@@ -257,10 +257,12 @@ internal class AgentDataSourceImpl(
                     val request = turn.prepareRequest(input, prompt, id, phase, execution, isolatedReview, settings)
                     session.dispatch(request)
                     // A stage must not hang on one call. The operator watches a discussion and stops it.
-                    val completed = awaitTurn(
-                        turn, request, journal, automatic = !discussion,
-                        watchdog = watchdog().takeIf { !discussion },
-                    )
+                    val guard = watchdog().takeIf { !discussion }
+                    var completed = awaitTurn(turn, request, journal, automatic = !discussion, watchdog = guard)
+                    // An engine can start a new turn of the executor's session once a background job finishes.
+                    if (phase == "Исполнение") {
+                        completed = journal.awaitBackgroundWork(turn, settings, checkNotNull(guard))
+                    }
                     val reply = journal.correctedReply(turn, completed, settings, prompt.format)
                     dao.access {
                         addEvent("turn:complete", "turn_complete", null, "", token)
@@ -379,7 +381,8 @@ internal class AgentDataSourceImpl(
             guard: ToolCallWatchdog?,
             current: SessionState,
             pending: List<Request>,
-        ) = guard?.observe(current, pending.isNotEmpty() || subagentsRunning())
+            ownLimits: Boolean = false,
+        ) = guard?.observe(current, pending.isNotEmpty() || subagentsRunning(), ownLimits)
 
         suspend fun prepareRequest(
             input: Experiment,
@@ -887,9 +890,8 @@ internal class AgentDataSourceImpl(
             }
         }
 
-        // A usage update can arrive after the last message without changing the answer or access mode.
-        private fun SessionState.sameReply(other: SessionState): Boolean =
-            this == other.copy(contextWindowUsage = contextWindowUsage)
+        /** A journal line of this phase. */
+        fun line(message: String): String = "$phase · $message"
 
         // ACP can end the prompt while a background test still owns a tool call in the same session.
         private suspend fun awaitBackgroundCheck(
@@ -915,6 +917,41 @@ internal class AgentDataSourceImpl(
                     } == null
                 }
             } ?: error("Оценщик не сообщил о завершении фоновой проверки за отведённое время.")
+        }
+
+        /**
+         * An engine can start a new turn of the executor's session once a background job finishes. The
+         * background commands and the turns they start belong to the result: the answer is taken when
+         * the session falls silent, not with the first reply.
+         */
+        suspend fun awaitBackgroundWork(
+            turn: TurnResources,
+            settings: SessionSettings,
+            guard: ToolCallWatchdog,
+        ): SessionState {
+            val session = turn.session
+            val work = BackgroundWork()
+            var current = session.state.value
+            while (true) {
+                turn.edits?.observe(current)
+                verifyTurnSettings(current, settings)
+                val submitted = sent.value
+                val pending = turn.updateRequests(current, submitted, this, summaryOnly = false, automatic = true)
+                // The turn is over, so a call that outlived its limit cannot be stopped: taken as it is.
+                val expired = turn.expiredCall(guard, current, pending, ownLimits = true)
+                if (expired != null) {
+                    val limit = "${expired.limitMillis / MillisPerMinute} мин"
+                    turn.notice(
+                        line("Фоновый вызов «${expired.name}» идёт дольше $limit. " +
+                            "Ожидание прекращено, результат зафиксирован."),
+                    )
+                }
+                val safe = current.safeToContinue() && !turn.subagentsRunning()
+                if (!safe && work.opened()) turn.notice(line("Ожидаю завершения фоновых команд."))
+                if (expired != null || work.finished(current, safe)) return current
+                turn.awaitProgress(current, submitted, pending, guard)
+                current = session.state.value
+            }
         }
 
         suspend fun finishWithoutText(
@@ -1020,6 +1057,32 @@ internal class AgentDataSourceImpl(
             }
         }
     }
+
+    /** The executor's answer is ready once its session falls silent after the background work. */
+    private class BackgroundWork {
+
+        private var waiting = false
+        private var quiet: SessionState? = null
+
+        /** True when work is first found after the answer. */
+        fun opened(): Boolean = !waiting.also { waiting = true }
+
+        /** [safe] means no call, request or subagent is left; nothing may change during one more poll. */
+        fun finished(current: SessionState, safe: Boolean): Boolean = when {
+            // Nothing was left running with the answer.
+            safe && !waiting -> true
+            // Silent since the previous poll.
+            safe && quiet?.let(current::sameReply) == true -> true
+            safe -> {
+                quiet = current
+                false
+            }
+            else -> {
+                quiet = null
+                false
+            }
+        }
+    }
 }
 
 /** A writer without a run journal may only work in the verified copy created for a discussion. */
@@ -1046,6 +1109,10 @@ private suspend fun verifyAssistantAccess(phase: String, write: Boolean, directo
         "Для диалога требуется отдельная сессия без терминала."
     }
 }
+
+// A usage update can arrive after the last message without changing the answer or access mode.
+private fun SessionState.sameReply(other: SessionState): Boolean =
+    this == other.copy(contextWindowUsage = contextWindowUsage)
 
 private val DeferredFilename = Regex("[.]attachment-[a-f0-9-]{36}[.]txt")
 
