@@ -172,6 +172,8 @@ internal class AgentDataSourceImpl(
             val latest = session.state.value
             if (turn === active && !latest.interrupted() && request in pending(session, latest)) {
                 sent.value += request.session to request.id
+                // An approval may switch the access mode: the change that follows is the operator's decision.
+                if (request.permission && option == request.allowOnce) turn.approved()
                 session.dispatch(event)
             }
         }
@@ -252,6 +254,7 @@ internal class AgentDataSourceImpl(
                     val settings = session.configureProfile(
                         input.executionProfile, preview = false, isolatedReview = isolatedReview,
                     )
+                    turn.settings = settings
                     verifyTurnSettings(session.state.value, settings)
                     log("$phase · ${dao.recordProfile(token, key, settings)}")
                     val request = turn.prepareRequest(input, prompt, id, phase, execution, isolatedReview, settings)
@@ -261,9 +264,9 @@ internal class AgentDataSourceImpl(
                     var completed = awaitTurn(turn, request, journal, automatic = !discussion, watchdog = guard)
                     // An engine can start a new turn of the executor's session once a background job finishes.
                     if (phase == "Исполнение") {
-                        completed = journal.awaitBackgroundWork(turn, settings, checkNotNull(guard))
+                        completed = journal.awaitBackgroundWork(turn, checkNotNull(guard))
                     }
-                    val reply = journal.correctedReply(turn, completed, settings, prompt.format)
+                    val reply = journal.correctedReply(turn, completed, prompt.format)
                     dao.access {
                         addEvent("turn:complete", "turn_complete", null, "", token)
                         acknowledge(token)
@@ -273,7 +276,7 @@ internal class AgentDataSourceImpl(
                     }
                     if (reply.text.isNotBlank()) reply else {
                         checkNotNull(hasExecutionChanges) { "Нет ответа агента" }
-                        journal.finishWithoutText(turn, completed, reply, settings, hasExecutionChanges)
+                        journal.finishWithoutText(turn, completed, reply, hasExecutionChanges)
                     }
                 }
             } finally {
@@ -319,7 +322,6 @@ internal class AgentDataSourceImpl(
         automatic: Boolean = false,
         watchdog: ToolCallWatchdog? = null,
     ): SessionState {
-        val settings = checkNotNull(request.validatedSettings)
         val recovery = AgentTurnRecovery(request) { resources.connection(it) }
         val guard = watchdog
         var recovering = false
@@ -334,7 +336,8 @@ internal class AgentDataSourceImpl(
                 resources.recover(recovery, current)
                 continue
             }
-            verifyTurnSettings(current, settings)
+            resources.followOperatorMode(current)?.also(recovery::adopt)
+            verifyTurnSettings(current, resources.settings)
             val connected = current.turn?.accepted == true || current.turn?.status == SessionTurn.Status.Completed
             if (recovering && connected) {
                 resources.connection("Связь с агентом восстановлена", restored = true)
@@ -376,6 +379,31 @@ internal class AgentDataSourceImpl(
         val staged = DeferredAttachments(directory)
         var visible = listOf<Request>()
             private set
+        /** The access rules confirmed for the turn. The operator may change them by approving a request. */
+        lateinit var settings: SessionSettings
+        private var approval = false
+
+        /** The operator approved a request; a mode change that follows is their decision. */
+        fun approved() {
+            approval = true
+        }
+
+        /** Adopts the mode the operator approved. Any other change still stops the turn in [verifyTurnSettings]. */
+        fun followOperatorMode(current: SessionState): SessionSettings? {
+            val confirmed = settings
+            val previous = confirmed.securityMode
+            // Another id or value, exactly what verifyTurnSettings compares.
+            val changed = current.settings.securityMode?.takeIf { mode ->
+                previous != null && (mode.id != previous.id || mode.current != previous.current)
+            }
+            if (changed == null || !approval) return null
+            val adopted = confirmed.copy(securityMode = changed)
+            verifyTurnSettings(current, adopted)
+            approval = false
+            settings = adopted
+            notice("Режим доступа изменён по решению оператора: ${checkNotNull(previous).current} → ${changed.current}")
+            return adopted
+        }
 
         fun expiredCall(
             guard: ToolCallWatchdog?,
@@ -858,7 +886,6 @@ internal class AgentDataSourceImpl(
         suspend fun correctedReply(
             turn: TurnResources,
             completed: SessionState,
-            settings: SessionSettings,
             format: Format,
         ): AgentDataSource.Reply {
             // Background output belongs to the original reply and must not consume a format correction.
@@ -866,19 +893,19 @@ internal class AgentDataSourceImpl(
                 val evaluation = format == Format.Assessment || format == Format.Regressions
                 if (!evaluation || state.turn?.status != SessionTurn.Status.Completed) return state
                 val ready = state.safeToContinue() && turn.session.state.value.safeToContinue()
-                return if (ready) state else awaitBackgroundCheck(turn, state, settings)
+                return if (ready) state else awaitBackgroundCheck(turn, state)
             }
 
             var previous = settled(completed)
             return correction.correct(reply(previous, format), format) { number, instruction ->
                 val session = turn.session
                 val latest = session.state.value
-                verifyTurnSettings(latest, settings)
+                verifyTurnSettings(latest, turn.settings)
                 check(latest.sameReply(previous) && latest.status == SessionStatus.Idle && latest.safeToContinue()) {
                     "Сессия недоступна для исправления ответа."
                 }
                 val request = SessionEvent.SendPrompt(
-                    instruction, turnId = Uuid.random().toString(), validatedSettings = settings,
+                    instruction, turnId = Uuid.random().toString(), validatedSettings = turn.settings,
                 )
                 val notice = "Исправление формата ответа · $number из 2"
                 log("$phase · $notice")
@@ -897,13 +924,12 @@ internal class AgentDataSourceImpl(
         private suspend fun awaitBackgroundCheck(
             turn: TurnResources,
             completed: SessionState,
-            settings: SessionSettings,
         ): SessionState {
             val session = turn.session
             turn.notice("Оценка · Ожидаю завершения фоновой проверки.")
             return withTimeoutOrNull(ToolCallLimits().commandMillis) {
                 session.state.first { state ->
-                    verifyTurnSettings(state, settings)
+                    verifyTurnSettings(state, turn.settings)
                     check(state.turn == completed.turn && state.status == SessionStatus.Idle &&
                         state.settings == completed.settings && state.questionnaires.isEmpty()) {
                         "Сессия оценщика изменилась во время фоновой проверки."
@@ -926,7 +952,6 @@ internal class AgentDataSourceImpl(
          */
         suspend fun awaitBackgroundWork(
             turn: TurnResources,
-            settings: SessionSettings,
             guard: ToolCallWatchdog,
         ): SessionState {
             val session = turn.session
@@ -934,7 +959,8 @@ internal class AgentDataSourceImpl(
             var current = session.state.value
             while (true) {
                 turn.edits?.observe(current)
-                verifyTurnSettings(current, settings)
+                turn.followOperatorMode(current)
+                verifyTurnSettings(current, turn.settings)
                 val submitted = sent.value
                 val pending = turn.updateRequests(current, submitted, this, summaryOnly = false, automatic = true)
                 // The turn is over, so a call that outlived its limit cannot be stopped: taken as it is.
@@ -958,7 +984,6 @@ internal class AgentDataSourceImpl(
             turn: TurnResources,
             completed: SessionState,
             first: AgentDataSource.Reply,
-            settings: SessionSettings,
             hasExecutionChanges: suspend () -> Boolean,
         ): AgentDataSource.Reply {
             // Staged input files must never count as work produced by the executor.
@@ -967,14 +992,14 @@ internal class AgentDataSourceImpl(
             val latest = turn.session.state.value
             val lateAnswer = latest.turn == completed.turn && latest.visibleAnswer().isNotBlank()
             if (lateAnswer) {
-                verifyTurnSettings(latest, settings)
+                verifyTurnSettings(latest, turn.settings)
                 return reply(latest)
             }
             return if (changed) {
                 log("$phase · Агент завершил работу без текста. Изменения переданы на проверку.")
                 first
             } else {
-                val answer = requestSummary(turn, completed, settings)
+                val answer = requestSummary(turn, completed)
                 answer.copy(
                     artifacts = first.artifacts + answer.artifacts,
                     illustrations = first.illustrations + answer.illustrations,
@@ -986,15 +1011,14 @@ internal class AgentDataSourceImpl(
         private suspend fun requestSummary(
             turn: TurnResources,
             completed: SessionState,
-            settings: SessionSettings,
         ): AgentDataSource.Reply {
             val session = turn.session
-            verifyTurnSettings(session.state.value, settings)
+            verifyTurnSettings(session.state.value, turn.settings)
             check(completed.status == SessionStatus.Idle && completed.safeToContinue() &&
                 session.state.value == completed) { "Нет ответа агента. Сессия недоступна для уточнения итога." }
             log("$phase · Нет текста и изменений. Запрашиваю только итог в текущей сессии.")
             val summary = SessionEvent.SendPrompt(
-                SummaryOnly, turnId = Uuid.random().toString(), validatedSettings = settings,
+                SummaryOnly, turnId = Uuid.random().toString(), validatedSettings = turn.settings,
             )
             currentCoroutineContext().ensureActive()
             session.dispatch(summary)

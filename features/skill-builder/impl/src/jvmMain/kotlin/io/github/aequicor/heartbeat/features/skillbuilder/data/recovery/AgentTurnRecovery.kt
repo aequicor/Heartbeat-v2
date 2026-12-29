@@ -46,7 +46,7 @@ private val TemporaryFailure = Regex(
         """service unavailable|bad gateway|internal server error|временн[оа]|обрыв связи|сброс соединения""",
 )
 
-/** One bounded recovery budget per logical request, even if the peer keeps flapping. */
+@Suppress("TooManyFunctions") // One bounded recovery budget per logical request, even if the peer keeps flapping.
 internal class AgentTurnRecovery(
     initial: SendPrompt,
     private val log: (String) -> Unit,
@@ -60,6 +60,11 @@ internal class AgentTurnRecovery(
 
     fun ended(state: SessionState): Boolean =
         state.turn?.let { it.id == id && it.status != SessionTurn.Status.Running } == true
+
+    /** The operator approved another access mode; continuation and recovery follow it. */
+    fun adopt(settings: SessionSettings) {
+        request = request.copy(validatedSettings = settings)
+    }
 
     fun needed(state: SessionState): Boolean {
         val turn = state.turn
