@@ -13,7 +13,11 @@ public interface AiEngineProvider {
     /** Creates a runtime for [key] without opening a connection. */
     public fun create(): AiEngine
 
-    /** Dedicated chat runtime with command execution disabled. Never substitute an ordinary runtime. */
+    /**
+     * Dedicated chat runtime for a dialog without a terminal. Never substitute an ordinary runtime.
+     * The runtime never adapts to a particular agent: it starts the connection's own launch and
+     * leaves every permission request to the client.
+     */
     public fun createForAnalysis(directory: String): AiEngine =
         error("Движок не поддерживает диалог без терминала.")
 }

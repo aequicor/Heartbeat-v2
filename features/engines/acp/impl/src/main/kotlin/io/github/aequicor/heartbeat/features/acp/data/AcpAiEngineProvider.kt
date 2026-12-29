@@ -33,10 +33,11 @@ internal class AcpAiEngineProvider(
         )
 
     // This process is never shared with a worker. Do not attach project or delegated MCP servers.
+    // The launch stays the connection's own and every permission request reaches the client: the
+    // runtime never adapts to a particular agent.
     override fun createForAnalysis(directory: String): AiEngine =
         AcpAiEngine(
-            currentKey, { launch().forAnalysis(Path.of(directory)) }, scope,
+            currentKey, launch, scope,
             projectDirectory = { null }, ungroupedDirectory = { Path.of(directory) },
-            analysisOnly = true,
         )
 }

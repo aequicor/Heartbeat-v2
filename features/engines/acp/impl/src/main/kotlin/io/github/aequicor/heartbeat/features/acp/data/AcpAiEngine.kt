@@ -60,7 +60,6 @@ internal class AcpAiEngine(
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val endpointFactory: McpProjectEndpointFactory? = null,
     private val delegatedServers: McpDelegatedServerSource? = null,
-    private val analysisOnly: Boolean = false,
 ) : AiEngine {
     private val scope = CoroutineScope(parentScope.coroutineContext + SupervisorJob(parentScope.coroutineContext[Job]))
     private val lifecycle = Mutex()
@@ -299,7 +298,6 @@ internal class AcpAiEngine(
             imagePrompts = active.agent.agentCapabilities.promptCapabilities.image,
             embeddedContext = active.agent.agentCapabilities.promptCapabilities.embeddedContext,
             projectId = projectId,
-            analysisOnly = analysisOnly,
             mcpEndpoint = endpoint,
             mcpServers = delegated.map {
                 SessionMcpServer(it.id, it.name, SessionMcpConnectionState.Connected)

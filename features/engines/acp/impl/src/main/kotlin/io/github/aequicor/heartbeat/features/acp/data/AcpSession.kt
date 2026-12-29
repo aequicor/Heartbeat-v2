@@ -64,7 +64,6 @@ internal class AcpSession(
     val projectId: String? = null,
     private val mcpEndpoint: McpProjectEndpoint? = null,
     private val mcpServers: List<SessionMcpServer> = emptyList(),
-    private val analysisOnly: Boolean = false,
     private val onStatus: (SessionStatus) -> Unit,
 ) : Session, SessionSubagents {
 
@@ -211,7 +210,6 @@ internal class AcpSession(
         request: RequestPermissionRequest,
         childId: SessionId? = null,
     ): PermissionReply {
-        if (analysisOnly) return PermissionReply(RequestPermissionOutcome.Cancelled)
         val form = request.questionForm()
         if (form != null && hasNoToolAction(request, childId)) {
             val message = form.fields.singleOrNull()?.title ?: "Вопросы агента"

@@ -16,4 +16,7 @@ public data class EngineProfile(
     internal val requiresGuard: Boolean get() = mode.isNotBlank() && !mode.isReadMode()
 }
 
-internal fun String.isReadMode(): Boolean = this == "read-only" || this == "read_only" || this == "readonly"
+// The mode ids ACP agents use for a dialog that only reads. Nothing here names an agent.
+private val ReadModes = setOf("read-only", "read_only", "readonly", "plan", "ask")
+
+internal fun String.isReadMode(): Boolean = this in ReadModes
