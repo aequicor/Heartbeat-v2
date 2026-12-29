@@ -37,6 +37,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesi
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillAction
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState.Step
+import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.canResumeRun
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.continuation
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.reassessment
 
@@ -57,7 +58,7 @@ internal fun ExecutionQueue(
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         val plan = state.queuePlan ?: input
         val last = state.lastVisibleResult(plan)
-        val finished = state.finished(last, running)
+        val finished = state.seriesFinished(last, running)
         val newSeries: (() -> Unit)? = if (finished && reason == null) ({ confirm = true }) else null
         val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
         val inset = queueInset(maxWidth, scale)
@@ -253,8 +254,9 @@ private fun SkillState.throughProgress(
     }
 }
 
-private fun SkillState.finished(last: ExecutionResult?, running: Boolean): Boolean =
-    last?.restored == true && editingResult == null && !running
+/** An assessed last repeat does not finish the series while the remaining queue can still be continued. */
+private fun SkillState.seriesFinished(last: ExecutionResult?, running: Boolean): Boolean =
+    last?.restored == true && editingResult == null && !running && !canResumeRun
 
 private fun SkillState.activeInQueue(id: String, number: Int): Boolean =
     activeEnvironment == id && activeRepeat == number && busy != null

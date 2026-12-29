@@ -114,6 +114,12 @@ public val SkillState.continuation: SkillState.Continuation?
         else -> SkillState.Continuation("Продолжить серию", SkillAction.ResumeRun)
     }
 
+/** A resumed evaluation can move on to the queue: its failure is repeated by what the queue offers then. */
+internal fun SkillState.retryAfter(retry: SkillAction): SkillAction {
+    val offered = copy(busy = null).continuation?.action
+    return if (retry == SkillAction.ResumeEvaluation && offered == SkillAction.ResumeRun) offered else retry
+}
+
 public val SkillState.reassessment: SkillState.Continuation?
     get() = if (step == SkillState.Step.Queue && run != null && canReassess) {
         SkillState.Continuation("Переоценить все ответы", SkillAction.Reassess(run.id))

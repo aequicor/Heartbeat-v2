@@ -296,8 +296,14 @@ internal class SkillStoreImpl(
         }
 
         private suspend fun resumeEvaluation(action: SkillAction) {
-            if (state.value.blocked) recovery.resumeEvaluation()
-            else runWork("Продолжение оценки", action) { execution.resumeSavedEvaluation() }
+            if (!state.value.blocked) {
+                runWork("Продолжение оценки", action) { execution.resumeSavedEvaluation() }
+                return
+            }
+            recovery.resumeEvaluation()
+            // The released folder lets the frozen queue continue as after any other saved evaluation.
+            if (state.value.canResumeRun) runWork("Продолжение серии") { execution.resume() }
+            else mutable.update { it.copy(step = Step.Comparison) }
         }
     }
 
@@ -980,7 +986,7 @@ internal class SkillStoreImpl(
                 observeFailure(stageFor(retry), operation)
                 if (retry != null) mutable.update {
                     if (it.failure == null || retry == SkillAction.ConfirmPreparation && it.preparation == null) it
-                    else it.copy(retry = retry)
+                    else it.copy(retry = it.retryAfter(retry))
                 }
             }.also { work = it }
         }
@@ -1759,7 +1765,7 @@ internal class SkillStoreImpl(
                 execution.refresh()
             }
             mutable.update {
-                it.copy(blocked = false, retainedPatchHash = null, step = Step.Comparison, comparedResult = pending.id)
+                it.copy(blocked = false, retainedPatchHash = null, comparedResult = pending.id)
             }
             workspace.clean(guard.journal)
         }
@@ -1912,7 +1918,8 @@ internal class SkillStoreImpl(
                                 }
                             }
                             execution.refresh()
-                            val finishedRun = completed && variant == null
+                            // A saved evaluation or a review may leave repeats to run: comparison waits for the queue.
+                            val finishedRun = completed && variant == null && state.value.run?.nextCheckpoint() == null
                             if (finishedRun && state.value.run?.results?.isNotEmpty() == true) {
                                 mutable.update { it.copy(step = Step.Comparison) }
                             }
@@ -2090,9 +2097,10 @@ internal class SkillStoreImpl(
             runGuard.guarded(snapshot, path, null, resume = true, assessmentOnly = true) { folder ->
                 evaluateSaved(snapshot, pending, path, folder)
             }
+            advanceQueue()
         }
 
-        /** Continue the frozen queue after a manual pause. Recovery and explicit regrading are assessment only. */
+        /** Continue the frozen queue after a pause, a review or a saved evaluation; regrading stays assessment only. */
         suspend fun advanceQueue() {
             val latest = checkNotNull(state.value.run)
             if (state.value.failure != null) return
