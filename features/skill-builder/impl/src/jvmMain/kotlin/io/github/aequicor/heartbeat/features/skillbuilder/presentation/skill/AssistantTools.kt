@@ -24,6 +24,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.isReadMod
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.versionEditsFrom
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.withCriteriaProfile
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.withExecution
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.redactSecrets
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState.AssistantReport
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
@@ -306,12 +307,23 @@ internal class AssistantTools(
         var completedBatch: String? = null
         var declinedWork = false
         var retryingAnswer = false
+        var retriedInvalidReply = false
         repeat(ToolTurnLimit) {
             currentCoroutineContext().ensureActive()
             val prompt = WizardAgentProtocol.prompt(draft, report, request.text, history,
                 observations.toString(), trial, state().engines, files, transfers, earlier)
             val response = discuss(base, completedBatch?.let { batch -> prompt.afterDelegation(batch) } ?: prompt)
-            val step = WizardAgentProtocol.parse(response, draft, files, transfers, report).getOrThrow()
+            val step = WizardAgentProtocol.parse(response, draft, files, transfers, report).getOrElse { failure ->
+                if (failure !is IllegalArgumentException) throw failure
+                val reason = failure.message?.redactSecrets() ?: "Ответ не прошёл проверку."
+                if (retriedInvalidReply) throw IllegalArgumentException("Агент не исправил ответ. $reason", failure)
+                retriedInvalidReply = true
+                status("Агент исправляет ответ…")
+                observations.appendLine("The previous reply failed validation and was discarded: $reason")
+                observations.appendLine("Correct the reply for the same user request. If required details are " +
+                    "missing, return Question without changes.")
+                return@repeat
+            }
             if (step.kind == WizardKind.Answer && step.message.isProgressOnly()) {
                 check(!retryingAnswer) { "Агент повторно вернул только статус работы без итогового ответа." }
                 retryingAnswer = true
