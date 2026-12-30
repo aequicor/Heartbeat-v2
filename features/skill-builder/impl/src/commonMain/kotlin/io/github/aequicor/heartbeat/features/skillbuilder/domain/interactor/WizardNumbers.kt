@@ -9,13 +9,13 @@ import kotlinx.serialization.json.intOrNull
 
 private val NumberShape = Regex("""-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?""")
 
-private fun JsonElement.number(): JsonPrimitive {
-    require(this is JsonPrimitive && !isString && NumberShape.matches(content)) { "Ожидалось число." }
+private fun JsonElement.number(key: String): JsonPrimitive {
+    require(this is JsonPrimitive && !isString && NumberShape.matches(content)) { "Поле $key должно быть числом." }
     return this
 }
 
 internal fun JsonObject.integerField(key: String): Int? = get(key)?.let {
-    requireNotNull(it.number().intOrNull) { "Ожидалось целое число." }
+    requireNotNull(it.number(key).intOrNull) { "Поле $key должно быть целым числом." }
 }
 
 internal fun JsonObject.nullableInt(key: String, previous: Int?): Int? = when (get(key)) {
@@ -25,5 +25,5 @@ internal fun JsonObject.nullableInt(key: String, previous: Int?): Int? = when (g
 }
 
 internal fun JsonObject.weightField(): Double? = get("weight")?.let {
-    requireNotNull(it.number().doubleOrNull) { "Проверьте вес критерия." }
+    requireNotNull(it.number("weight").doubleOrNull) { "Проверьте вес критерия." }
 }

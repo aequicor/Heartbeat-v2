@@ -2,7 +2,7 @@ package io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill
 
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.WizardKind
 
-// Only look at the current request. Mentions in reports, attachments and earlier turns cannot start workers.
+// A setup grant covers generation only. A run needs a separate user instruction.
 private val WorkRequest = Regex(
     """(?:^|[.,!?:;\n]|\s(?:и|потом|затем|and|then)\s+)\s*""" +
         """(?:(?:пожалуйста|давай|можешь|можете|please|can you|could you)\s+)?""" +
@@ -18,9 +18,23 @@ private val NoRun = Regex(
     RegexOption.IGNORE_CASE,
 )
 
-internal fun WizardKind.needsWorkRequest(text: String): Boolean = when (this) {
-    WizardKind.Trial -> NoRun.containsMatchIn(text) || !WorkRequest.containsMatchIn(text.trim())
-    WizardKind.GenerateHypotheses, WizardKind.GenerateCriteria -> !WorkRequest.containsMatchIn(text.trim())
+private val RunRequest = Regex(
+    """(?:^|[.,!?:;]|\s(?:и|затем|потом|and|then)\s+)\s*(?:пожалуйста\s+|please\s+)?""" +
+        """(?:запусти|перезапусти|прогони|возобнови|опубликуй|проведи пробный|""" +
+        """run|start|rerun|resume|publish)(?!\p{L})""",
+    RegexOption.IGNORE_CASE,
+)
+
+internal fun String.requestsRun(): Boolean = !NoRun.containsMatchIn(this) && RunRequest.containsMatchIn(trim())
+
+internal fun WizardKind.needsWorkRequest(
+    text: String,
+    preparing: Boolean = AssistantSetup.next(null, text) != null,
+): Boolean = when (this) {
+    WizardKind.Trial -> if (preparing) !text.requestsRun()
+    else NoRun.containsMatchIn(text) || AssistantSetup.limited(text) || !WorkRequest.containsMatchIn(text.trim())
+    WizardKind.GenerateHypotheses, WizardKind.GenerateCriteria ->
+        AssistantSetup.limited(text) || !preparing && !WorkRequest.containsMatchIn(text.trim())
     else -> false
 }
 

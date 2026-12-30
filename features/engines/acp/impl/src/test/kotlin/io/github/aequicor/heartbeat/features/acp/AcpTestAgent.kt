@@ -33,7 +33,15 @@ internal object AcpTestAgent {
             val params = message["params"]?.jsonObject
             when (message["method"]?.jsonPrimitive?.content) {
                 "initialize" -> initialize(id, params, profile)
-                "session/new" -> reply(id, """{"sessionId":"$Session"}""")
+                "session/new" -> {
+                    if (profile == "submission") {
+                        val servers = params?.get("mcpServers") as JsonArray
+                        val server = servers.single().jsonObject
+                        check(server.getValue("url") == JsonPrimitive("http://127.0.0.1:12345/mcp/turn"))
+                        check("Bearer test-token" in server.getValue("headers").toString())
+                    }
+                    reply(id, """{"sessionId":"$Session"}""")
+                }
                 "session/load" -> {
                     check(profile == "default" || profile == "subagents")
                     check(params?.get("sessionId") == JsonPrimitive(Session))
@@ -170,6 +178,7 @@ internal object AcpTestAgent {
         check(params["clientCapabilities"]?.jsonObject?.get("subagents") == buildJsonObject {})
         val capabilities = when (profile) {
             "minimal" -> "{}"
+            "submission" -> """{"mcpCapabilities":{"http":true}}"""
             "resume" -> """{"sessionCapabilities":{"list":{},"resume":{},"close":{}}}"""
             "images" -> """{"promptCapabilities":{"image":true,"embeddedContext":true}}"""
             else -> """{"loadSession":true,"sessionCapabilities":{"list":{}}}"""

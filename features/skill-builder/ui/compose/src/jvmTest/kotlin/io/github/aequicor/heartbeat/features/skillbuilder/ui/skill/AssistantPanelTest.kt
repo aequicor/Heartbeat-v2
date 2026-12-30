@@ -186,6 +186,43 @@ class AssistantPanelTest {
     }
 
     @Test
+    fun liveWorkShowsTheLatestThoughtAndTheWorkersSteps() = runDesktopComposeUiTest(640, 700) {
+        val thought = Activity(
+            "thought", "Агент эксперимента", "reasoning", "Сверяю вторую гипотезу с отчётом", status = "running",
+        )
+        val step = Activity(
+            "worker-step", "Субагент эксперимента", "tool",
+            "Сверить отчёт оценщика · Читает report.md", status = "running",
+        )
+        var chat by mutableStateOf(AssistantChat(running = true, status = "Готовлю ответ…"))
+        setContent { HbTheme { AssistantLayout(state.copy(assistant = chat), dispatchers, {}, {}) {} } }
+        fun capture(name: String) {
+            val output = System.getenv("HEARTBEAT_ASSISTANT_CAPTURE_DIR")?.takeIf { it.isNotBlank() } ?: return
+            val file = File(output, "assistant-work-$name.png")
+            file.parentFile.mkdirs()
+            Image.makeFromBitmap(onRoot().captureToImage().asSkiaBitmap()).use { image ->
+                checkNotNull(image.encodeToData()).use { data -> file.writeBytes(data.bytes) }
+            }
+        }
+
+        onNodeWithText("Готовлю ответ…").assertExists()
+        onNodeWithText("Ход работы").assertDoesNotExist()
+        capture("idle")
+        runOnIdle { chat = chat.copy(activity = listOf(thought)) }
+        onNodeWithText(thought.title).assertExists()
+        capture("thought")
+        runOnIdle { chat = chat.copy(activity = listOf(thought, step)) }
+        onNodeWithText(step.title).assertExists()
+        onNodeWithText(thought.title).assertDoesNotExist()
+        capture("worker")
+        onNodeWithText("Ход работы").performClick()
+        onNodeWithText("Агент · Размышления").assertExists()
+        onNodeWithText(thought.title).assertExists()
+        onNodeWithText(step.title).assertExists()
+        capture("expanded")
+    }
+
+    @Test
     fun assistantNeverReplaysWizardActivityWhileWaitingForItsOwnEvents() = runDesktopComposeUiTest(940, 780) {
         val previous = Activity("old", "Исполнение", "tool", "Выполнил CodexPrimaryRuntime", status = "done")
         val trial = Activity("trial", "Исполнение", "tool", "Сверяет таблицу", status = "running")

@@ -5,6 +5,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.Wiza
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionSnapshot
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.sameCriteria
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.versionEditsFrom
 import kotlin.uuid.Uuid
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -28,7 +29,7 @@ internal object AssistantDiff {
     private val labels = mapOf(
         "name" to "Название", "rules" to "Правила", "prompt" to "Исходный промпт",
         "expected" to "Ожидаемый результат", "repeats" to "Повторы",
-        "instructions" to "Дополнительные инструкции",
+        "instructions" to "Дополнительные инструкции", "breakpoints" to "Точки остановки",
         "limit" to "Гипотез за раз", "criteriaLimit" to "Лимит критериев",
         "throughHypothesesEnabled" to "Сквозные гипотезы", "throughRepeatLimit" to "Лимит доработок",
         "sharedPreparation" to "Общая подготовка серии", "skipBaseline" to "Пропустить исходное окружение",
@@ -73,16 +74,11 @@ internal object AssistantDiff {
         "throughRepeatLimit" to "Лимит доработок", "files" to "Файлы", "engine" to "Движок",
         "attachments" to "Текстовые вложения", "deferred" to "Отложенное чтение",
         "model" to "Модель", "mode" to "Доступ", "options" to "Параметры", "effort" to "Усилие",
+        "subagentEffort" to "Усилие субагентов", "baseline" to "Исходное окружение",
         "execution" to "Исполнение", "evaluation" to "Оценка", "criteria" to "Критерии",
         "preparation" to "Подготовка", "refinement" to "Доработка", "hypotheses" to "Гипотезы",
         "hypothesesSystem" to "Инструкции для гипотез",
     )
-
-    private fun editor(item: JsonElement?): String = when (item) {
-        null, JsonNull -> ""
-        is JsonPrimitive -> item.content
-        else -> json.encodeToString(JsonElement.serializer(), item)
-    }
 
     private fun describe(item: JsonElement?): String = when (item) {
         null -> ""
@@ -116,6 +112,13 @@ internal object AssistantDiff {
         key.startsWith("hypotheses/") -> "Гипотеза · " + item?.jsonObject?.get("name")?.jsonPrimitive?.content
         key.startsWith("criteria/") -> "Критерий · " + item?.jsonObject?.get("title")?.jsonPrimitive?.content
         else -> labels[key] ?: key
+    }
+
+    /** Compare with the saved experiment, including edits accumulated before the final command. */
+    fun canReview(base: Experiment, reply: WizardReply): Boolean {
+        if (reply.run != WizardRun.None || reply.applyResult != null) return true
+        val draft = reply.draft.versionEditsFrom(base)
+        return fieldChanges(base, reply.copy(draft = draft)).isNotEmpty()
     }
 
     fun review(
@@ -159,7 +162,7 @@ internal object AssistantDiff {
                 key, label(key, value ?: old[key]) + version, describe(displayFields(old[key], key)),
                 describe(displayFields(value, key)),
                 reason = reply.reasons[key] ?: reply.reasons[kind].orEmpty(),
-                editor = editor(value),
+                editor = json.editor(value),
                 editable = value != null && value != JsonNull && !key.endsWith("Details") &&
                     key !in setOf("transferId", "taskChecks", "verificationPlan", "writeInProject"),
             )
@@ -273,6 +276,12 @@ private fun displayFields(value: JsonElement?, key: String): JsonElement? {
             else -> true
         }
     })
+}
+
+private fun Json.editor(item: JsonElement?): String = when (item) {
+    null, JsonNull -> ""
+    is JsonPrimitive -> item.content
+    else -> encodeToString(JsonElement.serializer(), item)
 }
 
 private fun JsonElement.parseEdit(text: String): JsonElement =

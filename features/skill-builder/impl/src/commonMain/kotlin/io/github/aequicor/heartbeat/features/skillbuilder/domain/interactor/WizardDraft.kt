@@ -29,7 +29,7 @@ internal class WizardDraft(
             "repeats", "criteriaLimit",
             "skipBaseline", "sharedPreparation", "throughHypothesesEnabled", "throughRepeatLimit",
             "conflictPolicy", "transferId",
-            "templates", "profiles", "attachments", "hypotheses", "criteria",
+            "templates", "profiles", "attachments", "hypotheses", "criteria", "breakpoints",
         )
         val fields = input.copy(
             name = changes.textField("name")?.trim() ?: input.name,
@@ -49,6 +49,7 @@ internal class WizardDraft(
         val rubric = if (criteria == input.rubric.criteria) input.rubric
         else input.rubric.copy(criteria = criteria, version = input.rubric.version + 1)
         val result = configured.copy(hypotheses = variants, rubric = rubric)
+            .withBreakpoints(changes.child("breakpoints")?.breakpointEdits().orEmpty())
         val created = variants.isNotEmpty() && variants.none { card -> input.hypotheses.any { it.id == card.id } }
         return if (created) result.withGeneratedHypotheses(variants) else result
     }
@@ -210,7 +211,7 @@ internal class WizardDraft(
         val generation = edits.child("generation")?.let { generationProfile.patch(it) } ?: generationProfile
         val changed = generation != generationProfile
         fun role(name: String, current: EngineProfile, stored: EngineProfile?, pin: Boolean): EngineProfile? {
-            val next = edits.child(name)?.let { current.patch(it) } ?: current
+            val next = edits.child(name)?.let { current.patch(it, assistant = name == "assistant") } ?: current
             return if (pin || current != next) next else stored
         }
         return configured.copy(
@@ -222,14 +223,20 @@ internal class WizardDraft(
         )
     }
 
-    private fun EngineProfile.patch(edit: JsonObject): EngineProfile {
-        edit.allowOnly("engine", "model", "effort", "mode", "options")
-        return copy(
-            engine = edit.textField("engine") ?: engine,
-            model = edit.textField("model") ?: model,
-            effort = edit.textField("effort") ?: effort,
-            mode = edit.textField("mode") ?: mode,
-            options = edit.child("options")?.mapValues { it.value.wizardString() } ?: options,
+    private fun EngineProfile.patch(edit: JsonObject, assistant: Boolean = false): EngineProfile {
+        edit.allowOnly("engine", "model", "effort", "mode", "options", "subagentEffort")
+        require(assistant || "subagentEffort" !in edit) { "Усилие субагентов доступно только в профиле assistant." }
+        val target = edit.textField("engine") ?: engine
+        val original = if (target == engine) this else EngineProfile(target)
+        val selected = edit.textField("model") ?: original.model
+        val defaults = if (selected == original.model) original else original.copy(
+            model = selected, effort = "", subagentEffort = "", options = mapOf(),
+        )
+        return defaults.copy(
+            effort = edit.textField("effort") ?: defaults.effort,
+            subagentEffort = edit.textField("subagentEffort") ?: defaults.subagentEffort,
+            mode = edit.textField("mode") ?: defaults.mode,
+            options = edit.child("options")?.mapValues { it.value.wizardString() } ?: defaults.options,
         )
     }
 }

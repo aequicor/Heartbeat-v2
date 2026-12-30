@@ -212,7 +212,9 @@ internal class AgentAttachmentTest {
                         snapshot = snapshot.id, execution = "execution", isolatedReview = true)
                 }
                 val turn = engine.sent.receive()
-                val staged = Files.list(view).use { it.toList().single() }
+                val staged = Files.list(view).use { files ->
+                    files.filter { Files.isRegularFile(it) }.toList().single()
+                }
                 assertTrue(staged.fileName.toString() in turn.text)
                 assertTrue(attachment.name in turn.text)
                 assertContentEquals(png, Files.readAllBytes(staged))
@@ -443,7 +445,9 @@ internal class AgentAttachmentTest {
                 val io = testThreads.io
                 val dao = ExperimentDao(connection, io, { _, _, _ -> mapOf() }, { it })
                 val workspace = WorkspaceDataSourceImpl(io, ProjectSettingsDataSourceImpl(io), folder.resolve("tmp"))
-                val agent = AgentDataSourceImpl(facade, dao, replyCorrection(), {}, {}, {}, {}, io, workspace::isDraftCopy)
+                val agent = AgentDataSourceImpl(
+                    facade, dao, replyCorrection(), {}, {}, {}, {}, io, workspace::isDraftCopy,
+                )
                 val input = Experiment("project", engine = shared.key.id)
                 dao.save(input)
                 val scratch = withTimeout(10_000L) {
@@ -453,9 +457,7 @@ internal class AgentAttachmentTest {
                         assertEquals(0, runtime.engine.disposed)
                         assertEquals(1, runtime.engine.closed)
                         coroutineScope {
-                            val answer = async {
-                                agent.ask(input, directory, DraftPhase, PromptMessage("Check", ""))
-                            }
+                            val answer = async { agent.ask(input, directory, DraftPhase, PromptMessage("Check", "")) }
                             runtime.engine.complete(runtime.engine.sent.receive())
                             assertEquals("done", answer.await().text)
                         }

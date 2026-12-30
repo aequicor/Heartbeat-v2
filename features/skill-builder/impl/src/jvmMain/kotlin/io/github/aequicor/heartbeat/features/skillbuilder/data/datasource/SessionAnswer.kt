@@ -35,7 +35,7 @@ internal fun SessionState.assessmentActions(started: Set<String>): Set<String> =
         it.status == ToolCallStatus.COMPLETED || it.status == ToolCallStatus.FAILED ||
             it.status == ToolCallStatus.CANCELLED && it.id in started
     }
-    .filterNot { it.isReasoningMarker() }
+    .filterNot { it.isReasoningMarker() || it.title.substringBefore(':') == "mcp__heartbeat__submit" }
     .mapNotNull { tool ->
         when (tool.kind) {
             ToolCallKind.EXECUTE, ToolCallKind.OTHER, null -> tool.command ?: tool.title

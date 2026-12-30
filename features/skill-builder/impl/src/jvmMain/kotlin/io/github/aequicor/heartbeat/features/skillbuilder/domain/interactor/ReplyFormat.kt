@@ -2,6 +2,7 @@ package io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor
 
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource.Reply
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.ReplyCorrection
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.ReplySubmission
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptMessage.Format
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.containsSecrets
 import kotlin.coroutines.cancellation.CancellationException
@@ -33,7 +34,7 @@ private fun Format.validateShape(text: String): String? = when (this) {
 }
 
 private fun commandProblem(text: String): String? = try {
-    WizardAgentProtocol.checkFormat(text)
+    if (!WizardJson.isPlainAnswer(text)) WizardAgentProtocol.checkFormat(text)
     null
 } catch (cancelled: CancellationException) {
     throw cancelled
@@ -41,7 +42,13 @@ private fun commandProblem(text: String): String? = try {
     invalid.message ?: "Ожидался JSON-объект команды."
 }
 
-internal fun replyCorrection(): ReplyCorrection = ReplyCorrection(Reply::correctFormat)
+internal fun replyCorrection(): ReplyCorrection = object : ReplyCorrection {
+
+    override fun submission(format: Format): ReplySubmission<String>? = StageSubmission.create(format)
+
+    override suspend fun correct(first: Reply, format: Format, request: suspend (Int, String) -> Reply): Reply =
+        first.correctFormat(format, request)
+}
 
 private const val Corrections = 2
 
@@ -52,19 +59,22 @@ internal suspend fun Reply.correctFormat(
 ): Reply {
     var answer = this
     val grades = mutableMapOf<Int, JsonObject>()
+    var repeated = false
     for (index in 0..Corrections) {
         // Repair a misquoted tool name once. Unverified checks need a real turn with tools, not more JSON edits.
         val problem = format.problem(answer.text) ?: if (index == 0) answer.attemptProblem(format) else null
         if (problem == null) break
         check(index < Corrections) { "После двух исправлений ответ по-прежнему некорректен. $problem" }
         if (format == Format.Assessment) AssessmentResponse(answer.text, listOf()).rememberGrades(grades)
+        val reminder = if (repeated) "Your previous reply was identical. Fix the indicated error. " else ""
         val next = request(
             index + 1,
-            "Correct only the format of your last answer. $problem " +
+            reminder + "Correct only the format of your last answer. $problem " +
                 "Return the complete corrected JSON according to the original response contract. " +
                 "Preserve the content and evidence. No Markdown fences, commentary, tools, edits or new actions. " +
                 "Do not repeat the task.",
         )
+        repeated = next.text == answer.text
         answer = next.copy(
             assessmentActions = assessmentActions,
             artifacts = answer.artifacts + next.artifacts,

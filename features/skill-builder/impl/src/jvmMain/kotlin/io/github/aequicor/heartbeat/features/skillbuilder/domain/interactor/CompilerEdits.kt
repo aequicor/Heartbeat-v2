@@ -174,6 +174,10 @@ internal class CompilerEdits(private val site: CompilerSite, private val source:
         }
 
         companion object {
+            fun checkSubmissionSize(text: String) {
+                require(text.length <= MaxReply) { "Слишком большой ответ для исправления сборки." }
+            }
+
             fun formatProblem(text: String, multiple: Boolean): String? {
                 if (text.length > MaxReply || containsSecrets(text)) return null
                 return try {

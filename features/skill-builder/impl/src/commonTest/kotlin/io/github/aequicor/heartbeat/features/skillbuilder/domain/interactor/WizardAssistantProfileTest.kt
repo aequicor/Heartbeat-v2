@@ -31,7 +31,7 @@ class WizardAssistantProfileTest {
     fun changingGenerationPinsTheExistingAssistantAndOtherInheritedRoles() {
         val input = original.copy(generation = generation)
         val reply = change(input, """"generation":{"model":"new-writer"}""").getOrThrow()
-        assertEquals(generation.copy(model = "new-writer"), reply.draft.generationProfile)
+        assertEquals(generation.copy(model = "new-writer", effort = ""), reply.draft.generationProfile)
         assertEquals(generation, reply.draft.assistant)
         assertEquals(generation, reply.draft.criteriaProfile)
         assertEquals(generation, reply.draft.preparationProfile)
@@ -45,9 +45,20 @@ class WizardAssistantProfileTest {
         val input = original.copy(generation = generation, assistant = assistant)
         val changes = """"generation":{"model":"updated"},"assistant":{"effort":"low"}"""
         val reply = change(input, changes).getOrThrow()
-        assertEquals(generation.copy(model = "updated"), reply.draft.generationProfile)
+        assertEquals(generation.copy(model = "updated", effort = ""), reply.draft.generationProfile)
         assertEquals(assistant.copy(effort = "low"), reply.draft.assistantProfile)
         assertEquals(input, change(input, """"assistant":{"effort":"high"}""").getOrThrow().draft)
+    }
+
+    @Test
+    fun engineSwitchClearsDependentSettingsAndOnlyChatSupportsSubagentEffort() {
+        val old = EngineProfile("engine", "one", "high", "plan", mapOf("fast" to "true"), "high")
+        val input = original.copy(assistant = old)
+        val changed = change(input, """"assistant":{"engine":"other"}""").getOrThrow()
+        assertEquals(EngineProfile("other"), changed.draft.assistant)
+        val selected = change(input, """"assistant":{"model":"two","subagentEffort":"low"}""").getOrThrow()
+        assertEquals(EngineProfile("engine", "two", mode = "plan", subagentEffort = "low"), selected.draft.assistant)
+        assertTrue(change(input, """"generation":{"subagentEffort":"low"}""").isFailure)
     }
 
     @Test

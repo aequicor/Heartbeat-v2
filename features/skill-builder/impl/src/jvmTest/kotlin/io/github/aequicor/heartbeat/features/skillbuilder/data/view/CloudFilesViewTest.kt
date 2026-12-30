@@ -67,7 +67,7 @@ class CloudFilesViewTest {
             val first = Path.of(trial.directory)
             assertTrue(trial.capture().changedFiles.isEmpty())
             workspace.recover(folder, path, key, false)
-            assertEquals(listOf("register", "connect", "disconnect"), clients.first().events)
+            assertEquals(listOf("register", "connect", "placeholders", "disconnect"), clients.first().events)
             assertTrue(Files.exists(first))
             val next = Path.of(workspace.variant(folder, mapOf()).directory)
             assertTrue(next != first)
@@ -366,10 +366,14 @@ class CloudFilesViewTest {
     private class Client(val fail: String = "") : CloudFilesApi {
 
         // State queries work on any file through the real cldflt, the fake only stubs transfers.
+        // A placeholder it materialized is an ordinary file, so the fake answers that state itself.
         private val real = CloudFilesApi.load()
+        private var root: Path? = null
 
-        override fun CfGetPlaceholderStateFromFindData(data: Pointer): Int =
-            real.CfGetPlaceholderStateFromFindData(data)
+        override fun CfGetPlaceholderStateFromFindData(data: Pointer): Int {
+            val state = real.CfGetPlaceholderStateFromFindData(data)
+            return if (state == 0 && data.getWideString(FindDataNameOffset) in items) InSyncPlaceholder else state
+        }
 
         val events = mutableListOf<String>()
         val items = mutableMapOf<String, Long>()
@@ -406,6 +410,7 @@ class CloudFilesViewTest {
             key: LongByReference,
         ): Int {
             this.callbacks = callbacks
+            root = Path.of(path.toString())
             key.value = 91L
             return event("connect")
         }
@@ -495,18 +500,28 @@ class CloudFilesViewTest {
             flags: Int,
             processed: IntByReference,
         ): Int {
-            assertEquals(".git", Path.of(directory.toString()).fileName.toString())
+            val created = Path.of(directory.toString())
+            assertTrue(created == root || created == root?.resolve(".git"), "directory=$directory")
             assertEquals(1, flags)
+            val result = event(if (created == root) "placeholders" else "git")
+            if (result != 0) return result // a failed call leaves no placeholder behind
             repeat(count) {
                 val entry = entries.share(it * 88L)
                 val name = entry.getPointer(0)
                 var size = 0
                 while (name.getShort(size.toLong()).toInt() != 0) size += 2
-                items[name.getByteArray(0, size).toString(Charsets.UTF_16LE)] = entry.getPointer(56).getLong(0)
-                sizes[entry.getPointer(56).getLong(0)] = entry.getLong(48)
+                val text = name.getByteArray(0, size).toString(Charsets.UTF_16LE)
+                val id = entry.getPointer(56).getLong(0)
+                items[text] = id
+                sizes[id] = entry.getLong(48)
+                // Like the platform, a placeholder exists on disk before the index lists its folder.
+                val target = created.resolve(text)
+                if (entry.getInt(40) and FileAttributeDirectory != 0) Files.createDirectory(target) else {
+                    Files.createFile(target)
+                }
             }
             processed.value = count
-            return event("git")
+            return result
         }
 
         override fun CfGetSyncRootInfoByPath(
@@ -620,4 +635,24 @@ class CloudFilesViewTest {
             assertEquals("stored for another folder", Files.readString(root.resolve(".gradle/state.bin")))
         }
     }
+
+    // The real cldflt: writes from the provider process never trigger FETCH_PLACEHOLDERS. A trial without
+    // settings still starts with a published root, so a file created beside the settings is captured.
+    @Test
+    fun rootIsPublishedForATrialWithoutSettings() = withFolders { root, owner ->
+        Files.writeString(root.resolve("Module.kt"), "source")
+        Files.createDirectory(root.resolve("Module"))
+        CloudFilesView.open(root, owner).use { view ->
+            view.prepareSettings(setOf())
+            val names = Files.list(view.directory).use { entries -> entries.map { it.fileName.toString() }.toList() }
+            assertEquals(listOf("Module", "Module.kt"), names.sorted())
+            Files.writeString(view.directory.resolve("Created.kt"), "created beside the settings")
+            assertEquals(setOf(Path.of("Created.kt")), view.changes())
+        }
+    }
 }
+
+// WIN32_FIND_DATAW.cFileName and the placeholder state the fake client answers for its own entries.
+private const val FindDataNameOffset = 44L
+private const val InSyncPlaceholder = 9
+private const val FileAttributeDirectory = 0x10

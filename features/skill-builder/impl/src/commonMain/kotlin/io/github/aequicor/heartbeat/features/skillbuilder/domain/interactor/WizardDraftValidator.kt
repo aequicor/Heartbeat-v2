@@ -39,7 +39,7 @@ internal object WizardDraftValidator {
         checkCriteria(base, draft)
         checkHypotheses(base, draft)
         val checked = if (draft.resetsChecks(base)) draft.copy(taskChecks = listOf()) else draft
-        return ExperimentInteractor().validate(checked).getOrThrow()
+        return ExperimentInteractor().validate(checked.checkedBreakpoints(base)).getOrThrow()
     }
 
     private fun Experiment.resetsChecks(base: Experiment): Boolean =
@@ -77,7 +77,8 @@ internal object WizardDraftValidator {
 
     private fun checkProfile(profile: EngineProfile) {
         require(profile.engine.isNotBlank()) { "Для параметров агента выберите движок." }
-        val values = listOf(profile.engine, profile.mode, profile.model, profile.effort) + profile.options.keys
+        val values = listOf(profile.engine, profile.mode, profile.model, profile.effort, profile.subagentEffort) +
+            profile.options.keys
         require(values.none { value -> value.any(Char::isISOControl) } && profile.options.keys.none(String::isBlank)) {
             "Недопустимые параметры агента."
         }

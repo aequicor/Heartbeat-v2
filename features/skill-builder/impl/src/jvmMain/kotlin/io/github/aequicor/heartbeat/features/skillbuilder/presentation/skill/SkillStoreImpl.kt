@@ -1282,7 +1282,7 @@ internal class SkillStoreImpl(
             var loaded: SkillState.Choices? = null
             var message = "Загрузка настроек прервана."
             try {
-                runCatching { discover(request) }.rethrowCancellation()
+                runCatching { discover(request, stage) }.rethrowCancellation()
                     .onSuccess { loaded = it }
                     .onFailure {
                         if (it !is Exception) throw it
@@ -1350,7 +1350,7 @@ internal class SkillStoreImpl(
         suspend fun prepare(stage: Stage) {
             val input = current
             val requested = stage.profile(input)
-            val result = discover(requested)
+            val result = discover(requested, stage)
             val profile = result.profile
             check(profile.options.keys.containsAll(requested.options.keys)) {
                 "Агент больше не предлагает сохранённую настройку. Проверьте и сохраните параметры агентов."
@@ -1369,9 +1369,18 @@ internal class SkillStoreImpl(
             mutable.update { it.loaded(stage, result) }
         }
 
-        private suspend fun discover(requested: EngineProfile): SkillState.Choices = withContext(defaultDispatcher) {
+        private suspend fun discover(
+            requested: EngineProfile,
+            stage: Stage,
+        ): SkillState.Choices = withContext(defaultDispatcher) {
             val input = current
             val bound = input.project != ":unbound:"
+            if (stage == Stage.Assistant) {
+                val root = if (bound) drafts.project(input).path else null
+                return@withContext workspace.dialog(root) { path ->
+                    agent.discover(input.withExecution(requested), path).assistantChoices(requested)
+                }
+            }
             check(bound || !requested.requiresGuard) { "Для изменения файлов выберите папку проекта." }
             val folder = if (bound) drafts.project(input).path else workspace.temporary()
             try {

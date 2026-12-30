@@ -12,6 +12,9 @@ import io.github.aequicor.heartbeat.features.aiengine.api.session.HistorySyncSta
 import io.github.aequicor.heartbeat.features.aiengine.api.session.QuestionnaireAnswer
 import io.github.aequicor.heartbeat.features.aiengine.api.session.Session
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionConfig
+import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionTool
+import io.github.aequicor.heartbeat.features.mcp.api.McpProjectEndpoint
+import io.github.aequicor.heartbeat.features.mcp.api.McpProjectEndpointFactory
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionContent
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionEvent
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionListConfig
@@ -30,6 +33,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.future.await
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -44,6 +48,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotSame
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 internal class AcpAiEngineTest {
@@ -348,15 +353,74 @@ internal class AcpAiEngineTest {
         }
     }
 
+    @Test
+    fun analysisRuntimeLeavesPermissionRequestsToTheClient() = withAgent(analysis = true) { engine ->
+        val session = engine.getOrCreateSession(SessionConfig(directory.toString()))
+        session.dispatch(SessionEvent.SendPrompt("hello"))
+        val pending = assertIs<SessionStatus.AwaitingPermission>(
+            session.state.first { it.status is SessionStatus.AwaitingPermission }.status,
+        )
+        // Nothing answers on the client's behalf: the request waits for it.
+        assertEquals(null, withTimeoutOrNull(500.milliseconds) { session.state.first { it.status != pending } })
+        assertEquals(pending, session.state.value.status)
+        session.dispatch(SessionEvent.AnswerPermission(pending.requests.single().requestId, "allow"))
+        val state = session.state.first { it.status == SessionStatus.Idle }
+        val completed = state.messages.items.filterIsInstance<SessionTimelineItem.ToolCall>()
+        assertEquals(ToolCallStatus.COMPLETED, completed.single().status)
+    }
+
+    @Test
+    fun analysisAttachesOnlyTheSessionToolAndRevokesItOnClose() = sessionTool(analysis = true)
+
+    @Test
+    fun structuredWorkerCanSubmitThroughAnOrdinarySession() = sessionTool(analysis = false)
+
+    private fun sessionTool(analysis: Boolean) {
+        var closed = false
+        val factory = object : McpProjectEndpointFactory {
+            override suspend fun open(projectId: String): McpProjectEndpoint = error("No project servers")
+
+            override suspend fun openTool(
+                name: String,
+                description: String,
+                inputSchema: String,
+                submit: (String) -> String?,
+            ): McpProjectEndpoint {
+                assertEquals("submit", name)
+                return object : McpProjectEndpoint {
+                    override val url = "http://127.0.0.1:12345/mcp/turn"
+                    override val bearerToken = "test-token"
+
+                    override fun close() {
+                        closed = true
+                    }
+                }
+            }
+        }
+        val config = SessionConfig(directory.toString(), tool = SessionTool("submit", "Validate", "{}") { null })
+        withAgent("submission", analysis = analysis, endpoints = setOf(factory)) { engine ->
+            val session = engine.getOrCreateSession(config)
+            assertTrue(session.hasSessionTool)
+            engine.closeSession(session.key)
+            assertTrue(closed)
+        }
+        withAgent("minimal", analysis = analysis, endpoints = setOf(factory)) { engine ->
+            assertTrue(!engine.getOrCreateSession(config).hasSessionTool)
+        }
+    }
+
     private fun withAgent(
         profile: String = "default",
+        analysis: Boolean = false,
+        endpoints: Set<McpProjectEndpointFactory> = setOf(),
         test: suspend CoroutineScope.(AiEngine) -> Unit,
     ) = runBlocking {
         val java = Path.of(System.getProperty("java.home"), "bin", "java").toString()
         val classpath = checkNotNull(System.getProperty("heartbeat.acp.test.classpath"))
         val command = listOf(java, "-cp", classpath, AcpTestAgent::class.java.name, profile)
-        val dataSource = AcpAgentDataSource(AppCoroutineScope(this), directory.toString())
-        val engine = dataSource.provider(Key, command) { id -> directory.takeIf { id == "project" } }.create()
+        val dataSource = AcpAgentDataSource(AppCoroutineScope(this), directory.toString(), endpoints)
+        val provider = dataSource.provider(Key, command) { id -> directory.takeIf { id == "project" } }
+        val engine = if (analysis) provider.createForAnalysis(directory.toString()) else provider.create()
         try {
             withTimeout(20.seconds) {
                 engine.dispatch(AiEngineEvent.Connect)

@@ -63,16 +63,29 @@ internal class LoopbackMcpProjectEndpointFactoryImpl(
     private var port: Int? = null
 
     @Throwable(CancellationException::class)
-    override suspend fun open(projectId: String): McpProjectEndpoint? = startup.withLock {
-        if (projectId.isBlank() || endpoints.size >= maxEndpoints) return@withLock null
+    override suspend fun open(projectId: String): McpProjectEndpoint? {
+        if (projectId.isBlank()) return null
+        return register { id ->
+            McpProjectEndpointCatalog(projectId, storage, gateway.bind(McpProjectSession(projectId, id)))
+        }
+    }
+
+    override suspend fun openTool(
+        name: String,
+        description: String,
+        inputSchema: String,
+        submit: (String) -> String?,
+    ): McpProjectEndpoint? = register { McpSessionToolCatalog(name, description, inputSchema, submit) }
+
+    private suspend fun register(catalog: (String) -> McpEndpointCatalog): McpProjectEndpoint? = startup.withLock {
+        if (endpoints.size >= maxEndpoints) return@withLock null
         appScope.coroutineContext.ensureActive()
         val listenerPort = port ?: startListener()?.also { port = it } ?: return@withLock null
         currentCoroutineContext().ensureActive()
         val sessionId = Uuid.random().toString()
         val token = Base64.getUrlEncoder().withoutPadding().encodeToString(ByteArray(32).also(random::nextBytes))
-        val channel = gateway.bind(McpProjectSession(projectId, sessionId))
         val endpoint = LoopbackMcpProjectEndpoint(
-            "http://$loopback:$listenerPort/mcp/$sessionId", token, McpProjectEndpointCatalog(projectId, storage, channel),
+            "http://$loopback:$listenerPort/mcp/$sessionId", token, catalog(sessionId),
         ) { endpoints.remove(sessionId) }
         endpoints[sessionId] = endpoint
         endpoint
@@ -137,7 +150,7 @@ internal class LoopbackMcpProjectEndpointFactoryImpl(
     }
 
     @Throwable(CancellationException::class)
-    private suspend fun answer(call: ApplicationCall, catalog: McpProjectEndpointCatalog) {
+    private suspend fun answer(call: ApplicationCall, catalog: McpEndpointCatalog) {
         val protocolServer = Server(
             serverInfo = Implementation("Heartbeat", "1"),
             options = ServerOptions(capabilities = ServerCapabilities(tools = ServerCapabilities.Tools())),

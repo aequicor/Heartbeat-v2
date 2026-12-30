@@ -29,7 +29,7 @@ internal class AcpAiEngineProvider(
     override fun create(): AiEngine =
         AcpAiEngine(
             currentKey, launch, scope, projectDirectory, ungroupedDirectory,
-            endpointFactory = endpointFactory, delegatedServers = delegatedServers,
+            endpointFactory = endpointFactory, delegatedServers = delegatedServers, toolFactory = endpointFactory,
         )
 
     // This process is never shared with a worker. Do not attach project or delegated MCP servers.
@@ -39,5 +39,6 @@ internal class AcpAiEngineProvider(
         AcpAiEngine(
             currentKey, launch, scope,
             projectDirectory = { null }, ungroupedDirectory = { Path.of(directory) },
+            toolFactory = endpointFactory,
         )
 }

@@ -1,5 +1,6 @@
 package io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill
 
+import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionSettings
 import io.github.aequicor.heartbeat.features.skillbuilder.data.dao.ExperimentDao
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ConflictPolicy
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.EngineProfile
@@ -486,16 +487,24 @@ internal class AssistantExperimentTest : ExperimentFixture() {
         }
 
     @Test
-    fun analyticalReadAndAnswerUseEmptyDirectoriesAndDowngradeTheAssistantForEachTurn() =
-        analyticalReadAndAnswer(modes = listOf("read-only", "workspace-write"))
+    fun analyticalReadAndAnswerKeepTheConfirmedCurrentMode() =
+        analyticalReadAndAnswer(modes = listOf("build", "read-only"))
 
     @Test
-    fun analyticalReadAndAnswerUseEmptyDirectoriesWithoutAModeSelector() =
+    fun analyticalReadAndAnswerRespectTheSelectedMode() {
+        val modes = listOf("plan", "build", "yolo")
+        analyticalReadAndAnswer(modes, "build")
+        analyticalReadAndAnswer(modes, "plan")
+    }
+
+    @Test
+    fun analyticalReadAndAnswerUseTheProjectWithoutAModeSelector() =
         analyticalReadAndAnswer(modes = listOf())
 
-    private fun analyticalReadAndAnswer(modes: List<String>) = withAssistant { connection, dao, agent, project ->
+    private fun analyticalReadAndAnswer(modes: List<String>, mode: String = "") = withAssistant {
+        connection, dao, agent, project ->
         val base = dao.list().single()
-        val profile = EngineProfile("side", "assistant-model", "high", "workspace-write", mapOf("fast" to "true"))
+        val profile = EngineProfile("side", "assistant-model", "high", mode, mapOf("fast" to "true"))
         dao.saveAssistantProfile(base, profile)
         val configured = base.withAssistantProfile(profile)
         val previous = dao.previousReports(configured, project)
@@ -513,8 +522,7 @@ internal class AssistantExperimentTest : ExperimentFixture() {
         agent.assistantModes = modes
         agent.onAssistantPrompt = { input, directory, prompt ->
             val path = Path.of(directory).toRealPath()
-            assertFalse(path.startsWith(project))
-            assertTrue(Files.list(path).use { it.findAny().isEmpty }, "Unexpected project files in $path")
+            assertEquals(project.toRealPath(), path)
             directories.add(path)
             prompts.add(prompt.text)
             assertFalse(code in prompt.text)
@@ -522,12 +530,9 @@ internal class AssistantExperimentTest : ExperimentFixture() {
             assertTrue(prompt.attachedFiles.isEmpty())
             assertEquals(profile.engine, input.engine)
             assertEquals(profile.model, input.model)
-            if ("read-only" in modes) {
-                assertEquals("read-only", input.executionMode)
-                assertFalse(input.writeInProject)
-            } else {
-                assertTrue(input.executionMode.isBlank() || input.executionMode == "default")
-            }
+            assertEquals(mode.ifBlank { modes.firstOrNull().orEmpty() }, input.executionMode)
+            assertFalse("Never use shell" in prompt.text)
+            assertFalse(input.writeInProject)
         }
         agent.assistantScript = {
             if (prompts.size == 1) """{"kind":"Read","message":"Открою отчёт","target":"${row.id}"}"""
@@ -541,7 +546,7 @@ internal class AssistantExperimentTest : ExperimentFixture() {
         assertEquals(listOf("Изучаю отчёт"), chat.messages.last().activity.map { it.title })
         assertEquals(row.reportMarkdown, chat.reports[row.id]?.markdown)
         assertEquals(2, prompts.size)
-        assertEquals(2, directories.distinct().size)
+        assertEquals(1, directories.distinct().size)
         assertTrue(row.evidence.single() in prompts.last())
         assertEquals(previous, wizard.state.value.run)
         assertEquals(previous, dao.currentRun(base.id))
@@ -593,6 +598,10 @@ internal class AssistantExperimentTest : ExperimentFixture() {
         withAssistant { connection, dao, agent, project ->
             val base = dao.list().single()
             val previous = dao.previousReports(base, project)
+            agent.catalog = { input ->
+                val model = SessionSettings.Choice("chat-only", "Chat")
+                SessionSettings(model = SessionSettings.Selector("model", input.model, listOf(model)))
+            }
             val wizard = store(connection, dao, agent)
             wizard.dispatch(SkillAction.Load)
             agent.draftReply = """

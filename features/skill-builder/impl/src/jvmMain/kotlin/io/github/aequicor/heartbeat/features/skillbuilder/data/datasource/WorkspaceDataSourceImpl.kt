@@ -172,6 +172,14 @@ internal class WorkspaceDataSourceImpl(
         folder.toString()
     }
 
+    override suspend fun <T> dialog(root: String?, action: suspend (directory: String) -> T): T {
+        suspend fun chat(directory: String) =
+            DraftEngineLease.use(analysisDirectory = directory, assistant = true) { action(directory) }
+
+        return if (root == null) isolated(null, copyProject = false, action = ::chat)
+        else chat(project(root, index = false).path)
+    }
+
     override suspend fun <T> isolated(
         root: String?,
         copyProject: Boolean,

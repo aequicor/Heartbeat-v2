@@ -15,6 +15,8 @@ internal data class WizardReply(
     val skipPromptOnly: Boolean = false,
     val reasons: Map<String, String> = mapOf(),
     val target: String? = null,
+    val catalogEngine: String? = null,
+    val catalogModel: String? = null,
     val append: Boolean = false,
     val tasks: List<DelegatedTask> = listOf(),
 )

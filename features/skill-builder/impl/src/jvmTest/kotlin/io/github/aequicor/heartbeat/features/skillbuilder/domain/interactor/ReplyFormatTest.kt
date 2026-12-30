@@ -16,6 +16,28 @@ import kotlinx.coroutines.test.runTest
 internal class ReplyFormatTest {
 
     @Test
+    fun commandCorrectionLocatesRunInsideUnclosedChanges() {
+        val text = """{"kind":"Proposal","message":"${"x".repeat(29_000)}","changes":{"hypotheses":[],"run":"Start"}"""
+        val error = assertNotNull(Format.Command.problem(text))
+        assertTrue("changes" in error && "run" in error && "}" in error, error)
+    }
+
+    @Test
+    fun repeatedMalformedCommandGetsSpecificFeedback() = runTest {
+        val invalid = """{"kind":"Proposal","message":"x","changes":{"repeats":"2"}}"""
+        val valid = invalid.replace("\"2\"", "2")
+        val prompts = mutableListOf<String>()
+        val final = Reply(invalid).correctFormat(Format.Command) { number, prompt ->
+            prompts += prompt
+            Reply(if (number == 1) invalid else valid)
+        }
+        assertEquals(valid, final.text)
+        assertEquals(2, prompts.size)
+        assertTrue(prompts.all { "repeats" in it })
+        assertTrue("identical" in prompts.last() && prompts.first() != prompts.last())
+    }
+
+    @Test
     fun emptyRequiredTextInLaterElementsRequestsCorrection() {
         val criteria = """{"criteria":[{"title":"A","levels":["a","b","c"]},
             {"title":"B","levels":["a"," ","c"]}]}"""

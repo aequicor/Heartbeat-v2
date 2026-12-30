@@ -11,6 +11,9 @@ public interface Session {
 
     public val supportsImagePrompts: Boolean get() = false
 
+    /** A host tool was attached when opening this session. */
+    public val hasSessionTool: Boolean get() = false
+
     /** The current status and message window. A newly opened session shows its latest partition. */
     public val state: StateFlow<SessionState>
 

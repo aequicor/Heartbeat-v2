@@ -8,6 +8,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.containsSe
 private const val TitleLength = 120
 private const val CommandLength = 320
 private const val PathLength = 180
+private const val ThoughtLength = 240
 private const val Hidden = "[скрыто]"
 
 private val Shell = Regex("""^(?:\S*/)?(?:ba|z|fi)?sh\s+-[a-z]*c\s+""")
@@ -22,13 +23,19 @@ private val Structured = Regex("""(?m)(?:\{|\[|^\s*[`~])""")
 
 internal fun String.activityMessage(phase: String, reasoning: Boolean): String {
     val visible = when {
-        phase == AssistantPhase -> if (reasoning) "" else assistantMessagePreview()
-        phase == SubagentPhase -> if (reasoning) "" else this
+        phase == AssistantPhase -> if (reasoning) lastThought() else assistantMessagePreview()
+        phase == SubagentPhase -> if (reasoning) lastThought() else this
         phase == "Критерии" || phase == "Исполнение" || phase == "Оценка" || reasoning -> this
         else -> take(Structured.find(this)?.range?.first ?: length)
     }
     if (visible.contains("-----BEGIN") || containsSecrets(visible)) return Hidden
     return visible.lineSequence().map { it.safeCommandLine() }.joinToString("\n").trim()
+}
+
+/** The line a dialog agent is writing now: the latest thought, the end of a long one rather than its start. */
+private fun String.lastThought(): String {
+    val last = lineSequence().map(String::trim).lastOrNull(String::isNotEmpty) ?: return ""
+    return if (last.length > ThoughtLength) "…" + last.takeLast(ThoughtLength).trim() else last
 }
 
 internal fun String.activityTitle(): String = lineSequence().first().safeCommandLine().bounded(TitleLength)

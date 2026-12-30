@@ -36,6 +36,8 @@ internal class WizardContext(
     run: ExecutionSnapshot?,
     trial: ExecutionSnapshot?,
     earlier: List<ExecutionSnapshot> = listOf(),
+    private val setupGoal: String? = null,
+    private val clarifications: List<String> = listOf(),
 ) {
 
     private val report = run?.takeIf { it.belongsToInput() }
@@ -82,6 +84,10 @@ internal class WizardContext(
             put("chatAttachments", files.references())
             put("activeHistory", history.redactSecrets().takeLast(RecentContextSize))
             put("observations", observations.redactSecrets().takeLast(RecentContextSize))
+            if (setupGoal != null) {
+                put("setupGoal", setupGoal)
+                put("clarifications", Json.encodeToJsonElement(clarifications))
+            }
             put("userRequest", instruction)
         }
         return "Current experiment and request (JSON)\n" + context.toString().redactSecrets()
@@ -140,6 +146,7 @@ internal class WizardContext(
             put("hypothesesPerGeneration", limit)
             put("criteriaLimit", criteriaLimit)
             put("repeats", repeats)
+            put("breakpoints", Json.encodeToJsonElement(breakpoints))
             put("skipBaseline", skipBaseline)
             put("sharedPreparation", sharedPreparation)
             put("throughHypothesesEnabled", throughHypothesesEnabled)
@@ -238,7 +245,7 @@ internal class WizardContext(
     }
 }
 
-private fun JsonElement.page(key: String, offset: String): String {
+internal fun JsonElement.page(key: String, offset: String): String {
     val text = toString().redactSecrets()
     val start = offset.toIntOrNull()
     if (start == null || start !in text.indices) return Missing
@@ -314,8 +321,10 @@ private fun ExecutionSnapshot.weightedPoints(row: ExecutionResult): JsonObject =
     }
 }
 
+internal fun isPrivateOption(id: String): Boolean = PrivateOption.containsMatchIn(id)
+
 private fun EngineProfile.safeSettings(): JsonElement =
-    ExplicitJson.encodeToJsonElement(copy(options = options.filterKeys { !PrivateOption.containsMatchIn(it) }))
+    ExplicitJson.encodeToJsonElement(copy(options = options.filterKeys { !isPrivateOption(it) }))
 
 private fun List<PromptAttachment>.references(): JsonArray = JsonArray(map { attachment ->
     buildJsonObject {

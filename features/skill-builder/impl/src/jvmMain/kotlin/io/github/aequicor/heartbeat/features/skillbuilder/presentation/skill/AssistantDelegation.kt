@@ -4,6 +4,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.Agen
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource.Companion.AssistantPhase
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.DelegatedTask
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.AgentRequest
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.AssistantLanguage
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.EngineProfile
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Subagent
@@ -56,10 +57,12 @@ internal class AssistantDelegation(
 
         val task = assignment.task.redactSecrets()
         val effort = assignment.effort
+        private val id = Uuid.random().toString()
+        private val title = task.lineSequence().first().take(TitleLimit)
 
         private var child = Subagent(
-            id = Uuid.random().toString(),
-            title = task.lineSequence().first().take(TitleLimit),
+            id = id,
+            title = title,
             description = task,
             activity = Activity.Running,
             effortOverridden = effort.isNotBlank(),
@@ -82,8 +85,17 @@ internal class AssistantDelegation(
             report(if (entries.any { !it.acknowledged }) Activity.RequiresAction else Activity.Running)
         }
 
+        /** The reply stays in the child's events; every other step joins the turn's feed under the worker's task. */
         private fun capture(event: ExecutionResult.Activity) {
-            if (event.kind == "message" && event.title.isNotBlank()) report(text = event.title.redactSecrets())
+            if (event.kind == "prompt") return
+            if (event.kind != "message") {
+                val caption = if (event.kind == "subagent") event.title else {
+                    "$title · ${AssistantLanguage.activity(event.title)}"
+                }
+                publish(event.copy(id = "$id:${event.id}", title = caption))
+                return
+            }
+            if (event.title.isNotBlank()) report(text = event.title.redactSecrets())
         }
 
         @Synchronized

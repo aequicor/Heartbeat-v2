@@ -8,7 +8,7 @@ import kotlinx.coroutines.Job
 internal class LoopbackMcpProjectEndpoint(
     override val url: String,
     override val bearerToken: String,
-    val catalog: McpProjectEndpointCatalog,
+    val catalog: McpEndpointCatalog,
     private val onClose: () -> Unit,
 ) : McpProjectEndpoint {
 

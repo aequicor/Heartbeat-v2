@@ -59,9 +59,10 @@ class AssistantMessagePreviewTest {
     }
 
     @Test
-    fun hidesReasoningAndSanitizesDecodedContentBeforeEmittingAnything() {
+    fun showsTheThoughtAsIsAndSanitizesDecodedContentBeforeEmittingAnything() {
         val answer = """{"kind":"Answer","message":"Привет"}"""
-        assertEquals("", answer.activityMessage(AssistantPhase, reasoning = true))
+        // A thought is never parsed as a reply: the line is shown as written.
+        assertEquals(answer, answer.activityMessage(AssistantPhase, reasoning = true))
         assertEquals("", answer.activityMessage(DraftPhase, reasoning = false))
         assertEquals("[скрыто]", """{"message":"sk-abcdef""".preview())
         assertEquals("[скрыто]", """{"message":"pa\u0073sword=private""".preview())
@@ -70,19 +71,23 @@ class AssistantMessagePreviewTest {
     }
 
     @Test
-    fun oneLiveRowUpdatesAcrossMultipleTextChunksAndOmitsHiddenMessages() {
+    fun oneLiveRowUpdatesAcrossMultipleTextChunksNextToTheThought() {
         val rows = mutableListOf<Activity>()
         val mapper = ExecutionActivityMapper("turn", AssistantPhase, "/project", { false }, rows::add)
         val previous = AgentMessage("previous", listOf(SessionContent.Text("""{"message":"previous"}""")))
         val user = UserMessage("user", listOf(SessionContent.Text("Проверь")))
-        val hidden = AgentMessage("reason", listOf(SessionContent.Text("""{"message":"private"}""")), reasoning = true)
+        val thought = AgentMessage("reason", listOf(SessionContent.Text("Проверяю данные")), reasoning = true)
         val reply = AgentMessage("visible", listOf(SessionContent.Text("{\"message\":\"Провер")))
-        val items = listOf(previous, user, hidden)
+        val items = listOf(previous, user, thought)
         val window = MessageWindow(items + reply, MessageWindowCursor(), HistorySyncStatus.LOCAL_ONLY)
         val turn = SessionTurn("turn", SessionTurn.Status.Running)
         val state = SessionState(SessionStatus.Running, window, turn = turn)
+        fun emitted(kind: String) = rows.filter { it.kind == kind }
         mapper.observe(state, listOf())
-        assertEquals("Провер", rows.single().title)
+        assertEquals("Проверяю данные", emitted("reasoning").single().title)
+        // Only the last item is streaming: the thought is closed once the reply starts.
+        assertEquals("done", emitted("reasoning").single().status)
+        assertEquals("Провер", emitted("message").single().title)
         val next = reply.copy(content = reply.content + SessionContent.Text("ено\",\"run\":\"Start\"}"))
         mapper.finish(
             state.copy(
@@ -91,8 +96,9 @@ class AssistantMessagePreviewTest {
             ),
             "done",
         )
-        assertEquals(listOf("Провер", "Проверено"), rows.map { it.title })
-        assertEquals(listOf("running", "done"), rows.map { it.status })
-        assertTrue(rows.all { it.kind == "message" && it.id == rows.first().id })
+        assertEquals(listOf("Провер", "Проверено"), emitted("message").map { it.title })
+        assertEquals(listOf("running", "done"), emitted("message").map { it.status })
+        assertTrue(emitted("message").all { it.id == emitted("message").first().id })
+        assertEquals(1, emitted("reasoning").size)
     }
 }

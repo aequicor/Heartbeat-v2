@@ -5,8 +5,10 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptMes
 import kotlin.Throws as Throwable
 import kotlin.coroutines.cancellation.CancellationException
 
-/** A correction can only submit another text turn through the current session. */
-internal fun interface ReplyCorrection {
+/** The same format checks apply at tool submission and when correcting a text reply in this session. */
+internal interface ReplyCorrection {
+
+    fun submission(format: Format): ReplySubmission<String>?
 
     @Throwable(CancellationException::class)
     suspend fun correct(first: Reply, format: Format, request: suspend (Int, String) -> Reply): Reply

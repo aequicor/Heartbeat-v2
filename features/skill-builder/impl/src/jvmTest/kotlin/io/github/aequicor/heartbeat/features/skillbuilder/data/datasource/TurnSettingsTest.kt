@@ -62,6 +62,22 @@ class TurnSettingsTest {
     }
 
     @Test
+    fun previewSwitchesToTheReadOnlyModeAnyAgentAdvertises() = runBlocking {
+        // An agent starts in its first mode and offers the others.
+        fun session(vararg modes: String) = FakeSession(
+            settings(Selector("mode", modes.first(), modes.map { Choice(it, it) })),
+        )
+
+        val plan = session("yolo", "build", "plan").configureProfile(EngineProfile("acp"), preview = true)
+
+        assertEquals("plan", plan.securityMode?.current)
+        assertTrue(plan.securityMode?.currentConfirmed == true)
+        assertTrue(supportsProjectWrite(plan))
+        val ask = session("code", "ask").configureProfile(EngineProfile("acp"), preview = true)
+        assertEquals("ask", ask.securityMode?.current)
+    }
+
+    @Test
     fun previewIgnoresModeFromPreviousEngineWhenNewEngineOffersNone() = runBlocking {
         val session = FakeSession(settings())
 

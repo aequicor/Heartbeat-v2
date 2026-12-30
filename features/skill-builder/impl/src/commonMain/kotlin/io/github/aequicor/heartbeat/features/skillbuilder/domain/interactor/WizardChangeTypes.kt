@@ -15,9 +15,10 @@ internal fun JsonObject.checkChangeTypes() {
     listOf("templates", "instructions").forEach { child(it)?.values?.forEach { value -> value.wizardString() } }
     val files = child("attachments")
     files?.keys?.forEach { files.strings(it) }
+    child("breakpoints")?.breakpointEdits()
     child("profiles")?.values?.forEach { item ->
         val profile = item.wizardObject()
-        listOf("engine", "model", "effort", "mode").forEach { profile.textField(it) }
+        listOf("engine", "model", "effort", "mode", "subagentEffort").forEach { profile.textField(it) }
         profile.child("options")?.values?.forEach { it.wizardString() }
     }
     arrayField("hypotheses")?.forEach { it.wizardObject().checkHypothesisTypes() }

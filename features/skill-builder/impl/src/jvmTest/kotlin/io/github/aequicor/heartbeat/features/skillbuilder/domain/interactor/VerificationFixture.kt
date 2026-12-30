@@ -187,26 +187,7 @@ internal open class VerificationFixture {
             if (path != project) temporary.add(path)
             promptLog.add(phase to prompt.text)
             return when (phase) {
-                "Оценка" -> {
-                    assertTrue(isolatedReview)
-                    if (Files.exists(project.resolve("task.txt"))) {
-                        assertFalse(path == project)
-                        val expected = Files.readString(project.resolve("task.txt"))
-                        assertEquals(expected, Files.readString(path.resolve("task.txt")))
-                    }
-                    for (token in listOf("private-rule", "private-name", "negative-secret",
-                        "second-secret", "control-output", "specific failure")) {
-                        assertFalse(token in prompt.text, token)
-                    }
-                    frames.add(prompt.frames)
-                    val text = if (frames.size == 1) evaluation else supplement?.invoke() ?: evaluation
-                    Reply(
-                        text, charge = ExecutionResult.Charge(0.1, "USD"),
-                        compiled = false.takeIf { intermediateFailure },
-                        diagnostic = "earlier attempt failed".takeIf { intermediateFailure },
-                        assessmentActions = setOf("check-ui", "probe-ui"),
-                    )
-                }
+                "Оценка" -> evaluate(path, prompt, isolatedReview)
                 "Исправление сборки" -> {
                     assertTrue(isolatedReview)
                     assertTrue(Files.list(path).use { it.findAny().isEmpty })
@@ -224,6 +205,27 @@ internal open class VerificationFixture {
                 "Исполнение" -> executeWorker(path, prompt, onEdited, hasExecutionChanges)
                 else -> error(phase)
             }
+        }
+
+        private fun evaluate(path: Path, prompt: PromptMessage, isolatedReview: Boolean): Reply {
+            assertTrue(isolatedReview)
+            if (Files.exists(project.resolve("task.txt"))) {
+                assertFalse(path == project)
+                val expected = Files.readString(project.resolve("task.txt"))
+                assertEquals(expected, Files.readString(path.resolve("task.txt")))
+            }
+            for (token in listOf("private-rule", "private-name", "negative-secret",
+                "second-secret", "control-output", "specific failure")) {
+                assertFalse(token in prompt.text, token)
+            }
+            frames.add(prompt.frames)
+            val text = if (frames.size == 1) evaluation else supplement?.invoke() ?: evaluation
+            return Reply(
+                text, charge = ExecutionResult.Charge(0.1, "USD"),
+                compiled = false.takeIf { intermediateFailure },
+                diagnostic = "earlier attempt failed".takeIf { intermediateFailure },
+                assessmentActions = setOf("check-ui", "probe-ui"),
+            )
         }
 
         private suspend fun executeWorker(
