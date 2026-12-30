@@ -104,6 +104,7 @@ internal class AgentDataSourceImpl(
             "Do not repeat the task, call tools or modify files. " +
             "If there is no result, explain why."
         const val MillisPerMinute = 60_000L
+        const val NameLimit = 60
     }
 
     override val engines get() = facade.availableEngines.value.associate { it.id to it.name }
@@ -543,6 +544,25 @@ internal class AgentDataSourceImpl(
             it.activity == SessionSubagents.Activity.Running || it.activity == SessionSubagents.Activity.RequiresAction
         } == true
 
+        /** Readable names of the calls and subagents that still hold this session after its answer. */
+        fun awaitedWork(current: SessionState): List<String> = buildList {
+            current.messages.items.filterIsInstance<SessionTimelineItem.ToolCall>()
+                .filter { it.status == ToolCallStatus.IN_PROGRESS || it.status == ToolCallStatus.PENDING }
+                .filterNot { it.isReasoningMarker() }
+                .forEach { call ->
+                    val name = call.command?.lineSequence()?.firstOrNull()?.trim()?.take(NameLimit)
+                        ?.takeIf(String::isNotBlank) ?: call.title.trim().take(NameLimit).takeIf(String::isNotBlank)
+                    if (name != null) add(name)
+                }
+            (session as? SessionSubagents)?.subagents?.value?.forEach { child ->
+                if (child.activity != SessionSubagents.Activity.Running &&
+                    child.activity != SessionSubagents.Activity.RequiresAction
+                ) return@forEach
+                val name = (child.description ?: child.title).orEmpty().trim().take(NameLimit)
+                if (name.isNotBlank()) add("субагент «$name»")
+            }
+        }
+
         suspend fun recover(recovery: AgentTurnRecovery, interrupted: SessionState) {
             val previous = session
             val canContinue = delivery.withLock {
@@ -979,6 +999,7 @@ internal class AgentDataSourceImpl(
         ): SessionState {
             val session = turn.session
             val work = BackgroundWork()
+            var announced = listOf<String>()
             var current = session.state.value
             while (true) {
                 turn.edits?.observe(current)
@@ -995,12 +1016,25 @@ internal class AgentDataSourceImpl(
                             "Ожидание прекращено, результат зафиксирован."),
                     )
                 }
+                val awaited = turn.awaitedWork(current)
                 val safe = current.safeToContinue() && !turn.subagentsRunning()
-                if (!safe && work.opened()) turn.notice(line("Ожидаю завершения фоновых команд."))
+                if (safe) {
+                    announced = listOf()
+                } else if (work.opened() || awaited != announced) {
+                    // The wait can outlive the visible part of the feed: name what holds the result.
+                    turn.notice(line(awaiting(awaited)))
+                    announced = awaited
+                }
                 if (expired != null || work.finished(current, safe)) return current
                 turn.awaitProgress(current, submitted, pending, guard)
                 current = session.state.value
             }
+        }
+
+        /** One waiting notice per set of awaited calls, repeated only when that set changes. */
+        private fun awaiting(awaited: List<String>): String = when {
+            awaited.isEmpty() -> "Ожидаю завершения фоновых команд."
+            else -> "Ожидаю завершения фоновых вызовов: ${awaited.joinToString(", ")}."
         }
 
         suspend fun finishWithoutText(
