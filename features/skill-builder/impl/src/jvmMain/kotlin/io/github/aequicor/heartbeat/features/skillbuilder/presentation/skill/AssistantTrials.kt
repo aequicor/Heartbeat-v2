@@ -40,11 +40,28 @@ internal class AssistantTrials(
         require(input.executionVariants.isNotEmpty()) { "Нет вариантов для проверки." }
         require(input.rubric.criteria.isNotEmpty()) { "Подготовьте критерии перед запуском." }
         require(input.hasRunPrompt(PromptStage.Evaluation)) { "Заполните инструкцию оценщика." }
+        val tree = if (input.runInWorktree) withContext(NonCancellable) { workspace.openWorktree(path) } else null
+        return try {
+            execute(input, tree?.path ?: path, tree)
+        } finally {
+            if (tree != null) withContext(NonCancellable) {
+                if (dao.guardFor(path) == null && !workspace.removeWorktree(tree)) {
+                    status("Сохранена папка worktree · ${tree.path}")
+                }
+            }
+        }
+    }
+
+    private suspend fun execute(
+        input: Experiment,
+        path: String,
+        tree: ExecutionSnapshot.Worktree?,
+    ): ExecutionSnapshot {
         hypotheses.checkSaved(input.selected, path).getOrThrow()
         input.selected.forEach { workspace.validate(it.files) }
         val initial = ExecutionSnapshot(
             input.forSnapshot(), workspace.executionFingerprint(path), rubric = input.rubric,
-            usesVariantPrompt = true,
+            usesVariantPrompt = true, worktree = tree,
             preparation = withContext(defaultDispatcher) {
                 SharedPreparationInteractor(agent).prepare(input, path).getOrThrow()
             },
@@ -104,7 +121,8 @@ internal class AssistantTrials(
     }
 
     suspend fun publish(input: Experiment, path: String, trial: ExecutionSnapshot, applyId: String?) {
-        check(trial.completeTrial() && trial.fingerprint == workspace.executionFingerprint(path, trial.fingerprint)) {
+        check(trial.completeTrial() && (trial.worktree?.project == path ||
+            trial.fingerprint == workspace.executionFingerprint(path, trial.fingerprint))) {
             "Условия проверки изменились. Повторите проверку."
         }
         if (trial.independentTask != null) {
@@ -139,7 +157,7 @@ internal class AssistantTrials(
             val kind = if (applying == null) "run" else "apply"
             workspace.exclusive(folder, path, snapshot.fingerprint, kind) {
                 withContext(NonCancellable) {
-                    if (applying == null) dao.beginTrial(snapshot, path, folder)
+                    if (applying == null) dao.beginTrial(snapshot, snapshot.worktree?.project ?: path, folder)
                     else dao.acquireTrialApplication(path, snapshot, applying, folder)
                     retained = true
                 }

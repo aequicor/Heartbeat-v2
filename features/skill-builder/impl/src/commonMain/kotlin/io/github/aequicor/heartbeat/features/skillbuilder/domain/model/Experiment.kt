@@ -93,6 +93,7 @@ public data class Experiment(
     val assistant: EngineProfile? = null,
     /** Other saved revisions. The selected revision stays on the card for legacy readers. */
     val versionHistory: Map<String, List<Hypothesis>> = mapOf(),
+    val runInWorktree: Boolean = false,
     internal val quickHypothesisId: String? = null,
 ) {
 
@@ -268,6 +269,7 @@ public data class Experiment(
                 limit = previous.limit,
                 criteriaLimit = previous.criteriaLimit,
                 repeats = previous.repeats,
+                runInWorktree = previous.runInWorktree,
                 skipBaseline = previous.skipBaseline,
                 conflictPolicy = previous.conflictPolicy,
                 // Only the three editable instructions carry over. Execution uses the new task or its variant.

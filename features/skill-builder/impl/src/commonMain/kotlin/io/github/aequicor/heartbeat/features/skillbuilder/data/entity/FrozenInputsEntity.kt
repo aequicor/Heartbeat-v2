@@ -25,13 +25,14 @@ internal data class FrozenInputsEntity(
     val repairCompilation: Boolean = false,
     val usesVariantPrompt: Boolean = false,
     val preparation: SharedPreparation? = null,
+    val worktree: ExecutionSnapshot.Worktree? = null,
     val spentRounds: Map<String, Int> = mapOf(),
 ) {
 
     fun toDomain(fingerprint: String, id: String): ExecutionSnapshot =
         ExecutionSnapshot(
             experiment, fingerprint, id, rubric = rubric, availableChecks = availableChecks,
-            spentRounds = spentRounds,
+            spentRounds = spentRounds, worktree = worktree,
             usesOriginalPrompt = usesOriginalPrompt, independentTask = independentTask,
             repairCompilation = repairCompilation, usesVariantPrompt = usesVariantPrompt, preparation = preparation,
         )
@@ -44,6 +45,7 @@ internal data class FrozenInputsEntity(
                 usesOriginalPrompt = snapshot.usesOriginalPrompt,
                 independentTask = snapshot.independentTask?.forSnapshot(),
                 repairCompilation = snapshot.repairCompilation, usesVariantPrompt = snapshot.usesVariantPrompt,
+                worktree = snapshot.worktree,
                 preparation = snapshot.preparation, spentRounds = snapshot.spentRounds,
             )
 

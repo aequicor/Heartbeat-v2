@@ -1,6 +1,7 @@
 package io.github.aequicor.heartbeat.features.skillbuilder.data.view
 
 import com.sun.jna.Platform
+import io.github.aequicor.heartbeat.features.skillbuilder.data.workspace.GitWorktrees
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.Path
@@ -47,14 +48,15 @@ internal class UnionView private constructor(
             return listOf(source, owner).none { it.toString().any { ch -> ch in ":=,\\" || ch.isISOControl() } }
         }
 
-        fun open(source: Path, owner: Path): UnionView? {
+        fun open(source: Path, owner: Path, linked: Boolean = false): UnionView? {
             val binary = executable("unionfs", "unionfs-fuse")
             if (binary == null || !canMount(source, owner)) return null
-            return mount(binary, source, owner)
+            return mount(binary, source, owner, linked)
         }
 
-        private fun mount(binary: String, source: Path, owner: Path): UnionView? {
+        private fun mount(binary: String, source: Path, owner: Path, linked: Boolean): UnionView? {
             val upper = Files.createDirectory(owner.resolve("upper"))
+            if (linked) GitWorktrees.privateGit(source, upper)
             val mount = Files.createDirectory(owner.resolve("mount"))
             val probe = ".heartbeat-" + UUID.randomUUID()
             Files.createFile(upper.resolve(probe))

@@ -198,7 +198,7 @@ private fun ScreenStep(
 ) {
     when (state.step) {
         Step.Inputs -> SkillInputs(
-            input, dispatchers, onAction, busy = state.busy != null || state.assistant.running,
+            input, dispatchers, onAction, busy = state.busy != null || state.assistant.running || state.waiting != null,
             promptLibrary = state.promptLibrary, continuation = state.continuation, experiments = state.experiments,
         )
         Step.Hypotheses -> if (state.generatingHypotheses) {

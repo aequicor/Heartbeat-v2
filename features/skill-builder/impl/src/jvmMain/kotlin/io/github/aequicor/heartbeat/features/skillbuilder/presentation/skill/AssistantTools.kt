@@ -208,7 +208,8 @@ internal class AssistantTools(
 
     private suspend fun usable(snapshot: ExecutionSnapshot?, draft: Experiment, skip: Set<String>): Boolean =
         snapshot != null && snapshot.completeTrial() && snapshot.inputs.sameInputs(draft.selectedForTrial(skip)) &&
-            snapshot.fingerprint == workspace.executionFingerprint(project(draft), snapshot.fingerprint)
+            (snapshot.worktree?.project == project(draft) ||
+                snapshot.fingerprint == workspace.executionFingerprint(project(draft), snapshot.fingerprint))
 
     private fun validateIntent(
         action: WizardRun,

@@ -293,7 +293,7 @@ internal class ExecutionInteractor(
         val previous = if (row.missingGrades) dao.reportImages(snapshot.inputs.id, row.id).orEmpty() else mapOf()
         val sources = review.artifacts + evidence.images + previous
         val images = dao.captureReportImages(result.reportMarkdown, trial.directory, sources)
-        dao.replaceAssessments(snapshot, path, listOf(result), mapOf(row.id to images))
+        dao.replaceAssessments(snapshot, snapshot.worktree?.project ?: path, listOf(result), mapOf(row.id to images))
     }.rethrowCancellation()
 
     /** Work from frozen evidence only. Keep every old grade visible in storage until the whole batch succeeds. */
@@ -339,7 +339,7 @@ internal class ExecutionInteractor(
                 )
             }
         }
-        dao.replaceAssessments(snapshot, directory, graded, images)
+        dao.replaceAssessments(snapshot, snapshot.worktree?.project ?: directory, graded, images)
     }.rethrowCancellation()
 
     private suspend fun finishAssessment(

@@ -70,6 +70,15 @@ internal fun SkillComparison(
 }
 
 @Composable
+private fun SeriesHeader(state: SkillState, snapshot: ExecutionSnapshot?, onSeries: (String) -> Unit) {
+    SeriesChoice(state.history, snapshot, onSeries)
+    val path = state.retainedWorktree
+    if (path != null && path == snapshot?.worktree?.path) {
+        SkillText("Сохранена папка worktree · $path", size = 13)
+    }
+}
+
+@Composable
 private fun ComparisonSeries(
     state: SkillState,
     viewing: SkillState,
@@ -108,7 +117,7 @@ private fun ComparisonSeries(
             ),
         ) {
             item {
-                SeriesChoice(state.history, snapshot, onSeries)
+                SeriesHeader(state, snapshot, onSeries)
                 ComparisonSummary(viewing, summary, column, current, { selected = it.key; pickedRepeat = 0 }, onAction)
                 if (result?.restored == true && hypothesis != null &&
                     state.current?.hypotheses?.any { it.id == hypothesis.id } == true

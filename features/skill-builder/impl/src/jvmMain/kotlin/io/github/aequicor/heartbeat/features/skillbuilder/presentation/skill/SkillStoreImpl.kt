@@ -322,7 +322,11 @@ internal class SkillStoreImpl(
     }
 
     private suspend fun editState(action: SkillAction) = lock.withLock {
-        if (!state.value.accepts(action)) return@withLock
+        val active = state.value
+        if (!active.accepts(action)) return@withLock
+        if (action is SkillAction.Edit && !active.idle &&
+            action.value.runInWorktree != active.current?.runInWorktree
+        ) return@withLock
         if (!state.value.seriesRunning && action.clearsFailure()) {
             mutable.update { it.copy(failure = null, retry = null) }
         }
@@ -569,6 +573,41 @@ internal class SkillStoreImpl(
         }
     }
 
+    private suspend fun runWorker(
+        snapshot: ExecutionSnapshot,
+        path: String,
+        folder: String,
+        variant: Hypothesis?,
+        number: Int,
+    ): ExecutionResult {
+        val armed = current.stopsAfter(variant?.id ?: "baseline", number)
+        val policy = snapshot.inputs.conflictPolicy
+        val keep = snapshot.worktree != null && policy == ConflictPolicy.ContinueAndKeep
+        val baseline = if (armed || keep) workspace.prepareReview(folder, path) else null
+        val started = System.currentTimeMillis()
+        val trial = workspace.variant(folder, variant?.files.orEmpty(), ::log)
+        mutable.update { it.copy(phase = Phase.Execute) }
+        return runner.execute(snapshot, trial, variant, number).getOrThrow().also { row ->
+            if (keep && row.review == null && !snapshot.hasMoreAfter(row)) {
+                agent.verifyRelease(snapshot.id)
+                workspace.expose(folder, trial, row, variant?.files.orEmpty().keys, baseline, started)
+            }
+            if (row.review == ExecutionResult.Review.Waiting) withContext(NonCancellable) {
+                execution.refresh()
+                mutable.update { it.copy(step = Step.Queue, reviewingDrafts = false) }
+                val exposure = runCatching {
+                    agent.verifyRelease(snapshot.id)
+                    workspace.expose(folder, trial, row, variant?.files.orEmpty().keys, baseline, started)
+                }.rethrowCancellation()
+                mutable.update {
+                    it.copy(reviewConflict = exposure.exceptionOrNull()?.let { cause ->
+                        cause.message ?: "Перенос в проект не завершён."
+                    }, manualChanges = null)
+                }
+            }
+        }
+    }
+
     private inner class Drafts {
 
         suspend fun edit(value: Experiment) {
@@ -701,6 +740,7 @@ internal class SkillStoreImpl(
             remember(input)
             mutable.update {
                 it.copy(current = input, image = null, imageExecution = null, reportImages = null, reviewEditor = null,
+                    retainedWorktree = null,
                     assistant = conversation, earlierRuns = earlier, pendingCriteria = null, versionPreview = null,
                     run = latest, manualChanges = null, reviewConflict = null, requestedResult = null,
                     step = if (showHistory || latest?.results?.lastOrNull()?.review == ExecutionResult.Review.Editing) {
@@ -721,6 +761,7 @@ internal class SkillStoreImpl(
             }
             val directory = project(input).path
             if (pending != null && pending.snapshot == latest?.id && state.value.waiting != null) {
+                runGuard.seriesPath(checkNotNull(latest), directory, recreate = false)
                 val row = checkNotNull(state.value.waiting)
                 reviews.reopen(pending, row)
                 return
@@ -1602,6 +1643,7 @@ internal class SkillStoreImpl(
             val path = drafts.project(current).path
             val guard = checkNotNull(dao.guardFor(path))
             check(guard.operation == "run" && guard.snapshot == snapshot.id)
+            runGuard.seriesPath(snapshot, path, recreate = false)
             val decision = action.decision
             val edit = decision == Decision.Edit
             val variant = snapshot.variantFor(row)
@@ -1635,8 +1677,13 @@ internal class SkillStoreImpl(
             }
             if (!released) return
             withContext(NonCancellable) { workspace.clean(guard.journal) }
-            if (decision == Decision.Keep) mutable.update { it.copy(step = Step.Comparison) }
-            else if (!edit) execution.advanceQueue()
+            if (!edit) {
+                if (decision == Decision.Keep || state.value.run?.nextCheckpoint() == null) {
+                    runGuard.finishWorktree(snapshot.worktree)
+                }
+                if (decision == Decision.Keep) mutable.update { it.copy(step = Step.Comparison) }
+                else execution.advanceQueue()
+            }
         }
 
         private suspend fun restart(row: ExecutionResult) {
@@ -1644,8 +1691,8 @@ internal class SkillStoreImpl(
             check(state.value.editingResult == row && old.canResumeWith(current)) {
                 "Условия изменились. Начните новую серию."
             }
-            val path = drafts.project(current).path
             check(dao.currentRun(current.id) == old)
+            val path = runGuard.seriesPath(old, recreate = false)
             check(workspace.executionFingerprint(path, old.fingerprint) == old.fingerprint)
             val next = old.restartFrom(current, row)
             execution.runQueue(next, path, resume = false)
@@ -1702,7 +1749,8 @@ internal class SkillStoreImpl(
                 check(dao.guardFor(path) == guard) { "Состояние папки изменилось. Повторите проверку." }
                 requireNoReview(guard)
                 agent.verifyRecovery(snapshot.id)
-                workspace.forceRecover(guard.journal, path, snapshot.fingerprint)
+                val root = if (guard.operation == "run") runGuard.seriesPath(snapshot, path, recreate = false) else path
+                workspace.forceRecover(guard.journal, root, snapshot.fingerprint)
                 confirmSavedResult(snapshot)
                 dao.release(snapshot.id)
                 execution.refresh()
@@ -1739,7 +1787,8 @@ internal class SkillStoreImpl(
                 var hash: String? = null
                 workspace.exclusive(guard.journal, path, "", null) {
                     check(dao.guardFor(path) == guard)
-                    hash = workspace.resume(guard.journal, path, files).captureRecorded().sha256
+                    val root = runGuard.seriesPath(snapshot, path, recreate = false)
+                    hash = workspace.resume(guard.journal, root, files).captureRecorded().sha256
                 }
                 hash
             }.rethrowCancellation().getOrNull()
@@ -1759,7 +1808,8 @@ internal class SkillStoreImpl(
             workspace.exclusive(guard.journal, path, "", null) {
                 check(dao.guardFor(path) == guard) { "Состояние папки изменилось. Повторите проверку." }
                 agent.verifyRecovery(snapshot.id)
-                val trial = workspace.resume(guard.journal, path, files)
+                val root = runGuard.seriesPath(snapshot, path, recreate = false)
+                val trial = workspace.resume(guard.journal, root, files)
                 val result = withContext(defaultDispatcher) {
                     runner.resume(snapshot, trial, pending, pending.number, state.value.retainedPatchHash).getOrThrow()
                 }
@@ -1768,7 +1818,7 @@ internal class SkillStoreImpl(
                     trial.markRestore()
                 }
                 agent.verifyRelease(snapshot.id)
-                workspace.recover(guard.journal, path, snapshot.fingerprint, applied = false)
+                workspace.recover(guard.journal, root, snapshot.fingerprint, applied = false)
                 dao.verified(result.id)
                 dao.release(snapshot.id)
                 execution.refresh()
@@ -1814,10 +1864,11 @@ internal class SkillStoreImpl(
                 when (guard.operation) {
                     "run", "generate" -> agent.verifyRecovery(snapshot.id)
                 }
+                val root = if (guard.operation == "run") runGuard.seriesPath(snapshot, path, recreate = false) else path
                 if (guard.operation == "run") {
                     // A disconnected in-place writer might have edited the checkout after the application stopped.
                     if (!snapshot.fingerprint.startsWith("view:")) {
-                        check(workspace.fingerprint(path) == snapshot.fingerprint) {
+                        check(workspace.fingerprint(root) == snapshot.fingerprint) {
                             "Запуск прерван. Проверьте изменения и выберите способ восстановления папки."
                         }
                     }
@@ -1825,7 +1876,7 @@ internal class SkillStoreImpl(
                 val applied = guard.operation == "version-applied" || guard.operation.startsWith("apply:") &&
                     guard.operation.removePrefix("apply:") in snapshot.applied
                 if (guard.operation != "run" || snapshot.fingerprint.startsWith("view:")) {
-                    workspace.recover(guard.journal, path, snapshot.fingerprint, applied)
+                    workspace.recover(guard.journal, root, snapshot.fingerprint, applied)
                 }
                 if (guard.operation == "run") confirmSavedResult(snapshot)
                 dao.release(snapshot.id)
@@ -1841,6 +1892,28 @@ internal class SkillStoreImpl(
     }
 
     private inner class RunGuard {
+
+        suspend fun seriesPath(
+            snapshot: ExecutionSnapshot,
+            project: String? = null,
+            recreate: Boolean = true,
+        ): String {
+            val directory = project ?: drafts.project(current).path
+            val tree = snapshot.worktree ?: return directory
+            return workspace.openWorktree(directory, tree, recreate).path
+        }
+
+        suspend fun finishWorktree(tree: ExecutionSnapshot.Worktree?) {
+            if (tree == null) return
+            withContext(NonCancellable) {
+                if (dao.guardFor(tree.project) != null) return@withContext
+                val removed = workspace.removeWorktree(tree)
+                mutable.update {
+                    it.copy(retainedWorktree = tree.path.takeUnless { removed })
+                }
+                if (!removed) log("Сохранена папка worktree · ${tree.path}")
+            }
+        }
 
         private suspend fun acquireGuard(
             snapshot: ExecutionSnapshot,
@@ -1880,6 +1953,11 @@ internal class SkillStoreImpl(
             dao.release(snapshot.id)
         }
 
+        private suspend fun releaseCheckout(snapshot: ExecutionSnapshot, variant: String?, assessmentOnly: Boolean) {
+            if (variant != null || snapshot.worktree == null) return
+            if (!assessmentOnly || state.value.run?.nextCheckpoint() == null) finishWorktree(snapshot.worktree)
+        }
+
         suspend fun guarded(
             snapshot: ExecutionSnapshot,
             path: String,
@@ -1888,13 +1966,14 @@ internal class SkillStoreImpl(
             assessmentOnly: Boolean = false,
             operation: suspend (String) -> Unit,
         ) {
-            val folder = workspace.temporary(path)
+            val folder = withContext(NonCancellable) { workspace.temporary(path) }
             var retained = false
             try {
                 val kind = if (variant == null) "run" else "apply"
                 workspace.exclusive(folder, path, snapshot.fingerprint, kind) {
                     withContext(NonCancellable) {
-                        acquireGuard(snapshot, path, folder, variant, resume)
+                        // The project owns the database reservation. Only the journal points to the checkout.
+                        acquireGuard(snapshot, snapshot.worktree?.project ?: path, folder, variant, resume)
                         retained = true
                         mutable.update { it.copy(blocked = true) }
                     }
@@ -1936,7 +2015,10 @@ internal class SkillStoreImpl(
                     }
                 }
             } finally {
-                if (!retained) withContext(NonCancellable) { workspace.clean(folder) }
+                if (!retained) withContext(NonCancellable) {
+                    workspace.clean(folder)
+                    releaseCheckout(snapshot, variant, assessmentOnly)
+                }
             }
         }
     }
@@ -2045,9 +2127,6 @@ internal class SkillStoreImpl(
         suspend fun execute(quickId: String? = null) {
             startingSeries()
             val path = drafts.project(current).path
-            withContext(defaultDispatcher) {
-                hypotheses.checkSaved(current.copy(quickHypothesisId = quickId).selected, path).getOrThrow()
-            }
             check(current.hasRunPrompt(PromptStage.Evaluation)) {
                 "Заполните инструкцию оценщика."
             }
@@ -2071,8 +2150,17 @@ internal class SkillStoreImpl(
                 "Проверьте уровни критериев перед запуском."
             }
             input.selected.forEach { workspace.validate(it.files) }
-            val snapshot = prepareRun(input, path)
-            runQueue(snapshot, path, resume = false)
+            val tree = if (input.runInWorktree) withContext(NonCancellable) { workspace.openWorktree(path) } else null
+            val root = tree?.path ?: path
+            mutable.update { it.copy(retainedWorktree = null) }
+            var prepared = false
+            val snapshot = try {
+                withContext(defaultDispatcher) { hypotheses.checkSaved(input.selected, root).getOrThrow() }
+                prepareRun(input, root).copy(worktree = tree).also { prepared = true }
+            } finally {
+                if (!prepared) runGuard.finishWorktree(tree)
+            }
+            runQueue(snapshot, root, resume = false)
         }
 
         suspend fun resume() {
@@ -2081,8 +2169,8 @@ internal class SkillStoreImpl(
             val snapshot = checkNotNull(requested.run)
             val checkpoint = snapshot.nextCheckpoint()
             if (checkpoint != null) showActive(checkpoint, Phase.Prepare)
-            val path = drafts.project(current).path
             check(dao.currentRun(current.id) == snapshot) { "Серия изменилась. Откройте эксперимент заново." }
+            val path = runGuard.seriesPath(snapshot)
             check(workspace.executionFingerprint(path, snapshot.fingerprint) == snapshot.fingerprint) {
                 "Папка изменилась. Верните исходные файлы или начните новую серию. Результаты сохранены."
             }
@@ -2101,8 +2189,8 @@ internal class SkillStoreImpl(
             val snapshot = checkNotNull(requested.run)
             val pending = checkNotNull(snapshot.pendingEvaluation()) { "Нет сохранённого результата для оценки." }
             showActive(RunCheckpoint(snapshot.variantFor(pending), pending.number, refine = false), Phase.Prepare)
-            val path = drafts.project(current).path
             check(dao.currentRun(current.id) == snapshot) { "Серия изменилась. Откройте эксперимент заново." }
+            val path = runGuard.seriesPath(snapshot)
             runGuard.guarded(snapshot, path, null, resume = true, assessmentOnly = true) { folder ->
                 evaluateSaved(snapshot, pending, path, folder)
             }
@@ -2129,8 +2217,8 @@ internal class SkillStoreImpl(
         }
 
         private suspend fun assessSavedResult(snapshot: ExecutionSnapshot, row: ExecutionResult) {
-            val path = drafts.project(current).path
             check(dao.currentRun(current.id) == snapshot) { "Серия изменилась. Откройте эксперимент заново." }
+            val path = runGuard.seriesPath(snapshot)
             check(workspace.executionFingerprint(path, snapshot.fingerprint) == snapshot.fingerprint) {
                 "Проект изменился после исполнения. Проверьте исходную версию."
             }
@@ -2154,8 +2242,8 @@ internal class SkillStoreImpl(
             check(snapshot.id == id && requested.copy(busy = null).canReassess) {
                 "Нет полной серии сохранённых ответов для переоценки."
             }
-            val path = drafts.project(current).path
             check(dao.currentRun(current.id) == snapshot) { "Серия изменилась. Откройте эксперимент заново." }
+            val path = runGuard.seriesPath(snapshot)
             runGuard.guarded(snapshot, path, null, resume = true, assessmentOnly = true) { folder ->
                 withContext(defaultDispatcher) {
                     runner.reassess(snapshot, path, folder) { row ->
@@ -2331,26 +2419,7 @@ internal class SkillStoreImpl(
                     }
                     evaluateSaved(snapshot, saved, path, folder)
                 } else {
-                    val armed = current.stopsAfter(variant?.id ?: "baseline", number)
-                    val baseline = if (armed) workspace.prepareReview(folder, path) else null
-                    val started = System.currentTimeMillis()
-                    val trial = workspace.variant(folder, variant?.files.orEmpty(), ::log)
-                    mutable.update { it.copy(phase = Phase.Execute) }
-                    runner.execute(snapshot, trial, variant, number).getOrThrow().also { row ->
-                        if (row.review == ExecutionResult.Review.Waiting) withContext(NonCancellable) {
-                            refresh()
-                            mutable.update { it.copy(step = Step.Queue, reviewingDrafts = false) }
-                            val exposure = runCatching {
-                                agent.verifyRelease(snapshot.id)
-                                workspace.expose(folder, trial, row, variant?.files.orEmpty().keys, baseline, started)
-                            }.rethrowCancellation()
-                            mutable.update {
-                                it.copy(reviewConflict = exposure.exceptionOrNull()?.let { cause ->
-                                    cause.message ?: "Перенос в проект не завершён."
-                                }, manualChanges = null)
-                            }
-                        }
-                    }
+                    runWorker(snapshot, path, folder, variant, number)
                 }
             }
             if (result.review == ExecutionResult.Review.Waiting) return
@@ -2367,7 +2436,8 @@ internal class SkillStoreImpl(
             val armed = input.executionVariants.any { variant ->
                 input.breakpoints[variant?.id ?: "baseline"].orEmpty().any { it in 1..input.repeats }
             }
-            val fingerprint = if (input.conflictPolicy == ConflictPolicy.ContinueAndKeep && !armed) {
+            val inPlace = !input.runInWorktree && input.conflictPolicy == ConflictPolicy.ContinueAndKeep
+            val fingerprint = if (inPlace && !armed) {
                 workspace.fingerprint(path)
             } else workspace.executionFingerprint(path)
             return ExecutionSnapshot(

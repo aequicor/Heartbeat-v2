@@ -26,7 +26,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ConflictP
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 
 @Composable
-internal fun RunSettings(input: Experiment, onEdit: (Experiment) -> Unit) {
+internal fun RunSettings(input: Experiment, busy: Boolean = false, onEdit: (Experiment) -> Unit) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Layout.Space)) {
         Row(
             Modifier.fillMaxWidth(),
@@ -42,6 +42,12 @@ internal fun RunSettings(input: Experiment, onEdit: (Experiment) -> Unit) {
         }
         ThroughSettings(input, onEdit)
         SharedPreparationSetting(input, onEdit)
+        RunToggle(
+            "Запустить эксперимент в worktree",
+            "Отдельная папка с последним коммитом. Правки в основном проекте не прервут серию.",
+            input.runInWorktree,
+            enabled = !busy,
+        ) { onEdit(input.copy(runInWorktree = it)) }
         BaselineSetting(input, onEdit)
         ConflictPolicySetting(input, onEdit)
     }
@@ -80,10 +86,16 @@ private fun ThroughSettings(input: Experiment, onEdit: (Experiment) -> Unit) {
 }
 
 @Composable
-private fun RunToggle(label: String, hint: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+private fun RunToggle(
+    label: String,
+    hint: String,
+    checked: Boolean,
+    enabled: Boolean = true,
+    onChange: (Boolean) -> Unit,
+) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = Tokens.ActionHeight)
-            .toggleable(checked, role = Role.Checkbox, onValueChange = onChange)
+            .toggleable(checked, enabled = enabled, role = Role.Checkbox, onValueChange = onChange)
             .padding(vertical = Layout.SmallGap),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Layout.Space),
@@ -98,7 +110,7 @@ private fun RunToggle(label: String, hint: String, checked: Boolean, onChange: (
             if (checked) HbIcon(HbIconGlyph.Check, tint = Tokens.OnAction, size = Tokens.CriterionToggleKnob)
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Layout.SmallGap)) {
-            SkillText(label, size = 13, bold = checked)
+            SkillText(label, size = 13, bold = checked, color = if (enabled) Tokens.Ink else Tokens.FieldMuted)
             SkillText(hint, size = 12, color = Tokens.FieldMuted)
         }
     }
@@ -146,7 +158,7 @@ private val PolicyOptions = listOf(
 private fun ConflictPolicySetting(input: Experiment, onEdit: (Experiment) -> Unit) {
     val selected = PolicyOptions.first { it.policy == input.conflictPolicy }
     Column(verticalArrangement = Arrangement.spacedBy(Layout.SmallGap)) {
-        InputLabel("Если папка проекта изменится")
+        InputLabel(if (input.runInWorktree) "Если папка worktree изменится" else "Если папка проекта изменится")
         SkillChoice(selected.title, PolicyOptions.map { it.policy.name to it.title }, selected.policy.name) { name ->
             val policy = PolicyOptions.first { it.policy.name == name }.policy
             if (policy != input.conflictPolicy) onEdit(input.copy(conflictPolicy = policy))

@@ -1,12 +1,22 @@
 package io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource
 
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionSnapshot.Worktree
 import kotlin.Throws as Throwable
 import kotlinx.coroutines.CancellationException
 
 /** Each execution receives its own view. Explicit keep/apply operations use the checkout. */
 @Suppress("TooManyFunctions") // One contract owns project snapshots, trials, recovery and apply.
 internal interface WorkspaceDataSource {
+
+    /** Reopen only a verified series checkout. Recreate a removed clean checkout at its pinned commit. */
+    @Throwable(CancellationException::class)
+    suspend fun openWorktree(project: String, saved: Worktree? = null, recreate: Boolean = true): Worktree =
+        error("Запуск в worktree недоступен.")
+
+    /** False means that the folder must be retained and its location shown to the user. */
+    @Throwable(CancellationException::class)
+    suspend fun removeWorktree(tree: Worktree): Boolean = false
 
     data class Project(val path: String, val files: List<String>, val before: Map<String, String?>)
 

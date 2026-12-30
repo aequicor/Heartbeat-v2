@@ -102,11 +102,16 @@ internal class CloudFilesView private constructor(
                 CloudFilesIndex.isPlaceholderFile(view.api, file)
         }
 
-        fun open(source: Path, owner: Path, excluded: Set<String> = setOf()): CloudFilesView {
+        fun open(
+            source: Path,
+            owner: Path,
+            excluded: Set<String> = setOf(),
+            linked: Boolean = false,
+        ): CloudFilesView {
             check(Files.getFileStore(owner).type().equals("NTFS", ignoreCase = true)) {
                 "CfAPI требует временную папку на диске NTFS."
             }
-            return connect(CloudFilesApi.load(), source, owner, excluded)
+            return connect(CloudFilesApi.load(), source, owner, excluded, linked)
         }
 
         @Suppress("TooGenericExceptionCaught") // Release the native registration on every startup failure.
@@ -115,13 +120,14 @@ internal class CloudFilesView private constructor(
             source: Path,
             owner: Path,
             excluded: Set<String> = setOf(),
+            linked: Boolean = false,
         ): CloudFilesView {
             // Unregister traverses the whole tree. A repeat must never reuse a retiring sync root.
             val dir = Files.createTempDirectory(owner, "$Folder-")
             val provider = CloudFilesProvider(api, source, dir, excluded)
             val view = CloudFilesView(api, provider, dir)
             try {
-                provider.prepareGit()
+                provider.prepareGit(linked)
                 view.start()
                 provider.publishGit()
                 return view

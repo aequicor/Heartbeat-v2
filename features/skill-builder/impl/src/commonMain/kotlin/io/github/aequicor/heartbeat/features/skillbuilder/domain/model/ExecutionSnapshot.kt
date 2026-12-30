@@ -1,6 +1,7 @@
 package io.github.aequicor.heartbeat.features.skillbuilder.domain.model
 
 import kotlin.uuid.Uuid
+import kotlinx.serialization.Serializable
 
 public data class ExecutionSnapshot(
     val inputs: Experiment,
@@ -20,7 +21,16 @@ public data class ExecutionSnapshot(
     val usesVariantPrompt: Boolean = false,
     val preparation: SharedPreparation? = null,
     val spentRounds: Map<String, Int> = mapOf(),
+    val worktree: Worktree? = null,
 ) {
+
+    @Serializable
+    public data class Worktree(
+        val project: String,
+        val path: String,
+        val commit: String,
+        val exclusions: Set<String>,
+    )
 
     internal val usesDirectPrompt: Boolean get() = usesOriginalPrompt || usesVariantPrompt
 

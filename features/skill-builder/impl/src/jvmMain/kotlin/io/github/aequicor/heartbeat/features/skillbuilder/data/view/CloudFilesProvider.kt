@@ -6,6 +6,7 @@ import com.sun.jna.Memory
 import com.sun.jna.Pointer
 import com.sun.jna.WString
 import com.sun.jna.ptr.IntByReference
+import io.github.aequicor.heartbeat.features.skillbuilder.data.workspace.GitWorktrees
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.SnapshotExclusions
 import java.io.IOException
 import java.nio.channels.FileChannel
@@ -54,7 +55,12 @@ internal class CloudFilesProvider(
 
     // Some runtimes resolve .git before issuing any Git command. Keep that directory local,
     // and publish just its immediate children so objects and refs are still fetched on demand.
-    fun prepareGit() {
+    fun prepareGit(linked: Boolean = false) {
+        if (linked) {
+            GitWorktrees.privateGit(source, root)
+            localGit = true
+            return
+        }
         if (Files.notExists(sourceGit, NOFOLLOW_LINKS)) return
         check(Files.isDirectory(sourceGit, NOFOLLOW_LINKS) && sourceGit.toRealPath() == sourceGit)
         Files.createDirectory(root.resolve(git))
@@ -62,7 +68,7 @@ internal class CloudFilesProvider(
     }
 
     fun publishGit() {
-        if (localGit) populate(null, sourceGit, git)
+        if (localGit && Files.isDirectory(sourceGit, NOFOLLOW_LINKS)) populate(null, sourceGit, git)
     }
 
     // Writes by the provider process can bypass FETCH_PLACEHOLDERS. Publish just the ancestors

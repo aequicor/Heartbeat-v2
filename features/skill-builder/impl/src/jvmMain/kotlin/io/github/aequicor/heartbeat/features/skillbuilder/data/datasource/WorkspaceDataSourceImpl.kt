@@ -10,6 +10,8 @@ import io.github.aequicor.heartbeat.features.skillbuilder.data.mapper.toOriginal
 import io.github.aequicor.heartbeat.features.skillbuilder.data.mapper.toReplayFiles
 import io.github.aequicor.heartbeat.features.skillbuilder.data.mapper.toCompactPatch
 import io.github.aequicor.heartbeat.features.skillbuilder.data.workspace.ExecutionFingerprint
+import io.github.aequicor.heartbeat.features.skillbuilder.data.workspace.GitWorktrees
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionSnapshot.Worktree
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.ProjectSettingsDataSource
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.WorkspaceDataSource
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
@@ -118,6 +120,7 @@ internal class WorkspaceDataSourceImpl(
     private val artifacts = WorkspaceArtifacts()
     private val recovery = WorkspaceRecovery()
     private val views = WorkspaceViews()
+    private val worktrees = GitWorktrees()
 
     override fun isExecutionView(directory: String): Boolean =
         activeTrials.values.any { it.directory == directory }
@@ -146,21 +149,41 @@ internal class WorkspaceDataSourceImpl(
             check(directory.isNotBlank()) { "Выберите проект с рабочей папкой" }
             val root = Path.of(directory).toRealPath()
             check(Files.isDirectory(root))
-            val excluded = if (index || reviewed.isNotEmpty()) settingsSource.exclusions(root.toString())
+            val excluded = if (index || reviewed.isNotEmpty()) exclusions(root.toString())
             else setOf()
             paths.checkIncluded(reviewed, excluded)
             val files = if (index) snapshots.fileIndex(root, excluded) else listOf()
             WorkspaceDataSource.Project(root.toString(), files, artifacts.settings(root, reviewed))
         }
 
+    private suspend fun exclusions(path: String): Set<String> =
+        worktrees[Path.of(path)]?.exclusions ?: settingsSource.exclusions(path)
+
+    override suspend fun openWorktree(project: String, saved: Worktree?, recreate: Boolean): Worktree =
+        withContext(ioDispatcher) {
+            val excluded = saved?.exclusions ?: settingsSource.settings(project, repairPrivateIgnore = false)
+                .exclusions.mapTo(mutableSetOf()) { it.path }
+            worktrees.open(Path.of(project), paths.temporaryBase(project), saved, recreate, excluded)
+        }
+
+    override suspend fun removeWorktree(tree: Worktree): Boolean = withContext(ioDispatcher) {
+        runCatching { worktrees.remove(tree) }.rethrowCancellation().getOrDefault(false)
+    }
+
     override suspend fun fingerprint(path: String): String = withContext(ioDispatcher) {
         val root = Path.of(path)
-        snapshots.digest(root, excluded = settingsSource.exclusions(root.toString()))
+        snapshots.digest(root, excluded = exclusions(root.toString()))
     }
 
     override suspend fun executionFingerprint(path: String, previous: String?): String = withContext(ioDispatcher) {
         if (previous != null && !previous.startsWith("view:")) return@withContext fingerprint(path)
         val root = Path.of(path)
+        worktrees[root]?.let { tree ->
+            worktrees.verify(tree)
+            val head = GitWorktrees.git(root, "rev-parse", "--verify", "HEAD")
+            val stamp = ExecutionFingerprint(root, head) { io.readBytes(it, ConfigurationContentLimit) }
+            return@withContext WorktreePrefix + stamp.calculate(null)
+        }
         val key = checkNotNull(root.directoryKey()) { "Рабочая папка недоступна." }
         ExecutionFingerprint(root, key) { io.readBytes(it, ConfigurationContentLimit) }.calculate(previous)
     }
@@ -195,7 +218,7 @@ internal class WorkspaceDataSourceImpl(
             if (copyProject) {
                 val source = Path.of(requireNotNull(root))
                 copies[scratch] = if (forDraft) draftCopyLock.withLock { draftCopy(source, scratch, key) } else {
-                    val excluded = settingsSource.exclusions(root)
+                    val excluded = exclusions(root)
                     CopyLease(source, key, snapshots.backup(source, scratch, excluded), excluded)
                 }
             }
@@ -222,7 +245,7 @@ internal class WorkspaceDataSourceImpl(
         val owner = draftBaselines[root]
         val baseline = owner?.resolve("baseline") ?: root
         check(Files.isDirectory(baseline, NOFOLLOW_LINKS) && baseline.toRealPath() == baseline)
-        val excluded = if (owner == null) settingsSource.exclusions(root.toString()) else {
+        val excluded = if (owner == null) exclusions(root.toString()) else {
             val journal = paths.journal(owner)
             check(journal.root == root.toString() && journal.operation in setOf("trial", "run"))
             journal.excluded.toSet()
@@ -250,7 +273,7 @@ internal class WorkspaceDataSourceImpl(
                 if (operation != null) {
                     val journal = paths.journal(target)
                     val excluded = if (operation == "apply") {
-                        settingsSource.exclusions(root).toList()
+                        exclusions(root).toList()
                     } else journal.excluded
                     paths.writeJournal(target, journal.copy(
                         root = root, fingerprint = fingerprint, operation = operation, excluded = excluded,
@@ -271,7 +294,7 @@ internal class WorkspaceDataSourceImpl(
         val target = paths.owned(folder)
         val directory = Path.of(root)
         check(!target.toRealPath().startsWith(directory.toRealPath())) { "Журнал должен быть вне проекта" }
-        val configured = settingsSource.exclusions(directory.toString())
+        val configured = exclusions(directory.toString())
         if (fingerprint.startsWith("view:")) {
             check(!keep && executionFingerprint(root, fingerprint) == fingerprint) { "Рабочая папка изменилась." }
             val journal = paths.journal(target)
@@ -358,19 +381,16 @@ internal class WorkspaceDataSourceImpl(
             val journal = paths.journal(target)
             val excluded = journal.excluded.toSet()
             paths.checkIncluded(files.keys, excluded)
-            val digest = snapshots.digest(Path.of(root), excluded = excluded)
-            if (fingerprint.startsWith("view:")) {
-                check(operation == "apply" && executionFingerprint(root, fingerprint) == fingerprint) {
-                    "Рабочая папка изменилась после исполнения."
-                }
-            } else check(digest == fingerprint) { "Изменения в рабочей папке" }
+            val digest = installationBaseline(root, operation, fingerprint) {
+                snapshots.digest(Path.of(root), excluded = excluded)
+            }
             val owner = journal.owner
             val changes = files.entries.mapIndexed { index, (name, text) ->
                 val path = paths.safeTarget(Path.of(root), name)
                 val before = io.read(path)
                 val previous = before?.let { io.decode(it).toString(Charsets.UTF_8) }
                 check(name in reviewedBefore && reviewedBefore[name] == previous) {
-                    "Текущий файл не совпадает с просмотренной версией"
+                    "Файл «$name» не совпадает с просмотренной версией."
                 }
                 check(text != null || before != null) { "Файл для удаления отсутствует" }
                 name to WorkspaceJournalEntity.Change(before, text?.let { io.encode(it.toByteArray()) },
@@ -690,7 +710,7 @@ internal class WorkspaceDataSourceImpl(
     ): WorkspaceDataSource.Trial = withContext(ioDispatcher) {
         val root = Path.of(path)
         check(root.toRealPath() == root)
-        val excluded = settingsSource.exclusions(path)
+        val excluded = exclusions(path)
         val names = artifacts.changedFiles.toSet()
         paths.checkIncluded(names, excluded)
         check(names.none { it in files } && names.size <= ConfigurationFileLimit)
@@ -953,6 +973,7 @@ internal class WorkspaceDataSourceImpl(
     private inner class WorkspaceSnapshots {
 
         suspend fun verifyAppliedBaseline(root: Path, value: WorkspaceJournalEntity) {
+            if (value.isWorktreeApplication()) return
             val overrides = value.changes.mapKeys { root.resolve(it.key) }.mapValues { it.value.before }
             val directories = value.directories.map { root.resolve(it) }.toSet()
             val expected = value.applicationBaseline ?: value.fingerprint
@@ -1240,8 +1261,6 @@ internal class WorkspaceDataSourceImpl(
         }
     }
 
-    private fun WorkspaceJournalEntity.isView(): Boolean = fingerprint?.startsWith("view:") == true
-
     private inner class WorkspaceViews {
 
         suspend fun openTrial(
@@ -1264,7 +1283,9 @@ internal class WorkspaceDataSourceImpl(
             if (!savedReview && journal.reviewId == null) paths.writeJournal(owner, journal.copy(operation = "trial"))
             val original = artifacts.settings(root, files.keys)
             check(original.keys == files.keys) { "Недоступен исходный файл настроек." }
-            val mounted = openView(root, owner, excluded)
+            val mounted = if (worktrees[root] != null) {
+                ExecutionView.open(root, owner, excluded, linked = true)
+            } else openView(root, owner, excluded)
             val view = mounted ?: run {
                 check(root.fileSystem.separator != "\\") { "Не удалось подключить временную папку CfAPI." }
                 onPreparing("unionfs недоступен. Создаём отдельную копию проекта.")
@@ -1277,6 +1298,11 @@ internal class WorkspaceDataSourceImpl(
             }
             val directory = view.directory
             check(directory.startsWith(owner) && directory != owner && directory.toRealPath() == directory)
+            if (worktrees[root] != null) {
+                check(Files.isDirectory(directory.resolve(".git"), NOFOLLOW_LINKS)) {
+                    "Не удалось изолировать Git для прогона."
+                }
+            }
             installTrialFiles(view, files, implementation)
             return ViewTrial(owner, root, view, files, excluded, original).also { activeTrials[owner] = it }
         }
@@ -1328,6 +1354,7 @@ internal class WorkspaceDataSourceImpl(
                     }
                 }
             }
+            if (worktrees[source] != null) GitWorktrees.privateGit(source, destination)
             copy(source, destination, excluded)
             val git = source.resolve(".git")
             if (Files.isDirectory(git, NOFOLLOW_LINKS)) copy(git, destination.resolve(".git"), setOf())
@@ -1915,6 +1942,10 @@ internal class WorkspaceDataSourceImpl(
             if (value.operation == "trial") restoreTrial(owner, directory, value)
             else if (value.operation == "apply") undoConfiguration(directory, value)
             else check(value.operation == "run")
+            if (value.isWorktreeApplication()) {
+                snapshots.checkChanges(directory, value.changes, after = false)
+                return
+            }
             if (value.isView() && value.applicationBaseline == null && value.changes.isEmpty()) return
             val expected = value.applicationBaseline ?: fingerprint
             if (snapshots.digest(directory, excluded = value.excluded.toSet()) != expected) {
@@ -2264,6 +2295,28 @@ internal class WorkspaceDataSourceImpl(
     }
 }
 
+private suspend fun WorkspaceDataSource.installationBaseline(
+    root: String,
+    operation: String,
+    fingerprint: String,
+    digest: suspend () -> String,
+): String? {
+    // A linked series owns only its reviewed files when applying back to the original project.
+    if (operation == "apply" && fingerprint.startsWith(WorktreePrefix)) return null
+    val baseline = digest()
+    if (fingerprint.startsWith("view:")) {
+        check(operation == "apply" && executionFingerprint(root, fingerprint) == fingerprint) {
+            "Рабочая папка изменилась после исполнения."
+        }
+    } else check(baseline == fingerprint) { "Изменения в рабочей папке" }
+    return baseline
+}
+
+private fun WorkspaceJournalEntity.isWorktreeApplication(): Boolean =
+    operation == "apply" && fingerprint?.startsWith(WorktreePrefix) == true
+
+private fun WorkspaceJournalEntity.isView(): Boolean = fingerprint?.startsWith("view:") == true
+
 private const val ArtifactFileLimit = 1_048_576
 private const val ArtifactDiffLimit = 4_194_304
 private const val ConfigurationFileLimit = 512
@@ -2272,6 +2325,7 @@ private const val SecretContext = 128
 private val RepeatedWhitespace = Regex("""\s{2,}""")
 private const val JournalContentLimit = 70_000_000
 private const val HashBufferSize = 65_536
+private const val WorktreePrefix = "view:worktree:"
 private const val JournalDirectory = ".heartbeat-skill-journal"
 
 private val RepairExtensions = setOf("kt", "java", "ts", "tsx", "js", "jsx")

@@ -59,6 +59,7 @@ public data class SkillState(
     val failure: ExecutionResult.Failure? = null,
     val retry: SkillAction? = null,
     internal val generationRetry: SkillAction? = null,
+    val retainedWorktree: String? = null,
     val log: List<String> = listOf(),
     val activity: List<ExecutionResult.Activity> = listOf(),
     val subagents: List<Subagent> = listOf(),

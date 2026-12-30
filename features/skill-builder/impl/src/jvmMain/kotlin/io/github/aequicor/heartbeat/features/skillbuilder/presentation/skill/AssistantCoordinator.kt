@@ -485,7 +485,7 @@ internal class AssistantCoordinator(
 
     private suspend fun acceptSeries(changed: Experiment, plan: AssistantPlan) {
         val path = project(changed)
-        check(workspace.executionFingerprint(path, plan.fingerprint) == plan.fingerprint) {
+        check(changed.runInWorktree || workspace.executionFingerprint(path, plan.fingerprint) == plan.fingerprint) {
             "Файлы проекта изменились после просмотра. Подготовьте предложение заново."
         }
         val trial = if (plan.reply.run == WizardRun.Publish) {

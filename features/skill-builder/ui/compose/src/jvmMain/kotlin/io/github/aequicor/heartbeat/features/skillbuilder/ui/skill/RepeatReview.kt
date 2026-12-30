@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -90,12 +91,13 @@ internal fun RepeatReview(
     var expanded by remember(result.id) { mutableStateOf(false) }
     val config = variant?.files.orEmpty()
     val output = result.artifacts?.changedFiles.orEmpty()
-    val project = state.projects.firstOrNull { it.id == state.current?.project }?.name
+    val caption = state.reviewFolderCaption(waiting)
     Column(
         Modifier.fillMaxWidth().background(Tokens.QueueSurface)
             .padding(horizontal = Tokens.QueueCardPadding, vertical = Tokens.QueueReviewInset),
         verticalArrangement = Arrangement.spacedBy(Tokens.HeaderRowGap),
     ) {
+        ReviewWorktree(state, waiting)
         if (conflict != null) {
             SkillText(conflict, color = Colors.Error)
             QueueButton("Повторить перенос", { onDecision(Decision.Retry) }, icon = HbIconGlyph.Retry)
@@ -113,7 +115,6 @@ internal fun RepeatReview(
             }
         }
         val files: @Composable () -> Unit = {
-            val caption = if (waiting && project != null) "В папке $project" else null
             FileDisclosure((config.keys + output).size, caption, expanded, waiting) { expanded = !expanded }
         }
         val actions: @Composable (Boolean) -> Unit = { small ->
@@ -141,6 +142,17 @@ internal fun RepeatReview(
         }
         if (waiting && changes.isNotEmpty()) ReviewFiles(changes, selected, onSelect)
     }
+}
+
+private fun SkillState.reviewFolderCaption(waiting: Boolean): String? {
+    if (!waiting || run?.worktree != null) return null
+    return projects.firstOrNull { it.id == current?.project }?.let { "В папке ${it.name}" }
+}
+
+@Composable
+private fun ReviewWorktree(state: SkillState, waiting: Boolean) {
+    val tree = state.run?.worktree ?: return
+    if (waiting) SelectionContainer { SkillText("Папка для проверки · ${tree.path}", size = 13) }
 }
 
 private fun configurationStatus(config: Map<String, String?>, name: String, result: ExecutionResult): String = when {

@@ -19,7 +19,7 @@ internal fun SeriesSettings(
     onAction: (SkillAction) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(Layout.PaneGap)) {
-        RunSettings(editing, onEdit)
+        RunSettings(editing, busy, onEdit)
         TransferSetting(editing, experiments, onEdit)
         SkillButton(
             "Параметры агентов", { onAction(SkillAction.OpenSettings) }, enabled = !busy,
