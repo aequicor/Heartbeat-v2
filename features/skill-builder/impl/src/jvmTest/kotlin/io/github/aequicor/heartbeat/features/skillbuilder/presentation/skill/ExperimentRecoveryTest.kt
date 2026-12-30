@@ -40,6 +40,8 @@ import kotlinx.coroutines.withTimeout
 
 internal class ExperimentRecoveryTest : ExperimentFixture() {
 
+    private val assessed = """{"rows":[{"id":1,"level":3,"evidence":"checked"}],"regressions":[]}"""
+
     @Test
     fun assessmentOnlyRecoversAPreviousEmptyReplyAfterRestart() =
         recoverEmptyReply(keepJournal = false, crashBeforeRecord = false, detached = false)
@@ -81,6 +83,8 @@ internal class ExperimentRecoveryTest : ExperimentFixture() {
             val snapshot = ExecutionSnapshot(
                 input, workspace.fingerprint(path), rubric = rubric,
                 usesOriginalPrompt = true, availableChecks = listOf("npm:test"),
+                // Both refinement rounds are spent: the recovered evaluation is the last repeat of the series.
+                spentRounds = mapOf(variant.id to checkNotNull(variant.throughRepeatLimit)),
             )
             val folder = workspace.temporary(path)
             val row = ExecutionResult("old-run", variant.id, 1, variant = variant)
@@ -177,7 +181,105 @@ internal class ExperimentRecoveryTest : ExperimentFixture() {
             assertTrue("old log" in assessed.log)
             assertNull(assessed.finalOutcomes.single().passed)
         }
-        assertEquals(SkillAction.ResumeRun, state.continuation?.action)
+        assertNull(state.continuation)
+    }
+
+    @Test
+    fun evaluationRecoveredFromALockedFolderContinuesWithTheQueuedHypotheses() = runBlocking {
+        val temp = Files.createTempDirectory("skill-locked-").toRealPath()
+        val connection = object : DatabaseConnection {
+            override val driver = JvmSqlDriverFactory(temp.toString()).create("locked.db", HeartbeatDatabase.Schema)
+        }
+        try {
+            val root = Files.createDirectory(temp.resolve("project"))
+            val path = root.toString()
+            val source = Files.writeString(root.resolve("panel.kt"), "original")
+            val workspace = WorkspaceDataSourceImpl(io, ProjectSettingsDataSourceImpl(io))
+            val catalog = SkillBuilderProjectCatalogImpl(connection, io)
+            catalog.open(path).getOrThrow()
+            val dao = ExperimentDao(connection, io, ReportImageMapper::capture, { it })
+            val variants = (1..3).map { Hypothesis("Saved $it", "worker-task-$it") }
+            val input = Experiment(
+                catalog.list().getOrThrow().single().id, prompt = original, engine = "test",
+                skipBaseline = true, hypotheses = variants, rubric = Rubric(listOf(Criterion(title = "Контрпример"))),
+            )
+            dao.save(input)
+            val snapshot = ExecutionSnapshot(
+                input, workspace.fingerprint(path), rubric = input.rubric, usesVariantPrompt = true,
+            )
+            stageInterruptedSeries(workspace, path, source, snapshot, dao, variants)
+            val agent = RecordedAgent(dao, rewrite = false).apply { assessmentScript = { assessed } }
+            val reopened = store(connection, dao, agent)
+            reopened.dispatch(SkillAction.Load)
+            assertTrue(reopened.state.value.blocked)
+            assertEquals(SkillAction.ResumeEvaluation, reopened.state.value.continuation?.action)
+            assertEquals(0, agent.workers)
+            reopened.dispatch(SkillAction.ResumeEvaluation)
+            checkQueueContinued(reopened, dao, input, variants, agent, path, source)
+        } finally {
+            connection.driver.close()
+            temp.toFile().deleteRecursively()
+        }
+    }
+
+    /** The first repeat is assessed, the second waits for its evaluation and the third is still queued. */
+    private suspend fun stageInterruptedSeries(
+        workspace: WorkspaceDataSourceImpl,
+        path: String,
+        source: Path,
+        snapshot: ExecutionSnapshot,
+        dao: ExperimentDao,
+        variants: List<Hypothesis>,
+    ) {
+        val done = ExecutionResult(
+            "first", variants[0].id, 1, "saved-review-0", levels = listOf(3),
+            evidence = listOf("old verdict"), gate = Gate.Passed,
+        )
+        val pending = ExecutionResult("second", variants[1].id, 1)
+        val folder = workspace.temporary(path)
+        workspace.exclusive(folder, path, snapshot.fingerprint, "run") {
+            dao.begin(snapshot, path, folder)
+            workspace.prepare(folder, path, snapshot.fingerprint)
+            dao.start(snapshot.id, done)
+            dao.record(done)
+            dao.verified(done.id)
+            val trial = workspace.variant(folder, variants[1].files)
+            dao.start(snapshot.id, pending)
+            Files.writeString(source, "saved implementation")
+            trial.edited(setOf("panel.kt"))
+            dao.record(pending.copy(
+                response = "saved-review-1", artifacts = trial.capture(),
+                failure = ExecutionResult.Failure(
+                    ExecutionResult.Failure.Stage.Execute, message = "Нет ответа агента",
+                ),
+            ))
+        }
+    }
+
+    private suspend fun checkQueueContinued(
+        reopened: SkillStore,
+        dao: ExperimentDao,
+        input: Experiment,
+        variants: List<Hypothesis>,
+        agent: RecordedAgent,
+        path: String,
+        source: Path,
+    ) {
+        assertNull(reopened.state.value.failure, reopened.state.value.failure.toString())
+        val state = reopened.state.value
+        val saved = assertNotNull(dao.currentRun(input.id))
+        assertEquals(listOf("first", "second"), saved.results.take(2).map { it.id })
+        assertEquals("saved-review-1", saved.results[1].response)
+        assertEquals(variants[2].id, saved.results.last().environment)
+        assertTrue(saved.results.all { it.restored && it.failure == null })
+        assertTrue("saved implementation" in agent.assessmentPrompts.first())
+        assertEquals(1, agent.workers)
+        assertEquals(2, agent.assessments)
+        assertFalse(state.blocked)
+        assertNull(dao.guardFor(path))
+        assertEquals(SkillState.Step.Comparison, state.step)
+        assertNull(state.continuation)
+        assertEquals("original", Files.readString(source))
     }
 
     @Test
@@ -281,6 +383,11 @@ internal class ExperimentRecoveryTest : ExperimentFixture() {
     @Test
     fun windowsLockedAssistantDirectoryDoesNotLoseThePngReplyOrPendingProposal() {
         if (!System.getProperty("os.name").startsWith("Windows", ignoreCase = true)) return
+        lockedAssistantDirectory(bound = true)
+        lockedAssistantDirectory(bound = false)
+    }
+
+    private fun lockedAssistantDirectory(bound: Boolean) {
         withAssistant { connection, dao, agent, project ->
             val image = sampleImage()
             val png = samplePng()
@@ -294,7 +401,8 @@ internal class ExperimentRecoveryTest : ExperimentFixture() {
             agent.onAssistantPrompt = { input, directory, prompt ->
                 assertPng(image, input, directory, prompt, files, png)
                 scratch = Path.of(directory).toRealPath()
-                assertTrue(scratch != project && scratch.fileName.toString().startsWith("heartbeat-check-"))
+                if (bound) assertEquals(project.toRealPath(), scratch)
+                else assertTrue(scratch != project && scratch.fileName.toString().startsWith("heartbeat-check-"))
                 assertNull(held)
                 held = holdDirectory(windows, directory)
             }
@@ -305,6 +413,7 @@ internal class ExperimentRecoveryTest : ExperimentFixture() {
             """.trimIndent()
             val store = store(connection, dao, agent)
             store.dispatch(SkillAction.Load)
+            if (!bound) store.dispatch(SkillAction.Create(":unbound:"))
             val originalInput = assertNotNull(store.state.value.current)
             val workspace = WorkspaceDataSourceImpl(io, ProjectSettingsDataSourceImpl(io))
             val before = workspace.fingerprint(project.toString())
@@ -320,14 +429,15 @@ internal class ExperimentRecoveryTest : ExperimentFixture() {
                 val filesChange = proposal.changes.single { it.id == "expectedDetails" }
                 assertEquals("", filesChange.before)
                 assertEquals("Файлы · 1. example.png", filesChange.after)
-                assertEquals(originalInput, dao.list().single())
+                assertEquals(originalInput, dao.list().single { it.id == originalInput.id })
                 assertEquals("initial", Files.readString(project.resolve("panel.kt")))
                 assertEquals(before, workspace.fingerprint(project.toString()))
                 assertContentEquals(png, Files.readAllBytes(file))
             } finally {
                 held?.let { assertTrue(windows.CloseHandle(it)) }
             }
-            withTimeout(10_000L) {
+            if (bound) assertEquals(before, workspace.fingerprint(project.toString()))
+            else withTimeout(10_000L) {
                 while (!Files.notExists(scratch)) delay(50L)
             }
         }

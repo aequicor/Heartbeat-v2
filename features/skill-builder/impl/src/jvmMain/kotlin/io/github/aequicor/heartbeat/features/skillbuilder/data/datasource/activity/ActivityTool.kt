@@ -75,6 +75,7 @@ private fun ToolCall.readCaption(filename: String?, command: String): String =
     action("Читает", "Прочитал", filename ?: FileArgument.find(command)?.groupValues?.get(1) ?: "файл")
 
 private fun ToolCall.otherCaption(command: String): String = when {
+    title.substringBefore(':') == "mcp__heartbeat__submit" -> action("Отправляет ответ", "Отправил ответ")
     kind == ToolCallKind.FETCH -> action("Загружает страницу", "Загрузил страницу")
     kind == ToolCallKind.SWITCH_MODE -> action("Меняет режим", "Изменил режим")
     PowerShell.containsMatchIn(command) -> if (ListDirectory.containsMatchIn(command)) {

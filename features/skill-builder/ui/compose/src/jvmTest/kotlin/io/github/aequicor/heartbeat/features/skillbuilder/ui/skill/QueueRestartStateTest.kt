@@ -85,6 +85,29 @@ class QueueRestartStateTest {
             .onLast().performScrollTo().performClick()
         onNodeWithText("Переоценить все ответы").performClick()
         assertEquals(listOf<SkillAction>(SkillAction.Reassess(series.id)), actions)
+        onNodeWithText("Продолжить серию").assertDoesNotExist()
+        onNodeWithText("К сравнению").assertExists()
+    }
+
+    @Test
+    fun assessedLastRepeatWithQueuedHypothesesOffersToContinueTheSeries() = runDesktopComposeUiTest(900, 760) {
+        val variants = (1..3).map { Hypothesis("Review $it", "Задача") }
+        val saved = input.copy(hypotheses = variants)
+        val results = variants.take(2).map {
+            ExecutionResult(
+                it.id, it.id, 1, response = "Review", restored = true, artifacts = ExecutionResult.Artifacts(),
+            )
+        }
+        val series = run.copy(inputs = saved, results = results)
+        val state = SkillState(current = saved, step = Step.Queue, run = series)
+        val actions = mutableListOf<SkillAction>()
+        setContent { HbTheme { ExecutionQueue(state, saved, { actions += it }, {}) } }
+        onNodeWithText("В очереди").assertExists()
+
+        onNodeWithText("Продолжить серию").performClick()
+        assertEquals(listOf<SkillAction>(SkillAction.ResumeRun), actions)
+        onNodeWithText("К сравнению").assertDoesNotExist()
+        onNodeWithText("Новая серия").assertDoesNotExist()
     }
 
     @Test

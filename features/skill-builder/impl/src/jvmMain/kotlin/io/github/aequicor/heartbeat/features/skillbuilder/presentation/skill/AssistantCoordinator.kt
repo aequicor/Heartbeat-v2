@@ -2,6 +2,7 @@ package io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill
 
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource.Companion.AssistantPhase
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource.Companion.SubagentPhase
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.ExperimentDataSource
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.WorkspaceDataSource
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.CriteriaInteractor
@@ -46,6 +47,7 @@ import kotlinx.serialization.json.Json
 
 private const val MaxAssistantEvents = 100
 private const val MaxAssistantError = 600
+private val DialogPhases = setOf(AssistantPhase, SubagentPhase)
 
 /** One active turn per experiment. Only UI actions can enter approve(), never a model tool request. */
 @Suppress("LongParameterList", "TooManyFunctions")
@@ -117,11 +119,12 @@ internal class AssistantCoordinator(
     }
 
     private fun activity(event: ExecutionResult.Activity) {
-        if (!chat.running || event.kind == "prompt" || event.kind == "reasoning") return
-        if (event.kind == "message" && event.phase != AssistantPhase) return
-        val title = if (event.kind == "message") {
-            AssistantLanguage.display(event.title, streaming = event.status == "running")
-        } else AssistantLanguage.activity(event.title)
+        if (!chat.running || !event.shown()) return
+        val title = when (event.kind) {
+            "message" -> AssistantLanguage.display(event.title, streaming = event.status == "running")
+            "reasoning" -> event.title
+            else -> AssistantLanguage.activity(event.title)
+        }
         val safe = event.copy(title = title.redactSecrets(), detail = event.detail.redactSecrets())
         update { view ->
             val index = view.activity.indexOfFirst { it.id == event.id }
@@ -130,6 +133,14 @@ internal class AssistantCoordinator(
             } else (view.activity.filterNot { it.id == event.id } + safe).takeLast(MaxAssistantEvents)
             view.copy(activity = rows)
         }
+    }
+
+    /** The dialog agents' thoughts are part of their work; other agents keep theirs in their own feeds. */
+    private fun ExecutionResult.Activity.shown(): Boolean = when (kind) {
+        "prompt" -> false
+        "message" -> phase == AssistantPhase
+        "reasoning" -> phase in DialogPhases
+        else -> true
     }
 
     private fun status(message: String) {
@@ -155,14 +166,15 @@ internal class AssistantCoordinator(
     }
 
     private fun committed(plan: AssistantPlan, input: Experiment, run: ExecutionSnapshot?): Boolean {
-        val profileOnly = plan.base.assistant != plan.reply.draft.assistant &&
-            plan.base.sameInputs(plan.reply.draft) && plan.reply.run == WizardRun.None
-        val updated = if (profileOnly) {
-            input.revision == plan.base.revision && input.assistant == plan.reply.draft.assistant
-        } else input.revision == plan.base.revision + 1
+        val draft = plan.reply.draft
+        val changesProfile = plan.base.assistant != draft.assistant
+        val changesPoints = plan.base.breakpoints != draft.breakpoints
+        val sameRevision = plan.base.sameInputs(draft) && plan.reply.run == WizardRun.None &&
+            (changesProfile xor changesPoints)
+        val updated = input.revision == plan.base.revision + if (sameRevision) 0 else 1
         val sameVersion = when (plan.reply.run) {
             WizardRun.None -> plan.runId == run?.id &&
-                input.sameInputs(plan.reply.draft.copy(revision = input.revision))
+                input.sameProposalInputs(draft.copy(revision = input.revision))
             WizardRun.Publish -> run != null && run.id == plan.trialId
             else -> false
         }
@@ -304,7 +316,7 @@ internal class AssistantCoordinator(
             return
         }
         if (pending != null) {
-            check(input.sameInputs(pending.base) && state.run?.id == pending.runId) {
+            check(input.sameProposalInputs(pending.base) && state.run?.id == pending.runId) {
                 "Эксперимент изменился. Отклоните устаревшее предложение и повторите запрос."
             }
         }
@@ -347,7 +359,10 @@ internal class AssistantCoordinator(
             respond(input, request)
             return
         }
-        save(input.id, thread.copy(messages = thread.messages + request, unsent = null, generation = null))
+        val setup = AssistantSetup.next(thread.setup, request.text)
+        save(input.id, thread.copy(
+            messages = thread.messages + request, unsent = null, generation = null, setup = setup,
+        ))
         try {
             respond(input, request)
         } finally {
@@ -366,13 +381,14 @@ internal class AssistantCoordinator(
         val outcome = thread.generation?.let { tools.resumeGeneration(input, thread, it) }
             ?: tools.respond(input, thread, request)
         currentCoroutineContext().ensureActive()
-        check(state.current?.sameInputs(input) == true) { "Настройки изменились во время ответа." }
+        check(state.current?.sameProposalInputs(input) == true) { "Настройки изменились во время ответа." }
         val events = chat.activity.filterNot { it.kind == "message" || it.kind == "connection" }
         val answer = outcome.answer.copy(activity = events)
         val prior = thread.pending?.trialId ?: thread.discussion?.trialId
         val next = thread.copy(
             messages = thread.messages + answer, pending = outcome.plan, discussion = outcome.discussion,
             generation = null,
+            setup = thread.setup.takeIf { outcome.plan != null || outcome.discussion != null || '?' in answer.text },
             reports = thread.reports + outcome.reports,
         )
         save(input.id, next)
@@ -383,6 +399,7 @@ internal class AssistantCoordinator(
     private suspend fun approve(base: Experiment, plan: AssistantPlan) {
         status("Проверяю подтверждённые изменения")
         val reply = plan.reply
+        tools.profiles.validate(base, reply.draft)
         val original = dao.list().single { it.id == base.id }
         check(original == base && dao.currentRun(base.id)?.id == plan.runId) {
             "Эксперимент изменился. Обновите предложение."
@@ -422,7 +439,10 @@ internal class AssistantCoordinator(
             WizardRun.None -> {
                 if (reply.applyResult != null) {
                     control(reply.run, plan.runId, reply.applyResult)
-                } else if (changed.sameInputs(base)) {
+                } else if (changed.sameInputs(base) && changed.assistant == base.assistant) {
+                    check(changed.breakpoints != base.breakpoints) { "Предложение не содержит изменений." }
+                    withContext(NonCancellable) { dao.saveDrafts(base.copy(breakpoints = changed.breakpoints)) }
+                } else if (changed.sameInputs(base) && changed.breakpoints == base.breakpoints) {
                     check(changed.assistant != base.assistant) { "Предложение не содержит изменений." }
                     withContext(NonCancellable) { dao.saveAssistantProfile(base, checkNotNull(changed.assistant)) }
                 } else {

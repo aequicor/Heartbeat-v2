@@ -4,6 +4,7 @@ import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionContent
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionState
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionTimelineItem
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionTurn
+import io.github.aequicor.heartbeat.features.aiengine.api.session.ToolCallStatus
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource.Companion.AssistantPhase
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource.Companion.SubagentPhase
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.AgentRequest
@@ -77,6 +78,12 @@ internal class ExecutionActivityMapper(
                 }
                 is SessionTimelineItem.ToolCall -> {
                     if (!item.isReasoningMarker()) tool(item)
+                    else if (phase == AssistantPhase || phase == SubagentPhase) {
+                        val active = streaming && item === items.lastOrNull() &&
+                            item.status in setOf(ToolCallStatus.PENDING, ToolCallStatus.IN_PROGRESS)
+                        val status = if (active) "running" else "done"
+                        update("marker:${item.id}", Activity("", phase, "reasoning", "Размышляет", status = status))
+                    }
                 }
                 else -> Unit
             }

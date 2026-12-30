@@ -36,6 +36,20 @@ class WizardAgentProtocolTest {
     )
 
     @Test
+    fun breakpointEditsCheckIdsAndKeepDormantPositionsUnlessTheHypothesisIsRemoved() {
+        val input = original.copy(repeats = 3, breakpoints = mapOf("a" to setOf(1, 3), "b" to setOf(2)))
+        fun patch(changes: String) = protocol.parse(
+            """{"kind":"Proposal","message":"Паузы","changes":$changes}""", input,
+        )
+        assertTrue(patch("""{"breakpoints":{"a":[4]}}""").isFailure)
+        assertTrue(patch("""{"breakpoints":{"unknown":[1]}}""").isFailure)
+        assertTrue(patch("""{"breakpoints":{"a":[1,1]}}""").isFailure)
+        val result = patch("""{"repeats":1,"hypotheses":[{"id":"b","remove":true}]}""").getOrThrow()
+        assertEquals(mapOf("a" to setOf(1, 3)), result.draft.breakpoints)
+        assertEquals(mapOf("b" to setOf(2)), patch("""{"breakpoints":{"a":[]}}""").getOrThrow().draft.breakpoints)
+    }
+
+    @Test
     fun oneRequestCanPrepareAnEmptyExperimentFromAnAttachment() {
         val file = PromptAttachment("f", "data.csv", managedPath = "skill-builder/p/f/data.csv")
         val empty = Experiment("project")

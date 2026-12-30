@@ -18,6 +18,7 @@ internal data class AssistantThread(
     val reports: Map<String, AssistantReport> = mapOf(),
     val unsent: AssistantMessage? = null,
     val generation: Generation? = null,
+    val setup: AssistantSetup? = null,
 ) {
 
     @Serializable
@@ -103,6 +104,10 @@ internal data class AssistantThread(
         return AssistantThread(messages + confirmation, reports = reports + sources?.reports.orEmpty(), unsent = unsent)
     }
 }
+
+/** These settings do not invalidate past runs, but a stale proposal must never overwrite them. */
+internal fun Experiment.sameProposalInputs(other: Experiment): Boolean =
+    sameInputs(other) && assistant == other.assistant && breakpoints == other.breakpoints
 
 /** Archive only the reviewed display values. The editor and executable proposal are transient. */
 internal fun AssistantProposal.appliedDiff(): String = changes

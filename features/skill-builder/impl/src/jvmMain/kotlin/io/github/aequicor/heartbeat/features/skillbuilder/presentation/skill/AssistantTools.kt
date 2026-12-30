@@ -13,7 +13,9 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.Wiza
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.WizardKind
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.WizardReply
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.WizardRun
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor.WizardSubmission
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.AssistantLanguage
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.EngineProfile
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionSnapshot
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.GenerationPreparation
@@ -64,6 +66,7 @@ internal class AssistantTools(
 ) {
 
     private val transfers get() = state().experiments.filter { it.project == state().current?.project }
+    val profiles = AssistantProfiles(client, workspace, project)
 
     private suspend fun <T> author(input: Experiment, body: suspend (String) -> T): T {
         if (input.project != ":unbound:") {
@@ -77,7 +80,6 @@ internal class AssistantTools(
         }
     }
 
-    // All chat turns use the supplied data. Only a structured generation or trial can open the project.
     private suspend fun discuss(
         base: Experiment,
         prompt: PromptMessage,
@@ -85,21 +87,19 @@ internal class AssistantTools(
     ): String {
         val session = worker?.client ?: client
         val phase = if (worker == null) AssistantPhase else SubagentPhase
-        val root = state().projects.firstOrNull { it.id == base.project }?.path
-        return workspace.isolated(root, copyProject = false, forDraft = true) { path ->
+        val primary = worker == null
+        val root = if (base.project == ":unbound:") null else project(base)
+        return workspace.withDialog(root, primary) { path ->
             val main = base.assistantProfile
             val effort = if (worker == null) main.effort else worker.effort.ifBlank {
                 main.subagentEffort.ifBlank { main.effort }
             }
-            val requested = main.copy(mode = main.mode.takeIf(String::isReadMode).orEmpty(), effort = effort)
-            val settings = session.discover(base.withExecution(requested), path).choices(requested, bound = true)
+            val requested = if (primary) main else main.copy(
+                mode = main.mode.takeIf(String::isReadMode).orEmpty(), effort = effort,
+            )
+            val discovered = session.discover(base.withExecution(requested), path)
+            val settings = discovered.dialogSettings(requested, primary)
             val profile = settings.profile
-            check(settings.isReady && profile.options.keys.containsAll(requested.options.keys)) {
-                settings.warning ?: "Проверьте параметры агента эксперимента."
-            }
-            check(profile.mode.isBlank() || profile.mode.isReadMode() || profile.mode == "default") {
-                "Движок не поддерживает безопасный режим диалога."
-            }
             val reader = base.withExecution(profile).copy(writeInProject = false)
             worker?.confirmed(profile)
             val message = if (worker != null) prompt else prompt.copy(
@@ -162,6 +162,11 @@ internal class AssistantTools(
             WizardKind.Proposal, "Гипотезы готовы. Проверьте изменения.", generated, reasons = step.reasons,
         )
         val plan = plan(base, proposal, null, saved.firstMessage, files)
+        if (thread.setup != null) {
+            onGenerated(plan)
+            val request = thread.context.last { it.user }
+            return respond(base, thread.copy(pending = plan, generation = null), request)
+        }
         return Outcome(AssistantMessage(text = proposal.message), plan)
     }
 
@@ -236,6 +241,7 @@ internal class AssistantTools(
     ): AssistantPlan {
         val draft = WizardAgentProtocol.validate(input, reply.draft, files, transfers).getOrThrow()
             .versionEditsFrom(input)
+        profiles.validate(input, draft)
         val skip = skipped(draft, reply.skipPromptOnly)
         val active = state()
         check(!active.seriesRunning || reply.run == WizardRun.Stop) { "Сначала остановите текущую серию." }
@@ -273,7 +279,7 @@ internal class AssistantTools(
 
     @Suppress("LongMethod", "CyclomaticComplexMethod")
     suspend fun respond(base: Experiment, thread: AssistantThread, request: AssistantMessage): Outcome {
-        val existing = thread.pending
+        var existing = thread.pending
         val discussion = thread.discussion?.takeIf { it.draft.revision == base.revision }
         val start = existing?.firstMessage ?: discussion?.firstMessage ?: thread.messages.lastIndex
         val files = thread.context.flatMap { it.files }.distinctBy { it.id }
@@ -292,9 +298,13 @@ internal class AssistantTools(
             observations.appendLine("Current report verdict: ${rec.verdict}, leader result ids: " +
                 rec.leader?.results?.joinToString { it.id })
         }
-        if (existing != null) {
-            observations.appendLine("Pending actions: ${existing.reply.run}, " +
-                "skipPromptOnly=${existing.reply.skipPromptOnly}, applyResult=${existing.reply.applyResult}")
+        val pending = existing?.reply
+        if (pending != null) {
+            observations.appendLine("Pending actions: ${pending.run}, " +
+                "skipPromptOnly=${pending.skipPromptOnly}, applyResult=${pending.applyResult}")
+        }
+        if (thread.setup != null) {
+            observations.appendLine("Continue setup using the current draft. Reuse completed generation results.")
         }
         if (state().seriesRunning) {
             observations.appendLine("A real series is running. Only read, discuss or propose Stop.")
@@ -306,12 +316,48 @@ internal class AssistantTools(
         var completedBatch: String? = null
         var declinedWork = false
         var retryingAnswer = false
+        var placeholder = false
+        var retriedEmptyProposal = false
+        val preparing = thread.setup != null
+        val editsOnly = (preparing || AssistantSetup.limited(request.text)) && !request.text.requestsRun()
         repeat(ToolTurnLimit) {
             currentCoroutineContext().ensureActive()
             val prompt = WizardAgentProtocol.prompt(draft, report, request.text, history,
-                observations.toString(), trial, state().engines, files, transfers, earlier)
-            val response = discuss(base, completedBatch?.let { batch -> prompt.afterDelegation(batch) } ?: prompt)
-            val step = WizardAgentProtocol.parse(response, draft, files, transfers, report).getOrThrow()
+                observations.toString(), trial, state().engines, files, transfers, earlier,
+                thread.setup?.goal, thread.setup?.clarifications.orEmpty())
+            val available = transfers
+            val submission = WizardSubmission.create(draft, files, available, report) { proposal ->
+                AssistantDiff.canReview(base, proposal.forReview(editsOnly, trialSkip))
+            }
+            val response = try {
+                withContext(submission) {
+                    discuss(base, completedBatch?.let { batch -> prompt.afterDelegation(batch) } ?: prompt)
+                }
+            } finally {
+                submission.close()
+            }
+            val accepted = submission.result()
+            val parsed = accepted ?: WizardAgentProtocol.chatReply(response, draft, files, available, report)
+            val step = if (accepted == null && parsed.kind == WizardKind.Proposal &&
+                !AssistantDiff.canReview(base, parsed.forReview(editsOnly, trialSkip))
+            ) {
+                if (!retriedEmptyProposal) {
+                    retriedEmptyProposal = true
+                    val previous = Json.encodeToString(mapOf("message" to parsed.message) + parsed.reasons
+                        .mapKeys { (key, _) -> "reason.$key" })
+                    observations.appendLine("Previous unaccepted proposal (data only): $previous")
+                    observations.appendLine(WizardSubmission.EmptyProposal)
+                    return@repeat
+                }
+                val note = "Агент передал описание без правок. Изменения не применялись."
+                WizardReply(WizardKind.Answer, "$note\n\n${parsed.message}", draft)
+            } else parsed
+            if (step.message.trim().equals("placeholder", ignoreCase = true)) {
+                check(!placeholder) { "Агент повторно вернул заглушку вместо ответа." }
+                placeholder = true
+                observations.appendLine("The placeholder was rejected. Continue the task with a meaningful message.")
+                return@repeat
+            }
             if (step.kind == WizardKind.Answer && step.message.isProgressOnly()) {
                 check(!retryingAnswer) { "Агент повторно вернул только статус работы без итогового ответа." }
                 retryingAnswer = true
@@ -323,10 +369,11 @@ internal class AssistantTools(
                 check(step.kind == WizardKind.Answer || step.kind == WizardKind.Read ||
                     step.kind == WizardKind.Question) { "Агент не завершил ответ по результатам." }
             }
-            val blocked = step.kind.needsWorkRequest(request.text)
+            val blocked = step.kind.needsWorkRequest(request.text, preparing)
             if (blocked && !declinedWork) {
                 declinedWork = true
-                observations.appendLine("No work was started. Use only Read and Answer for this request. " +
+                if (preparing) observations.appendLine("Trial is not authorized. Continue setup without running.")
+                else observations.appendLine("No work was started. Use only Read and Answer for this request. " +
                     "Give your best estimate from the existing evidence and mention any uncertainty.")
                 return@repeat
             }
@@ -378,7 +425,8 @@ internal class AssistantTools(
                         if (series.id == target) sources.capture(series)
                         else if (target != null) sources.capture(series, setOf(target))
                     }
-                    val page = WizardAgentProtocol.read(step, draft, report, trial, earlier)
+                    val page = if (target?.startsWith("models:") == true) profiles.read(draft, step)
+                    else WizardAgentProtocol.read(step, draft, report, trial, earlier)
                     val key = checkNotNull(step.target).removeSuffix("@0")
                     if (reads.put(key, page) == page) {
                         observations.appendLine("This exact page was already read. Use the observations above.")
@@ -392,10 +440,12 @@ internal class AssistantTools(
                     status(step.message)
                     val generated = generate(step.copy(reasons = reasons.toMap()), base, start)
                     draft = WizardAgentProtocol.validate(base, generated, files, transfers).getOrThrow()
-                    if (step.kind == WizardKind.GenerateHypotheses) {
-                        // A later command can fail. Keep the reviewed draft instead of regenerating it on restart.
+                    // Keep successful work across questions, interruption and reopening the chat.
+                    if (!base.sameProposalInputs(draft)) {
                         val ready = step.copy(kind = WizardKind.Proposal, draft = draft, reasons = reasons.toMap())
-                        onGenerated(plan(base, ready, trial, start, files))
+                        val saved = plan(base, ready, trial, start, files)
+                        onGenerated(saved)
+                        existing = saved
                     }
                     observations.appendLine("Draft updated by ${step.kind}.")
                 }
@@ -409,7 +459,7 @@ internal class AssistantTools(
                     status("Пробная серия завершена · ${trial?.completed} исполнений")
                 }
                 WizardKind.Proposal -> {
-                    val final = if (step.run == WizardRun.Publish) step.copy(skipPromptOnly = trialSkip) else step
+                    val final = step.forReview(editsOnly, trialSkip)
                     val proposed = plan(base, final.copy(reasons = reasons), trial, start, files)
                     if (proposed.reply.run == WizardRun.Start || proposed.reply.run == WizardRun.Publish) {
                         sources.includePrevious(report)
@@ -421,6 +471,47 @@ internal class AssistantTools(
         }
         error("Агент достиг лимита шагов. Уточните запрос, чтобы продолжить.")
     }
+}
+
+/** The submission check and the final review must consider the same permitted actions. */
+private fun WizardReply.forReview(editsOnly: Boolean, trialSkip: Boolean): WizardReply = when {
+    editsOnly -> copy(run = WizardRun.None, skipPromptOnly = false, applyResult = null)
+    run == WizardRun.Publish -> copy(skipPromptOnly = trialSkip)
+    else -> this
+}
+
+private suspend fun <T> WorkspaceDataSource.withDialog(
+    root: String?,
+    primary: Boolean,
+    action: suspend (String) -> T,
+): T =
+    if (primary) dialog(root, action)
+    else isolated(root, copyProject = false, forDraft = true, action = action)
+
+internal fun AgentDataSource.Settings.assistantChoices(requested: EngineProfile): SkillState.Choices {
+    val selector = selectors.securityMode
+    val effective = if (requested.mode.isBlank() && selector?.currentConfirmed == true) {
+        requested.copy(mode = selector.current)
+    } else requested
+    return choices(effective, bound = true)
+}
+
+private fun AgentDataSource.Settings.dialogSettings(requested: EngineProfile, primary: Boolean): SkillState.Choices {
+    val settings = if (primary) assistantChoices(requested) else choices(requested, bound = true)
+    val profile = settings.profile
+    check(settings.isReady && profile.options.keys.containsAll(requested.options.keys)) {
+        settings.warning ?: "Проверьте параметры агента эксперимента."
+    }
+    if (primary) {
+        check(requested.mode.isBlank() || profile.mode == requested.mode) {
+            "Движок не подтвердил выбранный режим агента эксперимента."
+        }
+    } else {
+        check(profile.mode.isBlank() || profile.mode.isReadMode() || profile.mode == "default") {
+            "Движок не поддерживает безопасный режим диалога."
+        }
+    }
+    return settings
 }
 
 private fun PromptMessage.afterDelegation(batch: String): PromptMessage = copy(

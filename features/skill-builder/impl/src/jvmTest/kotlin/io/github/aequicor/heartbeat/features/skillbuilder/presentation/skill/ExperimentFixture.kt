@@ -104,7 +104,28 @@ internal open class ExperimentFixture {
         } as PreferencesStore
         val settings = ProjectSettingsDataSourceImpl(io)
         return SkillStoreImpl(
-            dao, { requests, log, _, _ -> agent.also { it.attach(requests, log) } }, this, testThreads.worker,
+            dao, { requests, log, progress, _ ->
+                // Every client owns its progress feed, as the main agent and each worker do in the store.
+                object : AgentDataSource by agent {
+                    override suspend fun ask(
+                        input: Experiment,
+                        directory: String,
+                        phase: String,
+                        prompt: PromptMessage,
+                        snapshot: String?,
+                        execution: String?,
+                        onEdited: suspend (Set<String>) -> Unit,
+                        isolatedReview: Boolean,
+                        hasExecutionChanges: (suspend () -> Boolean)?,
+                    ): AgentDataSource.Reply {
+                        agent.activityScript(phase).forEach(progress)
+                        return agent.ask(
+                            input, directory, phase, prompt, snapshot, execution, onEdited, isolatedReview,
+                            hasExecutionChanges,
+                        )
+                    }
+                }.also { agent.attach(requests, log) }
+            }, this, testThreads.worker,
             workspace ?: WorkspaceDataSourceImpl(io, settings), settings,
             SkillBuilderProjectCatalogImpl(connection, io),
             PromptLibrary(prefs, io), AgentWorkLayoutStore(prefs, io),
@@ -142,6 +163,7 @@ internal open class ExperimentFixture {
         override val engines = mapOf("test" to "Local", "side" to "Side")
         var lastAssistantProfile: EngineProfile? = null
         var assistantModes: List<String>? = null
+        var catalog: ((Experiment) -> SessionSettings?)? = null
 
         override suspend fun legacyImage(experiment: String, execution: String): String? = null
 
@@ -149,6 +171,8 @@ internal open class ExperimentFixture {
         var onRecovery: suspend () -> Unit = {}
         var draftReply = ""
         var assistantScript: (() -> String)? = null
+        var subagentReply = "Вывод субагента"
+        var activityScript: (String) -> List<ExecutionResult.Activity> = { listOf() }
         var onAssistantPrompt: (suspend (Experiment, String, PromptMessage) -> Unit)? = null
         var lastExecution = ""
         var lastSnapshot = ""
@@ -188,7 +212,10 @@ internal open class ExperimentFixture {
 
         override suspend fun discover(input: Experiment, folder: String): AgentDataSource.Settings {
             onDiscover?.invoke()
-            if (input.engine != "side") return AgentDataSource.Settings(SessionSettings(), false)
+            val supplied = catalog?.invoke(input)
+            if (supplied != null || input.engine != "side") {
+                return AgentDataSource.Settings(supplied ?: SessionSettings(), false)
+            }
             fun selector(id: String, value: String) =
                 SessionSettings.Selector(id, value, listOf(SessionSettings.Choice(value, value)))
             val modes = assistantModes
@@ -237,14 +264,7 @@ internal open class ExperimentFixture {
                 }
             }
             return when (phase) {
-                DraftPhase, AssistantPhase -> {
-                    if (phase == AssistantPhase) {
-                        lastAssistantProfile = input.executionProfile
-                        onAssistantPrompt?.invoke(input, directory, prompt)
-                    }
-                    lastDraftPrompt = prompt.text
-                    Reply(assistantScript?.invoke() ?: draftReply)
-                }
+                DraftPhase, AssistantPhase, AgentDataSource.SubagentPhase -> dialog(phase, input, directory, prompt)
                 "Гипотезы" -> {
                     assertFalse(input.writeInProject)
                     assertNull(snapshot)
@@ -275,6 +295,22 @@ internal open class ExperimentFixture {
                 "Оценка" -> assess(prompt, directory, input, isolatedReview)
                 else -> error("Unexpected phase $phase")
             }
+        }
+
+        /** A worker answers with its own text; the draft and the main agent answer from their scripts. */
+        private suspend fun dialog(
+            phase: String,
+            input: Experiment,
+            directory: String,
+            prompt: PromptMessage,
+        ): Reply {
+            if (phase == AgentDataSource.SubagentPhase) return Reply(subagentReply)
+            if (phase == AssistantPhase) {
+                lastAssistantProfile = input.executionProfile
+                onAssistantPrompt?.invoke(input, directory, prompt)
+            }
+            lastDraftPrompt = prompt.text
+            return Reply(assistantScript?.invoke() ?: draftReply)
         }
 
         /** The data source declines an unattended executor questionnaire like the operator's cancel. */

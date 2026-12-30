@@ -27,7 +27,11 @@ internal interface WorkspaceDataSource {
     @Throwable(CancellationException::class)
     suspend fun temporary(root: String? = null): String
 
-    /** Drafts use a saved baseline. An empty draft is a private chat without project files or a terminal. */
+    /** An independent assistant session. Only a temporary directory for an unbound chat is cleaned. */
+    @Throwable(CancellationException::class)
+    suspend fun <T> dialog(root: String?, action: suspend (directory: String) -> T): T
+
+    /** Drafts use a saved baseline. An empty draft is a private working folder. */
     @Throwable(CancellationException::class)
     suspend fun <T> isolated(
         root: String?,

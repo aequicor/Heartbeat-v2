@@ -12,6 +12,8 @@ import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionTurn
 import io.github.aequicor.heartbeat.features.aiengine.api.session.ToolCallKind
 import io.github.aequicor.heartbeat.features.aiengine.api.session.ToolCallStatus
 import io.github.aequicor.heartbeat.features.aiengine.api.session.ToolOutput
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource.Companion.AssistantPhase
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource.Companion.SubagentPhase
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult.Activity
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -111,6 +113,20 @@ class ExecutionActivityMapperTest {
     }
 
     @Test
+    fun dialogueShowsBareThinkingMarkerUntilItFinishes() {
+        val rows = mutableListOf<Activity>()
+        val mapper = ExecutionActivityMapper("run", AssistantPhase, "/project", { false }, rows::add)
+        val marker = ToolCall("a", "thinking", ToolCallStatus.IN_PROGRESS)
+        val window = MessageWindow(listOf(marker), MessageWindowCursor(), HistorySyncStatus.LOCAL_ONLY)
+        val state = SessionState(SessionStatus.Running, window, turn = SessionTurn("id", SessionTurn.Status.Running))
+        mapper.observe(state, listOf())
+        assertEquals("Размышляет", rows.single().title)
+        mapper.finish(state, "done")
+        assertEquals("done", rows.last().status)
+        assertEquals(rows.first().id, rows.last().id)
+    }
+
+    @Test
     fun skipsReasoningMarkersButKeepsCommandsAndToolDiagnostics() {
         val rows = mutableListOf<Activity>()
         val mapper = ExecutionActivityMapper("run", "Оценка", "/project", { false }, rows::add)
@@ -180,5 +196,42 @@ class ExecutionActivityMapperTest {
 
         assertTrue(rows.any { it.kind == "reasoning" && it.title.contains("Проверяю критерий 1") })
         assertTrue(rows.any { it.kind == "message" && """{"rows":[{"criterion":1}]}""" == it.title })
+    }
+
+    @Test
+    fun dialogReasoningShowsOnlyTheLatestThoughtLine() {
+        for (phase in listOf(AssistantPhase, SubagentPhase)) {
+            val rows = mutableListOf<Activity>()
+            val mapper = ExecutionActivityMapper("run", phase, "/project", { false }, rows::add)
+            val window = MessageWindow(listOf(), MessageWindowCursor(), HistorySyncStatus.LOCAL_ONLY)
+            val state = SessionState(
+                SessionStatus.Running, window, turn = SessionTurn("id", SessionTurn.Status.Running),
+            )
+            fun think(vararg lines: String) = state.copy(
+                messages = window.copy(
+                    items = listOf(
+                        AgentMessage("reason", listOf(SessionContent.Text(lines.joinToString("\n"))), reasoning = true),
+                    ),
+                ),
+            )
+
+            mapper.observe(think("Сверяю отчёты оценщика", ""), listOf())
+            assertEquals("reasoning", rows.single().kind)
+            assertEquals("Сверяю отчёты оценщика", rows.single().title)
+            assertEquals("running", rows.single().status)
+            val id = rows.single().id
+            mapper.observe(
+                think("Сверяю отчёты оценщика", "Вторая гипотеза слабее", " ", "Третья не завершена"), listOf(),
+            )
+            assertEquals("Третья не завершена", rows.last().title)
+            assertEquals(id, rows.last().id)
+            val long = "Подробная мысль ".repeat(40)
+            mapper.observe(think("Короткая", long), listOf())
+            assertEquals("…" + long.takeLast(240).trim(), rows.last().title)
+            mapper.finish(think("Подвожу итог"), "done")
+            assertEquals("Подвожу итог", rows.last().title)
+            assertEquals("done", rows.last().status)
+            assertEquals("[скрыто]", """{"criteria":["sk-12345678901234567890"]}""".activityMessage(phase, true))
+        }
     }
 }

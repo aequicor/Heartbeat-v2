@@ -14,10 +14,18 @@ private const val MaximumNesting = 16
 /** Parse a whole message. Never promote illustrative JSON inside a Markdown answer to a command. */
 internal object WizardJson {
 
+    /** Only an entire command is executable. JSON quoted inside an explanation stays inert. */
+    fun isPlainAnswer(text: String): Boolean {
+        val source = text.trimStart()
+        if (source.length > MaximumReplyLength || source.isEmpty()) return false
+        val command = source.startsWith('{') || source.startsWith("```json", ignoreCase = true)
+        return !command && !source.startsWith("[{")
+    }
+
     fun decode(text: String): JsonObject {
         require(text.length <= MaximumReplyLength) { "Слишком большой ответ агента." }
         val source = text.trim()
-        require(source.startsWith('{') && source.endsWith('}')) { "Ожидается один JSON-объект." }
+        require(source.startsWith('{')) { "Ожидается один JSON-объект." }
         val keys = countKeys(source)
         val value = try {
             Json.parseToJsonElement(source) as? JsonObject
@@ -33,20 +41,30 @@ internal object WizardJson {
     private fun countKeys(source: String): Int {
         var quoted = false
         var escaped = false
-        var depth = 0
+        val expected = ArrayDeque<Char>()
         var count = 0
-        for (char in source) {
+        for ((position, char) in source.withIndex()) {
             when {
                 escaped -> escaped = false
                 quoted && char == '\\' -> escaped = true
                 char == '"' -> quoted = !quoted
                 quoted -> require(char >= ' ') { "Неэкранированный символ в строке." }
                 char == ':' -> count++
-                char == '[' || char == '{' -> require(++depth <= MaximumNesting) { "Слишком глубокий JSON." }
-                char == ']' || char == '}' -> require(--depth >= 0) { "Некорректный JSON." }
+                char == '[' || char == '{' -> {
+                    require(expected.size < MaximumNesting) { "Слишком глубокий JSON." }
+                    expected.addLast(if (char == '[') ']' else '}')
+                }
+                char == ']' || char == '}' -> {
+                    val closing = expected.removeLastOrNull()
+                    require(closing == char) { "Позиция $position: вместо $char ожидается ${closing ?: "конец JSON"}." }
+                }
             }
         }
-        require(!quoted && depth == 0) { "Агент вернул незавершённое предложение." }
+        require(!quoted) { "В конце JSON не закрыта строка." }
+        require(expected.isEmpty()) {
+            "Незавершённый JSON. Не хватает ${expected.reversed().joinToString("")}. " +
+                "Проверьте закрытие changes перед полями верхнего уровня run и reasons."
+        }
         return count
     }
 
@@ -58,11 +76,13 @@ internal object WizardJson {
 }
 
 internal fun JsonObject.allowOnly(vararg allowed: String) {
-    require(keys.all { it in allowed }) { "В предложении есть неизвестные или недоступные поля." }
+    allowOnly(allowed.asList())
 }
 
 internal fun JsonObject.allowOnly(allowed: List<String>) {
-    require(keys.all { it in allowed }) { "В предложении есть неизвестные или недоступные поля." }
+    val unknown = keys.firstOrNull { it !in allowed } ?: return
+    val field = unknown.takeIf { it.length <= 48 && it.all(Char::isLetterOrDigit) }.orEmpty()
+    throw IllegalArgumentException("Недоступное поле $field. Допустимые поля: ${allowed.joinToString()}.")
 }
 
 internal fun JsonElement.wizardString(): String {
@@ -70,24 +90,32 @@ internal fun JsonElement.wizardString(): String {
     return content
 }
 
-internal fun JsonObject.textField(key: String): String? = get(key)?.wizardString()
+internal fun JsonObject.textField(key: String): String? = get(key)?.let {
+    require(it is JsonPrimitive && it.isString) { "Поле $key должно быть строкой." }
+    it.wizardString()
+}
 
 internal fun JsonObject.booleanField(key: String): Boolean? = get(key)?.let {
-    require(it is JsonPrimitive && !it.isString) { "Ожидалось логическое значение." }
-    requireNotNull(it.booleanOrNull) { "Ожидалось логическое значение." }
+    require(it is JsonPrimitive && !it.isString) { "Поле $key должно быть логическим значением." }
+    requireNotNull(it.booleanOrNull) { "Поле $key должно быть логическим значением." }
 }
 
 internal fun JsonElement.wizardObject(): JsonObject =
     requireNotNull(this as? JsonObject) { "Ожидался объект." }
 
-internal fun JsonObject.child(key: String): JsonObject? = get(key)?.wizardObject()
+internal fun JsonObject.child(key: String): JsonObject? = get(key)?.let {
+    requireNotNull(it as? JsonObject) { "Поле $key должно быть объектом." }
+}
 
 internal fun JsonObject.arrayField(key: String): JsonArray? = get(key)?.let {
-    requireNotNull(it as? JsonArray) { "Ожидался список." }
+    requireNotNull(it as? JsonArray) { "Поле $key должно быть списком." }
 }
 
 internal fun JsonObject.strings(key: String): List<String>? = arrayField(key)?.map { it.wizardString() }
 
 internal inline fun <reified E : Enum<E>> JsonObject.choice(key: String): E? = textField(key)?.let { name ->
-    requireNotNull(enumValues<E>().firstOrNull { it.name == name }) { "Неизвестное значение параметра." }
+    val choices = enumValues<E>()
+    requireNotNull(choices.firstOrNull { it.name == name }) {
+        "Допустимые значения поля $key: ${choices.joinToString { it.name }}."
+    }
 }

@@ -56,6 +56,11 @@ internal class TestEngine(
 
     override fun getEngine(key: AiEngineKey): AiEngine = this
 
+    override fun createIsolatedEngine(key: AiEngineKey, analysisDirectory: String?): AiEngine = this
+
+    var supportsSessionTools = true
+    var sessionTool: io.github.aequicor.heartbeat.features.aiengine.api.session.SessionTool? = null
+
     override fun dispatch(event: AiEngineEvent) {
         check(event == AiEngineEvent.Connect)
         state.value = AiEngineState.Ready
@@ -73,6 +78,9 @@ internal class TestEngine(
     var closed = 0
     var closeTimeouts = 0
     var disposed = 0
+
+    /** Answering a permission with the first value switches the agent to the second mode; the turn runs on. */
+    var modeAfterApproval: Pair<String, String>? = null
 
     fun interrupt(status: SessionStatus, outcome: SessionTurn.Status, reason: SessionTurn.StopReason? = null) {
         val current = active.state.value
@@ -120,6 +128,20 @@ internal class TestEngine(
         completeWith(event, listOf(SessionTimelineItem.AgentMessage("reply", listOf(SessionContent.Text("done")))))
     }
 
+    fun finishBackground(call: SessionTimelineItem.ToolCall, vararg replies: SessionTimelineItem.AgentMessage) {
+        val current = active.state.value
+        val items = current.messages.items.map {
+            if (it.id == call.id) call.copy(status = ToolCallStatus.COMPLETED) else it
+        }
+        active.state.value = current.copy(messages = current.messages.copy(items = items + replies))
+    }
+
+    /** The agent reports these timeline items between prompts: a finished job started new work. */
+    fun background(vararg items: SessionTimelineItem) {
+        val current = active.state.value
+        active.state.value = current.copy(messages = current.messages.copy(items = current.messages.items + items))
+    }
+
     fun completeWith(event: SessionEvent.SendPrompt, messages: List<SessionTimelineItem>) {
         val current = active.state.value
         active.state.value = current.copy(
@@ -134,6 +156,7 @@ internal class TestEngine(
             check(!scripted || prompts.isEmpty())
             val id = if (config.preview) "preview-$closed" else prompts.size.toString()
             val created = SessionKey(key, id, workingDirectory = config.workingDirectory)
+            sessionTool = config.tool
             active = TestSession(created)
         } else {
             check(existing == active.key && existing.workingDirectory == config.workingDirectory)
@@ -173,6 +196,7 @@ internal class TestEngine(
 
     private inner class TestSession(override val key: SessionKey) : Session {
 
+        override val hasSessionTool = supportsSessionTools && sessionTool != null
         override val supportsEmbeddedResources = attachmentsSupported
         override val supportsImagePrompts = attachmentsSupported
         private val window = MessageWindow(listOf(), MessageWindowCursor(), HistorySyncStatus.LOCAL_ONLY)
@@ -235,6 +259,14 @@ internal class TestEngine(
         private fun respond(event: SessionEvent, id: String) {
             answers.add(event)
             val current = state.value
+            val answered = (event as? SessionEvent.AnswerPermission)?.optionId
+            val switched = modeAfterApproval?.takeIf { answered == it.first }
+            if (switched != null) {
+                val mode = checkNotNull(current.settings.securityMode)
+                val settings = current.settings.copy(securityMode = mode.copy(current = switched.second))
+                state.value = current.copy(settings = settings)
+                return
+            }
             state.value = when {
                 // Keep the old permission in the snapshot and report unrelated activity.
                 prompts.size == 1 && id == "one" -> current.copy(turn = current.turn?.copy(accepted = true))

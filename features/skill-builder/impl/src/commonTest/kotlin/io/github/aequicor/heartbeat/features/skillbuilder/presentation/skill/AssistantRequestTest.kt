@@ -8,6 +8,20 @@ import kotlin.test.assertTrue
 class AssistantRequestTest {
 
     @Test
+    fun fullSetupCanPrepareBothSectionsWithoutATrial() {
+        for (text in listOf("Настрой эксперимент на случайной задаче", "Пожалуйста, настрой полностью эксперимент")) {
+            assertFalse(WizardKind.GenerateHypotheses.needsWorkRequest(text))
+            assertFalse(WizardKind.GenerateCriteria.needsWorkRequest(text))
+            assertTrue(WizardKind.Trial.needsWorkRequest(text))
+        }
+        assertTrue(WizardKind.GenerateCriteria.needsWorkRequest("Измени только промпт"))
+        assertTrue(WizardKind.Trial.needsWorkRequest("Сделай проще", preparing = true))
+        assertFalse(WizardKind.Trial.needsWorkRequest("Теперь проверь и запусти", preparing = true))
+        assertTrue(WizardKind.Trial.needsWorkRequest("Не запускай", preparing = true))
+        assertTrue(WizardKind.GenerateHypotheses.needsWorkRequest("Что значит «настрой эксперимент»?"))
+    }
+
+    @Test
     fun adviceAndReferencesToACompletedRunDoNotAuthorizeWorkers() {
         val questions = listOf(
             "Какая гипотеза может иметь реальный успех?", "Сравни гипотезы по отчёту",

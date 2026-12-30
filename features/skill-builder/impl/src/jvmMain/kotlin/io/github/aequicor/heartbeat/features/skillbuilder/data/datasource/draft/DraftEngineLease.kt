@@ -16,13 +16,14 @@ import kotlinx.coroutines.withContext
  */
 internal class DraftEngineLease private constructor(
     private val analysisDirectory: String?,
+    private val assistant: Boolean,
 ) : AbstractCoroutineContextElement(Key) {
 
     private val owned = mutableMapOf<String, AiEngine>()
 
     private fun acquire(facade: AiEngineFacade, key: AiEngineKey): AiEngine? = synchronized(owned) {
         owned[key.id] ?: facade.createIsolatedEngine(key, analysisDirectory).also { engine ->
-            check(engine != null || analysisDirectory == null) { "Движок не поддерживает диалог без терминала." }
+            check(engine != null || analysisDirectory == null) { "Движок не поддерживает отдельную сессию диалога." }
             if (engine != null) owned[key.id] = engine
         }
     }
@@ -45,8 +46,14 @@ internal class DraftEngineLease private constructor(
         suspend fun isAnalysis(directory: String): Boolean =
             currentCoroutineContext()[Key]?.analysisDirectory == directory
 
-        suspend fun <T> use(analysisDirectory: String? = null, action: suspend () -> T): T {
-            val lease = DraftEngineLease(analysisDirectory)
+        suspend fun isAssistant(): Boolean = currentCoroutineContext()[Key]?.assistant == true
+
+        suspend fun <T> use(
+            analysisDirectory: String? = null,
+            assistant: Boolean = false,
+            action: suspend () -> T,
+        ): T {
+            val lease = DraftEngineLease(analysisDirectory, assistant)
             val result = runCatching { withContext(lease) { action() } }
             val cleanup = runCatching { withContext(NonCancellable) { lease.release() } }
             return result.afterCleanup(cleanup)

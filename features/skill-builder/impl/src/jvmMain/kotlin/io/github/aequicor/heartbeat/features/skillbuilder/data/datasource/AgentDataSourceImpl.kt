@@ -35,6 +35,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.data.recovery.interrup
 import io.github.aequicor.heartbeat.features.skillbuilder.data.recovery.safeToContinue
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.ReplyCorrection
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.ReplySubmission
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource.Companion.AssistantPhase
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource.Companion.SubagentPhase
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource.Companion.DraftPhase
@@ -138,7 +139,13 @@ internal class AgentDataSourceImpl(
             if (input.project != ":unbound:") {
                 withContext(ioDispatcher) { verifyProjectDirectory(session.key.workingDirectory, folder) }
             }
-            val selectors = session.configureProfile(input.executionProfile, preview = true)
+            val requested = input.executionProfile
+            val mode = session.state.value.settings.securityMode
+            val confirmed = mode?.takeIf { it.currentConfirmed && it.choices.any { choice -> choice.id == it.current } }
+            val profile = if (DraftEngineLease.isAssistant() && requested.mode.isBlank() && confirmed != null) {
+                requested.copy(mode = confirmed.current)
+            } else requested
+            val selectors = session.configureProfile(profile, preview = true)
             val writable = supportsProjectWrite(selectors)
             return AgentDataSource.Settings(selectors, writable)
         } finally {
@@ -230,7 +237,8 @@ internal class AgentDataSourceImpl(
         }
         input.checkWriteAccess(directory, snapshot, discussion, isDraftCopy)
         val engine = connect(key)
-        val session = engine.getOrCreateSession(SessionConfig(workingDirectory = directory))
+        val submission = correction.submissionFor(phase, prompt.format)
+        val session = engine.getOrCreateSession(SessionConfig(workingDirectory = directory, tool = submission?.tool))
         val token = "${key.id}:${session.key.id}"
         // A follow-up evaluation shares the execution and phase, but owns separate activity rows.
         val id = Uuid.random().toString()
@@ -257,7 +265,8 @@ internal class AgentDataSourceImpl(
                     turn.settings = settings
                     verifyTurnSettings(session.state.value, settings)
                     log("$phase · ${dao.recordProfile(token, key, settings)}")
-                    val request = turn.prepareRequest(input, prompt, id, phase, execution, isolatedReview, settings)
+                    val message = submission?.takeIf { session.hasSessionTool }?.prompt(prompt) ?: prompt
+                    val request = turn.prepareRequest(input, message, id, phase, execution, isolatedReview, settings)
                     session.dispatch(request)
                     // A stage must not hang on one call. The operator watches a discussion and stops it.
                     val guard = watchdog().takeIf { !discussion }
@@ -266,7 +275,7 @@ internal class AgentDataSourceImpl(
                     if (phase == "Исполнение") {
                         completed = journal.awaitBackgroundWork(turn, checkNotNull(guard))
                     }
-                    val reply = journal.correctedReply(turn, completed, prompt.format)
+                    val reply = journal.correctedReply(turn, completed, prompt.format, submission)
                     dao.access {
                         addEvent("turn:complete", "turn_complete", null, "", token)
                         acknowledge(token)
@@ -280,6 +289,7 @@ internal class AgentDataSourceImpl(
                     }
                 }
             } finally {
+                submission?.close()
                 publishSubagents(listOf())
             }
         }
@@ -446,7 +456,7 @@ internal class AgentDataSourceImpl(
             )
             // A staged task carries its instructions alongside the original paths, even on a text-only engine.
             if (taskInView) return request
-            val guided = request.withImageGuidance(prompt.format, noTools = phase.isAssistantDiscussion())
+            val guided = request.withImageGuidance(prompt.format, noTools = phase == SubagentPhase)
             if (phase == "Оценка") {
                 progress(ExecutionResult.Activity(
                     id = "prompt:$id", phase = phase, kind = "prompt", title = "Промпт оценщика",
@@ -887,6 +897,7 @@ internal class AgentDataSourceImpl(
             turn: TurnResources,
             completed: SessionState,
             format: Format,
+            submission: ReplySubmission<*>?,
         ): AgentDataSource.Reply {
             // Background output belongs to the original reply and must not consume a format correction.
             suspend fun settled(state: SessionState): SessionState {
@@ -897,7 +908,10 @@ internal class AgentDataSourceImpl(
             }
 
             var previous = settled(completed)
-            return correction.correct(reply(previous, format), format) { number, instruction ->
+            val first = reply(previous, format)
+            val accepted = submission?.close()
+            if (accepted != null) return first.copy(text = accepted)
+            return correction.correct(first, format) { number, instruction ->
                 val session = turn.session
                 val latest = session.state.value
                 verifyTurnSettings(latest, turn.settings)
@@ -1109,6 +1123,12 @@ internal class AgentDataSourceImpl(
     }
 }
 
+private suspend fun ReplyCorrection.submissionFor(phase: String, format: Format): ReplySubmission<*>? = when {
+    phase == "Исполнение" || phase == "Перенос" -> null
+    phase == AssistantPhase && format == Format.Command -> currentCoroutineContext()[ReplySubmission]
+    else -> submission(format)
+}
+
 /** A writer without a run journal may only work in the verified copy created for a discussion. */
 private suspend fun Experiment.checkWriteAccess(
     directory: String,
@@ -1130,7 +1150,7 @@ private fun String.isAssistantDiscussion(): Boolean = this == AssistantPhase || 
 private suspend fun verifyAssistantAccess(phase: String, write: Boolean, directory: String) {
     if (!phase.isAssistantDiscussion()) return
     check(!write && DraftEngineLease.isAnalysis(directory)) {
-        "Для диалога требуется отдельная сессия без терминала."
+        "Для диалога требуется отдельная сессия агента."
     }
 }
 

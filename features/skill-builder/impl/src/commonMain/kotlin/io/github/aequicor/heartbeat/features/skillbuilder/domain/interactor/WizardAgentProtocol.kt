@@ -24,8 +24,10 @@ internal object WizardAgentProtocol {
         files: List<PromptAttachment> = listOf(),
         transfers: List<Experiment> = listOf(),
         earlier: List<ExecutionSnapshot> = listOf(),
+        setupGoal: String? = null,
+        clarifications: List<String> = listOf(),
     ): PromptMessage {
-        val context = WizardContext(input, run, trial, earlier)
+        val context = WizardContext(input, run, trial, earlier, setupGoal, clarifications)
         return PromptMessage(
             body = context.message(instruction, history, observations, engines, files, transfers),
             contract = WizardInstructions.contract,
@@ -72,6 +74,19 @@ internal object WizardAgentProtocol {
         response.delegatedTasks()
     }
 
+    /** Plain chat replies may explain or ask a question, but can never produce an action or an edit. */
+    fun chatReply(
+        text: String,
+        input: Experiment,
+        files: List<PromptAttachment>,
+        transfers: List<Experiment>,
+        report: ExecutionSnapshot?,
+    ): WizardReply {
+        if (!WizardJson.isPlainAnswer(text)) return parse(text, input, files, transfers, report).getOrThrow()
+        require(!containsSecrets(text)) { "Ответ содержит секретные данные." }
+        return WizardReply(WizardKind.Answer, AssistantLanguage.display(text.trim()), input)
+    }
+
     fun parse(
         text: String,
         input: Experiment,
@@ -101,6 +116,8 @@ internal object WizardAgentProtocol {
             applyResult = response.textField("applyResult"),
             skipPromptOnly = response.booleanField("skipPromptOnly") ?: false,
             target = response.textField("target"),
+            catalogEngine = response.textField("engine"),
+            catalogModel = response.textField("model"),
             append = append,
             tasks = response.delegatedTasks(),
         ).checked(input, report)
@@ -147,7 +164,11 @@ internal object WizardAgentProtocol {
             WizardKind.Answer -> allowOnly("kind", "message")
             WizardKind.Delegate -> allowOnly("kind", "message", "tasks", "target")
             WizardKind.Question -> allowOnly("kind", "message", "options")
-            WizardKind.Read -> allowOnly("kind", "message", "target")
+            WizardKind.Read -> if (textField("target")?.startsWith("models:") == true) {
+                allowOnly("kind", "message", "target", "engine", "model")
+                textField("engine")
+                textField("model")
+            } else allowOnly("kind", "message", "target")
             WizardKind.GenerateHypotheses, WizardKind.GenerateCriteria ->
                 allowOnly("kind", "message", "append", "changes", "reasons")
             WizardKind.Trial -> allowOnly("kind", "message", "changes", "reasons", "skipPromptOnly")
