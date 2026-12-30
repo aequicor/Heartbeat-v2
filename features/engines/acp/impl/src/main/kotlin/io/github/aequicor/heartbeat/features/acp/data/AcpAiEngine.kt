@@ -60,6 +60,7 @@ internal class AcpAiEngine(
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val endpointFactory: McpProjectEndpointFactory? = null,
     private val delegatedServers: McpDelegatedServerSource? = null,
+    private val toolFactory: McpProjectEndpointFactory? = null,
 ) : AiEngine {
     private val scope = CoroutineScope(parentScope.coroutineContext + SupervisorJob(parentScope.coroutineContext[Job]))
     private val lifecycle = Mutex()
@@ -236,7 +237,7 @@ internal class AcpAiEngine(
             (existing == null || capabilities.loadSession || capabilities.sessionCapabilities.resume != null)
         val canDelegate = !config.preview &&
             (existing == null || capabilities.loadSession || capabilities.sessionCapabilities.resume != null)
-        val endpoint = config.projectId?.takeIf { canAttach }?.let { endpointFactory?.open(it) }
+        val endpoint = if (canAttach) openEndpoint(config, existing) else null
         var ownsEndpoint = true
         try {
             val approved = if (canDelegate) delegatedServers?.approvedFor(key.id).orEmpty() else emptyList()
@@ -277,6 +278,18 @@ internal class AcpAiEngine(
             return session
         } finally {
             if (ownsEndpoint) endpoint?.close()
+        }
+    }
+
+    private suspend fun openEndpoint(config: SessionConfig, existing: SessionKey?): McpProjectEndpoint? {
+        val project = config.projectId
+        val tool = config.tool
+        return when {
+            project != null -> endpointFactory?.open(project)
+            existing == null && tool != null -> toolFactory?.openTool(
+                tool.name, tool.description, tool.inputSchema, tool.submit,
+            )
+            else -> null
         }
     }
 

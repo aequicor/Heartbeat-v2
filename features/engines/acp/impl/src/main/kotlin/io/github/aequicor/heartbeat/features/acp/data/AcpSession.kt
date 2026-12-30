@@ -69,6 +69,8 @@ internal class AcpSession(
 
     override val supportsEmbeddedResources: Boolean get() = embeddedContext
 
+    override val hasSessionTool: Boolean get() = mcpEndpoint != null && projectId == null
+
     override val supportsImagePrompts: Boolean get() = imagePrompts
 
     private data class Permission(

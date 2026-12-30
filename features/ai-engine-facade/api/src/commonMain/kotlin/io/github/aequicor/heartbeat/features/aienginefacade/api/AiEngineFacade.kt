@@ -30,8 +30,8 @@ public interface AiEngineFacade {
     public suspend fun acquireEngine(key: AiEngineKey): AiEngine = getEngine(key)
 
     /**
-     * Creates a dedicated runtime for a disposable workspace, or returns null if isolation is unsupported.
-     * With [analysisDirectory], the provider must disable terminal access for the lifetime of the runtime.
+     * Creates a dedicated runtime, or returns null if isolation is unsupported.
+     * With [analysisDirectory], tools follow the chat profile and permission requests go to the client.
      * Its state is private to the caller, who must call [AiEngine.dispose] in a finally block.
      */
     public fun createIsolatedEngine(key: AiEngineKey, analysisDirectory: String? = null): AiEngine? = null

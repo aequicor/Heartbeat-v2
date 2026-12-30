@@ -22,17 +22,13 @@ internal class McpProjectEndpointCatalog(
     private val projectId: String,
     private val storage: McpConfigurationStorage,
     private val channel: McpProjectToolChannel,
-) {
+) : McpEndpointCatalog {
 
     private val exposedTools = AtomicReference<Map<String, ToolAddress>>(emptyMap())
 
     @Throwable(CancellationException::class)
-    suspend fun list(): McpProjectEndpointPage {
-        val connections = try {
-            storage.projectConnectionIds(projectId)
-        } catch (_: McpDatabaseException) {
-            emptyList()
-        }
+    override suspend fun list(): McpProjectEndpointPage {
+        val connections = connections()
         val addresses = linkedMapOf<String, ToolAddress>()
         val tools = mutableListOf<Tool>()
         val wireTools = mutableListOf<JsonObject>()
@@ -63,10 +59,17 @@ internal class McpProjectEndpointCatalog(
         return McpProjectEndpointPage(ListToolsResult(tools), JsonArray(wireTools), bytes + 2)
     }
 
+    private suspend fun connections(): List<String> = try {
+        storage.projectConnectionIds(projectId)
+    } catch (_: McpDatabaseException) {
+        emptyList()
+    }
+
     @Throwable(CancellationException::class)
-    suspend fun call(alias: String, arguments: JsonObject): CallToolResult {
-        val address = exposedTools.get()[alias] ?: return unavailable()
-        val result = channel.callTool(address.connectionId, address.name, arguments).getOrNull() ?: return unavailable()
+    override suspend fun call(alias: String, arguments: JsonObject): CallToolResult {
+        val result = exposedTools.get()[alias]?.let { address ->
+            channel.callTool(address.connectionId, address.name, arguments).getOrNull()
+        } ?: return unavailable()
         return try {
             McpJson.decodeFromJsonElement(CallToolResult.serializer(), result)
         } catch (_: SerializationException) {
