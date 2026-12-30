@@ -201,7 +201,8 @@ class TransferInteractorTest {
             assertTrue("holdout example" in prompt.text)
             assertTrue("<task>\nother task\n</task>" in prompt.body)
             assertTrue("all evaluator prose in the language of the original prompt" in prompt.contract)
-            assertTrue(Files.list(path).use { it.count() == 0L })
+            assertTrue(isolatedReview)
+            assertEquals("fixed", Files.readString(path.resolve("source.txt")))
             for (text in listOf("other task", "fixed", "independent expectation", "holdout answer", "distinct check")) {
                 assertTrue(text in prompt.text, text)
             }
@@ -209,7 +210,10 @@ class TransferInteractorTest {
                 assertFalse(text in prompt.text, text)
             }
             val extra = "Assess only the missing criteria" in prompt.text
-            return Reply(if (extra) supplement ?: response else response, charge = Charge(0.2, "USD"))
+            return Reply(
+                if (extra) supplement ?: response else response, charge = Charge(0.2, "USD"),
+                assessmentActions = setOf("verify-transfer"),
+            )
         }
     }
 }

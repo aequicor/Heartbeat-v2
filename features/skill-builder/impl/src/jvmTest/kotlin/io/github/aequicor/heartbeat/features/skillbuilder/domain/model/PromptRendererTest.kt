@@ -62,7 +62,8 @@ class PromptRendererTest {
             for (ids in listOf(null, listOf(2))) {
                 val review = source.render(PromptStage.Evaluation, context.copy(assessmentIds = ids))
                 assertTrue("Limit searches to the current project" in review.contract)
-                assertTrue("Get-ChildItem and Select-String" in review.contract)
+                assertTrue("targeted tool discovery" in review.contract)
+                assertTrue("alternativeResult" in review.contract)
                 assertTrue("<task>\n$task\n</task>" in review.body)
                 assertTrue("Summarize the requests" !in review.body)
                 assertTrue("all evaluator prose in the language of the original prompt" in review.contract)

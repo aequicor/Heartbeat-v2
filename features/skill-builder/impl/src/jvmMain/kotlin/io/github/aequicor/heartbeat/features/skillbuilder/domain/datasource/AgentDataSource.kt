@@ -60,6 +60,8 @@ internal interface AgentDataSource {
         val artifacts: Map<String, String> = mapOf(),
         val charge: ExecutionResult.Charge = ExecutionResult.Charge(),
         val illustrations: List<String> = listOf(),
+        /** Commands and interactive tools observed in this assessment turn, independent of the model's report. */
+        val assessmentActions: Set<String> = setOf(),
     )
 
     suspend fun ask(

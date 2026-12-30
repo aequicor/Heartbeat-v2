@@ -40,11 +40,11 @@ internal fun ExecutionSnapshot.evaluationPrompt(
                 val label = rubric.criteria[id - 1].levels[check.level - 1].redactSecrets()
                 appendLine("Criterion $id: ${check.observation}. Matching level ${check.level} ($label).")
             }
-            append("Check each row against its matching level. If the evidence is insufficient, return null.")
+            append("Check each row against its matching level. Investigate any gaps yourself.")
         }
         if (incomplete) {
             append("\n\nThe diff is incomplete. A missing file may have been omitted. ")
-            append("Use other available evidence or return null for any level you cannot verify.")
+            append("Inspect the working tree and run the relevant checks directly.")
         }
         if (checks.isNotEmpty()) {
             append("\n\nCheck results for this run")

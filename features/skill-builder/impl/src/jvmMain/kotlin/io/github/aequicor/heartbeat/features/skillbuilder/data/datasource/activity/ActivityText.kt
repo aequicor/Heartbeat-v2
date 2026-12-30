@@ -33,8 +33,10 @@ internal fun String.activityMessage(phase: String, reasoning: Boolean): String {
 
 internal fun String.activityTitle(): String = lineSequence().first().safeCommandLine().bounded(TitleLength)
 
+internal fun String.shellCommand(): String = trim().replace(Shell, "").removeSurrounding("'").removeSurrounding("\"")
+
 internal fun String.activityCommand(directory: String): String {
-    var command = trim().replace(Shell, "").removeSurrounding("'").removeSurrounding("\"")
+    var command = shellCommand()
     while (true) {
         val assignment = BuildEnvironment.find(command) ?: break
         command = command.substring(assignment.range.last + 1)

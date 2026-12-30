@@ -203,7 +203,9 @@ internal class VerificationWorkflowTest : VerificationFixture() {
 
     @Test
     fun repeatedUnknownDoesNotInventScoresOrLoopAndReusesFrames() = runBlocking {
-        evaluation = """{"rows":[{"id":1,"level":null,"evidence":"no image"}],"regressions":[]}"""
+        evaluation = """{"rows":[{"id":1,"level":null,"attempt":"check-ui","evidence":"no image",
+            "alternative":"probe-ui","alternativeResult":"no display"}],
+            "regressions":[]}"""
         val row = checkpoint(VerificationOutcome("Cart", true, "details", control = true)).copy(
             pendingImages = mapOf("a.png" to "frame"), pendingCaptions = mapOf("a.png" to "Cart"),
         )
@@ -215,7 +217,7 @@ internal class VerificationWorkflowTest : VerificationFixture() {
         assertNull(result.quality)
         assertEquals(listOf<Int?>(null), result.levels)
         assertEquals(Gate.Undetermined, result.gate)
-        assertEquals("no image", result.evidence.single())
+        assertEquals("check-ui — no image\nprobe-ui — no display", result.evidence.single())
     }
 
     @Test

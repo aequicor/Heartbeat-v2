@@ -385,7 +385,9 @@ internal open class ExperimentFixture {
             lastAssessment = prompt.text
             assessmentPrompts += prompt.text
             val scripted = assessmentScript
-            if (scripted != null) return Reply(scripted(assessments))
+            if (scripted != null) {
+                return Reply(scripted(assessments), assessmentActions = setOf("verify-panel", "probe-panel"))
+            }
             check(assessments != 2) { "Disconnected" }
             assertFalse("Keep useful actions" in prompt.text)
             assertFalse("Версия 1" in prompt.text)
@@ -401,6 +403,7 @@ internal open class ExperimentFixture {
                 """{"rows":[{"id":1,"level":$level,"evidence":"checked"}],
                 "regressions":[],"reportMarkdown":"$report"}""",
                 charge = ExecutionResult.Charge(0.01, "USD"),
+                assessmentActions = setOf("verify-panel"),
             )
         }
     }

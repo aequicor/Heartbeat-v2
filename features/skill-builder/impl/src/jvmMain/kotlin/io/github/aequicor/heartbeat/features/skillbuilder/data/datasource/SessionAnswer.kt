@@ -3,7 +3,12 @@ package io.github.aequicor.heartbeat.features.skillbuilder.data.datasource
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionContent
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionState
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionTimelineItem.AgentMessage
+import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionTimelineItem.ToolCall
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionTimelineItem.UserMessage
+import io.github.aequicor.heartbeat.features.aiengine.api.session.ToolCallKind
+import io.github.aequicor.heartbeat.features.aiengine.api.session.ToolCallStatus
+import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.activity.isReasoningMarker
+import io.github.aequicor.heartbeat.features.skillbuilder.data.datasource.activity.shellCommand
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptMessage.Format
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.redactSecrets
 import kotlinx.serialization.SerializationException
@@ -11,6 +16,35 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+
+private val InspectionOnly = Regex(
+    """(?i)^(?:ls|pwd|cat|head|tail|find|rg|grep|git\s+(?:status|log|diff)|get-content|get-childitem)(?:\s|$)""",
+)
+
+private fun String.isCheckAttempt(): Boolean = split(';', '&', '|', '\n').any { part ->
+    val command = part.trim()
+    command.isNotEmpty() && !InspectionOnly.containsMatchIn(command)
+}
+
+/** Only actions in the assessor's own turn can substantiate an attempted check. */
+internal fun SessionState.assessmentActions(started: Set<String>): Set<String> = messages.items
+    .asReversed().asSequence()
+    .takeWhile { it !is UserMessage }
+    .filterIsInstance<ToolCall>()
+    .filter {
+        it.status == ToolCallStatus.COMPLETED || it.status == ToolCallStatus.FAILED ||
+            it.status == ToolCallStatus.CANCELLED && it.id in started
+    }
+    .filterNot { it.isReasoningMarker() }
+    .mapNotNull { tool ->
+        when (tool.kind) {
+            ToolCallKind.EXECUTE, ToolCallKind.OTHER, null -> tool.command ?: tool.title
+            else -> null
+        }
+    }
+    .map { it.shellCommand().redactSecrets() }
+    .filter { it.isCheckAttempt() }
+    .toSet()
 
 /** Free text uses the last visible reply. ACP can deliver a single JSON value under several message ids. */
 internal fun SessionState.visibleAnswer(format: Format = Format.Text): String {

@@ -422,7 +422,7 @@ internal class AgentDataSourceImpl(
             settings: SessionSettings,
         ): SessionEvent.SendPrompt {
             val authoring = phase == HypothesisPhase || phase == DraftPhase || phase == PreparationPhase
-            val message = staged.prepare(input, prompt, outsideProject = authoring)
+            val message = staged.prepare(input, prompt, outsideProject = authoring, isolatedReview = isolatedReview)
             check(!containsSecrets(message)) { "В запросе обнаружены секретные данные" }
             check(!discussion || prompt.frames.isEmpty() || session.supportsImagePrompts) {
                 "Движок не поддерживает изображения. Выберите другой движок или уберите снимок."
@@ -769,25 +769,31 @@ internal class AgentDataSourceImpl(
 
         private val created = mutableMapOf<Path, AttachmentIdentity>()
 
-        suspend fun prepare(input: Experiment, prompt: PromptMessage, outsideProject: Boolean): String =
-            withContext(ioDispatcher) {
-                var message = prompt.text
-                if (prompt.files.isEmpty()) return@withContext message
-                check(Files.isDirectory(directory, NOFOLLOW_LINKS))
-                prompt.files.forEach { (name, generated) ->
-                    require(name in input.deferred && isDeferredFile(generated))
-                    val content = input.attachments.getValue(name)
-                    check(!containsSecrets(content)) { "Во вложении обнаружены секретные данные" }
-                    val copy = if (outsideProject) externalFile() else Files.createFile(directory.resolve(generated))
-                    val identity = Files.readAttributes(copy, BasicFileAttributes::class.java, NOFOLLOW_LINKS)
-                    created[copy] = AttachmentIdentity(identity.fileKey(), content.toByteArray())
-                    Files.writeString(copy, content, NOFOLLOW_LINKS)
-                    if (outsideProject) {
-                        message = message.replace(Json.encodeToString(generated), Json.encodeToString(copy.toString()))
-                    }
+        suspend fun prepare(
+            input: Experiment,
+            prompt: PromptMessage,
+            outsideProject: Boolean,
+            isolatedReview: Boolean,
+        ): String = withContext(ioDispatcher) {
+            var message = if (isolatedReview && prompt.format == Format.Assessment) {
+                prompt.text + "\n\n" + directory.assessmentEnvironment()
+            } else prompt.text
+            if (prompt.files.isEmpty()) return@withContext message
+            check(Files.isDirectory(directory, NOFOLLOW_LINKS))
+            prompt.files.forEach { (name, generated) ->
+                require(name in input.deferred && isDeferredFile(generated))
+                val content = input.attachments.getValue(name)
+                check(!containsSecrets(content)) { "Во вложении обнаружены секретные данные" }
+                val copy = if (outsideProject) externalFile() else Files.createFile(directory.resolve(generated))
+                val identity = Files.readAttributes(copy, BasicFileAttributes::class.java, NOFOLLOW_LINKS)
+                created[copy] = AttachmentIdentity(identity.fileKey(), content.toByteArray())
+                Files.writeString(copy, content, NOFOLLOW_LINKS)
+                if (outsideProject) {
+                    message = message.replace(Json.encodeToString(generated), Json.encodeToString(copy.toString()))
                 }
-                message
             }
+            message
+        }
 
         private fun stage(bytes: ByteArray, extension: String): String {
             val name = ".attachment-${Uuid.random()}.$extension"
@@ -881,6 +887,7 @@ internal class AgentDataSourceImpl(
     ) {
 
         private val seen = mutableSetOf<String>()
+        private val startedTools = mutableSetOf<String>()
         private var open = setOf<String>()
 
         suspend fun correctedReply(
@@ -897,7 +904,9 @@ internal class AgentDataSourceImpl(
             }
 
             var previous = settled(completed)
-            return correction.correct(reply(previous, format), format) { number, instruction ->
+            val attempts = if (format == Format.Assessment) previous.assessmentActions(startedTools) else setOf()
+            val initial = reply(previous, format).copy(assessmentActions = attempts)
+            return correction.correct(initial, format) { number, instruction ->
                 val session = turn.session
                 val latest = session.state.value
                 verifyTurnSettings(latest, turn.settings)
@@ -1057,6 +1066,7 @@ internal class AgentDataSourceImpl(
         suspend fun observe(state: SessionState, pending: List<Request>) {
             activity.observe(state, pending)
             state.messages.items.filterIsInstance<SessionTimelineItem.ToolCall>().forEach { item ->
+                if (item.status == ToolCallStatus.IN_PROGRESS) startedTools.add(item.id)
                 if (!item.isReasoningMarker()) {
                     record("tool:${item.id}", "tool", null, item.kind?.name ?: "Инструмент")
                 }

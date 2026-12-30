@@ -188,8 +188,12 @@ internal open class VerificationFixture {
             promptLog.add(phase to prompt.text)
             return when (phase) {
                 "Оценка" -> {
-                    assertFalse(Files.exists(path.resolve("AGENTS.md")))
-                    assertFalse(Files.exists(path.resolve("task.txt")))
+                    assertTrue(isolatedReview)
+                    if (Files.exists(project.resolve("task.txt"))) {
+                        assertFalse(path == project)
+                        val expected = Files.readString(project.resolve("task.txt"))
+                        assertEquals(expected, Files.readString(path.resolve("task.txt")))
+                    }
                     for (token in listOf("private-rule", "private-name", "negative-secret",
                         "second-secret", "control-output", "specific failure")) {
                         assertFalse(token in prompt.text, token)
@@ -200,6 +204,7 @@ internal open class VerificationFixture {
                         text, charge = ExecutionResult.Charge(0.1, "USD"),
                         compiled = false.takeIf { intermediateFailure },
                         diagnostic = "earlier attempt failed".takeIf { intermediateFailure },
+                        assessmentActions = setOf("check-ui", "probe-ui"),
                     )
                 }
                 "Исправление сборки" -> {

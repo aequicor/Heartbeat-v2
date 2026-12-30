@@ -471,7 +471,9 @@ internal class BreakpointTest : ExperimentFixture() {
                 conflictPolicy = ConflictPolicy.Stop, rubric = input.rubric.copy(criteria = listOf(criterion, second)),
             )))
             agent.assessmentScript = {
-                """{"rows":[{"id":1,"level":2,"evidence":"first"},{"id":2,"level":null,"evidence":"not measured"}],
+                """{"rows":[{"id":1,"level":2,"evidence":"first"},
+                    {"id":2,"level":null,"attempt":"verify-panel","evidence":"device unavailable",
+                    "alternative":"probe-panel","alternativeResult":"simulator unavailable"}],
                     "regressions":[],"reportMarkdown":"Initial"}"""
             }
             store.dispatch(SkillAction.Start)

@@ -36,7 +36,7 @@ internal class TransferInteractor(
     ): Result<Check?> = runCatching {
         val selected = snapshot.independentTask ?: return@runCatching null
         val task = snapshot.inputs.independentInput(selected)
-        val (artifacts, charge) = workspace.isolated(trial.directory, copyProject = true) { directory ->
+        workspace.isolated(trial.directory, copyProject = true) { directory ->
             val worker = task.copy(
                 expected = "", expectedDetails = Experiment.Details(), rubric = Rubric(),
                 instructions = AgentInstructions(),
@@ -47,36 +47,48 @@ internal class TransferInteractor(
                 hasExecutionChanges = { trial.compareCopy(directory).reviewDiff.isNotBlank() },
             )
             agent.verifyRelease(snapshot.id)
-            trial.compareCopy(directory) to reply.charge
+            val artifacts = trial.compareCopy(directory)
+            if (artifacts.incomplete || artifacts.reviewDiff.isBlank()) {
+                val outcome = VerificationOutcome(
+                    VerificationOutcome.Transfer, null,
+                    "Нет полного набора изменений для независимой оценки.", control = true,
+                )
+                Check(outcome, listOf(reply.charge))
+            } else assess(task, directory, snapshot.id, execution, artifacts.reviewDiff, reply.charge)
         }
-        if (artifacts.incomplete || artifacts.reviewDiff.isBlank()) {
-            val outcome = VerificationOutcome(
-                VerificationOutcome.Transfer, null,
-                "Нет полного набора изменений для независимой оценки.", control = true,
-            )
-            return@runCatching Check(outcome, listOf(charge))
-        }
+    }.rethrowCancellation()
+
+    private suspend fun assess(
+        task: Experiment,
+        directory: String,
+        snapshot: String,
+        execution: String,
+        diff: String,
+        charge: ExecutionResult.Charge,
+    ): Check {
         val judge = task.withEvaluationMaterials()
         val progress = AssessmentProgress(task.rubric)
         val charges = mutableListOf(charge)
         suspend fun review(ids: List<Int>?): AssessmentResponse {
-            val context = PromptContext(rubric = task.rubric, diff = artifacts.reviewDiff, assessmentIds = ids)
-            val request = judge.render(PromptStage.Evaluation, context)
-            val reply = workspace.isolated(trial.directory, copyProject = false) { empty ->
+            val context = PromptContext(rubric = task.rubric, diff = diff, assessmentIds = ids)
+            val request = progress.withGaps(judge.render(PromptStage.Evaluation, context), ids)
+            val reply = workspace.assessCopy(directory) { copy ->
                 val review = agent.ask(
-                    judge.forRole(evaluating = true), empty, "Оценка переноса", request, snapshot.id, execution,
+                    judge.forRole(evaluating = true), copy, "Оценка переноса", request, snapshot, execution,
+                    isolatedReview = true,
                 )
-                agent.verifyRelease(snapshot.id)
+                agent.verifyRelease(snapshot)
                 review
             }
             charges.add(reply.charge)
-            return progress.include(reply.text)
+            return progress.include(reply.text, reply.assessmentActions, projectCheck = true)
         }
         val initial = review(null)
-        val missing = progress.followUpIds
+        val missing = progress.retryIds
         val final = if (missing != null && initial.compilerError == null) review(missing) else initial
-        Check(task.rubric.transferOutcome(progress, final.compilerError), charges.toList())
-    }.rethrowCancellation()
+        progress.requireVerifiedAttempts()
+        return Check(task.rubric.transferOutcome(progress, final.compilerError), charges.toList())
+    }
 
     private fun Experiment.independentInput(selected: Experiment): Experiment {
         val distinct = selected.prompt.isNotBlank() && prompt.trim() != selected.prompt.trim()

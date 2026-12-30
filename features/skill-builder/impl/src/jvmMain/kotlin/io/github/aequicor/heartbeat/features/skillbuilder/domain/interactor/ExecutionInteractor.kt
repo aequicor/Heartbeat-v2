@@ -286,8 +286,8 @@ internal class ExecutionInteractor(
             check(row.levels.indices.all { row.levels[it] == null || row.levels[it] == result.levels.getOrNull(it) }) {
                 "Изменились уже подтверждённые уровни. Сохранённый отчёт оставлен без изменений."
             }
-            check(result.levels.count { it != null } > row.levels.count { it != null }) {
-                "Оценщик не смог подтвердить пропущенные критерии. Предыдущий отчёт сохранён."
+            check(result.levels != row.levels || result.evidence != row.evidence) {
+                "Оценщик не получил новых данных. Предыдущий отчёт сохранён."
             }
         }
         val previous = if (row.missingGrades) dao.reportImages(snapshot.inputs.id, row.id).orEmpty() else mapOf()
@@ -387,11 +387,11 @@ internal class ExecutionInteractor(
     ): Review {
         val progress = AssessmentProgress(snapshot.rubric, pending, snapshot.jsonChecks(pending.response))
         val resumed = progress.remainingOnResume
-        val first = askEvaluator(snapshot, directory, pending, context, resumed)
+        val first = askEvaluator(snapshot, directory, pending, context, progress, resumed)
         val result = evaluate(snapshot, pending, first, progress)
-        val missing = progress.followUpIds
+        val missing = progress.retryIds
         // One targeted follow-up per assessment. Missing evidence must never cause an unbounded agent loop.
-        if (resumed != null || missing == null || result.verification == Verification.CompileFailed) {
+        if (missing == null || result.verification == Verification.CompileFailed) {
             return Review(result, first.artifacts, first.illustrations)
         }
         val partial = result.copy(
@@ -402,8 +402,9 @@ internal class ExecutionInteractor(
             onPartial(partial)
             dao.record(partial, finished = false)
         }
-        val next = askEvaluator(snapshot, directory, partial, context, missing)
+        val next = askEvaluator(snapshot, directory, partial, context, progress, missing)
         val completed = evaluate(snapshot, partial, next, progress)
+        progress.requireVerifiedAttempts()
         return Review(completed, first.artifacts + next.artifacts, first.illustrations + next.illustrations)
     }
 
@@ -412,6 +413,7 @@ internal class ExecutionInteractor(
         directory: String,
         pending: ExecutionResult,
         context: PromptContext,
+        progress: AssessmentProgress,
         ids: List<Int>?,
     ): Reply {
         if (ids != null) events.onMissing(ids)
@@ -431,17 +433,15 @@ internal class ExecutionInteractor(
             checks = checks, assessmentIds = ids,
             executorResponse = pending.response,
         ).copy(frames = frames.values.toList())
-        if (snapshot.availableChecks != null && !workspace.isExecutionView(directory)) {
-            return workspace.isolated(directory, copyProject = false) { empty ->
-                agent.ask(snapshot.inputs.forRole(evaluating = true), empty, "Оценка", request, snapshot.id, pending.id)
-            }
-        }
-        // The evaluator reads the project itself: it needs the same tool guidance as a worker.
-        val guided = snapshot.preparation?.advise(request) ?: request
-        return agent.ask(
-            snapshot.inputs.forRole(evaluating = true), directory, "Оценка", guided, snapshot.id, pending.id,
+        val targeted = progress.withGaps(request, ids)
+        val guided = snapshot.preparation?.advise(targeted) ?: targeted
+        suspend fun review(folder: String) = agent.ask(
+            snapshot.inputs.forRole(evaluating = true), folder, "Оценка", guided, snapshot.id, pending.id,
             isolatedReview = true,
         )
+        // A run can keep the executor's changes in the checkout. Protect those from evaluator writes.
+        return if (workspace.isExecutionView(directory)) review(directory)
+        else workspace.assessCopy(directory, ::review)
     }
 
     private suspend fun withLivePreview(
@@ -473,7 +473,9 @@ internal class ExecutionInteractor(
         progress: AssessmentProgress,
     ): ExecutionResult {
         val count = snapshot.rubric.criteria.size
-        val assessment = progress.include(assessor.text)
+        val assessment = progress.include(
+            assessor.text, assessor.assessmentActions, projectCheck = !pending.artifacts?.changedFiles.isNullOrEmpty(),
+        )
         val failed = pending.compilationFailure(assessment)
         val levels = if (failed == null) progress.levels else List(count) { null }
         val usable = if (progress.problem == null) levels else List(count) { null }

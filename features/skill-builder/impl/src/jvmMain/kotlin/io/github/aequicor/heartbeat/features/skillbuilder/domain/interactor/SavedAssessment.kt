@@ -6,6 +6,16 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Execution
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionSnapshot
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.matchesReplay
 
+internal suspend fun WorkspaceDataSource.assessCopy(
+    directory: String,
+    review: suspend (String) -> AgentDataSource.Reply,
+): AgentDataSource.Reply = isolated(directory, copyProject = true) { copy ->
+    val before = fingerprint(copy)
+    val reply = review(copy)
+    check(fingerprint(copy) == before) { "Изменения проекта во время оценки. Результат не подтверждён." }
+    reply
+}
+
 internal suspend fun <T> WorkspaceDataSource.withRestoredResult(
     snapshot: ExecutionSnapshot,
     row: ExecutionResult,

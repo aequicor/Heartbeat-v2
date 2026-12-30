@@ -53,7 +53,9 @@ internal suspend fun Reply.correctFormat(
     var answer = this
     val grades = mutableMapOf<Int, JsonObject>()
     for (index in 0..Corrections) {
-        val problem = format.problem(answer.text) ?: break
+        // Repair a misquoted tool name once. Unverified checks need a real turn with tools, not more JSON edits.
+        val problem = format.problem(answer.text) ?: if (index == 0) answer.attemptProblem(format) else null
+        if (problem == null) break
         check(index < Corrections) { "После двух исправлений ответ по-прежнему некорректен. $problem" }
         if (format == Format.Assessment) AssessmentResponse(answer.text, listOf()).rememberGrades(grades)
         val next = request(
@@ -64,6 +66,7 @@ internal suspend fun Reply.correctFormat(
                 "Do not repeat the task.",
         )
         answer = next.copy(
+            assessmentActions = assessmentActions,
             artifacts = answer.artifacts + next.artifacts,
             illustrations = (answer.illustrations + next.illustrations).distinct(),
             charge = next.charge.takeIf { it.amount != null } ?: answer.charge,
@@ -73,4 +76,9 @@ internal suspend fun Reply.correctFormat(
         val report = AssessmentResponse(answer.text, listOf())
         answer.copy(text = report.restoreGrades(grades, answer.text))
     }
+}
+
+private fun Reply.attemptProblem(format: Format): String? {
+    if (format != Format.Assessment || assessmentActions.isEmpty() || containsSecrets(text)) return null
+    return AssessmentResponse(text, listOf()).attemptProblem(assessmentActions)
 }
