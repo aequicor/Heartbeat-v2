@@ -63,7 +63,7 @@ internal class AssistantTrials(
             input.forSnapshot(), workspace.executionFingerprint(path), rubric = input.rubric,
             usesVariantPrompt = true, worktree = tree,
             preparation = withContext(defaultDispatcher) {
-                SharedPreparationInteractor(agent).prepare(input, path).getOrThrow()
+                SharedPreparationInteractor(agent, workspace).prepare(input, path).getOrThrow()
             },
             independentTask = if (input.transferId == null) null else input.freezeTransfer(dao.list()),
         )

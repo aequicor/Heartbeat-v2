@@ -1,6 +1,7 @@
 package io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor
 
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.WorkspaceDataSource
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptStage
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.SharedPreparation
@@ -11,7 +12,10 @@ import kotlin.Throws as Throwable
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.TimeSource
 
-internal class SharedPreparationInteractor(private val agent: AgentDataSource) {
+internal class SharedPreparationInteractor(
+    private val agent: AgentDataSource,
+    private val workspace: WorkspaceDataSource? = null,
+) {
 
     @Throwable(CancellationException::class)
     suspend fun prepare(input: Experiment, directory: String): Result<SharedPreparation?> = runCatching {
@@ -22,7 +26,7 @@ internal class SharedPreparationInteractor(private val agent: AgentDataSource) {
             input, input.preparationProfile, directory, PromptStage.Execution,
             AgentDataSource.PreparationPhase,
             input.researchPrompt(),
-            bound = true,
+            workspace,
         )
         check(reply.text.isNotBlank()) { "Подготовка должна вернуть непустой контекст." }
         val context = SharedPreparation.withoutCheckoutRoot(reply.text, directory)

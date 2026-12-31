@@ -132,10 +132,12 @@ internal class HypothesisInteractor(
         phase: String,
         prompt: PromptMessage,
     ): String {
-        suspend fun submit(path: String) =
-            agent.askReader(input, input.generationProfile, path, stage, phase, prompt, directory != null)
-        return if (directory != null) submit(directory)
-        else workspace.isolated(null, copyProject = false) { submit(it) }
+        if (directory != null) {
+            return agent.askReader(input, input.generationProfile, directory, stage, phase, prompt, workspace)
+        }
+        return workspace.isolated(null, copyProject = false) {
+            agent.askReader(input, input.generationProfile, it, stage, phase, prompt, workspace = null)
+        }
     }
 
     @Throwable(CancellationException::class)

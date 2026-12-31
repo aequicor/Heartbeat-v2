@@ -140,7 +140,7 @@ internal class SkillStoreImpl(
     }, ::log, ::publish, { list -> mutable.update { it.copy(subagents = list) } })
     private val generationJournal = GenerationJournal(dao, workspace)
     private val criteria = CriteriaInteractor(agent, generationJournal)
-    private val experimentPreparation = ExperimentPreparationInteractor(agent, settingsSource)
+    private val experimentPreparation = ExperimentPreparationInteractor(agent, settingsSource, workspace)
     private val rubric = RubricInteractor()
     private val hypotheses = HypothesisInteractor(agent, workspace, domain)
     private val verification = VerificationInteractor(workspace, checks, checkCatalog, taskChecks, ::log)
@@ -1206,7 +1206,8 @@ internal class SkillStoreImpl(
         }
 
         private suspend fun confirmAssistantPaths(client: AgentDataSource, input: Experiment, path: String) {
-            val candidates = ExperimentPreparationInteractor(client, settingsSource).propose(input, path).getOrThrow()
+            val candidates = ExperimentPreparationInteractor(client, settingsSource, workspace)
+                .propose(input, path).getOrThrow()
             if (candidates.isEmpty()) return
             val pending = SkillState.Preparation(input.id, candidates, candidates.toSet(), Next.Assistant)
             val response = CompletableDeferred<Set<String>?>()
@@ -2461,7 +2462,7 @@ internal class SkillStoreImpl(
             try {
                 val prepared = checkNotNull(atStage(ExecutionResult.Failure.Stage.Prepare) {
                     withContext(defaultDispatcher) {
-                        SharedPreparationInteractor(agent).prepare(input, path).getOrThrow()
+                        SharedPreparationInteractor(agent, workspace).prepare(input, path).getOrThrow()
                     }
                 })
                 log(

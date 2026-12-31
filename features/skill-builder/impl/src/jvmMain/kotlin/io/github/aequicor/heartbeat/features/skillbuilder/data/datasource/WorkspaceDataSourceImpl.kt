@@ -245,7 +245,10 @@ internal class WorkspaceDataSourceImpl(
         val owner = draftBaselines[root]
         val baseline = owner?.resolve("baseline") ?: root
         check(Files.isDirectory(baseline, NOFOLLOW_LINKS) && baseline.toRealPath() == baseline)
-        val excluded = if (owner == null) exclusions(root.toString()) else {
+        val excluded = if (owner == null) {
+            worktrees[root]?.exclusions ?: settingsSource.settings(root.toString(), repairPrivateIgnore = false)
+                .exclusions.mapTo(mutableSetOf()) { it.path }
+        } else {
             val journal = paths.journal(owner)
             check(journal.root == root.toString() && journal.operation in setOf("trial", "run"))
             journal.excluded.toSet()

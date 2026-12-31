@@ -3,6 +3,7 @@ package io.github.aequicor.heartbeat.features.skillbuilder.domain.interactor
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource.Companion.PreparationPhase
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.ProjectSettingsDataSource
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.WorkspaceDataSource
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptContext
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptStage
@@ -18,6 +19,7 @@ import kotlinx.serialization.json.Json
 internal class ExperimentPreparationInteractor(
     private val agent: AgentDataSource,
     private val settings: ProjectSettingsDataSource,
+    private val workspace: WorkspaceDataSource,
 ) {
 
     @Throwable(CancellationException::class)
@@ -33,7 +35,7 @@ internal class ExperimentPreparationInteractor(
         check(message.body.isNotBlank()) { "Заполните промпт подготовки эксперимента." }
         val answer = agent.askReader(
             author, input.preparationProfile, directory, PromptStage.Preparation, PreparationPhase, message,
-            bound = true,
+            workspace,
         )
         val proposed = PreparationResponse.parse(answer)
         val validated = settings.validateExclusions(directory, proposed)
