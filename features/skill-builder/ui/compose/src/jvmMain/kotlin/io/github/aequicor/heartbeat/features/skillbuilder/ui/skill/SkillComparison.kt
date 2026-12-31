@@ -101,7 +101,7 @@ private fun ComparisonSeries(
     var preview by remember(snapshot?.id, column?.key, repeat) { mutableStateOf(false) }
     val result = column?.results?.getOrNull(repeat - 1)
     val hypothesis = result?.variant ?: column?.hypothesis
-    val current = snapshot != null && snapshot.inputs.sameInputs(state.current)
+    val current = viewing.reportMatchesInputs
     val eligible = snapshot?.id == state.run?.id && canApplySkillResult(state, snapshot, result, hypothesis)
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         val scroll = key(snapshot?.id) { rememberLazyListState() }

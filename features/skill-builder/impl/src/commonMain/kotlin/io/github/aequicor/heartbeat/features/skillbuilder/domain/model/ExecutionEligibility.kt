@@ -2,6 +2,10 @@ package io.github.aequicor.heartbeat.features.skillbuilder.domain.model
 
 private const val FullQuality = 100.0
 
+/** Application allows only the exact edits produced by this series, unlike resuming a queue. */
+internal fun ExecutionSnapshot.matchesReportInputs(current: Experiment?): Boolean =
+    inputs.sameInputs(current) || current?.resumeSnapshotId == id && refinedInputs.sameInputs(current)
+
 /** Only the editable cards may diverge. Queue order, selection and all other settings stay pinned. */
 internal fun ExecutionSnapshot.canResumeWith(current: Experiment?): Boolean = when {
     current == null -> false

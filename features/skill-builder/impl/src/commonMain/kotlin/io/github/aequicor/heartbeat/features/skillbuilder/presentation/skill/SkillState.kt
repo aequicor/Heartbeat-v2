@@ -11,6 +11,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ProjectSe
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptAttachment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptStage
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.canResumeWith
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.matchesReportInputs
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Subagent
 import kotlin.uuid.Uuid
 import kotlinx.serialization.Serializable
@@ -166,6 +167,8 @@ public data class SkillState(
 
     public val hasRunDrafts: Boolean
         get() = current?.let { input -> input.hypotheses.any { it.id in input.drafts } } == true
+
+    public val reportMatchesInputs: Boolean get() = run?.matchesReportInputs(current) == true
 
     public val savedForNextRun: Boolean get() = run != null && current?.resumeSnapshotId == run.id
 

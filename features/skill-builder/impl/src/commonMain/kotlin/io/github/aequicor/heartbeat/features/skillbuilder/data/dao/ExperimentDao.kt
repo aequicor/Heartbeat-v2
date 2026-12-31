@@ -16,6 +16,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.completeT
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.preparationInputs
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.sameCriteria
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.withRunVersions
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.matchesReportInputs
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -362,7 +363,13 @@ internal class ExperimentDao(
         check(activeSnapshot(snapshot.inputs.id).executeAsOneOrNull()?.id == snapshot.id) {
             "Результат заменён новым запуском."
         }
-        check(experiment(snapshot.inputs.id).executeAsOne().revision == snapshot.inputs.revision)
+        val row = experiment(snapshot.inputs.id).executeAsOne()
+        val editable = FrozenInputsEntity.decodeExperiment(row.inputs).copy(
+            hypotheses = variants(row.id).executeAsList().map { Json.decodeFromString<Hypothesis>(it) },
+        )
+        check(row.revision == editable.revision && snapshot.matchesReportInputs(editable)) {
+            "Эксперимент изменён после проверки"
+        }
         acquire(path, snapshot.id, "apply:$variant", "pending", folder)
     }
 

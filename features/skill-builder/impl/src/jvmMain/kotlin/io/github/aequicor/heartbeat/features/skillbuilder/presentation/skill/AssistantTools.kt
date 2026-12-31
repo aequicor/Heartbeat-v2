@@ -26,6 +26,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.isReadMod
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.versionEditsFrom
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.withCriteriaProfile
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.withExecution
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.matchesReportInputs
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.redactSecrets
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState.AssistantReport
 import kotlinx.coroutines.NonCancellable
@@ -227,7 +228,7 @@ internal class AssistantTools(
         }
         return if (action == WizardRun.None && reply.applyResult != null) {
             check(input.sameInputs(draft) && input.assistant == draft.assistant &&
-                active.run?.inputs?.sameInputs(input) == true) {
+                active.run?.matchesReportInputs(input) == true) {
                 "Для установки из текущего отчёта нужны неизменённые входные данные."
             }
             checkNotNull(active.run)

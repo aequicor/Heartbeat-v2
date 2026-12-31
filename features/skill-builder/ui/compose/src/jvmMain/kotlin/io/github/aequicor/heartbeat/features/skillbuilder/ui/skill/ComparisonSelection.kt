@@ -33,7 +33,7 @@ internal fun canApplySkillResult(
     hypothesis: Hypothesis?,
 ): Boolean {
     if (snapshot == null || result == null || hypothesis?.files.isNullOrEmpty()) return false
-    val current = state.run == snapshot && snapshot.inputs.sameInputs(state.current)
+    val current = state.run == snapshot && state.reportMatchesInputs
     val available = !state.blocked && state.busy == null
     return current && available && snapshot.applicableVariant(result) == hypothesis
 }

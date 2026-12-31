@@ -6,6 +6,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Execution
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesis
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.forEditing
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.matchesReportInputs
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.rethrowCancellation
 import kotlin.Throws as Throwable
 import kotlin.coroutines.cancellation.CancellationException
@@ -18,7 +19,7 @@ internal class ApplyInteractor(private val workspace: WorkspaceDataSource) {
         snapshot: ExecutionSnapshot,
         result: ExecutionResult,
     ): Result<Hypothesis> = runCatching {
-        check(current.sameInputs(snapshot.inputs)) { "Эксперимент изменён после проверки" }
+        check(snapshot.matchesReportInputs(current)) { "Эксперимент изменён после проверки" }
         val variant = checkNotNull(snapshot.applicableVariant(result)) {
             "Нет сохранённых настроек для применения. Повторите проверку."
         }

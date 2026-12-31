@@ -138,6 +138,22 @@ public data class ExecutionSnapshot(
         return applicableVariant(result)
     }
 
+    /** Rebuild the editable cards once per snapshot. Each recorded refinement saves one revision. */
+    internal val refinedInputs: Experiment by lazy {
+        val cards = inputs.hypotheses.associateBy { it.id }.toMutableMap()
+        var revision = inputs.revision
+        for (row in results) {
+            val variant = variantFor(row) ?: continue
+            val previous = cards.getValue(variant.id)
+            // Repeated executions of one version do not advance the experiment revision.
+            if (variant.refinedAfter == previous.version && variant.version > previous.version) {
+                cards[variant.id] = variant.copy(selected = previous.selected, draft = null)
+                revision++
+            }
+        }
+        inputs.copy(revision = revision, hypotheses = inputs.hypotheses.map { cards.getValue(it.id) })
+    }
+
     /** Apply is never blocked by assessment warnings: only saved configuration and a restored result are required. */
     public fun applicableVariant(result: ExecutionResult): Hypothesis? {
         val before = result.artifacts?.configurationBefore ?: return null

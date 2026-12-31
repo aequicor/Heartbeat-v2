@@ -11,6 +11,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptAtt
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.completeTrial
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.metadataJson
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.versionsOf
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.matchesReportInputs
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.redactSecrets
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -220,7 +221,7 @@ internal class WizardContext(
 
     private fun ExecutionSnapshot.summary(compact: Boolean): JsonObject = buildJsonObject {
         put("snapshot", id)
-        put("matchesDraft", inputs.sameInputs(input))
+        put("matchesDraft", matchesReportInputs(input))
         put("complete", completeTrial())
         val selected = inputs.selected.map { it.id }.toSet()
         val skipped = input.selected.map { it.id }.filterNot { it in selected }.toSet()

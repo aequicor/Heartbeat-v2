@@ -5,6 +5,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Execution
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptAttachment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptMessage
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.matchesReportInputs
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.containsSecrets
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.util.rethrowCancellation
 import kotlinx.serialization.json.JsonObject
@@ -191,7 +192,7 @@ internal object WizardAgentProtocol {
                 "Для записи настроек нужен конкретный проверенный результат."
             }
             if (run == WizardRun.None) {
-                require(draft == input && report != null && report.inputs.sameInputs(input)) {
+                require(draft == input && report != null && report.matchesReportInputs(input)) {
                     "Применить вариант основного отчёта можно только без изменения условий проверки."
                 }
                 val result = report.results.singleOrNull { it.id == applyResult }
