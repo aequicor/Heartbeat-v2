@@ -19,12 +19,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
+import io.github.aequicor.heartbeat.designsystem.theme.HbPalette
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillAction
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState.Step
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.canResumeGuardedEvaluation
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.continuation
+import ru.aequicor.uikit.theme.AuroraPalette
 import ru.aequicor.uikit.workspace.AuthoringLayout as SkillTokens
 import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
 
@@ -33,7 +35,7 @@ internal fun SkillScreen(
     state: SkillState,
     dispatchers: SkillDispatchers,
     onAction: (SkillAction) -> Unit,
-) {
+) = HbPalette(AuroraPalette.Monochrome) {
     ReviewNotification(state)
     val folder = state.projects.firstOrNull { it.id == state.current?.project }?.path
     val media = remember(folder, dispatchers) { MarkdownMedia(folder, dispatchers) }

@@ -133,4 +133,24 @@ class HostedChatMappingTest {
         val events = assertIs<AgentMessage>(reply.hostedMessage(listOf(reply), Screen.LiveText())).steps.single().events
         assertEquals(listOf(ToolKind.Think, ToolKind.Search), events.map { it.kind })
     }
+
+    @Test
+    fun fileCaptionAndWorkingDirectoryNeverBecomeDuplicateTextResults() {
+        val read = Screen.WorkEvent(
+            "file", "Read", "Файл: report.md", "Готово", Screen.WorkEventKind.File, Screen.StepStatus.Done,
+            detailLabel = "Файл: report.md", detailsFormat = Screen.DetailFormat.Plain,
+        )
+        val command = Screen.WorkEvent(
+            "build", "Test", "Test", "OK", Screen.WorkEventKind.Check, Screen.StepStatus.Done,
+            detailLabel = "/workspace", command = "./gradlew test",
+        )
+        val step = Screen.Step("review", "Review", "", Screen.StepStatus.Done, listOf(read, command))
+        val events = step.hostedStep("answer", listOf()).events
+        assertEquals("Файл: report.md", events.first().detailLabel)
+        assertEquals("Готово", assertIs<ToolContent.Text>(events.first().content.single()).text)
+        val console = assertIs<ToolContent.Console>(events.last().content.single())
+        assertEquals("/workspace", console.workingDirectory)
+        assertEquals("./gradlew test", console.command)
+        assertEquals("OK", console.output)
+    }
 }

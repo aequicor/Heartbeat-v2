@@ -22,6 +22,8 @@ internal data class ProgressFeed(
     val subagents: List<Subagent> = listOf(),
     val stageTabs: Boolean = false,
     val evaluating: Boolean = false,
+    // The saved result is attached later. Its arrival must not create a new chat.
+    val conversation: String = result?.id.orEmpty(),
 )
 
 private val SkillState.executingPrompt: String?
@@ -41,6 +43,7 @@ internal fun SkillState.currentFeed(): ProgressFeed {
         ?: stage?.let { current?.render(it)?.text }
         ?: executingPrompt
     return ProgressFeed(
+        conversation = run?.id ?: current?.id.orEmpty(),
         task = prompt ?: current?.prompt.orEmpty(),
         taskLabel = if (seriesPreparation != null) "Промпт · Исследование проекта" else promptLabel(stage),
         events = activity.ifEmpty { legacyActivity(log.filterNot { it == busy }) },
@@ -57,6 +60,7 @@ internal fun SkillState.currentFeed(): ProgressFeed {
 internal fun SkillState.repeatFeed(environment: String, number: Int): ProgressFeed {
     val snapshot = checkNotNull(run)
     val input = snapshot.inputs
+    val conversation = "${snapshot.id}/$environment/$number"
     val matching = activeEnvironment == environment && activeRepeat == number
     val saved = snapshot.results.firstOrNull { it.environment == environment && it.number == number }
     val variant = if (matching) activeVariant else input.selected.firstOrNull { it.id == environment }
@@ -67,6 +71,7 @@ internal fun SkillState.repeatFeed(environment: String, number: Int): ProgressFe
     val live = matching && busy != null && saved?.restored != true
     if (live) {
         return ProgressFeed(
+            conversation = conversation,
             task = prompt,
             taskLabel = taskLabel,
             events = activity.ifEmpty { legacyActivity(log.filterNot { it == busy }) },
@@ -83,6 +88,7 @@ internal fun SkillState.repeatFeed(environment: String, number: Int): ProgressFe
     val events = saved?.activity.orEmpty().filterNot { it.isLegacyThinkingMarker() }
         .ifEmpty { legacyActivity(saved?.log.orEmpty()) }
     return ProgressFeed(
+        conversation = conversation,
         task = prompt,
         taskLabel = taskLabel,
         events = events,

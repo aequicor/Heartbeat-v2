@@ -14,61 +14,10 @@ import ru.aequicor.uikit.chat.ChatMessage
 import ru.aequicor.uikit.chat.ChatSnapshot
 import ru.aequicor.uikit.chat.ChatSubagent
 import ru.aequicor.uikit.chat.ChatTurn
+import ru.aequicor.uikit.chat.ChatWorkKey
 import ru.aequicor.uikit.chat.ReplyStatus
-import ru.aequicor.uikit.chat.ToolContent
-import ru.aequicor.uikit.chat.ToolEvent
-import ru.aequicor.uikit.chat.ToolKind
 import ru.aequicor.uikit.chat.UserMessage
 import ru.aequicor.uikit.chat.WorkStatus
-import ru.aequicor.uikit.chat.WorkStep
-
-private fun Activity.workStatus(): WorkStatus = when (status.lowercase()) {
-    "running", "in_progress", "started" -> WorkStatus.Running
-    "failed", "error" -> WorkStatus.Failed
-    "cancelled", "canceled", "stopped" -> WorkStatus.Stopped
-    "waiting", "pending" -> WorkStatus.Waiting
-    else -> WorkStatus.Completed
-}
-
-internal fun List<Activity>.steps(reply: String = ""): List<WorkStep> {
-    val visible = filterNot { event ->
-        event.kind == "message" && (event.title == reply ||
-            event.phase == "Оценка" && event.title.trimStart().startsWith("{"))
-    }
-    val groups = mutableListOf<MutableList<Activity>>()
-    visible.forEach { event ->
-        if (groups.lastOrNull()?.firstOrNull()?.phase != event.phase) groups.add(mutableListOf())
-        groups.last().add(event)
-    }
-    return groups.map { group ->
-        val first = group.first()
-        val status = if (group.any { it.workStatus() == WorkStatus.Running }) WorkStatus.Running
-            else group.last().workStatus()
-        WorkStep(
-            id = "${first.phase}-${first.id}", title = first.phase.ifBlank { "Работа агента" },
-            status = status, events = group.map { it.chatToolEvent() },
-        )
-    }
-}
-
-private fun Activity.chatToolEvent(): ToolEvent {
-    val thinking = kind == "reasoning" || kind == "think"
-    val detail = listOfNotNull(
-        title.takeIf { thinking && it.isNotBlank() },
-        detail.takeIf(String::isNotBlank),
-        files.takeIf { it.isNotEmpty() }?.joinToString("\n"),
-    ).joinToString("\n\n")
-    val type = when {
-        thinking -> ToolKind.Think
-        detail.startsWith("$ ") -> ToolKind.Execute
-        else -> ToolKind.fromAcp(kind.lowercase())
-    }
-    return ToolEvent(
-        id = id, title = if (thinking) "Размышления" else title, status = workStatus(), kind = type,
-        content = if (detail.isBlank()) listOf() else listOf(ToolContent.Markdown(detail)),
-        subagentId = subagent?.id,
-    )
-}
 
 internal fun Subagent.chatSubagent(): ChatSubagent = ChatSubagent(
     id = id, title = title,
@@ -79,7 +28,18 @@ internal fun Subagent.chatSubagent(): ChatSubagent = ChatSubagent(
         Subagent.Activity.Cancelled -> WorkStatus.Stopped
         Subagent.Activity.Idle, Subagent.Activity.Unknown -> WorkStatus.Completed
     },
-    history = listOf(AgentMessage("child-$id", text = listOfNotNull(
+    history = listOf(childReply()),
+)
+
+private fun Subagent.childReply(): AgentMessage {
+    val status = when (activity) {
+        Subagent.Activity.Running, Subagent.Activity.RequiresAction -> ReplyStatus.Running
+        Subagent.Activity.Failed -> ReplyStatus.Failed
+        Subagent.Activity.Cancelled -> ReplyStatus.Stopped
+        Subagent.Activity.Idle, Subagent.Activity.Unknown -> ReplyStatus.Completed
+    }
+    val reply = events.skillReply("child-$id", status = status)
+    val description = listOfNotNull(
         description?.takeIf(String::isNotBlank),
         profile?.let { settings ->
             val model = settings.model.modelLabel().ifBlank { "По умолчанию" }
@@ -88,14 +48,27 @@ internal fun Subagent.chatSubagent(): ChatSubagent = ChatSubagent(
             "Движок · ${settings.engine}\nМодель · $model\nУсилие · $effort ($source)\nДоступ · Только чтение"
         },
         "События субагента ещё не получены.".takeIf { events.isEmpty() },
-    ).joinToString("\n\n"), steps = events.steps())),
-)
+        reply.text.takeIf(String::isNotBlank),
+    ).joinToString("\n\n")
+    return reply.copy(text = description)
+}
 
 internal fun List<Activity>.children(): List<ChatSubagent> =
     mapNotNull { it.subagent }.distinctBy { it.id }.map { it.chatSubagent() }
 
+/**
+ * An explicit set gives the live turn the same per-step controls as AI Studio,
+ * even before the first manual expansion. Saved traces may contain only tools.
+ */
+internal fun ChatSnapshot.skillWorkKeys(): Set<ChatWorkKey> = buildSet {
+    for (row in messages) {
+        if (row !is AgentMessage || row.status == ReplyStatus.Running) continue
+        if (row.text.isBlank() && row.steps.isNotEmpty()) add(ChatWorkKey(row.id))
+    }
+}
+
 internal fun skillChatCapabilities(active: Boolean, enabled: Boolean): ChatCapabilities = ChatCapabilities(
-    quotes = false, reply = false, edit = false, quoteOnly = false,
+    quotes = enabled, reply = enabled, edit = false, quoteOnly = false,
     allowDeferredReading = true, imageEditing = false, inputEnabled = enabled && !active,
     sendEnabled = enabled && !active,
 )
@@ -106,10 +79,10 @@ internal fun Hypothesis.chatFiles(): List<ChatFile> = fileAttachments.map { it.c
     images.map { (name, value) -> ChatFile("legacy-image:$name", name, ChatFile.mediaType(name),
         bytes = runCatching { java.util.Base64.getDecoder().decode(value.substringAfter(",", value)) }.getOrNull()) }
 
-internal fun Hypothesis.withChatDraft(value: ChatDraft): Hypothesis {
+internal fun Hypothesis.withChatDraft(value: ChatDraft, text: String = value.markdown): Hypothesis {
     val ids = value.files.map { it.id }.toSet()
     val existing = fileAttachments.associateBy(PromptAttachment::id)
-    return copy(draft = value.markdown, fileAttachments = value.files.filter { !it.id.startsWith("legacy-") }
+    return copy(draft = text, fileAttachments = value.files.filter { !it.id.startsWith("legacy-") }
         .filter { it.isManagedSkillFile() }.map { it.promptAttachment(existing[it.id]) },
         attachments = attachments.filterKeys { "legacy-text:$it" in ids },
         images = images.filterKeys { "legacy-image:$it" in ids })
@@ -120,22 +93,23 @@ internal fun hypothesisTranscript(
     conversation: List<Hypothesis.Exchange>,
     chat: SkillState.DraftChat?,
 ): ChatSnapshot {
+    // Reuse the same identities after the store moves the live pair into history.
+    val next = "exchange-${conversation.size}"
     val messages = buildList<ChatMessage> {
         conversation.forEachIndexed { index, exchange ->
             add(UserMessage("exchange-$index-user", ChatDraft(exchange.instruction)))
-            add(AgentMessage("exchange-$index-agent", text = exchange.response,
-                steps = exchange.activity.steps(exchange.response)))
+            add(exchange.activity.skillReply("exchange-$index-agent", answer = exchange.response))
         }
         if (chat?.running == true) {
-            add(UserMessage("live-user", ChatDraft(chat.instruction)))
-            add(AgentMessage("live-agent", steps = chat.events.steps(), status = ReplyStatus.Running))
+            add(UserMessage("$next-user", ChatDraft(chat.instruction)))
+            add(chat.events.skillReply("$next-agent", status = ReplyStatus.Running))
         } else if (chat?.error != null) add(AgentMessage("error", error = chat.error, status = ReplyStatus.Failed))
     }
     return ChatSnapshot(
         chatId = "hypothesis-$id", messages = messages,
         subagents = (conversation.flatMap { it.activity } + chat?.events.orEmpty()).children(),
-        turn = if (chat?.running == true) ChatTurn(ChatAttempt("hypothesis-$id", 1), "live-user",
-            "live-agent") else null,
+        turn = if (chat?.running == true) ChatTurn(ChatAttempt("hypothesis-$id", conversation.size + 1L), "$next-user",
+            "$next-agent") else null,
         capabilities = skillChatCapabilities(chat?.running == true, true),
     )
 }
@@ -158,13 +132,13 @@ internal fun SkillState.AssistantChat.hostedMessages(
             error != null -> ReplyStatus.Failed
             else -> ReplyStatus.Completed
         }
-        add(AgentMessage("live-assistant", error = error, steps = activity.steps(), status = status))
+        add(activity.skillReply("live-assistant", status = status).copy(error = error))
     }
     proposal?.let { add(AgentMessage("proposal-${it.id}")) }
 }
 
 private fun SkillState.AssistantMessage.chatMessages(): List<ChatMessage> = buildList {
-    if (user && activity.isNotEmpty()) add(AgentMessage("activity-$id", steps = activity.steps(text)))
+    if (user && activity.isNotEmpty()) add(activity.skillReply("activity-$id"))
     add(if (user) UserMessage(id, ChatDraft(text, files = files.map { it.chatFile() }))
-        else AgentMessage(id, text = text, files = files.map { it.chatFile() }, steps = activity.steps(text)))
+        else activity.skillReply(id, answer = text).copy(files = files.map { it.chatFile() }))
 }

@@ -11,6 +11,7 @@ import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.Ski
 /** Unsent input survives closing the panel. A new proposal always starts a fresh review. */
 internal class AssistantDraft {
 
+    val references = SkillChatReferences()
     var text by mutableStateOf("")
     var files by mutableStateOf<List<PromptAttachment>>(listOf())
     private var restoredId: String? = null

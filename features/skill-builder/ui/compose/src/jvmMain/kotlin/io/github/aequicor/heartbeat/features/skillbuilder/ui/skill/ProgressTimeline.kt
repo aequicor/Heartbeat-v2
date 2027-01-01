@@ -39,22 +39,21 @@ internal fun ProgressStatus(feed: ProgressFeed, onRequests: () -> Unit, onStop: 
 
 @Composable
 internal fun ProgressOutcome(feed: ProgressFeed, stage: WorkStage?, events: List<Activity>) {
-    val authoringInk = Tokens.current
     val result = feed.result
     Column(verticalArrangement = Arrangement.spacedBy(Layout.ContentInset)) {
-        when {
-            result == null -> {
-                feed.failure?.let { SkillFailurePanel(it) }
-                if (events.isEmpty() && feed.failure == null) {
-                    SkillText(progressHint(stage, feed.live), size = CaptionSize, color = authoringInk.FieldMuted)
-                }
-            }
-            stage == WorkStage.Assessment ->
-                SelectionContainer { SkillExecutionReport(result, feed.criteria, feed.rubric) }
-            events.none { it.kind == "message" && it.phase == "Исполнение" } && result.executorResponse.isNotBlank() ->
-                SelectionContainer { SkillMarkdown(result.executorResponse) }
+        val failure = feed.failureFor(stage)
+        failure?.let { SkillFailurePanel(it) }
+        if (result != null && stage == WorkStage.Assessment) {
+            SelectionContainer { SkillExecutionReport(result, feed.criteria, feed.rubric) }
+        } else if (events.isEmpty() && failure == null && result == null) {
+            ProgressPlaceholder(stage, feed.live)
         }
     }
+}
+
+@Composable
+internal fun ProgressPlaceholder(stage: WorkStage?, live: Boolean) {
+    SkillText(progressHint(stage, live), size = CaptionSize, color = Tokens.current.FieldMuted)
 }
 
 private fun progressHint(stage: WorkStage?, live: Boolean): String = if (stage == WorkStage.Assessment) {

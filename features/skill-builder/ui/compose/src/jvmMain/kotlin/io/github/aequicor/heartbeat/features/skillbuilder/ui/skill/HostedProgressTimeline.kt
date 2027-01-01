@@ -5,8 +5,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.NonRestartableComposable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult.Activity
 import ru.aequicor.uikit.chat.AgentMessage
 import ru.aequicor.uikit.chat.AuroraAgentChat
 import ru.aequicor.uikit.chat.ChatAction
@@ -40,40 +43,79 @@ internal fun HostedProgressTimeline(
     onStop: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
-    val events = feed.eventsFor(stage)
-    val children = events.children().ifEmpty {
-        if (!feed.stageTabs || feed.evaluating == (stage == WorkStage.Assessment)) {
-            feed.subagents.map { it.chatSubagent() }
-        }
-        else listOf()
-    }
-    val id = "work-${feed.result?.id.orEmpty()}-${stage?.name.orEmpty()}"
-    val messages = buildList<ChatMessage> {
-        if (stage != WorkStage.Assessment && feed.task.isNotBlank()) add(UserMessage("task", ChatDraft(feed.task)))
-        events.forEachIndexed { index, event ->
-            val details = listOf(event.detail,
-                event.files.joinToString("\n")).filter(String::isNotBlank).joinToString("\n")
-            add(AgentMessage("event-${event.phase}-${event.id}-$index", text = event.title,
-                steps = if (details.isBlank()) listOf() else listOf(event).steps()))
-        }
-        if (feed.live) add(AgentMessage("progress", status = ReplyStatus.Running))
-    }
+    val events = remember(feed.events, feed.stageTabs, stage) { feed.eventsFor(stage) }
+    val snapshot = remember(feed, stage) { feed.progressTranscript(stage, events) }
+    val hosted = rememberHostedAgentChatState(snapshot) { }
     val links = LocalUriHandler.current
-    val hosted = rememberHostedAgentChatState(ChatSnapshot(
-        chatId = id, messages = messages, subagents = children,
-        turn = if (feed.live) ChatTurn(ChatAttempt(id, 1), null, "progress") else null,
-        capabilities = skillChatCapabilities(feed.live, false),
-    )) { }
+    val active = feed.isActiveStage(stage)
+    val outcome = feed.hasOutcome(stage)
+    val empty = events.isEmpty() && feed.result == null && !active
     AuroraAgentChat(
         state = hosted, modifier = modifier, onAction = { action ->
             if (action is ChatAction.OpenLink) openSkillChatLink(action.url, links)
         },
         slots = ChatSlots(
             readOnly = true,
-            top = { ProgressStatus(feed, onRequests, onStop) },
-            aboveComposer = { Column(Modifier.fillMaxWidth().padding(Aurora.spacing.medium)) {
-                ProgressOutcome(feed, stage, events)
-            } },
+            expandedWork = snapshot.skillWorkKeys(),
+            top = { if (!feed.live || active) ProgressStatus(feed, onRequests, onStop) },
+            empty = { if (!outcome) ProgressPlaceholder(stage, feed.live) },
+            aboveComposer = {
+                if (outcome || empty && snapshot.messages.isNotEmpty()) {
+                    Column(Modifier.fillMaxWidth().padding(Aurora.spacing.medium)) {
+                        ProgressOutcome(feed, stage, events)
+                    }
+                }
+            },
         ),
     )
+}
+
+private fun ProgressFeed.hasOutcome(stage: WorkStage?): Boolean =
+    failureFor(stage) != null || stage == WorkStage.Assessment && result != null
+
+private fun ProgressFeed.isActiveStage(stage: WorkStage?): Boolean =
+    live && (!stageTabs || evaluating == (stage == WorkStage.Assessment))
+
+/** One question and one reply per session. Preserve the reply ID across streaming and finalization. */
+internal fun ProgressFeed.progressTranscript(
+    stage: WorkStage?,
+    events: List<Activity> = eventsFor(stage),
+): ChatSnapshot {
+    val assessment = stage == WorkStage.Assessment
+    val active = isActiveStage(stage)
+    val id = "work-$conversation-${stage?.name.orEmpty()}"
+    val prompt = if (assessment) events.firstOrNull { it.kind == "prompt" } else null
+    val question = if (assessment) prompt?.detail.orEmpty() else task
+    val user = question.takeIf(String::isNotBlank)?.let { UserMessage("task", ChatDraft(it)) }
+    val answer = if (assessment) "" else result?.executorResponse.orEmpty()
+    val session = if (question.isNotBlank() && prompt != null) events.filterNot { it === prompt } else events
+    val reply = session.skillReply("progress", answer, replyStatus(active, stage))
+    val messages = buildList<ChatMessage> {
+        if (user != null) add(user)
+        if (active || reply.hasContent()) add(reply)
+    }
+    val children = events.children().ifEmpty { stageSubagents(assessment) }
+    return ChatSnapshot(
+        chatId = id, messages = messages, subagents = children,
+        turn = if (active) ChatTurn(ChatAttempt(id, 1), user?.id, reply.id) else null,
+        capabilities = skillChatCapabilities(active, false),
+    )
+}
+
+private fun AgentMessage.hasContent(): Boolean = steps.isNotEmpty() || text.isNotBlank() || !interim.isNullOrBlank()
+
+private fun ProgressFeed.stageSubagents(assessment: Boolean) =
+    if (!stageTabs || evaluating == assessment) subagents.map { it.chatSubagent() } else listOf()
+
+internal fun ProgressFeed.failureFor(stage: WorkStage?): ExecutionResult.Failure? = failure?.takeIf {
+    !stageTabs || (it.stage == ExecutionResult.Failure.Stage.Evaluate) == (stage == WorkStage.Assessment)
+}
+
+private fun ProgressFeed.replyStatus(active: Boolean, stage: WorkStage?): ReplyStatus {
+    if (active) return ReplyStatus.Running
+    return when (failureFor(stage)?.kind) {
+        null -> ReplyStatus.Completed
+        ExecutionResult.Failure.Kind.Cancelled, ExecutionResult.Failure.Kind.Interrupted -> ReplyStatus.Stopped
+        ExecutionResult.Failure.Kind.Error -> ReplyStatus.Failed
+    }
 }

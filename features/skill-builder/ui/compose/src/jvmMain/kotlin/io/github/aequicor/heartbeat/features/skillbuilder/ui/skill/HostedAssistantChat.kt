@@ -45,16 +45,15 @@ internal fun HostedAssistantChat(
     var expanded by rememberSaveable(current.id) { mutableStateOf(listOf<String>()) }
     val index = remember(chat.messages) { AssistantMessageIndex(chat.messages) }
     val expandedBranches = remember(expanded) { expanded.toSet() }
-    val snapshot = rememberAssistantSnapshot(state, draft, edit.editing, expandedBranches, index)
-    val hosted = rememberHostedAgentChatState(snapshot) { value ->
-        draft.text = value.markdown
-        val existing = draft.files.associateBy { it.id }
-        draft.files = value.files.filter { it.isManagedSkillFile() }.map { it.promptAttachment(existing[it.id]) }
-    }
+    val snapshot = draft.references.project(
+        rememberAssistantSnapshot(state, draft, edit.editing, expandedBranches, index),
+    )
+    val hosted = rememberHostedAgentChatState(snapshot, draft::updateComposer)
     AuroraAgentChat(
         state = hosted, modifier = modifier, services = services,
         slots = ChatSlots(
             showDraftFileActions = true,
+            expandedWork = remember(snapshot.messages) { snapshot.skillWorkKeys() },
             autoFocus = !edit.editing && state.assistantAvailable,
             inputLabel = "Сообщение агенту",
             empty = {
@@ -81,7 +80,8 @@ internal fun HostedAssistantChat(
         onAction = { action ->
             when (action) {
                 is ChatAction.Send -> {
-                    onAction(SkillAction.Assistant.Send(current.id, action.content.markdown.trim(),
+                    val text = draft.references.send(action.content, snapshot.messages)
+                    onAction(SkillAction.Assistant.Send(current.id, text,
                         action.content.files.map { file ->
                             file.promptAttachment(draft.files.firstOrNull { it.id == file.id })
                         }))
@@ -93,6 +93,12 @@ internal fun HostedAssistantChat(
             }
         },
     )
+}
+
+private fun AssistantDraft.updateComposer(value: ChatDraft) {
+    text = references.edit(value)
+    val existing = files.associateBy { it.id }
+    files = value.files.filter { it.isManagedSkillFile() }.map { it.promptAttachment(existing[it.id]) }
 }
 
 @Composable

@@ -26,6 +26,7 @@ import ru.aequicor.uikit.theme.Aurora
 internal fun HostedHypothesisChat(
     draft: Hypothesis,
     chat: DraftChat?,
+    references: SkillChatReferences,
     dispatchers: SkillDispatchers,
     onChange: (Hypothesis) -> Unit,
     onSend: () -> Unit,
@@ -42,14 +43,15 @@ internal fun HostedHypothesisChat(
     val completions = rememberHypothesisCompletions(paths)
     val services = remember(base, completions) { base.copy(completions = listOf(completions)) }
     val links = LocalUriHandler.current
-    val snapshot = rememberHypothesisSnapshot(draft, chat)
+    val snapshot = references.project(rememberHypothesisSnapshot(draft, chat))
     val hosted = rememberHostedAgentChatState(snapshot) { value ->
-        onChange(draft.withChatDraft(value))
+        onChange(draft.withChatDraft(value, references.edit(value)))
     }
     AuroraAgentChat(
         state = hosted, modifier = modifier, services = services,
         slots = ChatSlots(
             showDraftFileActions = true,
+            expandedWork = remember(snapshot.messages) { snapshot.skillWorkKeys() },
             inputLabel = "Что ещё изменить?",
             top = { review?.let { ReviewContext(it, draft.parentVersion) } },
             empty = { SkillText("Обсудите с агентом, что изменить в гипотезе.") },
@@ -64,7 +66,8 @@ internal fun HostedHypothesisChat(
         onAction = { action ->
             when (action) {
                 is ChatAction.Send -> {
-                    onChange(draft.withChatDraft(action.content))
+                    val text = references.send(action.content, snapshot.messages)
+                    onChange(draft.withChatDraft(action.content, text))
                     onSend()
                 }
                 is ChatAction.OpenLink -> openSkillChatLink(action.url, links)

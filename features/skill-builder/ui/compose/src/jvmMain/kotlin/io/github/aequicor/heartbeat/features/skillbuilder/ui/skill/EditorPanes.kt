@@ -45,6 +45,7 @@ internal fun EditorPanes(
 ) {
     var showChanges by remember(draft.id) { mutableStateOf(false) }
     val chat = state.chats[draft.id]
+    val references = remember(input.id, draft.id) { SkillChatReferences() }
     val working = chat?.running == true
     val proposal = input.proposals[draft.id]
     val review = state.editingResult?.takeIf { it.environment == draft.id }
@@ -62,7 +63,7 @@ internal fun EditorPanes(
                 if (split || !showChanges) {
                     val width = if (split) Modifier.fillMaxWidth(ChatShare) else Modifier.fillMaxWidth()
                     HostedHypothesisChat(
-                        draft, chat, dispatchers, onChange, modifier = width.fillMaxHeight(),
+                        draft, chat, references, dispatchers, onChange, modifier = width.fillMaxHeight(),
                         onSend = { onDone(true) },
                         onStop = { onAction(SkillAction.StopDraft(input.id, draft.id)) },
                         onRequests = onRequests,

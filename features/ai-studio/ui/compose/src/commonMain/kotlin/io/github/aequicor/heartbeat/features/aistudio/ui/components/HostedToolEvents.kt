@@ -29,7 +29,7 @@ private fun Screen.WorkEvent.hostedEvent(messageId: String, stepId: String,
         agent.work?.let { it.messageId == messageId && it.stepId == stepId && it.eventId == id } == true
     }
     return ToolEvent(id, visibleTitle ?: summary, status.hostedStatus(), toolKind(), toolContent(messageId),
-        subagentId = child?.chatId)
+        subagentId = child?.chatId, detailLabel = detailLabel)
 }
 
 private fun Screen.WorkEvent.toolKind(): ToolKind =
@@ -42,9 +42,10 @@ private fun Screen.WorkEvent.toolKind(): ToolKind =
 
 private fun Screen.WorkEvent.toolContent(messageId: String): List<ToolContent> = buildList {
     val commandLine = command
-    if (commandLine != null) add(ToolContent.Console(commandLine, details))
+    if (commandLine != null) add(ToolContent.Console(commandLine, details, workingDirectory = detailLabel))
     else if (details.isNotBlank()) add(formattedDetails())
-    if (summary.isNotBlank() && summary != details && summary != visibleTitle) add(ToolContent.Text(summary))
+    val hasSeparateSummary = summary != details && summary != visibleTitle && summary != detailLabel
+    if (hasSeparateSummary && summary.isNotBlank()) add(ToolContent.Text(summary))
     files.forEach { file ->
         val mapped = file.hostedFile().copy(ownerMessageId = messageId)
         add(if (mapped.image) ToolContent.Image(mapped) else ToolContent.File(mapped))

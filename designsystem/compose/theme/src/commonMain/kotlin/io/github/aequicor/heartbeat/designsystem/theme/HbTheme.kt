@@ -14,7 +14,9 @@ import io.github.aequicor.heartbeat.designsystem.foundation.HbDensity
 import io.github.aequicor.heartbeat.designsystem.foundation.HbGeometries
 import io.github.aequicor.heartbeat.designsystem.foundation.HbMotionPreference
 import ru.aequicor.uikit.theme.Aurora
+import ru.aequicor.uikit.theme.AuroraPalette
 import ru.aequicor.uikit.theme.AuroraPreferences
+import ru.aequicor.uikit.theme.LocalAuroraPalette
 import ru.aequicor.uikit.theme.ThemeMode
 import ru.aequicor.uikit.tokens.AuroraColors
 import ru.aequicor.uikit.tokens.AuroraTypography
@@ -119,6 +121,21 @@ fun HbTheme(
             HbThemeDefaults.LocalTextScale provides resolvedTextScale,
             content = content,
         )
+    }
+}
+
+/** Change palette inside a feature, keeping the window's appearance, density and accessibility choices. */
+@Composable
+fun HbPalette(palette: AuroraPalette, content: @Composable () -> Unit) {
+    val mode = if (Aurora.colors.isDark) ThemeMode.AuroraDark else ThemeMode.AuroraLight
+    CompositionLocalProvider(LocalAuroraPalette provides palette) {
+        AuroraWorkspaceTheme(mode) {
+            val colors = Aurora.colors
+            CompositionLocalProvider(
+                HbThemeDefaults.LocalColors provides remember(colors) { colors.asApplicationColors() },
+                content = content,
+            )
+        }
     }
 }
 

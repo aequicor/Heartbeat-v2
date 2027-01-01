@@ -165,7 +165,7 @@ class HostedSkillChatMappingTest {
             ExecutionResult.Activity("answer", "Обсуждение", "message", "Итог"),
             ExecutionResult.Activity("json", "Оценка", "message", "{\"rows\":[]}"),
         )
-        val calls = events.steps("Итог").flatMap { it.events }
+        val calls = events.skillReply("message", answer = "Итог").steps.flatMap { it.events }
         assertEquals(listOf("reason", "tool"), calls.map { it.id })
         assertEquals(ToolKind.Think, calls.first().kind)
         assertEquals("Проверяю данные", (calls.first().content.single() as ToolContent.Markdown).text)
