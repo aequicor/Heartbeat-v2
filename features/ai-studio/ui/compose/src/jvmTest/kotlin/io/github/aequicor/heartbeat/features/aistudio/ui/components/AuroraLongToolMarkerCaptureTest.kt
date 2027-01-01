@@ -24,8 +24,6 @@ import io.github.aequicor.heartbeat.designsystem.components.HbAuroraFont
 import io.github.aequicor.heartbeat.designsystem.components.HbDesktopFocusIndication
 import io.github.aequicor.heartbeat.designsystem.foundation.HbAppearance
 import io.github.aequicor.heartbeat.designsystem.foundation.HbMotionPreference
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioAction
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState
@@ -53,6 +51,7 @@ import kotlin.test.assertTrue
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.skia.Image
+import ru.aequicor.uikit.theme.Aurora
 
 @OptIn(ExperimentalTestApi::class)
 internal class AuroraLongToolMarkerCaptureTest {
@@ -100,7 +99,7 @@ internal class AuroraLongToolMarkerCaptureTest {
             loading = false, chat = chat, messages = messages, live = working(1, 52),
             activity = AiStudioScreenState.Activity.Running, expandedSteps = setOf("work/upper"),
         ))
-        val draft = MutableStateFlow(Draft())
+        val draft = MutableStateFlow(Draft(chat.id))
         val engine = MutableStateFlow(LiveText("work"))
         var clicks = 0
         var markerColors = listOf<Color>()
@@ -112,15 +111,15 @@ internal class AuroraLongToolMarkerCaptureTest {
                     fontFamily = HbAuroraFont(),
                     motion = HbMotionPreference.Full,
                 ) {
-                    markerColors = listOf(HbAuroraColors.Green, HbAuroraColors.WorkRunning, HbAuroraColors.Error)
+                    markerColors = listOf(Aurora.colors.chatToolMarker, Aurora.colors.primary, Aurora.colors.danger)
                     HbDesktopFocusIndication(Modifier.fillMaxSize().testTag("chat")) {
                         AuroraWorkspace(data.value, draft, engine, wallpaper, false, { action ->
-                            if (action is AiStudioAction.ToggleWorkEvent && action.eventId == "search") {
+                            if (action is AiStudioAction.SetWorkExpanded && action.eventId == "search") {
                                 val state = data.value
                                 val key = "work/upper/search"
                                 data.value = state.copy(
-                                    expandedEvents = if (key in state.expandedEvents) state.expandedEvents - key
-                                    else state.expandedEvents + key,
+                                    expandedEvents = if (action.expanded) state.expandedEvents + key
+                                    else state.expandedEvents - key,
                                 )
                                 clicks++
                             }
@@ -147,7 +146,8 @@ internal class AuroraLongToolMarkerCaptureTest {
         fun ImageBitmap.save(name: String) {
             Image.makeFromBitmap(asSkiaBitmap()).use { image ->
                 image.encodeToData()!!.use { result ->
-                    File("/private/tmp/hb-tool-marker/$name.png").writeBytes(result.bytes)
+                    val directory = File("/private/tmp/hb-tool-marker").apply { mkdirs() }
+                    File(directory, "$name.png").writeBytes(result.bytes)
                 }
             }
         }
@@ -155,6 +155,9 @@ internal class AuroraLongToolMarkerCaptureTest {
         var hasStableAnchor = 0
         fun capture(expected: CanvasAnchor, name: String? = null) {
             val actual = anchors()
+            if (abs(expected.prompt - actual.prompt) > 1 || abs(expected.search - actual.search) > 1) {
+                chatView.captureToImage().save("long-anchor-drift")
+            }
             assertTrue(
                 abs(expected.prompt - actual.prompt) <= 1 && abs(expected.search - actual.search) <= 1,
                 "The prompt or search group moved: $expected to $actual",
@@ -163,9 +166,6 @@ internal class AuroraLongToolMarkerCaptureTest {
             val bitmap = chatView.captureToImage()
             if (name != null) bitmap.save(name)
             val pixels = bitmap.toPixelMap()
-            val left = heading.fetchSemanticsNode().boundsInRoot.left
-            val axis = (left - (HbAuroraLayout.DesktopWorkContentInset.value -
-                (HbAuroraLayout.DesktopWorkAxis.value - HbAuroraLayout.Space.value)) * 2f).roundToInt()
             for ((index, node) in watched) {
                 val bounds = node.fetchSemanticsNodes().firstOrNull { it.boundsInRoot.height >= 34f }?.boundsInRoot
                 if (bounds != null) {
@@ -176,7 +176,10 @@ internal class AuroraLongToolMarkerCaptureTest {
                         }
                     }
                     if (labelInk >= 240) {
-                        val center = bounds.center.y.roundToInt()
+                        val toolBounds = onNodeWithTag("tool-run-$index", useUnmergedTree = true)
+                            .fetchSemanticsNode().boundsInRoot
+                        val axis = (toolBounds.left + 5f * 2f).roundToInt()
+                        val center = toolBounds.center.y.roundToInt()
                         val marked = (maxOf(0, center - 11)..minOf(pixels.height - 1, center + 11)).any { y ->
                             (axis - 9..axis + 9).any { x ->
                                 val pixel = pixels[x, y]

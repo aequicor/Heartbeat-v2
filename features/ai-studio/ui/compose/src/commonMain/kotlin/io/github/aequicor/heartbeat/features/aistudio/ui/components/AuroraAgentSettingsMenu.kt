@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -34,12 +33,13 @@ import io.github.aequicor.heartbeat.designsystem.components.HbProgress
 import io.github.aequicor.heartbeat.designsystem.components.HbSwitch
 import io.github.aequicor.heartbeat.designsystem.components.HbText
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as Colors
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionSettings.Value
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AgentSettings
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioAction
+import ru.aequicor.uikit.workspace.WorkspaceColors as Colors
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
+import ru.aequicor.uikit.workspace.WorkspaceShapes
 
 @Composable
 internal fun AuroraAgentSettingsMenu(
@@ -48,6 +48,8 @@ internal fun AuroraAgentSettingsMenu(
     touch: Boolean,
     onAction: (AiStudioAction) -> Unit,
 ) {
+    val workspaceShapes = WorkspaceShapes.current
+    val workspaceInk = Colors.current
     if (state == null) return
     val options = state.settings.filter {
         it.placement == AgentSettings.Placement.Menu && it.owner != AgentSettings.Owner.Fixed
@@ -57,7 +59,7 @@ internal fun AuroraAgentSettingsMenu(
     val height = if (touch) Layout.TouchTarget else Layout.HeaderButton
     val radius = if (touch) Layout.MessageRadius else Layout.FloatingHeaderRadius
     val surface = if (touch) Modifier.auroraHeaderSurface(radius)
-    else Modifier.auroraFloatingHeaderSurface(Colors.FloatingHeaderSurface)
+    else Modifier.auroraFloatingHeaderSurface(workspaceInk.FloatingHeaderSurface)
     Box {
         val label = "Настройки агента"
         AuroraOverflowTooltip(label, enabled = !touch && !expanded) { onTextLayout ->
@@ -66,7 +68,7 @@ internal fun AuroraAgentSettingsMenu(
                 contentPadding = PaddingValues(horizontal = Layout.ContentInset),
             ) {
                 AuroraHeaderText(label, onTextLayout = onTextLayout)
-                HbIcon(HbIconGlyph.ChevronDown, tint = Colors.Muted, size = Layout.SmallGlyph)
+                HbIcon(HbIconGlyph.ChevronDown, tint = workspaceInk.Muted, size = Layout.SmallGlyph)
             }
         }
         if (expanded) {
@@ -75,7 +77,7 @@ internal fun AuroraAgentSettingsMenu(
                 onDismissRequest = { expanded = false },
                 properties = PopupProperties(focusable = true),
             ) {
-                val shape = RoundedCornerShape(Layout.FloatingHeaderRadius)
+                val shape = workspaceShapes.rounded(Layout.FloatingHeaderRadius)
                 val background = auroraBlurredMenuBackground()?.invoke(shape)
                     ?: Modifier.auroraHeaderSurface(Layout.FloatingHeaderRadius)
                 Column(
@@ -100,6 +102,7 @@ private fun AgentSettingRow(
     busy: Boolean,
     onAction: (AiStudioAction) -> Unit,
 ) {
+    val workspaceInk = Colors.current
     val enabled = !busy && state.pending == null && option.owner == AgentSettings.Owner.InChat
     val select = { value: Value -> onAction(AiStudioAction.SetAgentSetting(state.target, option.key, value)) }
     Column(verticalArrangement = Arrangement.spacedBy(Layout.SmallGap)) {
@@ -113,14 +116,14 @@ private fun AgentSettingRow(
                     optionLabel = { choice -> choice.groupName?.let { "$it · ${choice.name}" } ?: choice.name },
                 ) else AuroraHeaderText(
                     option.choices.firstOrNull { it.id == value.id }?.name ?: value.id,
-                    color = Colors.Muted,
+                    color = workspaceInk.Muted,
                 )
             }
         }
         option.description?.let { HbText(text = it, style = HbTypography.Caption) }
         if (state.pending?.key == option.key) HbProgress(Modifier.size(Layout.Glyph), label = "Применение настройки")
         state.editError?.takeIf { it.key == option.key }?.let {
-            HbText(text = it.message, style = HbTypography.Caption.copy(color = Colors.Error))
+            HbText(text = it.message, style = HbTypography.Caption.copy(color = workspaceInk.Error))
         }
     }
 }
@@ -131,6 +134,7 @@ internal fun AuroraAgentSettingsWarnings(
     onAction: (AiStudioAction) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val workspaceInk = Colors.current
     if (state == null) return
     val detached = state.editError?.takeUnless { error ->
         state.settings.any {
@@ -149,13 +153,13 @@ internal fun AuroraAgentSettingsWarnings(
             val actual = warning.actual?.let { "В сессии: $it" }
             HbText(
                 text = listOfNotNull(title, expected, actual).joinToString(" · "),
-                style = HbTypography.Caption.copy(color = Colors.Warning),
+                style = HbTypography.Caption.copy(color = workspaceInk.Warning),
             )
         }
         if (detached != null) {
             HbText(
                 text = "${detached.name}. ${detached.message}",
-                style = HbTypography.Caption.copy(color = Colors.Error),
+                style = HbTypography.Caption.copy(color = workspaceInk.Error),
             )
         }
         if (state.warnings.isNotEmpty()) {
@@ -164,7 +168,7 @@ internal fun AuroraAgentSettingsWarnings(
                     "Настройки движка",
                     { onAction(AiStudioAction.OpenEngineAcpSettings(state.engineId)) },
                 ) {
-                    AuroraHeaderText("Настройки движка", color = Colors.Primary)
+                    AuroraHeaderText("Настройки движка", color = workspaceInk.Primary)
                 }
             }
         }

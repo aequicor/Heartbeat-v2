@@ -1,5 +1,6 @@
 package io.github.aequicor.heartbeat.designsystem.components
 
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -15,10 +16,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
@@ -40,15 +39,16 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.constrainWidth
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as AuroraColors
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as AuroraLayout
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraImageEditor as Editor
-import io.github.aequicor.heartbeat.designsystem.theme.HbEngineSettingsLayout
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
+import ru.aequicor.uikit.components.AuroraText
+import ru.aequicor.uikit.workspace.EngineSettingsLayout
+import ru.aequicor.uikit.workspace.ImageEditorLayout as Editor
+import ru.aequicor.uikit.workspace.WorkspaceColors as AuroraColors
+import ru.aequicor.uikit.workspace.WorkspaceLayout as AuroraLayout
+import ru.aequicor.uikit.workspace.WorkspaceShapes
+import ru.aequicor.uikit.workspace.WorkspaceSize
 
 @Composable
 internal fun HbAuroraMenuSurface(
@@ -57,6 +57,9 @@ internal fun HbAuroraMenuSurface(
     content: @Composable (Dp) -> Unit,
     popupWidth: Dp? = null,
 ) {
+    val workspaceShapes = WorkspaceShapes.current
+    val workspaceInk = AuroraColors.current
+    val screenImageEditorRoles = Editor.current
     val settings = presentation == HbMenuPresentation.AuroraSettings
     val fileActions = presentation == HbMenuPresentation.AuroraFileActions
     val attachment = presentation == HbMenuPresentation.AuroraAttachment || fileActions
@@ -64,16 +67,16 @@ internal fun HbAuroraMenuSurface(
         HbMenuPresentation.AuroraImageEditor, HbMenuPresentation.AuroraImageCrop -> Editor.ToolMenuRadius
         else -> if (attachment) AttachmentMenuRadius else AuroraLayout.SmallRadius
     }
-    val shape = RoundedCornerShape(radius)
+    val shape = workspaceShapes.rounded(radius)
     val (surface, outline) = when (presentation) {
         HbMenuPresentation.AuroraSettings -> HbTheme.colors.surface.raised to HbTheme.colors.border.control
         HbMenuPresentation.AuroraDesktopMessageActions ->
-            AuroraColors.MessageActionSurface to AuroraColors.MessageActionOutline
+            workspaceInk.MessageActionSurface to workspaceInk.MessageActionOutline
         HbMenuPresentation.AuroraImageEditor, HbMenuPresentation.AuroraImageCrop ->
-            AuroraColors.ViewerSurface to Editor.ToolMenuOutline
-        HbMenuPresentation.AuroraAttachment -> Color.White to AuroraColors.Line
-        HbMenuPresentation.AuroraFileActions -> Color.White to Color.Transparent
-        else -> AuroraColors.Pearl to AuroraColors.Line
+            workspaceInk.ViewerSurface to screenImageEditorRoles.ToolMenuOutline
+        HbMenuPresentation.AuroraAttachment -> workspaceInk.ViewerSurface to workspaceInk.Line
+        HbMenuPresentation.AuroraFileActions -> workspaceInk.ViewerSurface to Color.Transparent
+        else -> workspaceInk.Pearl to workspaceInk.Line
     }
     val width = when {
         popupWidth != null -> Modifier.width(popupWidth)
@@ -95,7 +98,7 @@ internal fun HbAuroraMenuSurface(
                 shape,
                 Shadow(
                     radius = AttachmentMenuShadowRadius,
-                    color = AttachmentMenuShadow,
+                    color = workspaceInk.PromptReferenceShadow,
                     offset = DpOffset(Dp.Hairline, AuroraLayout.Space),
                 ),
             )
@@ -112,23 +115,27 @@ internal fun HbAuroraMenuItem(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val workspaceShapes = WorkspaceShapes.current
+    val workspaceInk = AuroraColors.current
+    val screenImageEditorRoles = Editor.current
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val hovered by interaction.collectIsHoveredAsState()
     val editor = presentation == HbMenuPresentation.AuroraImageEditor || presentation == HbMenuPresentation.AuroraImageCrop
-    val shape = RoundedCornerShape(if (editor) Dp.Hairline else AuroraLayout.SmallRadius)
+    val shape = workspaceShapes.rounded(if (editor) Dp.Hairline else AuroraLayout.SmallRadius)
     val settings = presentation == HbMenuPresentation.AuroraSettings
     val fileActions = presentation == HbMenuPresentation.AuroraFileActions
     val attachment = presentation == HbMenuPresentation.AuroraAttachment || fileActions
     val color = menuItemInk(presentation, action.destructive)
     val hover = when (presentation) {
         HbMenuPresentation.AuroraSettings -> HbTheme.colors.surface.subtle
-        HbMenuPresentation.AuroraDesktopMessageActions -> AuroraColors.MessageActionHover
-        else -> AuroraColors.WorkHover
+        HbMenuPresentation.AuroraDesktopMessageActions -> workspaceInk.MessageActionHover
+        else -> workspaceInk.WorkHover
     }
     val selected = action.selected
     val surface = when {
-        presentation == HbMenuPresentation.AuroraImageCrop && selected == true -> Editor.ToolMenuSelection
+        presentation == HbMenuPresentation.AuroraImageCrop && selected == true ->
+            screenImageEditorRoles.ToolMenuSelection
         hovered || active -> hover
         else -> Color.Transparent
     }
@@ -136,17 +143,17 @@ internal fun HbAuroraMenuItem(
         HbMenuPresentation.AuroraImageEditor -> Editor.ToolMenuRowHeight
         HbMenuPresentation.AuroraImageCrop -> Editor.CropMenuRowHeight
         HbMenuPresentation.AuroraTouchMessage -> AuroraLayout.TouchTarget
-        HbMenuPresentation.AuroraSettings -> HbEngineSettingsLayout.actionHeight
+        HbMenuPresentation.AuroraSettings -> EngineSettingsLayout.actionHeight
         HbMenuPresentation.AuroraAttachment, HbMenuPresentation.AuroraFileActions -> AttachmentMenuRowHeight
         else -> AuroraLayout.DesktopTarget
     }
     Row(
         modifier
             .fillMaxWidth().heightIn(min = minHeight).clip(shape).background(surface)
-            .hbFocusRing(focused, shape, color = AuroraColors.Primary)
+            .hbFocusRing(focused, shape, color = workspaceInk.Primary)
             .hoverable(interaction)
             .clickable(
-                interactionSource = interaction, indication = null, enabled = action.enabled,
+                interactionSource = interaction, indication = LocalIndication.current, enabled = action.enabled,
                 role = Role.Button, onClick = onClick,
             )
             .then(if (selected == null) Modifier else Modifier.semantics { this.selected = selected })
@@ -162,19 +169,19 @@ internal fun HbAuroraMenuItem(
         }),
     ) {
         MenuActionIcon(action, color, settings)
-        BasicText(
+        AuroraText(
             action.label,
             modifier = Modifier.weight(1f),
             style = action.labelStyle?.invoke()?.copy(color = color) ?: if (fileActions) HbTypography.Label.copy(
-                color = color, fontSize = 14.sp, lineHeight = 17.sp, fontWeight = FontWeight.Normal,
+                color = color, fontSize = WorkspaceSize.MenuType, lineHeight = WorkspaceSize.ActionLine, fontWeight = FontWeight.Normal,
             ) else if (attachment) HbTypography.Label.copy(
-                color = color, fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium,
+                color = color, fontSize = WorkspaceSize.MenuType, lineHeight = WorkspaceSize.MenuLine, fontWeight = FontWeight.Medium,
             ) else if (editor) HbTypography.Label.copy(
                 color = color, fontSize = Editor.FormText, fontWeight = if (selected == true) FontWeight.Medium else FontWeight.Normal,
             ) else HbTypography.Label.copy(color = color),
         )
         when (selected) {
-            true -> HbIcon(HbIconGlyph.Check, tint = AuroraColors.Primary, size = AuroraLayout.Glyph)
+            true -> HbIcon(HbIconGlyph.Check, tint = workspaceInk.Primary, size = AuroraLayout.Glyph)
             false -> Spacer(Modifier.size(AuroraLayout.Glyph))
             null -> Unit
         }
@@ -188,8 +195,8 @@ private fun menuItemInk(presentation: HbMenuPresentation, destructive: Boolean):
         HbMenuPresentation.AuroraSettings ->
             if (destructive) HbTheme.colors.status.error.foreground else HbTheme.colors.text.primary
         HbMenuPresentation.AuroraDesktopMessageActions ->
-            if (destructive) AuroraColors.MessageActionError else AuroraColors.Ink
-        else -> if (destructive) AuroraColors.Error else AuroraColors.Ink
+            if (destructive) AuroraColors.current.MessageActionError else AuroraColors.current.Ink
+        else -> if (destructive) AuroraColors.current.Error else AuroraColors.current.Ink
     }
 
 @Composable
@@ -211,17 +218,16 @@ private fun Modifier.compactMenuWidth() = layout { measurable, constraints ->
     layout(width, child.height) { child.placeRelative(0, 0) }
 }
 
-private val AuroraPopupMinWidth = 112.dp
-private val AuroraPopupMaxHeight = 280.dp
+private val AuroraPopupMinWidth = WorkspaceSize.AuroraPopupMinWidth
+private val AuroraPopupMaxHeight = WorkspaceSize.AuroraPopupMaxHeight
 
-private val SettingsMenuWidth = 202.dp
+private val SettingsMenuWidth = WorkspaceSize.SettingsMenuWidth
 
-private val AttachmentMenuWidth = 174.dp
-private val FileActionsWidth = 178.dp
-private val FileActionInset = 8.dp
-private val FileActionsIconGap = 12.dp
-private val AttachmentMenuRadius = 10.dp
-private val AttachmentMenuRowHeight = 40.dp
-private val AttachmentMenuIconGap = 10.dp
-private val AttachmentMenuShadowRadius = 14.dp
-private val AttachmentMenuShadow = Color(0x30140F1F)
+private val AttachmentMenuWidth = WorkspaceSize.AttachmentMenuWidth
+private val FileActionsWidth = WorkspaceSize.FileActionsWidth
+private val FileActionInset = WorkspaceSize.FileActionInset
+private val FileActionsIconGap = WorkspaceSize.FileActionsIconGap
+private val AttachmentMenuRadius = WorkspaceSize.AttachmentMenuRadius
+private val AttachmentMenuRowHeight = WorkspaceSize.AttachmentMenuRowHeight
+private val AttachmentMenuIconGap = WorkspaceSize.AttachmentMenuIconGap
+private val AttachmentMenuShadowRadius = WorkspaceSize.AttachmentMenuShadowRadius

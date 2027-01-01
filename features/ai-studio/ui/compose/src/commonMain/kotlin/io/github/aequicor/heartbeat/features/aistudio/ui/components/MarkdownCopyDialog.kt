@@ -10,9 +10,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -25,12 +22,15 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as Colors
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraViewer as Viewer
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.MarkdownViewerAction as Action
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.MarkdownViewerState.CopyDialog
+import ru.aequicor.uikit.components.AuroraText as KitText
+import ru.aequicor.uikit.primitives.AuroraEditor
+import ru.aequicor.uikit.workspace.ViewerLayout as Viewer
+import ru.aequicor.uikit.workspace.WorkspaceColors as Colors
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
+import ru.aequicor.uikit.workspace.WorkspaceShapes
 
 @Composable
 internal fun MarkdownCopyDialog(
@@ -39,37 +39,40 @@ internal fun MarkdownCopyDialog(
     writing: Boolean,
     onAction: (Action) -> Unit,
 ) {
+    val workspaceShapes = WorkspaceShapes.current
+    val workspaceInk = Colors.current
     val close = { onAction(Action.CloseCopy(id)) }
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(
             Modifier.padding(Viewer.DialogMargin).widthIn(max = Viewer.DialogWidth).fillMaxWidth()
-                .background(Colors.ViewerSurface, RoundedCornerShape(Layout.SmallRadius)).padding(Viewer.DialogInset),
+                .background(workspaceInk.ViewerSurface, workspaceShapes.rounded(Layout.SmallRadius))
+                .padding(Viewer.DialogInset),
         ) {
-            BasicText(if (dialog.created) "Копия сохранена" else "Сохранить копию",
+            KitText(if (dialog.created) "Копия сохранена" else "Сохранить копию",
                 style = HbTypography.Label.copy(fontWeight = FontWeight.SemiBold,
-                    color = Colors.DesktopInk, fontSize = Viewer.DialogTitle))
+                    color = workspaceInk.DesktopInk, fontSize = Viewer.DialogTitle))
             Spacer(Modifier.height(Layout.ChromeInset))
-            BasicText(if (dialog.created) "${dialog.name} · текущая сессия" else "Новое вложение в текущей сессии",
-                style = HbTypography.Metadata.copy(color = Colors.DesktopWorkMuted))
+            KitText(if (dialog.created) "${dialog.name} · текущая сессия" else "Новое вложение в текущей сессии",
+                style = HbTypography.Metadata.copy(color = workspaceInk.DesktopWorkMuted))
             Spacer(Modifier.height(Viewer.SectionGap))
             if (!dialog.created) {
                 val focus = remember { FocusRequester() }
                 LaunchedEffect(focus) { focus.requestFocus() }
-                BasicText("Имя файла", style = HbTypography.Metadata.copy(color = Colors.DesktopInk))
-                BasicTextField(
+                KitText("Имя файла", style = HbTypography.Metadata.copy(color = workspaceInk.DesktopInk))
+                AuroraEditor(
                     dialog.name, { onAction(Action.EditCopyName(id, it)) },
                     modifier = Modifier.fillMaxWidth().padding(top = Layout.ControlGap)
-                        .border(Layout.Stroke, Colors.HeaderOutline, RoundedCornerShape(Viewer.FieldRadius))
+                        .border(Layout.Stroke, workspaceInk.HeaderOutline, workspaceShapes.rounded(Viewer.FieldRadius))
                         .padding(horizontal = Layout.ContentInset, vertical = Layout.ChromeInset).focusRequester(focus)
                         .semantics { contentDescription = "Имя файла" },
-                    textStyle = HbTypography.Label.copy(color = Colors.DesktopInk),
+                    textStyle = HbTypography.Label.copy(color = workspaceInk.DesktopInk),
                     singleLine = true,
                     readOnly = writing,
-                    cursorBrush = SolidColor(Colors.DesktopInk),
+                    cursorBrush = SolidColor(workspaceInk.DesktopInk),
                 )
                 dialog.error?.let {
-                    BasicText(it, Modifier.padding(top = Layout.ControlGap),
-                        style = HbTypography.Metadata.copy(color = Colors.Error))
+                    KitText(it, Modifier.padding(top = Layout.ControlGap),
+                        style = HbTypography.Metadata.copy(color = workspaceInk.Error))
                 }
                 Spacer(Modifier.height(Viewer.SectionGap))
             }
@@ -87,10 +90,12 @@ internal fun MarkdownCopyDialog(
 
 @Composable
 private fun MarkdownCopyButton(text: String, primary: Boolean, enabled: Boolean, onClick: () -> Unit) {
-    val fill = if (primary && enabled) Viewer.Primary else Colors.ViewerToolbar
-    val ink = if (primary && enabled) Colors.DesktopOnPrimaryAction else Colors.DesktopInk
+    val workspaceInk = Colors.current
+    val screenViewerRoles = Viewer.current
+    val fill = if (primary && enabled) screenViewerRoles.Primary else workspaceInk.ViewerToolbar
+    val ink = if (primary && enabled) workspaceInk.DesktopOnPrimaryAction else workspaceInk.DesktopInk
     AuroraControl(onClick, label = text, enabled = enabled,
         background = fill, round = false, minimumTarget = Viewer.ActionHeight) {
-        BasicText(text, style = HbTypography.Label.copy(color = ink, fontSize = Viewer.ActionSize))
+        KitText(text, style = HbTypography.Label.copy(color = ink, fontSize = Viewer.ActionSize))
     }
 }

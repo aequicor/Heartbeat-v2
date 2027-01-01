@@ -30,6 +30,31 @@ public data class AuroraMessageReference internal constructor(internal val snaps
         attachments.joinToString { it.name }
     }
 
+    /** Stable across reloading a page or changing the display ID of its message. */
+    public val sourceIdentity: String
+        get() = "heartbeat-source:${snapshot.source.messageId}:${snapshot.source.revisionId}"
+
+    public val sourceRevision: String get() = snapshot.source.revisionId.toString()
+
+    /** A revision is authoritative. Ephemeral entries use the identity from
+     * ChatReferenceSnapshots only when it selects a single visible message. */
+    public fun resolveSource(messages: List<AiStudioScreenState.Message>): AuroraReferenceSelection? {
+        val source = snapshot.source
+        val message = messages.singleOrNull { item ->
+            val revision = when (item) {
+                is AiStudioScreenState.User -> item.revisionId
+                is AiStudioScreenState.Reply -> item.revisionId
+            }
+            val sameRole = isUser == (item is AiStudioScreenState.User)
+            sameRole && if (revision != null) {
+                revision == source.revisionId
+            } else {
+                source.messageId == source.revisionId && item.id.hashCode().toLong() == source.messageId
+            }
+        }
+        return message?.let { snapshot.target(it.id) }
+    }
+
     public enum class Format { Plain, Markdown, Code, Diff }
 
     public data class Fragment(val text: String, val format: Format) {

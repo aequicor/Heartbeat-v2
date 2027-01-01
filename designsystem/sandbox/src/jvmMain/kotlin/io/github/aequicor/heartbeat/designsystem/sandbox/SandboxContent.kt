@@ -3,7 +3,6 @@
 package io.github.aequicor.heartbeat.designsystem.sandbox
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,7 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -27,7 +26,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.dp
 import io.github.aequicor.heartbeat.designsystem.components.HbButton
 import io.github.aequicor.heartbeat.designsystem.components.HbButtonVariant
 import io.github.aequicor.heartbeat.designsystem.components.HbDialog
@@ -39,6 +37,8 @@ import io.github.aequicor.heartbeat.designsystem.theme.HbShapes
 import io.github.aequicor.heartbeat.designsystem.theme.HbSpacing
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
+import ru.aequicor.uikit.components.AuroraText
+import ru.aequicor.uikit.workspace.WorkspaceSize
 
 /**
  * Sandbox of the rendered kit: one screen per appearance and width. The screen is an executable
@@ -83,7 +83,7 @@ private fun SandboxSection(
     val colors = HbTheme.colors
 
     Column(verticalArrangement = Arrangement.spacedBy(HbSpacing.Xs)) {
-        BasicText(
+        AuroraText(
             text = title,
             style = HbTypography.Title,
             color = { colors.text.primary },
@@ -147,9 +147,9 @@ private fun SwatchRow(swatches: List<Pair<String, Color>>) {
                         .height(SWATCH_HEIGHT)
                         .clip(HbShapes.Small)
                         .background(color)
-                        .border(1.dp, colors.border.subtle, HbShapes.Small),
+                        .border(WorkspaceSize.Stroke, colors.border.subtle, HbShapes.Small),
                 )
-                BasicText(
+                AuroraText(
                     text = name,
                     style = HbTypography.Metadata,
                     color = { colors.text.secondary },
@@ -168,7 +168,7 @@ private fun StatusPair(name: String, foreground: Color, container: Color) {
             .background(container)
             .padding(horizontal = HbSpacing.S, vertical = HbSpacing.Xs),
     ) {
-        BasicText(
+        AuroraText(
             text = name,
             style = HbTypography.Caption,
             color = { foreground },
@@ -179,15 +179,16 @@ private fun StatusPair(name: String, foreground: Color, container: Color) {
 @Composable
 private fun TypographySamples(colors: HbColors) {
     Column(verticalArrangement = Arrangement.spacedBy(HbSpacing.Xxs)) {
-        BasicText("Заголовок страницы", style = HbTypography.PageTitle, color = { colors.text.primary })
-        BasicText("Заголовок раздела", style = HbTypography.Title, color = { colors.text.primary })
-        BasicText("Заголовок панели", style = HbTypography.PaneTitle, color = { colors.text.primary })
-        BasicText("Текст для чтения: спокойный и читаемый.", style = HbTypography.Body, color = { colors.text.primary })
-        BasicText("Подпись интерфейса", style = HbTypography.Label, color = { colors.text.secondary })
-        BasicText("Мелкий текст", style = HbTypography.Caption, color = { colors.text.secondary })
-        BasicText("fun main() = Unit", style = HbTypography.Code, color = { colors.text.primary })
-        BasicText("12:45 · 128 токенов", style = HbTypography.Metadata, color = { colors.text.secondary })
-        BasicText(
+        AuroraText("Заголовок страницы", style = HbTypography.PageTitle, color = { colors.text.primary })
+        AuroraText("Заголовок раздела", style = HbTypography.Title, color = { colors.text.primary })
+        AuroraText("Заголовок панели", style = HbTypography.PaneTitle, color = { colors.text.primary })
+        AuroraText("Текст для чтения: спокойный и читаемый.", style = HbTypography.Body,
+            color = { colors.text.primary })
+        AuroraText("Подпись интерфейса", style = HbTypography.Label, color = { colors.text.secondary })
+        AuroraText("Мелкий текст", style = HbTypography.Caption, color = { colors.text.secondary })
+        AuroraText("fun main() = Unit", style = HbTypography.Code, color = { colors.text.primary })
+        AuroraText("12:45 · 128 токенов", style = HbTypography.Metadata, color = { colors.text.secondary })
+        AuroraText(
             "Datenschutzerklärung: Die Verarbeitung personenbezogener Daten erfolgt ausschließlich " +
                 "nach der Einwilligung der betroffenen Person.",
             style = HbTypography.Body,
@@ -196,9 +197,9 @@ private fun TypographySamples(colors: HbColors) {
     }
 }
 
-private val SWATCH_WIDTH = 96.dp
+private val SWATCH_WIDTH = WorkspaceSize.SwatchWidth
 
-private val SWATCH_HEIGHT = 28.dp
+private val SWATCH_HEIGHT = WorkspaceSize.SwatchHeight
 
 /** Dialog open/close and tooltip trigger examples, verified interactively (HB-DS-028, HB-DS-029). */
 @Composable
@@ -228,7 +229,7 @@ private fun DialogsAndPopups(colors: HbColors) {
                 )
             },
         ) {
-            BasicText(
+            AuroraText(
                 text = "Это действие нельзя отменить. Черновик и история диалога будут удалены.",
                 style = HbTypography.Body,
                 color = { colors.text.primary },
@@ -252,10 +253,10 @@ private fun Icons(colors: HbColors) {
                     horizontalArrangement = Arrangement.spacedBy(HbSpacing.Xs),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    HbIcon(glyph = glyph, size = 24.dp, tint = colors.text.primary)
-                    HbIcon(glyph = glyph, size = 18.dp, tint = colors.text.primary)
+                    HbIcon(glyph = glyph, size = WorkspaceSize.TouchIcon, tint = colors.text.primary)
+                    HbIcon(glyph = glyph, size = WorkspaceSize.DenseIcon, tint = colors.text.primary)
                 }
-                BasicText(
+                AuroraText(
                     text = glyph.name,
                     style = HbTypography.Metadata,
                     color = { colors.text.secondary },

@@ -10,10 +10,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.unit.dp
 import io.github.aequicor.heartbeat.designsystem.theme.HbShapes
 import io.github.aequicor.heartbeat.designsystem.theme.HbSpacing
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
+import ru.aequicor.uikit.workspace.WorkspaceSize
 
 /**
  * Compact contextual task on a floating surface (HB-DS-026).
@@ -51,4 +51,4 @@ fun HbSheet(
     }
 }
 
-private val SHEET_BORDER = 1.dp
+private val SHEET_BORDER = WorkspaceSize.Stroke

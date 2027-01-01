@@ -2,6 +2,7 @@
 
 package io.github.aequicor.heartbeat.features.aistudio.ui.components
 
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -22,9 +23,6 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -50,11 +48,14 @@ import androidx.compose.ui.semantics.semantics
 import io.github.aequicor.heartbeat.designsystem.components.HbFocusIndication
 import io.github.aequicor.heartbeat.designsystem.components.HbIcon
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as AuroraColors
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as AuroraLayout
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioAction
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.Request
+import ru.aequicor.uikit.components.AuroraText as KitText
+import ru.aequicor.uikit.primitives.AuroraEditor
+import ru.aequicor.uikit.workspace.WorkspaceColors as AuroraColors
+import ru.aequicor.uikit.workspace.WorkspaceLayout as AuroraLayout
+import ru.aequicor.uikit.workspace.WorkspaceShapes
 
 @Composable
 internal fun AuroraRequestNavigation(panel: Request.Questions, touch: Boolean, onAction: (AiStudioAction) -> Unit) {
@@ -80,10 +81,11 @@ internal fun AuroraRequestNavigation(panel: Request.Questions, touch: Boolean, o
 
 @Composable
 private fun AuroraRequestNavButton(label: String, touch: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
+    val workspaceInk = AuroraColors.current
     AuroraControl(
-        onClick, touch = touch, enabled = enabled, background = Color.Transparent, focus = AuroraColors.Amber,
+        onClick, touch = touch, enabled = enabled, background = Color.Transparent, focus = workspaceInk.Amber,
     ) {
-        val color = if (enabled) AuroraColors.RequestText else AuroraColors.RequestSecondary.copy(alpha = 0.72f)
+        val color = if (enabled) workspaceInk.RequestText else workspaceInk.RequestSecondary.copy(alpha = 0.72f)
         AuroraRequestLabel(label, color = color)
     }
 }
@@ -134,23 +136,27 @@ private fun AuroraQuestionOption(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val workspaceShapes = WorkspaceShapes.current
+    val workspaceInk = AuroraColors.current
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val hovered by interaction.collectIsHoveredAsState()
-    val shape = RoundedCornerShape(AuroraLayout.SmallRadius)
+    val shape = workspaceShapes.rounded(AuroraLayout.SmallRadius)
     val background = when {
-        selected -> AuroraColors.RequestSelected
-        hovered -> AuroraColors.RequestField
+        selected -> workspaceInk.RequestSelected
+        hovered -> workspaceInk.RequestField
         else -> Color.Transparent
     }
     val indication = if (focused && HbFocusIndication.keyboardNavigation) {
-        Modifier.border(AuroraLayout.FrameStroke, AuroraColors.Amber, shape)
+        Modifier.border(AuroraLayout.FrameStroke, workspaceInk.Amber, shape)
     } else Modifier
     val control = if (radio) {
-        Modifier.selectable(selected, interaction, indication = null, role = Role.RadioButton, onClick = onClick)
+        Modifier.selectable(selected, interaction, indication = LocalIndication.current,
+            role = Role.RadioButton, onClick = onClick)
     } else {
         Modifier.toggleable(
-            selected, interaction, indication = null, role = Role.Checkbox, onValueChange = { onClick() },
+            selected, interaction, indication = LocalIndication.current, role = Role.Checkbox,
+            onValueChange = { onClick() },
         )
     }
     Row(
@@ -170,8 +176,10 @@ private fun AuroraQuestionOption(
 
 @Composable
 private fun AuroraChoiceMark(selected: Boolean, radio: Boolean) {
-    val outline = if (selected) AuroraColors.Amber else AuroraColors.RequestSecondary
-    val shape = if (radio) CircleShape else RoundedCornerShape(AuroraLayout.TimerThickness)
+    val workspaceShapes = WorkspaceShapes.current
+    val workspaceInk = AuroraColors.current
+    val outline = if (selected) workspaceInk.Amber else workspaceInk.RequestSecondary
+    val shape = if (radio) CircleShape else workspaceShapes.rounded(AuroraLayout.TimerThickness)
     Box(
         Modifier.size(AuroraLayout.Glyph).border(AuroraLayout.RequestChoiceStroke, outline, shape),
         contentAlignment = Alignment.Center,
@@ -240,6 +248,8 @@ private fun AuroraAnswerText(
     onAction: (AiStudioAction) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val workspaceShapes = WorkspaceShapes.current
+    val workspaceInk = AuroraColors.current
     var draft by remember(panel.id, panel.question.id) { mutableStateOf(panel.answer.text) }
     SideEffect(panel.id, panel.question.id, panel.answer.skipped) {
         if (panel.answer.skipped) draft = ""
@@ -250,20 +260,20 @@ private fun AuroraAnswerText(
         panel.question.freeText -> "Другое…"
         else -> "Комментарий…"
     }
-    val shape = RoundedCornerShape(AuroraLayout.SmallRadius)
+    val shape = workspaceShapes.rounded(AuroraLayout.SmallRadius)
     val focusVisible = focused && HbFocusIndication.keyboardNavigation
     val style = auroraMessageStyle()
-    BasicTextField(
+    AuroraEditor(
         draft,
         { text ->
             draft = text
             onAction(AiStudioAction.EditAnswer(panel.id, panel.question.id, text))
         },
         modifier.heightIn(min = auroraRequestTarget(touch, compact = !touch))
-            .background(AuroraColors.RequestField, shape)
+            .background(workspaceInk.RequestField, shape)
             .border(
                 if (focusVisible) AuroraLayout.FrameStroke else AuroraLayout.Stroke,
-                if (focusVisible) AuroraColors.Amber else AuroraColors.RequestBorder, shape,
+                if (focusVisible) workspaceInk.Amber else workspaceInk.RequestBorder, shape,
             )
             .onFocusChanged { focused = it.isFocused }
             .padding(
@@ -271,13 +281,13 @@ private fun AuroraAnswerText(
                 vertical = if (touch) AuroraLayout.Space else AuroraLayout.SmallGap,
             )
             .semantics { contentDescription = hint },
-        textStyle = style.copy(color = AuroraColors.RequestText),
-        cursorBrush = SolidColor(AuroraColors.Amber),
+        textStyle = style.copy(color = workspaceInk.RequestText),
+        cursorBrush = SolidColor(workspaceInk.Amber),
         maxLines = 4,
         decorationBox = { field ->
             Box(contentAlignment = Alignment.CenterStart) {
                 if (draft.isEmpty()) {
-                    BasicText(hint, style = style.copy(color = AuroraColors.RequestSecondary))
+                    KitText(hint, style = style.copy(color = workspaceInk.RequestSecondary))
                 }
                 field()
             }
@@ -296,11 +306,12 @@ private fun AuroraRequestButton(
     compact: Boolean = false,
     enabled: Boolean = true,
 ) {
+    val workspaceInk = AuroraColors.current
     AuroraControl(
         onClick, modifier.heightIn(min = auroraRequestTarget(touch, compact)), touch = touch, round = false,
         enabled = enabled,
-        background = if (primary && enabled) AuroraColors.Amber else AuroraColors.RequestField,
-        focus = if (primary) AuroraColors.RequestOnAccent else AuroraColors.Amber,
+        background = if (primary && enabled) workspaceInk.Amber else workspaceInk.RequestField,
+        focus = if (primary) workspaceInk.RequestOnAccent else workspaceInk.Amber,
         horizontalPadding = AuroraLayout.ContentInset,
     ) {
         val verticalPadding = if (compact) AuroraLayout.SmallGap else AuroraLayout.Space
@@ -309,9 +320,9 @@ private fun AuroraRequestButton(
             contentAlignment = Alignment.Center,
         ) {
             val color = when {
-                !enabled -> AuroraColors.RequestSecondary.copy(alpha = 0.72f)
-                primary -> AuroraColors.RequestOnAccent
-                else -> AuroraColors.RequestText
+                !enabled -> workspaceInk.RequestSecondary.copy(alpha = 0.72f)
+                primary -> workspaceInk.RequestOnAccent
+                else -> workspaceInk.RequestText
             }
             AuroraRequestLabel(label, color = color)
         }
@@ -322,7 +333,7 @@ private fun AuroraRequestButton(
 internal fun AuroraRequestLabel(
     text: String,
     modifier: Modifier = Modifier,
-    color: Color = AuroraColors.RequestText,
+    color: Color = AuroraColors.current.RequestText,
 ) {
     AuroraText(text, modifier, color = color)
 }

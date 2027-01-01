@@ -20,12 +20,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
-import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as SkillTokens
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesis
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillAction
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState
+import ru.aequicor.uikit.workspace.AuthoringLayout as SkillTokens
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
 
 private const val ChatShare = 0.56f
 
@@ -61,7 +61,7 @@ internal fun EditorPanes(
             Row(Modifier.fillMaxSize()) {
                 if (split || !showChanges) {
                     val width = if (split) Modifier.fillMaxWidth(ChatShare) else Modifier.fillMaxWidth()
-                    HypothesisChat(
+                    HostedHypothesisChat(
                         draft, chat, dispatchers, onChange, modifier = width.fillMaxHeight(),
                         onSend = { onDone(true) },
                         onStop = { onAction(SkillAction.StopDraft(input.id, draft.id)) },

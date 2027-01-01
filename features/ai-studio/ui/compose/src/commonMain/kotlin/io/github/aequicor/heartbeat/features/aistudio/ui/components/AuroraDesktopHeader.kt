@@ -1,5 +1,6 @@
 package io.github.aequicor.heartbeat.features.aistudio.ui.components
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,7 +17,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
@@ -26,13 +26,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.text.TextLayoutResult
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import io.github.aequicor.heartbeat.designsystem.components.HbIcon
 import io.github.aequicor.heartbeat.designsystem.components.HbMenu
@@ -41,9 +41,6 @@ import io.github.aequicor.heartbeat.designsystem.components.HbMenuEntry
 import io.github.aequicor.heartbeat.designsystem.components.HbMenuPresentation
 import io.github.aequicor.heartbeat.designsystem.components.HbTooltip
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as AuroraColors
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as AuroraLayout
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraWorkspace as Chrome
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.designsystem.theme.HbWindowClientArea
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioAction
@@ -57,6 +54,10 @@ import io.github.aequicor.heartbeat.features.aistudio.ui.resources.new_session
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.projects_sessions
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.session_menu_in_project
 import org.jetbrains.compose.resources.stringResource
+import ru.aequicor.uikit.workspace.WorkspaceChrome as Chrome
+import ru.aequicor.uikit.workspace.WorkspaceColors as AuroraColors
+import ru.aequicor.uikit.workspace.WorkspaceColorsRoles
+import ru.aequicor.uikit.workspace.WorkspaceLayout as AuroraLayout
 
 @Composable
 internal fun AuroraDesktopHeader(
@@ -180,6 +181,7 @@ private val BootstrapEngineParametersWidth = Chrome.EngineParametersWidth
 
 @Composable
 private fun AuroraMcpBadge(servers: List<AiStudioScreenState.McpServer>) {
+    val workspaceInk = AuroraColors.current
     val label = "MCP · ${servers.size}"
     val status = servers.combinedStatus()
     val actions = servers.map { server ->
@@ -189,7 +191,7 @@ private fun AuroraMcpBadge(servers: List<AiStudioScreenState.McpServer>) {
         AuroraHeaderMenu(actions, clientArea, tooltipLabel = label) { trigger, open, onTextLayout ->
             AuroraHeaderButton(
                 "$label, ${status.description()}", open,
-                trigger.auroraFloatingHeaderSurface(AuroraColors.FloatingHeaderSurface),
+                trigger.auroraFloatingHeaderSurface(workspaceInk.FloatingHeaderSurface),
                 radius = AuroraLayout.FloatingHeaderRadius,
                 contentPadding = PaddingValues(horizontal = AuroraLayout.ChromeInset),
             ) {
@@ -197,7 +199,7 @@ private fun AuroraMcpBadge(servers: List<AiStudioScreenState.McpServer>) {
                 Spacer(Modifier.width(AuroraLayout.ControlGap))
                 Box(
                     Modifier.size(McpStatusDotSize)
-                        .background(status.dotColor(), CircleShape),
+                        .background(status.dotColor(AuroraColors.current), CircleShape),
                 )
             }
         }
@@ -223,10 +225,12 @@ private fun AiStudioScreenState.McpServer.Status.description(): String = when (t
     AiStudioScreenState.McpServer.Status.Disconnected -> "есть неподключённые подключения"
 }
 
-private fun AiStudioScreenState.McpServer.Status.dotColor(): Color = when (this) {
-    AiStudioScreenState.McpServer.Status.Unknown -> AuroraColors.Muted
-    AiStudioScreenState.McpServer.Status.Connected -> AuroraColors.Green
-    AiStudioScreenState.McpServer.Status.Disconnected -> AuroraColors.Error
+private fun AiStudioScreenState.McpServer.Status.dotColor(
+    colors: WorkspaceColorsRoles,
+): Color = when (this) {
+    AiStudioScreenState.McpServer.Status.Unknown -> colors.Muted
+    AiStudioScreenState.McpServer.Status.Connected -> colors.Green
+    AiStudioScreenState.McpServer.Status.Disconnected -> colors.Error
 }
 
 private val McpStatusDotSize = Chrome.McpStatusDot
@@ -247,12 +251,13 @@ private fun AuroraDesktopProject(
     onAction: (AiStudioAction) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val workspaceInk = AuroraColors.current
     if (bootstrap == null) {
         val title = chat.displayProject()
         AuroraOverflowTooltip(title, modifier) { onTextLayout ->
             Box(
                 Modifier.height(AuroraLayout.DesktopTarget)
-                    .auroraFloatingHeaderSurface(AuroraColors.FloatingHeaderSurface)
+                    .auroraFloatingHeaderSurface(workspaceInk.FloatingHeaderSurface)
                     .padding(horizontal = AuroraLayout.Space),
                 contentAlignment = Alignment.CenterStart,
             ) { AuroraStaticProject(title, onTextLayout = onTextLayout) }
@@ -266,6 +271,7 @@ private fun AuroraDesktopProject(
 
 @Composable
 private fun AuroraHeaderNavigation(onOpen: () -> Unit) {
+    val workspaceInk = AuroraColors.current
     HbWindowClientArea { clientArea ->
         AuroraHeaderButton(
             stringResource(Res.string.projects_sessions),
@@ -273,7 +279,7 @@ private fun AuroraHeaderNavigation(onOpen: () -> Unit) {
             clientArea.auroraHeaderSurface(AuroraLayout.MessageRadius),
             radius = AuroraLayout.MessageRadius, contentPadding = PaddingValues(horizontal = AuroraLayout.Space),
         ) {
-            AiStudioIcon(AiStudioGlyph.Panel, Modifier.size(AuroraLayout.Glyph), AuroraColors.Muted)
+            AiStudioIcon(AiStudioGlyph.Panel, Modifier.size(AuroraLayout.Glyph), workspaceInk.Muted)
         }
     }
 }
@@ -287,6 +293,7 @@ private fun AuroraTitleMenu(
     onReady: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val workspaceInk = AuroraColors.current
     SideEffect(titleFocus) { onReady() }
     val title = chat.displayTitle()
     val actions = listOf(
@@ -302,7 +309,7 @@ private fun AuroraTitleMenu(
     )
     var expanded by remember { mutableStateOf(false) }
     var truncated by remember(title) { mutableStateOf(false) }
-    Box(modifier.auroraFloatingHeaderSurface(AuroraColors.FloatingHeaderSurface)) {
+    Box(modifier.auroraFloatingHeaderSurface(workspaceInk.FloatingHeaderSurface)) {
         HbWindowClientArea { clientArea ->
             HbMenu(
                 expanded, onDismissRequest = { expanded = false }, actions = actions,
@@ -318,13 +325,13 @@ private fun AuroraTitleMenu(
                     ) {
                         AuroraFadingText(
                             title,
-                            HbTypography.Label.copy(color = AuroraColors.MessageInk, fontWeight = FontWeight.Medium),
+                            HbTypography.Label.copy(color = workspaceInk.MessageInk, fontWeight = FontWeight.Medium),
                             AuroraLayout.NavigationTitleFade, Modifier.weight(1f, fill = false),
                             onOverflowChange = { truncated = it },
                         )
                         Spacer(Modifier.width(AuroraLayout.Space))
                         HbIcon(
-                            HbIconGlyph.ChevronDown, tint = AuroraColors.MessageMuted, size = AuroraLayout.ContentInset,
+                            HbIconGlyph.ChevronDown, tint = workspaceInk.MessageMuted, size = AuroraLayout.ContentInset,
                         )
                     }
                 }
@@ -340,6 +347,7 @@ private fun AuroraSubagents(
     onFocusChange: (Boolean) -> Unit,
     compact: Boolean,
 ) {
+    val workspaceInk = AuroraColors.current
     val running = agents.count { it.running }
     val label = if (running > 0) "Субагенты · $running в работе" else "Субагенты · ${agents.size}"
     val actions = agents.map { agent ->
@@ -352,11 +360,11 @@ private fun AuroraSubagents(
             AuroraHeaderButton(
                 label, open,
                 trigger.onFocusChanged { onFocusChange(it.isFocused) }
-                    .auroraFloatingHeaderSurface(AuroraColors.FloatingHeaderSurface),
+                    .auroraFloatingHeaderSurface(workspaceInk.FloatingHeaderSurface),
                 radius = AuroraLayout.FloatingHeaderRadius,
                 contentPadding = PaddingValues(horizontal = AuroraLayout.Space),
             ) {
-                HbIcon(HbIconGlyph.Branch, tint = AuroraColors.MessageMuted, size = AuroraLayout.Glyph)
+                HbIcon(HbIconGlyph.Branch, tint = workspaceInk.MessageMuted, size = AuroraLayout.Glyph)
                 if (!compact) {
                     Spacer(Modifier.width(AuroraLayout.ControlGap))
                     AuroraHeaderText(
@@ -375,8 +383,9 @@ private fun AuroraExecutionParameters(
     chat: Chat,
     onAction: (AiStudioAction) -> Unit,
 ) {
+    val workspaceInk = AuroraColors.current
     FlowRow(
-        Modifier.auroraFloatingHeaderSurface(AuroraColors.FloatingHeaderSurface)
+        Modifier.auroraFloatingHeaderSurface(workspaceInk.FloatingHeaderSurface)
             .padding(horizontal = AuroraLayout.Space),
         horizontalArrangement = Arrangement.spacedBy(AuroraLayout.ExecutionParametersGap),
         verticalArrangement = Arrangement.spacedBy(AuroraLayout.ControlGap),
@@ -403,11 +412,12 @@ private fun AuroraExecutionParameter(
     actions: List<HbMenuEntry>,
     displayValue: String = value,
 ) {
+    val workspaceInk = AuroraColors.current
     AuroraHeaderMenu(actions, tooltipLabel = displayValue) { trigger, open, onTextLayout ->
         AuroraHeaderButton("$label, $value", open, trigger) {
             AuroraExecutionParameterValue(displayValue, Modifier.weight(1f, fill = false), onTextLayout = onTextLayout)
             Spacer(Modifier.width(AuroraLayout.ControlGap))
-            HbIcon(HbIconGlyph.ChevronDown, tint = AuroraColors.MessageMuted, size = AuroraLayout.SmallGlyph)
+            HbIcon(HbIconGlyph.ChevronDown, tint = workspaceInk.MessageMuted, size = AuroraLayout.SmallGlyph)
         }
     }
 }
@@ -416,7 +426,7 @@ private fun AuroraExecutionParameter(
 private fun AuroraExecutionParameterValue(
     value: String,
     modifier: Modifier = Modifier,
-    color: Color = AuroraColors.MessageInk,
+    color: Color = AuroraColors.current.MessageInk,
     onTextLayout: ((TextLayoutResult) -> Unit)? = null,
 ) {
     AuroraHeaderText(value, modifier, color = color, onTextLayout = onTextLayout)
@@ -424,11 +434,12 @@ private fun AuroraExecutionParameterValue(
 
 @Composable
 internal fun AuroraAccessMenu(access: Access, onAction: (AiStudioAction) -> Unit, touch: Boolean = false) {
+    val workspaceInk = AuroraColors.current
     val elevated = access == Access.Full || access == Access.Auto
     val color = when {
-        elevated -> AuroraColors.Warning
-        touch -> AuroraColors.Ink
-        else -> AuroraColors.MessageInk
+        elevated -> workspaceInk.Warning
+        touch -> workspaceInk.Ink
+        else -> workspaceInk.MessageInk
     }
     val shield = if (elevated) HbIconGlyph.ShieldAlert else HbIconGlyph.Shield
     val actions = Access.entries.map { mode ->
@@ -440,7 +451,7 @@ internal fun AuroraAccessMenu(access: Access, onAction: (AiStudioAction) -> Unit
         val surface = if (touch) {
             trigger.auroraHeaderSurface(radius)
         } else {
-            trigger.auroraFloatingHeaderSurface(AuroraColors.FloatingHeaderSurface)
+            trigger.auroraFloatingHeaderSurface(workspaceInk.FloatingHeaderSurface)
         }
         AuroraHeaderButton(
             "Режим доступа, ${access.label}", open, surface,
@@ -455,7 +466,7 @@ internal fun AuroraAccessMenu(access: Access, onAction: (AiStudioAction) -> Unit
             }
             Spacer(Modifier.width(AuroraLayout.Space))
             HbIcon(
-                HbIconGlyph.ChevronDown, tint = if (touch) color else AuroraColors.MessageMuted,
+                HbIconGlyph.ChevronDown, tint = if (touch) color else workspaceInk.MessageMuted,
                 size = AuroraLayout.SmallGlyph,
             )
         }

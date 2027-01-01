@@ -1,5 +1,6 @@
 package io.github.aequicor.heartbeat.features.skillbuilder.ui.skill
 
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -21,7 +22,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -50,16 +50,18 @@ import io.github.aequicor.heartbeat.designsystem.components.HbSplitter
 import io.github.aequicor.heartbeat.designsystem.components.HbSplitterLabels
 import io.github.aequicor.heartbeat.designsystem.components.HbTooltip
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
-import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as Tokens
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillAction
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillAction.Assistant
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState.Stage
+import ru.aequicor.uikit.components.AuroraText
+import ru.aequicor.uikit.workspace.AuthoringLayout as Tokens
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
 
 @Composable
 internal fun AssistantTrigger(state: SkillState, onClick: () -> Unit) {
+    val authoringInk = Tokens.current
     val source = remember { MutableInteractionSource() }
     val hover by source.collectIsHoveredAsState()
     val focus by source.collectIsFocusedAsState()
@@ -72,14 +74,14 @@ internal fun AssistantTrigger(state: SkillState, onClick: () -> Unit) {
         else -> "Закрыт"
     }
     val fill = when {
-        state.assistantOpen -> Tokens.SelectionSurface
-        hover -> Tokens.ControlSurface
-        else -> Tokens.Canvas
+        state.assistantOpen -> authoringInk.SelectionSurface
+        hover -> authoringInk.ControlSurface
+        else -> authoringInk.Canvas
     }
     HbTooltip(Stage.Assistant.label) {
         Box(
             Modifier.size(Tokens.HeaderActionWidth).clip(SkillUi.shape).background(fill)
-                .then(if (focus) Modifier.border(Layout.FrameStroke, Tokens.Ink, SkillUi.shape) else Modifier)
+                .then(if (focus) Modifier.border(Layout.FrameStroke, authoringInk.Ink, SkillUi.shape) else Modifier)
                 .semantics {
                     contentDescription = Stage.Assistant.label
                     stateDescription = status
@@ -87,9 +89,9 @@ internal fun AssistantTrigger(state: SkillState, onClick: () -> Unit) {
                 .clickable(source, null, role = Role.Button, onClick = onClick),
             contentAlignment = Alignment.Center,
         ) {
-            WorkingRobot(active = chat.running, ink = Tokens.Ink)
+            WorkingRobot(active = chat.running, ink = authoringInk.Ink)
             if (!state.assistantOpen && (chat.proposal != null || chat.requests.isNotEmpty())) {
-                Box(Modifier.align(Alignment.TopEnd).size(Tokens.StatusDot).background(Tokens.Ink, CircleShape))
+                Box(Modifier.align(Alignment.TopEnd).size(Tokens.StatusDot).background(authoringInk.Ink, CircleShape))
             }
         }
     }
@@ -103,6 +105,7 @@ internal fun AssistantLayout(
     onRequests: () -> Unit,
     content: @Composable () -> Unit,
 ) {
+    val authoringInk = Tokens.current
     val id = state.current?.id
     val draft = remember(id) { AssistantDraft() }
     val unsent = state.assistant.unsent
@@ -125,9 +128,9 @@ internal fun AssistantLayout(
         }
         if (visible) {
             if (!docked && maxWidth > width) {
-                Box(Modifier.width(maxWidth - width).fillMaxHeight().background(Tokens.RequestsScrim).clickable(
+                Box(Modifier.width(maxWidth - width).fillMaxHeight().background(authoringInk.RequestsScrim).clickable(
                     interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
+                    indication = LocalIndication.current,
                     onClickLabel = "Закрыть чат",
                     onClick = toggle,
                 ))
@@ -136,14 +139,14 @@ internal fun AssistantLayout(
                 // A click in a gap of the overlay must never trigger a wizard button behind the panel.
                 val shield = if (docked) Modifier else Modifier.pointerInput(Unit) { detectTapGestures {} }
                 Row(Modifier.align(Alignment.CenterEnd).width(width).fillMaxHeight()
-                    .background(Tokens.Canvas).then(shield)) {
+                    .background(authoringInk.Canvas).then(shield)) {
                     if (docked) HbSplitter(
                         orientation = HbOrientation.Vertical,
                         onResize = { delta -> panelWidth = (width - width * (delta / width.value))
                             .coerceIn(Tokens.AgentWorkChatMinWidth, limit) },
                         onReset = { panelWidth = preferred },
                         labels = HbSplitterLabels("Расширить чат", "Сузить чат", "Сбросить ширину чата"),
-                    ) else Spacer(Modifier.fillMaxHeight().width(Layout.Stroke).background(Tokens.Outline))
+                    ) else Spacer(Modifier.fillMaxHeight().width(Layout.Stroke).background(authoringInk.Outline))
                     Column(Modifier.weight(1f).fillMaxHeight().onPreviewKeyEvent { event ->
                         if (event.key != Key.Escape || event.type != KeyEventType.KeyDown) false
                         else {
@@ -152,8 +155,7 @@ internal fun AssistantLayout(
                         }
                     }) {
                         AssistantHeader(state, toggle)
-                        AssistantTimeline(state, dispatchers, edit, onAction, onRequests, Modifier.weight(1f))
-                        AssistantComposer(state, dispatchers, draft, edit.editing, onAction)
+                        HostedAssistantChat(state, dispatchers, draft, edit, onAction, onRequests, Modifier.weight(1f))
                     }
                 }
             }
@@ -163,6 +165,7 @@ internal fun AssistantLayout(
 
 @Composable
 private fun AssistantHeader(state: SkillState, onClose: () -> Unit) {
+    val authoringInk = Tokens.current
     val profile = state.current?.assistantProfile ?: return
     val choices = state.choices[Stage.Assistant]?.takeIf { it.profile.engine == profile.engine }
     val engine = (state.engines[profile.engine] ?: profile.engine).removePrefix("ChatGPT / ")
@@ -179,15 +182,15 @@ private fun AssistantHeader(state: SkillState, onClose: () -> Unit) {
             val showRole = !state.assistant.running && !state.settingsOpen
             SkillText(if (showRole) Stage.Assistant.label else "Чат", bold = true)
             HbTooltip(label, Modifier.weight(1f)) {
-                BasicText(
+                AuroraText(
                     caption, Modifier.fillMaxWidth(), maxLines = 1, overflow = TextOverflow.Ellipsis,
                     style = HbTypography.Label.copy(
-                        color = Tokens.FieldMuted, fontSize = Tokens.DetailSize, textAlign = TextAlign.End,
+                        color = authoringInk.FieldMuted, fontSize = Tokens.DetailSize, textAlign = TextAlign.End,
                     ),
                 )
             }
             SkillIcon(HbIconGlyph.Close, "Закрыть чат", onClose)
         }
-        Spacer(Modifier.fillMaxWidth().height(Layout.Stroke).background(Tokens.Outline))
+        Spacer(Modifier.fillMaxWidth().height(Layout.Stroke).background(authoringInk.Outline))
     }
 }

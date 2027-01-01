@@ -10,10 +10,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.WindowState
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
@@ -24,15 +21,10 @@ import com.arkivanov.essenty.lifecycle.resume
 import dev.zacsweers.metro.createGraphFactory
 import io.github.aequicor.heartbeat.core.process.SubprocessGuard
 import io.github.aequicor.heartbeat.designsystem.components.HbAppName
-import io.github.aequicor.heartbeat.designsystem.components.HbAuroraFont
-import io.github.aequicor.heartbeat.designsystem.components.HbDesktopFocusIndication
 import io.github.aequicor.heartbeat.designsystem.foundation.HbAppearance
 import io.github.aequicor.heartbeat.designsystem.resources.Res
-import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 import io.github.aequicor.heartbeat.di.DesktopGraph
-import io.github.aequicor.heartbeat.features.mcp.ui.McpToolConfirmationHost
 import io.github.aequicor.heartbeat.navigation.decompose.PendingFeatureChanges
-import io.github.aequicor.heartbeat.shell.ui.ShellScreen
 import java.awt.EventQueue
 import java.awt.Window
 import java.io.File
@@ -43,19 +35,7 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.jetbrains.jewel.foundation.theme.JewelTheme
-import org.jetbrains.jewel.intui.standalone.theme.IntUiTheme
-import org.jetbrains.jewel.intui.standalone.theme.darkThemeDefinition
-import org.jetbrains.jewel.intui.standalone.theme.default
-import org.jetbrains.jewel.intui.standalone.theme.lightThemeDefinition
-import org.jetbrains.jewel.intui.window.decoratedWindow
-import org.jetbrains.jewel.intui.window.styling.dark
-import org.jetbrains.jewel.intui.window.styling.lightWithLightHeader
-import org.jetbrains.jewel.ui.ComponentStyling
-import org.jetbrains.jewel.ui.component.Text
-import org.jetbrains.jewel.window.DecoratedWindow
-import org.jetbrains.jewel.window.TitleBar
-import org.jetbrains.jewel.window.styling.TitleBarStyle
+import ru.aequicor.uikit.workspace.WorkspaceSize
 
 fun main() {
     println("Heartbeat started")
@@ -82,8 +62,6 @@ fun main() {
 
     val lifecycle = LifecycleRegistry()
     lifecycle.resume()
-
-    val renderers = graph.renderers
 
     application {
         val isDark = isSystemInDarkTheme()
@@ -124,21 +102,16 @@ fun main() {
                 }
             }
         }
-        val state = rememberWindowState(width = 1426.dp, height = 893.dp)
+        val state = rememberWindowState(width = WorkspaceSize.WindowWidth, height = WorkspaceSize.WindowHeight)
         val os = System.getProperty("os.name")
         val codeFont = remember(os) { if (os.startsWith("Windows")) FontFamily("Consolas") else FontFamily.Monospace }
         val shellModifier = remember { startupProbeModifier(::exitApplication) }.fillMaxSize()
         val content: @Composable () -> Unit = {
-            HbTheme(appearance = appearance, fontFamily = HbAuroraFont(), codeFontFamily = codeFont) {
-                HbDesktopFocusIndication(Modifier.fillMaxSize()) {
-                    ShellScreen(component = shell, renderers = renderers, modifier = shellModifier)
-                    McpToolConfirmationHost(graph.mcpToolConfirmations)
-                }
-            }
+            DesktopWorkspace(graph, shell, appearance, codeFont, shellModifier)
         }
         when {
             os.startsWith("Windows") || os.startsWith("Mac") -> EdgeToEdgeHeartbeatWindow(state, onClose, content)
-            else -> JewelHeartbeatWindow(state, isDark, onClose, content)
+            else -> SystemHeartbeatWindow(state, onClose, content)
         }
     }
 }
@@ -167,35 +140,16 @@ private fun configurePackagedJna() {
     }
 }
 
+/** Linux uses the compositor's standard window controls and the same Aurora content. */
 @Composable
-private fun JewelHeartbeatWindow(
+private fun SystemHeartbeatWindow(
     state: WindowState,
-    isDark: Boolean,
     onClose: () -> Unit,
     content: @Composable () -> Unit,
 ) {
-    val titleBarStyle = if (isDark) TitleBarStyle.dark() else TitleBarStyle.lightWithLightHeader()
-    IntUiTheme(
-        theme = if (isDark) JewelTheme.darkThemeDefinition() else JewelTheme.lightThemeDefinition(),
-        styling = ComponentStyling.default().decoratedWindow(titleBarStyle = titleBarStyle),
-    ) {
-        DecoratedWindow(
-            onCloseRequest = onClose,
-            state = state,
-            title = HbAppName,
-        ) {
-            DesktopWindowIcons(window)
-            TitleBar {
-                Text(
-                    HbAppName,
-                    style = JewelTheme.defaultTextStyle.copy(
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Normal,
-                    ),
-                )
-            }
-            content()
-        }
+    androidx.compose.ui.window.Window(onCloseRequest = onClose, state = state, title = HbAppName) {
+        DesktopWindowIcons(window)
+        content()
     }
 }
 

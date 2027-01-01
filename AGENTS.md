@@ -92,3 +92,18 @@ Use short imperative subjects with prefixes such as `feat:`, `fix:`, `docs:` or 
 For workflows and PRs follow the [GitHub guide](.github/AGENTS.md) and
 [PR template](.github/pull_request_template.md). Link the issue when available. Include a design link and
 screenshots for UI changes. Leave checklist approvals and `/reviewed` to the owner.
+
+<!-- <aurora:instructions> -->
+## Aurora UI Kit
+
+Режим приложения — `full`. Для любой задачи об интерфейсе сначала прочитай
+`vendor/aurora_compose/AGENTS.md` и `vendor/aurora_compose/skills/aurora-integration/SKILL.md`.
+Применяй профильные скиллы этой версии. Перед выбором запусти в подмодуле `python3 scripts/catalog.py list`.
+Все новые элементы, их оформление, взаимодействия, анимации и документацию реализуй в Aurora.
+В приложении собирай экраны, передавай данные и обрабатывай действия. Проверяй `./gradlew checkAuroraUi` и `./gradlew check`.
+Сохраняй совместимость. Для несовместимых правок сначала объясни последствия и получи согласие.
+После проверок зафиксируй свои изменения Aurora локальным коммитом в именованной ветке.
+Не публикуй их без отдельного поручения.
+
+Скиллы закреплённой копии доступны в `.agents/skills`. `aurora-android-simulator`, `aurora-integration`, `aurora-browser-visual-test`, `aurora-catalog-component`, `aurora-component-specification`, `aurora-compose-animations`, `aurora-compose-catalog`, `aurora-compose-design-review`, `aurora-compose-preview`, `aurora-compose-ui-builder`, `aurora-jetpack-compose-performance`, `aurora-sandbox-reference-component`, `aurora-visual-self-check`.
+<!-- </aurora:instructions> -->

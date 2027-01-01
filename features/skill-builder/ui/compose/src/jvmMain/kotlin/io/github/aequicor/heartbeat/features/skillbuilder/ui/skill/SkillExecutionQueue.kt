@@ -29,8 +29,6 @@ import androidx.compose.ui.unit.Dp
 import io.github.aequicor.heartbeat.designsystem.components.HbIcon
 import io.github.aequicor.heartbeat.designsystem.components.HbTooltip
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
-import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as SkillTokens
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesis
@@ -40,6 +38,8 @@ import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.Ski
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.canResumeRun
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.continuation
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.reassessment
+import ru.aequicor.uikit.workspace.AuthoringLayout as SkillTokens
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
 
 private const val QueueInsetFraction = 0.04f
 
@@ -170,6 +170,7 @@ private fun QueueVariant(
     onAction: (SkillAction) -> Unit,
     onNewSeries: (() -> Unit)?,
 ) {
+    val authoringInk = SkillTokens.current
     val id = variant?.id ?: "baseline"
     val name = variant?.name ?: "Исходное окружение"
     // While a new series starts, it has no snapshot yet: an earlier series must not pose as its results.
@@ -189,7 +190,7 @@ private fun QueueVariant(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Layout.Space)) {
             HbIcon(HbIconGlyph.ChevronDown, Modifier.rotate(if (expanded) 0f else SkillTokens.QueueChevronClosed),
-                SkillTokens.QueueSecondary, SkillTokens.QueuePrimaryIcon)
+                authoringInk.QueueSecondary, SkillTokens.QueuePrimaryIcon)
             QueueHeading(name, position, note, snapshot?.let { results.count { row -> row.restored } }, planned)
         }
         if (expanded) repeat(planned) { index ->
@@ -211,6 +212,7 @@ private fun QueueHeading(
     completed: Int?,
     planned: Int,
 ) {
+    val authoringInk = SkillTokens.current
     Column(verticalArrangement = Arrangement.spacedBy(Layout.ControlGap)) {
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(SkillTokens.NavigationActionGap),
@@ -220,18 +222,18 @@ private fun QueueHeading(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Layout.ControlGap),
             ) {
-                HbIcon(HbIconGlyph.Branch, tint = SkillTokens.QueueSecondary, size = SkillTokens.QueuePrimaryIcon)
+                HbIcon(HbIconGlyph.Branch, tint = authoringInk.QueueSecondary, size = SkillTokens.QueuePrimaryIcon)
                 SkillText(if (position > 0) "Гипотеза $position" else "Контрольный прогон",
-                    size = 12, color = SkillTokens.QueueSecondary)
+                    size = 12, color = authoringInk.QueueSecondary)
             }
-            if (note != null) SkillText("·   Сквозная   ·   $note", size = 12, color = SkillTokens.QueueSubtle)
+            if (note != null) SkillText("·   Сквозная   ·   $note", size = 12, color = authoringInk.QueueSubtle)
             if (completed != null && planned > 1) {
-                SkillText("·   $completed/$planned", size = 12, color = SkillTokens.QueueSecondary)
+                SkillText("·   $completed/$planned", size = 12, color = authoringInk.QueueSecondary)
             }
         }
         BoxWithConstraints {
             val compact = maxWidth < SkillTokens.QueueStacked * LocalDensity.current.fontScale
-            SkillText(name, bold = true, size = if (compact) 15 else 18, color = SkillTokens.QueueText)
+            SkillText(name, bold = true, size = if (compact) 15 else 18, color = authoringInk.QueueText)
         }
     }
 }

@@ -7,6 +7,8 @@ on:
       - '**/*.gradle.kts'
       - '**/gradle.properties'
       - 'gradle/**'
+      - 'vendor/aurora_compose'
+      - 'vendor/aurora.versions.properties'
       - '.github/actions/restore-gradle-dependencies/**'
       - '.github/workflows/gradle-dependency-cache.yml'
   workflow_dispatch:

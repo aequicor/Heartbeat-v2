@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -37,16 +36,17 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
-import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout
-import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.designsystem.theme.HbSpacing
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
+import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
+import ru.aequicor.uikit.components.AuroraText
+import ru.aequicor.uikit.workspace.WorkspaceColors
+import ru.aequicor.uikit.workspace.WorkspaceLayout
+import ru.aequicor.uikit.workspace.WorkspaceSize
 
 /**
  * Action menu of the kit (HB-DS-019): a bounded list of actions with an identified anchor.
@@ -87,7 +87,7 @@ fun HbMenu(
     val focusable = motion?.hoverMenu != true
     val leaving = visual?.visible == true
     val replacesBadge = motion?.replaceTrigger == true
-    val badgeSize = if (replacesBadge) with(density) { HbAuroraLayout.MessageMenuBadge.roundToPx() } else null
+    val badgeSize = if (replacesBadge) with(density) { WorkspaceLayout.MessageMenuBadge.roundToPx() } else null
     if (expanded && visual != null) SideEffect { visual.entries = actions }
 
     fun close() {
@@ -178,6 +178,7 @@ private fun HbMenuSurface(
     modifier: Modifier = Modifier,
     popupBackground: (@Composable (Shape) -> Modifier)? = null,
 ) {
+    val workspaceInk = WorkspaceColors.current
     val enabledIndices = remember(entries) {
         entries.indices.filter { index ->
             (entries[index] as? HbMenuAction)?.enabled == true
@@ -204,8 +205,8 @@ private fun HbMenuSurface(
                 .verticalScroll(rememberScrollState())
                 .padding(when (presentation) {
                     HbMenuPresentation.AuroraImageCrop -> HbSpacing.None
-                    HbMenuPresentation.AuroraImageEditor -> HbAuroraLayout.SmallGap
-                    else -> if (compact) HbAuroraLayout.SmallGap else HbSpacing.Xxs
+                    HbMenuPresentation.AuroraImageEditor -> WorkspaceLayout.SmallGap
+                    else -> if (compact) WorkspaceLayout.SmallGap else HbSpacing.Xxs
                 })
                 .semantics { collectionInfo = CollectionInfo(rowCount = entries.size, columnCount = 1) }
                 .onPreviewKeyEvent { event ->
@@ -227,11 +228,11 @@ private fun HbMenuSurface(
                 } else Modifier),
         ) {
             if (title != null) {
-                BasicText(
+                AuroraText(
                     title,
-                    Modifier.padding(horizontal = HbAuroraLayout.ContentInset, vertical = HbAuroraLayout.Space),
+                    Modifier.padding(horizontal = WorkspaceLayout.ContentInset, vertical = WorkspaceLayout.Space),
                     HbTypography.Label.copy(
-                        color = HbAuroraColors.DesktopWorkMuted,
+                        color = workspaceInk.DesktopWorkMuted,
                     ),
                 )
             }
@@ -347,5 +348,5 @@ fun rememberHbMenuPositionProvider(alignEnd: Boolean = false): PopupPositionProv
     return remember(gap, alignEnd) { HbAnchoredPopupPositionProvider(gap, alignEnd = alignEnd) }
 }
 
-private val MENU_GAP = 4.dp
-private val FILE_ACTIONS_GAP = 8.dp
+private val MENU_GAP = WorkspaceSize.Inset
+private val FILE_ACTIONS_GAP = WorkspaceSize.FileActionsGap

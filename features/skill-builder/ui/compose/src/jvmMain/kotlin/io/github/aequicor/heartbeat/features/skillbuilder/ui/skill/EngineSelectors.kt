@@ -33,15 +33,15 @@ import io.github.aequicor.heartbeat.designsystem.components.HbSelect
 import io.github.aequicor.heartbeat.designsystem.components.HbSwitch
 import io.github.aequicor.heartbeat.designsystem.components.HbTooltip
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as Colors
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
-import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as Tokens
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.EngineProfile
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillAction
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState.Stage
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState.Step
+import ru.aequicor.uikit.workspace.AuthoringLayout as Tokens
+import ru.aequicor.uikit.workspace.WorkspaceColors as Colors
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
 
 private const val EngineWeight = 1.15f
 private const val EffortWeight = 0.8f
@@ -56,6 +56,8 @@ internal fun EngineSelectors(
     stage: Stage,
     onAction: (SkillAction) -> Unit,
 ) {
+    val workspaceInk = Colors.current
+    val authoringInk = Tokens.current
     val choices = state.choices[stage]
     val profile = choices?.profile ?: stage.profile(input)
     val loading = stage in state.loadingProfiles
@@ -71,8 +73,8 @@ internal fun EngineSelectors(
             horizontalArrangement = Arrangement.spacedBy(Layout.Space),
         ) {
             AgentStageIcon(stage)
-            SkillText(role, Modifier.semantics { heading() }, bold = true, color = Tokens.MatrixMarker)
-            if (loading) SkillText("Загрузка…", size = LabelSize, color = Tokens.FieldMuted)
+            SkillText(role, Modifier.semantics { heading() }, bold = true, color = authoringInk.MatrixMarker)
+            if (loading) SkillText("Загрузка…", size = LabelSize, color = authoringInk.FieldMuted)
         }
         ProfileFields(state, stage, profile, role, enabled, ::change)
         SubagentEffort(stage, choices, enabled, ::change)
@@ -82,7 +84,7 @@ internal fun EngineSelectors(
                 change(profile.copy(mode = it))
             })
         }
-        choices?.warning?.let { SkillText(it, size = DisclosureSize, color = Colors.Warning) }
+        choices?.warning?.let { SkillText(it, size = DisclosureSize, color = workspaceInk.Warning) }
         val options = choices?.options.orEmpty()
         if (options.isNotEmpty()) {
             ProfileOptions(role, options, profile, enabled, ::change)
@@ -157,6 +159,7 @@ private fun SubagentEffort(
     enabled: Boolean,
     onChange: (EngineProfile) -> Unit,
 ) {
+    val workspaceInk = Colors.current
     if (stage != Stage.Assistant || choices == null) return
     val profile = choices.profile
     val levels = choices.efforts
@@ -168,7 +171,7 @@ private fun SubagentEffort(
         { onChange(profile.copy(subagentEffort = it)) },
     )
     if (!choices.validSubagentEffort) {
-        SkillText("Выберите доступное усилие субагентов.", size = DisclosureSize, color = Colors.Warning)
+        SkillText("Выберите доступное усилие субагентов.", size = DisclosureSize, color = workspaceInk.Warning)
     }
 }
 
@@ -184,11 +187,12 @@ private fun ProfileField(
     focus: FocusRequester? = null,
     groups: Map<String, String> = mapOf(),
 ) {
+    val authoringInk = Tokens.current
     val label = "$role · $title"
     val placeholder = selected.ifBlank { if (values.isEmpty()) "Недоступно" else "Выберите…" }
     val trigger = if (focus == null) Modifier else Modifier.focusRequester(focus)
     Column(modifier, verticalArrangement = Arrangement.spacedBy(Layout.SmallGap)) {
-        SkillText(title, size = LabelSize, color = Tokens.FieldMuted)
+        SkillText(title, size = LabelSize, color = authoringInk.FieldMuted)
         Box(Modifier.fillMaxWidth().heightIn(min = Tokens.AgentFieldHeight), contentAlignment = Alignment.Center) {
             if (enabled && values.isNotEmpty()) {
                 HbAuroraFieldSelect(
@@ -215,6 +219,7 @@ private fun ProfileOptions(
     enabled: Boolean,
     onChange: (EngineProfile) -> Unit,
 ) {
+    val authoringInk = Tokens.current
     var expanded by remember(profile.engine) { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(Layout.Space)) {
         Row(
@@ -226,8 +231,8 @@ private fun ProfileOptions(
             horizontalArrangement = Arrangement.spacedBy(Layout.SmallGap),
         ) {
             HbIcon(HbIconGlyph.ChevronDown, Modifier.rotate(if (expanded) 0f else CollapsedRotation),
-                tint = Tokens.MatrixMarker, size = Layout.MessageMenuChevron)
-            SkillText("Настройки агента", size = DisclosureSize, color = Tokens.MatrixMarker)
+                tint = authoringInk.MatrixMarker, size = Layout.MessageMenuChevron)
+            SkillText("Настройки агента", size = DisclosureSize, color = authoringInk.MatrixMarker)
         }
         if (expanded) BoxWithConstraints(Modifier.fillMaxWidth()) {
             val columns = if (maxWidth < Tokens.QueueFooterBreakpoint) 1 else 2

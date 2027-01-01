@@ -1,6 +1,6 @@
 package io.github.aequicor.heartbeat.designsystem.components
 
-import androidx.compose.ui.unit.dp
+import ru.aequicor.uikit.workspace.WorkspaceSize
 
 /**
  * Compose-level details shared by the Design System components. Color, opacity, spacing and type
@@ -10,8 +10,8 @@ import androidx.compose.ui.unit.dp
 internal object HbComponentStates {
 
     /** Solid focus outline with a 2-unit width (HB-DS-012). */
-    val focusedBorderWidth = 2.dp
+    val focusedBorderWidth = WorkspaceSize.Indicator
 
     /** Gap between the control boundary and the focus outline (HB-DS-005). */
-    val focusGap = 2.dp
+    val focusGap = WorkspaceSize.Indicator
 }

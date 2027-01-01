@@ -18,9 +18,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.rememberScrollbarAdapter
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -47,13 +47,14 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import io.github.aequicor.heartbeat.designsystem.components.HbFocusIndication
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as Colors
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
-import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as SkillTokens
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionSnapshot
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionVersion
 import java.util.Locale
+import ru.aequicor.uikit.components.AuroraText
+import ru.aequicor.uikit.workspace.AuthoringLayout as SkillTokens
+import ru.aequicor.uikit.workspace.WorkspaceColors as Colors
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
 
 internal val ExecutionVersion.title: String
     get() {
@@ -69,6 +70,7 @@ internal fun SkillMatrix(
     repeat: Int,
     onSelect: (ExecutionVersion, Int) -> Unit,
 ) {
+    val authoringInk = SkillTokens.current
     val environments = remember(snapshot) { snapshot.repeatColumns() }
     if (environments.isEmpty()) return
     val scroll = rememberScrollState()
@@ -101,7 +103,7 @@ internal fun SkillMatrix(
                             val name = version.hypothesis?.let { "${it.name} · v${version.number ?: it.version}" }
                                 ?: version.title
                             Box(Modifier.width(grid.valueWidth * count).height(grid.groupHeight)
-                                .background(SkillTokens.ControlSurface), contentAlignment = Alignment.Center) {
+                                .background(authoringInk.ControlSurface), contentAlignment = Alignment.Center) {
                                 CellText(name, label = false, header = true)
                             }
                             Row {
@@ -239,19 +241,20 @@ internal fun ExecutionSnapshot.criterionTrends(column: ExecutionVersion): List<I
 
 @Composable
 private fun Modifier.environmentSelection(name: String, selected: Boolean, onSelect: () -> Unit): Modifier {
+    val authoringInk = SkillTokens.current
     val source = remember { MutableInteractionSource() }
     val focused = source.collectIsFocusedAsState().value && HbFocusIndication.keyboardNavigation
     val hovered by source.collectIsHoveredAsState()
     val surface = when {
-        selected -> SkillTokens.ComparisonColumnSelection
-        hovered -> SkillTokens.ControlSurface
-        else -> SkillTokens.Canvas
+        selected -> authoringInk.ComparisonColumnSelection
+        hovered -> authoringInk.ControlSurface
+        else -> authoringInk.Canvas
     }
     return skillFocus().semantics {
         this.selected = selected
         contentDescription = name
     }.background(surface)
-        .then(if (focused) Modifier.border(Layout.FrameStroke, SkillTokens.MatrixMarker) else Modifier)
+        .then(if (focused) Modifier.border(Layout.FrameStroke, authoringInk.MatrixMarker) else Modifier)
         .clickable(source, null, role = Role.Tab, onClick = onSelect)
 }
 
@@ -267,6 +270,7 @@ private fun SkillMetricCell(
     trend: Int = 0,
     onSelect: () -> Unit = {},
 ) {
+    val authoringInk = SkillTokens.current
     val header = row == 0
     val label = column == 0
     val surface = metricSurface(trend, header, emphasis)
@@ -285,7 +289,7 @@ private fun SkillMetricCell(
         ) {
             if (selected) {
                 Box(Modifier.fillMaxWidth().align(Alignment.TopCenter).height(Layout.FrameStroke)
-                    .background(SkillTokens.MatrixMarker))
+                    .background(authoringInk.MatrixMarker))
             }
             Column(
                 Modifier.padding(horizontal = Layout.Space),
@@ -313,17 +317,19 @@ private fun CellText(
     note: Boolean = false,
     trend: Int = 0,
 ) {
-    BasicText(
+    val workspaceInk = Colors.current
+    val authoringInk = SkillTokens.current
+    AuroraText(
         text,
         maxLines = if (header) HeaderLines else Int.MAX_VALUE,
         overflow = if (header) TextOverflow.Ellipsis else TextOverflow.Clip,
         style = matrixTextStyle(HbTypography.Label, header, emphasis).copy(
             textAlign = if (label) TextAlign.Start else TextAlign.Center,
             color = when {
-                trend > 0 -> Colors.DiffAddedInk
-                trend < 0 -> Colors.DiffDeletedInk
-                note -> SkillTokens.ComparisonNoteInk
-                else -> SkillTokens.MatrixInk
+                trend > 0 -> workspaceInk.DiffAddedInk
+                trend < 0 -> workspaceInk.DiffDeletedInk
+                note -> authoringInk.ComparisonNoteInk
+                else -> authoringInk.MatrixInk
             },
         ),
     )
@@ -339,7 +345,8 @@ private fun matrixTextStyle(theme: TextStyle, header: Boolean = false, emphasis:
 
 @Composable
 internal fun SkillComparisonDivider() {
-    Box(Modifier.fillMaxWidth().height(Layout.Stroke).background(SkillTokens.MatrixOutline))
+    val authoringInk = SkillTokens.current
+    Box(Modifier.fillMaxWidth().height(Layout.Stroke).background(authoringInk.MatrixOutline))
 }
 
 internal fun Double.skillNumber(): String = String.format(Locale.ROOT, "%.1f", this).removeSuffix(".0")
@@ -347,10 +354,12 @@ internal fun Double.skillNumber(): String = String.format(Locale.ROOT, "%.1f", t
 private const val SummaryTint = 0.6f
 private const val HeaderLines = 2
 
+@Composable
+@ReadOnlyComposable
 private fun metricSurface(trend: Int, header: Boolean, emphasis: Boolean): Color = when {
-    trend > 0 -> Colors.DiffAddedSurface
-    trend < 0 -> Colors.DiffDeletedSurface
-    header -> SkillTokens.ControlSurface
-    emphasis -> SkillTokens.ComparisonSummary
+    trend > 0 -> Colors.current.DiffAddedSurface
+    trend < 0 -> Colors.current.DiffDeletedSurface
+    header -> SkillTokens.current.ControlSurface
+    emphasis -> SkillTokens.current.ComparisonSummary
     else -> Color.Transparent
 }

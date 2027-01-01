@@ -7,8 +7,8 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.draggable2D
-import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.gestures.rememberDraggable2DState
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.gestures.rememberScrollableState
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.scrollable
@@ -38,6 +38,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -58,8 +59,8 @@ import androidx.compose.ui.semantics.scrollBy
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.verticalScrollAxisRange
 import androidx.compose.ui.unit.Dp
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as Colors
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
+import ru.aequicor.uikit.workspace.WorkspaceColors as Colors
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
 
 @Composable
 internal fun AuroraDiagramViewport(
@@ -158,16 +159,18 @@ private fun DiagramScrollbar(
             },
             onDragStopped = { drag = null },
         )
+    val thumbColor = Colors.current.Ink
     Canvas(modifier.onSizeChanged { track = if (horizontal) it.width else it.height }
         .then(input).diagramScrollSemantics(horizontal, range, onPan)) {
         val current = drag?.range ?: range()
         val position = drag?.position(pan()) ?: current.position
-        drawDiagramThumb(horizontal, current, position, minimum, hovered || focused, drag != null)
+        drawDiagramThumb(horizontal, current, position, minimum, hovered || focused, drag != null, thumbColor)
     }
 }
 
 private fun DrawScope.drawDiagramThumb(
     horizontal: Boolean, range: DiagramRange, position: Float, minimum: Float, active: Boolean, dragging: Boolean,
+    color: Color,
 ) {
     val length = if (horizontal) size.width else size.height
     val thumb = range.thumb(length, minimum)
@@ -175,7 +178,7 @@ private fun DrawScope.drawDiagramThumb(
     val thickness = (if (dragging) Layout.Space else if (active) Layout.ControlGap else Layout.SmallGap).toPx()
     val start = (length - thumb) * progress
     drawRoundRect(
-        Colors.Ink.copy(alpha = if (dragging) .8f else if (active) .6f else 36f / 255),
+        color.copy(alpha = if (dragging) .8f else if (active) .6f else 36f / 255),
         topLeft = if (horizontal) Offset(start, (size.height - thickness) / 2)
             else Offset((size.width - thickness) / 2, start),
         size = if (horizontal) Size(thumb, thickness) else Size(thickness, thumb),

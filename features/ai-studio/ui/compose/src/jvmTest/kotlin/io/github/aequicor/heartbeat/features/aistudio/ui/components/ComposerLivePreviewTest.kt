@@ -40,12 +40,12 @@ import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudio
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.Chat
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.Draft
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.parseReplyMarkdown
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.runBlocking
 import java.awt.datatransfer.DataFlavor
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.runBlocking
 
 @OptIn(ExperimentalTestApi::class, ExperimentalComposeUiApi::class)
 internal class ComposerLivePreviewTest {
@@ -190,8 +190,10 @@ internal class ComposerLivePreviewTest {
         val source = "**До** `left right` после"
         val state = TextFieldState(source, TextRange(source.length))
         val colors = TextSelectionColors(handleColor = Color.Magenta, backgroundColor = Color.Magenta)
+        var codeBackground = Color.Unspecified
         setContent {
             HbTheme {
+                codeBackground = currentMessageRichInk().codeBackground
                 CompositionLocalProvider(LocalTextSelectionColors provides colors) {
                     AuroraMarkdownField(
                         state, {}, touch = false, canSend = true, maxTextHeight = 180.dp, focused = true,
@@ -208,7 +210,7 @@ internal class ComposerLivePreviewTest {
             val space = layout.getBoundingBox(layout.layoutInput.text.text.indexOf(" right")).center
             return field.captureToImage().toPixelMap()[space.x.toInt(), space.y.toInt()]
         }
-        assertEquals(MessageRichInk.codeBackground, codeSpaceColor())
+        assertEquals(codeBackground, codeSpaceColor())
         val start = source.indexOf("left")
         runOnIdle { state.edit { selection = TextRange(start, start + "left right".length) } }
         assertEquals(Color.Magenta, codeSpaceColor())

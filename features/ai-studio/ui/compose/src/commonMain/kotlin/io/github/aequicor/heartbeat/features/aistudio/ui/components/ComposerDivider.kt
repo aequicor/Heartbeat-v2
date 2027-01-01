@@ -1,14 +1,15 @@
 package io.github.aequicor.heartbeat.features.aistudio.ui.components
 
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.text.TextLayoutResult
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as Colors
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ReplyBlock
+import ru.aequicor.uikit.workspace.WorkspaceColors as Colors
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
 
 internal enum class ComposerDivider { Quote, Rule }
 
@@ -40,11 +41,14 @@ internal fun ReplyBlock.Rule.ruleDecoration(source: String): MarkdownDecoration 
     return MarkdownDecoration(id until markerEnd, " ", reveal = id..end, divider = ComposerDivider.Rule)
 }
 
+@Composable
 internal fun Modifier.composerDividers(
     layoutProvider: () -> TextLayoutResult?,
     dividers: List<Pair<Int, ComposerDivider>>,
     scrollProvider: () -> Float,
-): Modifier = if (dividers.isEmpty()) this else drawBehind {
+): Modifier {
+    val dividerColor = Colors.current.MessageDivider
+    return if (dividers.isEmpty()) this else drawBehind {
     val layout = layoutProvider() ?: return@drawBehind
     val scroll = scrollProvider()
     val stroke = Layout.Stroke.toPx().coerceAtLeast(1f)
@@ -62,13 +66,14 @@ internal fun Modifier.composerDividers(
                     val boundary = paragraph?.let { if (it.start > offset) it.start else it.end }
                     val stop = minOf(limit, boundary?.minus(1) ?: limit)
                     val quoteBottom = layout.getLineBottom(layout.getLineForOffset(stop)) - scroll
-                    drawRect(Colors.MessageDivider, Offset(x, top), Size(Layout.FrameStroke.toPx(), quoteBottom - top))
+                    drawRect(dividerColor, Offset(x, top), Size(Layout.FrameStroke.toPx(), quoteBottom - top))
                 }
                 ComposerDivider.Rule -> {
                     val y = (top + bottom - stroke) / 2f
-                    drawRect(Colors.MessageDivider, Offset(0f, y), Size(size.width, stroke))
+                    drawRect(dividerColor, Offset(0f, y), Size(size.width, stroke))
                 }
             }
         }
     }
+}
 }

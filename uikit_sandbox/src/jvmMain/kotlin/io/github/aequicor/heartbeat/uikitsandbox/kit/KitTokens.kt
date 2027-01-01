@@ -1,7 +1,7 @@
 package io.github.aequicor.heartbeat.uikitsandbox.kit
 
-import androidx.compose.ui.unit.dp
 import io.github.aequicor.heartbeat.designsystem.theme.HbSpacing
+import ru.aequicor.uikit.workspace.WorkspaceSize
 
 /**
  * The only place in the kit where a raw dp is allowed. Every value is a named decision, so the
@@ -11,39 +11,38 @@ import io.github.aequicor.heartbeat.designsystem.theme.HbSpacing
  * the Aurora token set does not cover yet, such as the preview frame and the command palette.
  */
 internal object KitMetrics {
-    val Border = 1.dp
-    val FocusBorder = 2.dp
-    val SelectionBar = 2.dp
-    val CardMinHeight = 64.dp
-    val PreviewFrameMinHeight = 240.dp
-    val PreviewFrameWidth = 720.dp
-    val CommandPaletteWidth = 720.dp
-    val CommandPaletteMaxHeight = 440.dp
+    val Border = WorkspaceSize.Stroke
+    val SelectionBar = WorkspaceSize.Indicator
+    val CardMinHeight = WorkspaceSize.CardMinHeight
+    val PreviewFrameMinHeight = WorkspaceSize.PreviewFrameMinHeight
+    val PreviewFrameWidth = WorkspaceSize.PreviewFrameWidth
+    val CommandPaletteWidth = WorkspaceSize.CommandPaletteWidth
+    val CommandPaletteMaxHeight = WorkspaceSize.CommandPaletteMaxHeight
     val CommandSearchPadding = HbSpacing.S
     val CommandFooterGap = HbSpacing.S
-    val MeterWidth = 440.dp
-    val IllustrationSize = 220.dp
-    val IllustrationStroke = 3.dp
-    val IllustrationInset = 18.dp
-    val LogoWidth = 200.dp
-    val LogoHeight = 72.dp
-    val IconLarge = 32.dp
-    val IconMedium = 24.dp
-    val IconSmall = 18.dp
-    val SwatchSize = 56.dp
-    val SidebarWidth = 268.dp
-    val ListWidth = 332.dp
-    val DocsMaxWidth = 880.dp
+    val MeterWidth = WorkspaceSize.MeterWidth
+    val IllustrationSize = WorkspaceSize.IllustrationSize
+    val IllustrationStroke = WorkspaceSize.IllustrationStroke
+    val IllustrationInset = WorkspaceSize.IllustrationInset
+    val LogoWidth = WorkspaceSize.LogoWidth
+    val LogoHeight = WorkspaceSize.LogoHeight
+    val IconLarge = WorkspaceSize.IconLarge
+    val IconMedium = WorkspaceSize.IconMedium
+    val IconSmall = WorkspaceSize.IconSmall
+    val SwatchSize = WorkspaceSize.SwatchSize
+    val SidebarWidth = WorkspaceSize.KitTokensSidebarWidth
+    val ListWidth = WorkspaceSize.ListWidth
+    val DocsMaxWidth = WorkspaceSize.DocsMaxWidth
     val DocsGap = HbSpacing.L
     val CatalogPadding = HbSpacing.M
-    val ListRowMinHeight = 52.dp
-    val KeyColumnWidth = 96.dp
-    val BreakpointCompact = 1180.dp
-    val SearchMinWidth = 240.dp
-    val EmptyMinHeight = 220.dp
-    val CodeBlockMaxHeight = 360.dp
-    val DebugLabelWidth = 176.dp
-    val SectionRowMinHeight = 44.dp
+    val ListRowMinHeight = WorkspaceSize.ListRowMinHeight
+    val KeyColumnWidth = WorkspaceSize.KeyColumnWidth
+    val BreakpointCompact = WorkspaceSize.BreakpointCompact
+    val SearchMinWidth = WorkspaceSize.SearchMinWidth
+    val EmptyMinHeight = WorkspaceSize.EmptyMinHeight
+    val CodeBlockMaxHeight = WorkspaceSize.CodeBlockMaxHeight
+    val DebugLabelWidth = WorkspaceSize.DebugLabelWidth
+    val SectionRowMinHeight = WorkspaceSize.SectionRowMinHeight
     val DocsBottomSpacing = HbSpacing.Xl
     val CaptureTileWidth = 620
     val CaptureTileHeight = 460

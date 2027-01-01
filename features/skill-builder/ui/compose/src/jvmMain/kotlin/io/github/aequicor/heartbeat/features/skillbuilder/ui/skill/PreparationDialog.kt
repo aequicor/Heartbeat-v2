@@ -7,9 +7,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import io.github.aequicor.heartbeat.designsystem.components.HbCheckbox
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillAction
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
 
 @Composable
 internal fun PreparationDialog(state: SkillState, onAction: (SkillAction) -> Unit) {

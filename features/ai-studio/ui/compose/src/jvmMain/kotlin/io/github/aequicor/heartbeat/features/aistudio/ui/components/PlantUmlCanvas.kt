@@ -12,8 +12,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -24,9 +24,8 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
-import androidx.compose.ui.graphics.vector.PathParser
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerIcon
@@ -34,18 +33,19 @@ import androidx.compose.ui.input.pointer.isCtrlPressed
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as Colors
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraDiagram as Diagram
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.imageeditor.ImageEditorViewport
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.imageeditor.imageEditorPlatformZoom
+import kotlin.math.roundToInt
 import org.jetbrains.skia.Data
 import org.jetbrains.skia.svg.SVGDOM
-import kotlin.math.roundToInt
+import ru.aequicor.uikit.workspace.DiagramLayout as Diagram
+import ru.aequicor.uikit.workspace.WorkspaceColors as Colors
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
 
 private val DiagramInset = Diagram.CanvasInset
 private val WheelPanStep = Diagram.WheelStep
@@ -65,12 +65,13 @@ internal fun PlantUmlCanvas(
     onReveal: (ImageEditorViewport) -> Unit = {},
     updating: Boolean = false,
 ) {
-    Box(modifier.background(Colors.ViewerToolbar).clipToBounds()) {
+    val workspaceInk = Colors.current
+    Box(modifier.background(workspaceInk.ViewerToolbar).clipToBounds()) {
         if (rendered == null) {
             AuroraText(
                 diagnostic ?: "Подготавливаю диаграмму…",
                 Modifier.align(Alignment.Center),
-                color = Colors.DesktopWorkMuted,
+                color = workspaceInk.DesktopWorkMuted,
             )
         } else {
             PlantUmlDrawing(rendered, camera, onPan, onZoomAt, marks, edge, focusRequest, onFitChanged, onReveal)
@@ -96,6 +97,7 @@ private fun PlantUmlDrawing(
     onFitChanged: (Float) -> Unit,
     onReveal: (ImageEditorViewport) -> Unit,
 ) {
+    val screenDiagramRoles = Diagram.current
     val pan by rememberUpdatedState(onPan)
     val zoom by rememberUpdatedState(zoomAt)
     val drag = rememberDraggable2DState { pan(it) }
@@ -167,7 +169,7 @@ private fun PlantUmlDrawing(
             }
         }
         val scale = bounds.width / rendered.logicalSize.width
-        val accent = Diagram.Highlight
+        val accent = screenDiagramRoles.Highlight
         for (mark in marks) {
             drawRect(accent, topLeft = bounds.topLeft + mark.topLeft * scale,
                 size = Size(mark.width * scale, mark.height * scale), style = Stroke(Layout.FrameStroke.toPx()))

@@ -24,12 +24,13 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import io.github.aequicor.heartbeat.designsystem.components.HbTooltip
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
-import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as Tokens
 import kotlin.math.sign
+import ru.aequicor.uikit.workspace.AuthoringLayout as Tokens
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
 
 @Composable
 internal fun AgentWorkExpandButton(expanded: Boolean, onClick: () -> Unit) {
+    val authoringInk = Tokens.current
     val label = if (expanded) "Свернуть" else "Развернуть"
     val source = remember { MutableInteractionSource() }
     val hovered by source.collectIsHoveredAsState()
@@ -37,8 +38,8 @@ internal fun AgentWorkExpandButton(expanded: Boolean, onClick: () -> Unit) {
     HbTooltip(label) {
         Box(
             Modifier.skillFocus().size(Tokens.IconTarget).clip(SkillUi.shape)
-                .background(if (hovered) Tokens.SelectionSurface else Color.Transparent)
-                .then(if (focused) Modifier.border(Layout.Stroke, Tokens.FieldMuted, SkillUi.shape) else Modifier)
+                .background(if (hovered) authoringInk.SelectionSurface else Color.Transparent)
+                .then(if (focused) Modifier.border(Layout.Stroke, authoringInk.FieldMuted, SkillUi.shape) else Modifier)
                 .semantics { contentDescription = label }
                 .clickable(source, null, role = Role.Button, onClick = onClick),
             contentAlignment = Alignment.Center,
@@ -52,19 +53,22 @@ internal fun AgentWorkExpandButton(expanded: Boolean, onClick: () -> Unit) {
                 val farCenter = extent - nearCenter
                 val inset = extent - head
                 if (expanded) {
-                    diagonalArrow(Offset(extent - edge, edge), Offset(farCenter, nearCenter), head, stroke)
-                    diagonalArrow(Offset(edge, extent - edge), Offset(nearCenter, farCenter), head, stroke)
+                    diagonalArrow(
+                        Offset(extent - edge, edge), Offset(farCenter, nearCenter), head, stroke, authoringInk.Ink,
+                    )
+                    diagonalArrow(
+                        Offset(edge, extent - edge), Offset(nearCenter, farCenter), head, stroke, authoringInk.Ink,
+                    )
                 } else {
-                    diagonalArrow(Offset(head, inset), Offset(extent - edge, edge), head, stroke)
-                    diagonalArrow(Offset(inset, head), Offset(edge, extent - edge), head, stroke)
+                    diagonalArrow(Offset(head, inset), Offset(extent - edge, edge), head, stroke, authoringInk.Ink)
+                    diagonalArrow(Offset(inset, head), Offset(edge, extent - edge), head, stroke, authoringInk.Ink)
                 }
             }
         }
     }
 }
 
-private fun DrawScope.diagonalArrow(from: Offset, to: Offset, head: Float, stroke: Float) {
-    val color = SkillUi.ink
+private fun DrawScope.diagonalArrow(from: Offset, to: Offset, head: Float, stroke: Float, color: Color) {
     val dx = sign(to.x - from.x)
     val dy = sign(to.y - from.y)
     drawLine(color, from, to, stroke, cap = StrokeCap.Round)

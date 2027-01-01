@@ -1,8 +1,5 @@
 package io.github.aequicor.heartbeat
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -10,7 +7,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.ExperimentalComposeUiApi
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.awt.ComposeWindow
 import androidx.compose.ui.awt.SwingWindow
 import androidx.compose.ui.geometry.Offset
@@ -22,7 +18,6 @@ import androidx.compose.ui.window.WindowState
 import com.jetbrains.JBR
 import com.jetbrains.WindowDecorations
 import io.github.aequicor.heartbeat.designsystem.components.HbAppName
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors
 import io.github.aequicor.heartbeat.designsystem.theme.HbProvidePlatformTextStyle
 import io.github.aequicor.heartbeat.designsystem.theme.HbProvideWindowCaption
 import io.github.aequicor.heartbeat.designsystem.theme.HbWindowCaption
@@ -38,8 +33,9 @@ import java.awt.event.WindowAdapter
 import java.awt.event.WindowEvent
 import java.beans.PropertyChangeListener
 import javax.swing.SwingUtilities
+import ru.aequicor.uikit.workspace.WorkspaceSize
 
-private val CaptionHeight = 32.dp
+private val CaptionHeight = WorkspaceSize.CaptionHeight
 
 @Composable
 @OptIn(ExperimentalComposeUiApi::class)
@@ -75,7 +71,7 @@ private fun EdgeToEdgeCaption(
     content: @Composable () -> Unit,
 ) {
     val controls = remember(window) { CaptionControls(window, decorations.createCustomTitleBar()) }
-    var insets by remember(controls) { mutableStateOf(0.dp to 0.dp) }
+    var insets by remember(controls) { mutableStateOf(WorkspaceSize.None to WorkspaceSize.None) }
     DisposableEffect(controls) {
         val unregister = controls.install(decorations) { left, right ->
             insets = left.dp to right.dp
@@ -86,7 +82,7 @@ private fun EdgeToEdgeCaption(
         HbWindowCaption(insets.second, CaptionHeight, insets.first, controls::updateClientArea)
     }
     HbProvideWindowCaption(caption) {
-        Box(Modifier.fillMaxSize().background(HbAuroraColors.Canvas)) { content() }
+        content()
     }
 }
 

@@ -1,43 +1,49 @@
 package io.github.aequicor.heartbeat.features.skillbuilder.ui.skill
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.asSkiaBitmap
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.test.isDialog
-import androidx.compose.ui.test.performKeyInput
-import androidx.compose.ui.test.requestFocus
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.pressKey
-import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import io.github.aequicor.heartbeat.designsystem.components.HbAuroraFont
+import io.github.aequicor.heartbeat.designsystem.foundation.HbAppearance
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Criterion
-import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Rubric
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionSnapshot
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesis
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Rubric
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillAction
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillAction.Review
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState
 import io.github.aequicor.heartbeat.navigation.compose.ComposeWindowOverlayHost
 import java.io.File
-import org.jetbrains.skia.Image
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import org.jetbrains.skia.Image
 
 @OptIn(ExperimentalTestApi::class)
 internal class BreakpointScreenTest {
@@ -132,14 +138,7 @@ internal class BreakpointScreenTest {
 
     @Test
     fun opensRevisionChatWithStepsDiffAndFileCompletion() = runDesktopComposeUiTest(1426, 893) {
-        val event = ExecutionResult.Activity(
-            "reason", "Обсуждение гипотезы", "reasoning", "Сверяю сценарий возврата с результатом проверки.",
-        )
-        val reply = Hypothesis.Exchange(
-            "После нажатия «Назад» пропадает выбранная вкладка.",
-            "Добавил проверку сохранения состояния при возврате. Проверьте изменение в инструкции.",
-            listOf(event),
-        )
+        val reply = revisionChatExchange()
         val draft = card.copy(
             version = 2, parentVersion = 1, conversation = listOf(reply),
             files = mapOf("AGENTS.md" to "Проверь сохранение выбранной вкладки при возврате."),
@@ -154,15 +153,19 @@ internal class BreakpointScreenTest {
         )
         val actions = mutableListOf<SkillAction>()
         val dispatchers = testSkillDispatchers()
+        var appearance by mutableStateOf(HbAppearance.System)
         setContent {
-            HbTheme(fontFamily = HbAuroraFont()) {
+            HbTheme(appearance = appearance, fontFamily = HbAuroraFont()) {
                 ComposeWindowOverlayHost { SkillScreen(view, dispatchers) { actions += it } }
             }
         }
-        onNodeWithText("Агент гипотез · Размышления").assertIsDisplayed()
-        onNodeWithText("Ход работы · 1").performClick()
-        onNodeWithText("Агент гипотез · Размышления").assertDoesNotExist()
-        onNodeWithText("Ход работы · 1").performClick()
+        onNodeWithTag("message-exchange-0-agent").performMouseInput { moveTo(center) }
+        mainClock.advanceTimeBy(850)
+        onNodeWithTag("toggle-work-exchange-0-agent").performClick()
+        onNodeWithText("Сверяю сценарий возврата с результатом проверки.").assertIsDisplayed()
+        onNodeWithTag("toggle-work-exchange-0-agent").performClick()
+        onNodeWithText("Сверяю сценарий возврата с результатом проверки.").assertDoesNotExist()
+        onNodeWithTag("toggle-work-exchange-0-agent").performClick()
         onAllNodesWithText("Diff").onLast().assertIsDisplayed()
         onNodeWithText("Сохранить и перезапустить").assertIsDisplayed()
         onNodeWithText("Контекст проверки").assertIsDisplayed()
@@ -176,9 +179,18 @@ internal class BreakpointScreenTest {
         val output = System.getenv("HEARTBEAT_BREAKPOINT_CAPTURE_DIR")
         if (!output.isNullOrBlank()) {
             val file = File(output, "revision-chat.png")
-            Image.makeFromBitmap(onNode(isDialog()).captureToImage().asSkiaBitmap()).use { image ->
-                checkNotNull(image.encodeToData()).use { file.writeBytes(it.bytes) }
+            fun capture(target: File) {
+                Image.makeFromBitmap(onNode(isDialog()).captureToImage().asSkiaBitmap()).use { image ->
+                    checkNotNull(image.encodeToData()).use { target.writeBytes(it.bytes) }
+                }
             }
+            capture(file)
+            for (mode in listOf(HbAppearance.Light, HbAppearance.Dark)) {
+                runOnIdle { appearance = mode }
+                waitForIdle()
+                capture(File(output, "revision-chat-${mode.name.lowercase()}.png"))
+            }
+            runOnIdle { appearance = HbAppearance.System }
         }
         field.performKeyInput { pressKey(Key.Enter) }
         val sent = actions.filterIsInstance<SkillAction.SendDraft>().single().value
@@ -285,4 +297,15 @@ internal class BreakpointScreenTest {
         assertEquals(Review(row.id, Review.Decision.Edit, changes.keys, changes),
             actions.filterIsInstance<Review>().single())
     }
+}
+
+private fun revisionChatExchange(): Hypothesis.Exchange {
+    val event = ExecutionResult.Activity(
+        "reason", "Обсуждение гипотезы", "reasoning", "Сверяю сценарий возврата с результатом проверки.",
+    )
+    return Hypothesis.Exchange(
+        "После нажатия «Назад» пропадает выбранная вкладка.",
+        "Добавил проверку сохранения состояния при возврате. Проверьте изменение в инструкции.",
+        listOf(event),
+    )
 }

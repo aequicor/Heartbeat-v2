@@ -15,8 +15,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -32,8 +30,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextDecoration
 import io.github.aequicor.heartbeat.designsystem.components.HbIcon
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
-import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as Tokens
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesis
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillAction
@@ -41,6 +37,11 @@ import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.Ski
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState.AssistantChange
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState.AssistantProposal
+import ru.aequicor.uikit.components.AuroraText
+import ru.aequicor.uikit.workspace.AuthoringLayout as Tokens
+import ru.aequicor.uikit.workspace.WorkspaceColors as Colors
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
+import ru.aequicor.uikit.workspace.WorkspaceShapes
 
 private const val ReviewFieldHeight = 84
 private const val MultilineReviewHeight = 204
@@ -53,10 +54,12 @@ internal fun AssistantReview(
     showSummary: Boolean,
     onAction: (SkillAction) -> Unit,
 ) {
+    val workspaceShapes = WorkspaceShapes.current
+    val authoringInk = Tokens.current
     val enabled = state.assistantAvailable
-    val shape = RoundedCornerShape(Tokens.RequestPanelRadius)
+    val shape = workspaceShapes.rounded(Tokens.RequestPanelRadius)
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Layout.Space)) {
-        Column(Modifier.fillMaxWidth().clip(shape).border(Layout.Stroke, Tokens.Outline, shape)) {
+        Column(Modifier.fillMaxWidth().clip(shape).border(Layout.Stroke, authoringInk.Outline, shape)) {
             Column(
                 Modifier.fillMaxWidth().padding(Layout.ContentInset),
                 verticalArrangement = Arrangement.spacedBy(Layout.SmallGap),
@@ -73,7 +76,7 @@ internal fun AssistantReview(
             }
             proposal.changes.forEach { change ->
                 key(change.id) {
-                    Spacer(Modifier.fillMaxWidth().height(Layout.Stroke).background(Tokens.Outline))
+                    Spacer(Modifier.fillMaxWidth().height(Layout.Stroke).background(authoringInk.Outline))
                     ReviewChange(change, edit, enabled)
                 }
             }
@@ -110,6 +113,7 @@ private fun TrialEvidence(id: String, evidence: String) {
 
 @Composable
 private fun ReviewChange(item: AssistantChange, edit: AssistantDraft.Review, enabled: Boolean) {
+    val authoringInk = Tokens.current
     val included = item.id !in edit.excluded
     val select = if (edit.editing) {
         Modifier.skillFocus().toggleable(included, enabled, Role.Checkbox) { edit.include(item.id, it) }
@@ -126,9 +130,9 @@ private fun ReviewChange(item: AssistantChange, edit: AssistantDraft.Review, ena
         ) {
             if (edit.editing) IncludeMark(included)
             SkillText(item.title, Modifier.weight(1f), size = 13, bold = true,
-                color = if (included) Tokens.Ink else Tokens.FieldMuted)
+                color = if (included) authoringInk.Ink else authoringInk.FieldMuted)
             if (item.action && item.title != "Действие") {
-                SkillText("Действие", size = 12, color = Tokens.FieldMuted)
+                SkillText("Действие", size = 12, color = authoringInk.FieldMuted)
             }
         }
         if (included) {
@@ -145,7 +149,7 @@ private fun ReviewChange(item: AssistantChange, edit: AssistantDraft.Review, ena
             }
             if (item.reason.isNotBlank()) {
                 SkillText(item.reason, Modifier.padding(horizontal = Layout.ContentInset),
-                    size = 12, color = Tokens.FieldMuted)
+                    size = 12, color = authoringInk.FieldMuted)
             }
         }
     }
@@ -153,13 +157,15 @@ private fun ReviewChange(item: AssistantChange, edit: AssistantDraft.Review, ena
 
 @Composable
 private fun ReviewField(item: AssistantChange, edit: AssistantDraft.Review, enabled: Boolean) {
+    val authoringInk = Tokens.current
     val structured = item.editor != item.after
     val multiline = structured || '\n' in item.editor
     Column(
         Modifier.fillMaxWidth().padding(horizontal = Layout.ContentInset),
         verticalArrangement = Arrangement.spacedBy(Layout.SmallGap),
     ) {
-        if (structured) SkillText("Можно уточнить в сообщении или изменить JSON", size = 12, color = Tokens.FieldMuted)
+        if (structured) SkillText("Можно уточнить в сообщении или изменить JSON", size = 12,
+            color = authoringInk.FieldMuted)
         SkillField(
             edit.values[item.id] ?: item.editor, item.title, { edit.change(item, it) },
             height = if (multiline) MultilineReviewHeight else ReviewFieldHeight, enabled = enabled,
@@ -169,14 +175,16 @@ private fun ReviewField(item: AssistantChange, edit: AssistantDraft.Review, enab
 
 @Composable
 private fun IncludeMark(included: Boolean) {
-    val shape = RoundedCornerShape(Tokens.ChoiceRadius)
+    val workspaceShapes = WorkspaceShapes.current
+    val authoringInk = Tokens.current
+    val shape = workspaceShapes.rounded(Tokens.ChoiceRadius)
     Box(
         Modifier.size(Tokens.SelectionTarget).clip(shape)
-            .background(if (included) Tokens.Ink else Tokens.Canvas)
-            .border(Layout.Stroke, Tokens.FieldOutline, shape),
+            .background(if (included) authoringInk.Ink else authoringInk.Canvas)
+            .border(Layout.Stroke, authoringInk.FieldOutline, shape),
         contentAlignment = Alignment.Center,
     ) {
-        if (included) HbIcon(HbIconGlyph.Check, tint = Tokens.OnAction, size = Tokens.CriterionToggleKnob)
+        if (included) HbIcon(HbIconGlyph.Check, tint = authoringInk.OnAction, size = Tokens.CriterionToggleKnob)
     }
 }
 
@@ -208,18 +216,24 @@ private fun ReviewDiff(item: AssistantChange) {
 
 @Composable
 private fun ReviewLine(sign: Char, value: String) {
+    val authoringInk = Tokens.current
+    val colors = Colors.current
     val surface = when (sign) {
-        '-' -> Tokens.SidebarCanvas
-        '+' -> Tokens.SelectionSurface
-        else -> Tokens.Canvas
+        '-' -> colors.DiffDeletedSurface
+        '+' -> colors.DiffAddedSurface
+        else -> authoringInk.Canvas
     }
-    val color = if (sign == '-') Tokens.FieldMuted else Tokens.MatrixInk
+    val color = when (sign) {
+        '-' -> colors.DiffDeletedInk
+        '+' -> colors.DiffAddedInk
+        else -> authoringInk.MatrixInk
+    }
     Row(
         Modifier.fillMaxWidth().background(surface)
             .padding(horizontal = Layout.ContentInset, vertical = Tokens.DiffInset),
     ) {
         SkillText(if (sign == '-') "−" else sign.toString(), Modifier.width(Tokens.DiffSign), bold = true, size = 13)
-        BasicText(
+        AuroraText(
             value, Modifier.weight(1f),
             style = HbTypography.Body.copy(
                 fontSize = Tokens.RequestBody, lineHeight = Tokens.CodeLineHeight, color = color,

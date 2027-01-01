@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -23,6 +22,7 @@ import io.github.aequicor.heartbeat.designsystem.theme.HbSizes
 import io.github.aequicor.heartbeat.designsystem.theme.HbSpacing
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
+import ru.aequicor.uikit.components.AuroraText
 
 /**
  * Sidebar of the workspace (HB-DS-032): a bounded secondary column with a header and its own
@@ -58,7 +58,7 @@ fun HbSidebar(
                 horizontalArrangement = Arrangement.spacedBy(HbSpacing.Xs),
             ) {
                 if (title != null) {
-                    BasicText(
+                    AuroraText(
                         text = title,
                         style = HbTypography.PaneTitle,
                         color = { colors.text.primary },

@@ -13,14 +13,15 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import io.github.aequicor.heartbeat.designsystem.components.HbIcon
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
-import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as Tokens
+import ru.aequicor.uikit.workspace.AuthoringLayout as Tokens
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
 
 private const val RuleTextSize = 13
 private const val Expanded = 180f
 
 @Composable
 internal fun RuleDisclosure(label: String, expanded: Boolean, onToggle: () -> Unit) {
+    val authoringInk = Tokens.current
     Row(
         Modifier.skillFocus().semantics {
             stateDescription = if (expanded) "Развёрнуто" else "Свёрнуто"
@@ -30,6 +31,6 @@ internal fun RuleDisclosure(label: String, expanded: Boolean, onToggle: () -> Un
     ) {
         SkillText(label, bold = true, size = RuleTextSize)
         HbIcon(HbIconGlyph.ChevronDown, Modifier.rotate(if (expanded) Expanded else 0f),
-            tint = Tokens.HeaderMuted, size = Layout.MessageMenuChevron)
+            tint = authoringInk.HeaderMuted, size = Layout.MessageMenuChevron)
     }
 }

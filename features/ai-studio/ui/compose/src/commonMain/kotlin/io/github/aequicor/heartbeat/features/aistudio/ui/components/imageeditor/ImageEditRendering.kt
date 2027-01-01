@@ -13,16 +13,16 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.withTransform
-import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.IntSize
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as Colors
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraImageEditor as Editor
+import androidx.compose.ui.unit.LayoutDirection
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ImageEditor.Mark
 import kotlin.math.roundToInt
+import ru.aequicor.uikit.workspace.ImageEditorLayout as Editor
+import ru.aequicor.uikit.workspace.WorkspaceColors as Colors
 
 internal fun DrawScope.drawImageEdit(
     original: ImageBitmap,

@@ -22,8 +22,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
@@ -64,20 +62,23 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 import io.github.aequicor.heartbeat.designsystem.components.HbIcon
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
 import io.github.aequicor.heartbeat.designsystem.foundation.HbMotions
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as AuroraColors
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as AuroraLayout
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ReplyAlignment
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import ru.aequicor.uikit.components.AuroraText as KitText
+import ru.aequicor.uikit.workspace.WorkspaceColors as AuroraColors
+import ru.aequicor.uikit.workspace.WorkspaceLayout as AuroraLayout
+import ru.aequicor.uikit.workspace.WorkspaceShapes
 
 @Composable
 internal fun AuroraRichTable(table: PreparedTable, touch: Boolean, fullWidth: Boolean) {
+    val workspaceShapes = WorkspaceShapes.current
+    val workspaceInk = AuroraColors.current
     val opener = remember { FocusRequester() }
     val inlineHorizontal = rememberScrollState()
     val inlineVertical = rememberLazyListState()
@@ -91,8 +92,8 @@ internal fun AuroraRichTable(table: PreparedTable, touch: Boolean, fullWidth: Bo
             returnFocus = false
         }
     }
-    val shape = if (fullWidth) RectangleShape else RoundedCornerShape(AuroraLayout.SmallRadius)
-    val outline = LocalAuroraRichInk.current.embeddedBlockOutline ?: AuroraColors.MessageOutline
+    val shape = if (fullWidth) RectangleShape else workspaceShapes.rounded(AuroraLayout.SmallRadius)
+    val outline = currentAuroraRichInk().embeddedBlockOutline ?: workspaceInk.MessageOutline
     Column(Modifier.fillMaxWidth().clip(shape).auroraEmbeddedBlockBorder(outline, shape, fullWidth)) {
         AuroraTableActions(table, touch, expanded = false, onToggle = { expanded = true }, toggleFocus = opener)
         AuroraTableContent(table, touch, inlineHorizontal, inlineVertical)
@@ -133,6 +134,7 @@ private fun AuroraTableActions(
     onToggle: () -> Unit,
     toggleFocus: FocusRequester,
 ) {
+    val workspaceInk = AuroraColors.current
     @Suppress("DEPRECATION")
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
@@ -146,13 +148,13 @@ private fun AuroraTableActions(
     }
     DisableSelection {
         Row(
-            Modifier.fillMaxWidth().background(AuroraColors.WorkHover)
+            Modifier.fillMaxWidth().background(workspaceInk.WorkHover)
                 .padding(horizontal = AuroraLayout.ContentInset, vertical = AuroraLayout.SmallGap)
                 .heightIn(min = if (touch || expanded) AuroraLayout.TouchTarget else AuroraLayout.DesktopTarget),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(AuroraLayout.Space),
         ) {
-            BasicText("Таблица", Modifier.weight(1f), auroraTimestampStyle())
+            KitText("Таблица", Modifier.weight(1f), auroraTimestampStyle())
             AuroraTableButton(
                 label = if (copied) "Таблица скопирована" else "Копировать таблицу",
                 touch = touch,
@@ -197,18 +199,19 @@ private fun AuroraTableButton(
 
 @Composable
 private fun AuroraExpandTableIcon() {
+    val workspaceInk = AuroraColors.current
     Canvas(Modifier.size(AuroraLayout.Glyph)) {
         for (direction in listOf(-1, 1)) {
             val sign = direction.toFloat()
             val corner = center + Offset(size.width * .34f * sign, -size.height * .34f * sign)
             val centerOffset = AuroraLayout.FrameStroke.toPx() * sign
             drawLine(
-                AuroraColors.MessageMuted, center + Offset(centerOffset, -centerOffset), corner,
+                workspaceInk.MessageMuted, center + Offset(centerOffset, -centerOffset), corner,
                 AuroraLayout.WorkEventStroke.toPx(), StrokeCap.Round,
             )
-            drawLine(AuroraColors.MessageMuted, corner, corner - Offset(AuroraLayout.SmallGap.toPx() * sign, 0f),
+            drawLine(workspaceInk.MessageMuted, corner, corner - Offset(AuroraLayout.SmallGap.toPx() * sign, 0f),
                 AuroraLayout.WorkEventStroke.toPx(), StrokeCap.Round)
-            drawLine(AuroraColors.MessageMuted, corner, corner + Offset(0f, AuroraLayout.SmallGap.toPx() * sign),
+            drawLine(workspaceInk.MessageMuted, corner, corner + Offset(0f, AuroraLayout.SmallGap.toPx() * sign),
                 AuroraLayout.WorkEventStroke.toPx(), StrokeCap.Round)
         }
     }
@@ -323,10 +326,11 @@ private fun AuroraTableRow(
     revealRow: Int = -1,
     onEditCell: ((Int, Int) -> Unit)? = null,
 ) {
-    val background = if (headingRow) Modifier.background(AuroraColors.WorkHistory) else Modifier
+    val workspaceInk = AuroraColors.current
+    val background = if (headingRow) Modifier.background(workspaceInk.WorkHistory) else Modifier
     Row(background.drawBehind {
         val y = size.height - AuroraLayout.Stroke.toPx() / 2
-        drawLine(AuroraColors.MessageOutline, Offset(0f, y), Offset(size.width, y), AuroraLayout.Stroke.toPx())
+        drawLine(workspaceInk.MessageOutline, Offset(0f, y), Offset(size.width, y), AuroraLayout.Stroke.toPx())
     }) {
         widths.forEachIndexed { index, width ->
             val align = when (alignments.getOrNull(index)) {

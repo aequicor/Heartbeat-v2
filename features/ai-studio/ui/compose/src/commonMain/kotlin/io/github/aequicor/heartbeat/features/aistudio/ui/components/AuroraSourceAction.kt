@@ -5,7 +5,6 @@ package io.github.aequicor.heartbeat.features.aistudio.ui.components
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as AuroraLayout
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -21,7 +20,8 @@ import androidx.compose.ui.unit.Dp
 import io.github.aequicor.heartbeat.designsystem.components.HbIcon
 import io.github.aequicor.heartbeat.designsystem.components.HbTooltip
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as Colors
+import ru.aequicor.uikit.workspace.WorkspaceColors as Colors
+import ru.aequicor.uikit.workspace.WorkspaceLayout as AuroraLayout
 
 internal enum class AuroraSourceAction(val label: String, val icon: HbIconGlyph? = null) {
     Wrap("Перенос строк"), Source("Показать исходник"), Preview("Показать диаграмму"), Expand("Открыть на всё окно"),
@@ -40,7 +40,8 @@ internal fun SourceAction(
     enabled: Boolean = true,
     selected: Boolean = false,
 ) {
-    val tint = if (enabled) Colors.MessageInk else Colors.MessageMuted.copy(alpha = .45f)
+    val workspaceInk = Colors.current
+    val tint = if (enabled) workspaceInk.MessageInk else workspaceInk.MessageMuted.copy(alpha = .45f)
     val target = if (touch) AuroraLayout.TouchTarget else AuroraLayout.DesktopTarget
     HbTooltip(action.label, modifier = modifier, enabled = !touch && enabled) {
         AuroraControl(
@@ -50,7 +51,7 @@ internal fun SourceAction(
             },
             label = action.label, enabled = enabled, touch = touch, round = false,
             horizontalPadding = Dp.Hairline,
-            background = if (selected) Colors.MessageActionHover else Color.Transparent,
+            background = if (selected) workspaceInk.MessageActionHover else Color.Transparent,
         ) {
             Box(Modifier.size(target), contentAlignment = Alignment.Center) {
                 val glyph = action.icon

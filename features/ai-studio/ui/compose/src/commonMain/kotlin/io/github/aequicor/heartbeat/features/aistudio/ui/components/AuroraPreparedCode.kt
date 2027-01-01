@@ -1,25 +1,28 @@
 package io.github.aequicor.heartbeat.features.aistudio.ui.components
 
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as Colors
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ReplyCodeLine
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ReplyCodeKind
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ReplyCodeLine
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import ru.aequicor.uikit.workspace.WorkspaceColors as Colors
+import ru.aequicor.uikit.workspace.WorkspaceColorsRoles
 
 internal class AuroraPreparedCode(
     val highlights: List<ReplyCodeLine>?,
     val lines: List<AnnotatedString>,
     val longestLine: Int,
     val compact: List<AnnotatedString>?,
+    val colors: WorkspaceColorsRoles = Colors,
 )
 
 internal suspend fun prepareAuroraCode(
     source: String,
     highlights: List<ReplyCodeLine>?,
     previous: AuroraPreparedCode?,
+    colors: WorkspaceColorsRoles = Colors,
 ): AuroraPreparedCode {
     val context = currentCoroutineContext()
     var longest = 0
@@ -32,12 +35,14 @@ internal suspend fun prepareAuroraCode(
     } else highlights.mapIndexed { index, line ->
         context.ensureActive()
         longest = maxOf(longest, line.text.length)
-        if (previous?.highlights?.getOrNull(index) === line) {
+        if (previous != null && previous.colors === colors && previous.highlights?.getOrNull(index) === line) {
             return@mapIndexed previous.lines[index]
         }
         buildAnnotatedString {
             append(line.text)
-            for (highlight in line.highlights) addStyle(highlight.kind.codeHighlightStyle, highlight.start, highlight.end)
+            for (highlight in line.highlights) {
+                addStyle(highlight.kind.codeHighlightStyle(colors), highlight.start, highlight.end)
+            }
         }
     }
     val compact = if (lines.size <= ShortCodeLineLimit && source.length <= ShortCodeCharacterLimit) {
@@ -50,18 +55,20 @@ internal suspend fun prepareAuroraCode(
             }
         }
     } else null
-    return AuroraPreparedCode(highlights, lines, longest, compact)
+    return AuroraPreparedCode(highlights, lines, longest, compact, colors)
 }
 
 @Suppress("MagicNumber")
 internal val ReplyCodeKind.codeHighlightStyle: SpanStyle
-    get() = when (this) {
-        ReplyCodeKind.Keyword -> SpanStyle(color = Colors.SyntaxKeyword)
-        ReplyCodeKind.String -> SpanStyle(color = Colors.SyntaxString)
-        ReplyCodeKind.Comment -> SpanStyle(color = Colors.SyntaxComment)
-        ReplyCodeKind.Number -> SpanStyle(color = Colors.SyntaxNumber)
-        ReplyCodeKind.DiffAdd -> SpanStyle(color = Colors.DiffAddedInk, background = Colors.DiffAddedSurface)
-        ReplyCodeKind.DiffDelete -> SpanStyle(color = Colors.DiffDeletedInk, background = Colors.DiffDeletedSurface)
+    get() = codeHighlightStyle(Colors)
+
+internal fun ReplyCodeKind.codeHighlightStyle(colors: WorkspaceColorsRoles): SpanStyle = when (this) {
+        ReplyCodeKind.Keyword -> SpanStyle(color = colors.SyntaxKeyword)
+        ReplyCodeKind.String -> SpanStyle(color = colors.SyntaxString)
+        ReplyCodeKind.Comment -> SpanStyle(color = colors.SyntaxComment)
+        ReplyCodeKind.Number -> SpanStyle(color = colors.SyntaxNumber)
+        ReplyCodeKind.DiffAdd -> SpanStyle(color = colors.DiffAddedInk, background = colors.DiffAddedSurface)
+        ReplyCodeKind.DiffDelete -> SpanStyle(color = colors.DiffDeletedInk, background = colors.DiffDeletedSurface)
     }
 
 private const val ShortCodeLineLimit = 32

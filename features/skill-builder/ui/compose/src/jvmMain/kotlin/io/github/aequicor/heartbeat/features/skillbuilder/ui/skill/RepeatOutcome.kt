@@ -13,12 +13,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
-import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as Tokens
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult.Review
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillAction
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState
+import ru.aequicor.uikit.workspace.AuthoringLayout as Tokens
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
 
 @Composable
 internal fun RepeatOutcome(
@@ -27,18 +27,19 @@ internal fun RepeatOutcome(
     onAction: (SkillAction) -> Unit,
     onNewSeries: (() -> Unit)?,
 ) {
+    val authoringInk = Tokens.current
     val title = when (result.review) {
         Review.Kept -> "Серия завершена"
         Review.Skipped, Review.Editing -> "Оценка пропущена"
         else -> "Отчёт сохранён"
     }
     Column(
-        Modifier.fillMaxWidth().background(Tokens.QueueSurface)
+        Modifier.fillMaxWidth().background(authoringInk.QueueSurface)
             .padding(horizontal = Tokens.QueueCardPadding, vertical = Tokens.QueueReviewInset),
         verticalArrangement = Arrangement.spacedBy(Tokens.HeaderRowGap),
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(Layout.ControlGap)) {
-            SkillText(title, bold = true, color = Tokens.QueueText)
+            SkillText(title, bold = true, color = authoringInk.QueueText)
             OutcomeDescription(state, result)
         }
         FlowRow(
@@ -57,6 +58,7 @@ internal fun RepeatOutcome(
 
 @Composable
 private fun OutcomeDescription(state: SkillState, result: ExecutionResult) {
+    val authoringInk = Tokens.current
     val gap = result.assessmentGap()
     val count = state.run?.rubric?.criteria?.size ?: result.scores.size
     val description = when {
@@ -69,23 +71,25 @@ private fun OutcomeDescription(state: SkillState, result: ExecutionResult) {
         count > 1 -> "Оценено ${result.scores.count { it != null }} из $count критериев."
         else -> return
     }
-    SkillText(description, size = 13, color = Tokens.QueueSecondary)
+    SkillText(description, size = 13, color = authoringInk.QueueSecondary)
 }
 
 @Composable
 private fun AssessmentIssue(state: SkillState, row: ExecutionResult, gap: String) {
+    val authoringInk = Tokens.current
     var expanded by remember(row.id) { mutableStateOf(false) }
     val criteria = state.run?.rubric?.criteria.orEmpty()
     val missing = criteria.indices.filter { row.scores.getOrNull(it) == null }
     if (missing.isEmpty()) {
-        SkillText(gap, color = Tokens.QueueSecondary, size = 12)
+        SkillText(gap, color = authoringInk.QueueSecondary, size = 12)
     } else {
         RuleDisclosure("$gap · Почему?", expanded) { expanded = !expanded }
         if (expanded) {
             missing.forEach { index ->
                 SkillText("${index + 1}. ${criteria[index].title}", bold = true, size = 13)
                 val reason = row.evidence.getOrNull(index).orEmpty().ifBlank { "Оценщик не указал причину." }
-                SkillText(reason, Modifier.padding(bottom = Layout.Space), size = 13, color = Tokens.QueueSecondary)
+                SkillText(reason, Modifier.padding(bottom = Layout.Space), size = 13,
+                    color = authoringInk.QueueSecondary)
             }
         }
     }

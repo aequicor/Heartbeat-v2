@@ -4,16 +4,16 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
+import ru.aequicor.uikit.components.AuroraText
+import ru.aequicor.uikit.workspace.WorkspaceSize
 
 /**
  * Compact identity of a person or a workspace (HB-DS-018). The avatar is display-only; the visible
@@ -46,7 +46,7 @@ fun HbAvatar(
             },
         contentAlignment = Alignment.Center,
     ) {
-        BasicText(
+        AuroraText(
             text = initials,
             style = HbTypography.Metadata,
             color = { colors.accent.foreground },
@@ -55,4 +55,4 @@ fun HbAvatar(
     }
 }
 
-private val AVATAR_SIZE = 24.dp
+private val AVATAR_SIZE = WorkspaceSize.AvatarSize

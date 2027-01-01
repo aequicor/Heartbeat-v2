@@ -1,12 +1,6 @@
 package io.github.aequicor.heartbeat.uikitsandbox.kit
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -14,20 +8,14 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -35,7 +23,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.collapse
 import androidx.compose.ui.semantics.expand
@@ -55,6 +42,8 @@ import io.github.aequicor.heartbeat.designsystem.theme.HbShapes
 import io.github.aequicor.heartbeat.designsystem.theme.HbSpacing
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
+import ru.aequicor.uikit.components.AuroraText
+import ru.aequicor.uikit.motion.ControlMotion
 
 enum class ToolCallStatus(
     val label: String,
@@ -70,11 +59,10 @@ enum class ToolCallStatus(
  * Tool call card of the agent trail (candidate for promotion to Aurora).
  *
  * The card is one disclosure: the header always names the tool, its target and the status in text,
- * and the body holds arguments and the result. Loading keeps the header geometry and replaces the
- * body with an indeterminate progress; an error keeps the details and offers the retry action.
+ * and the body holds arguments and the result. Loading adds progress alongside partial output.
+ * An error keeps the details and offers the retry action.
  *
- * Focus is drawn on the card border and is never hidden by hover. The caller can pass a
- * [focusRequester] and an [interactionSource] to drive deterministic screenshots and tests.
+ * The focus target is the header. Keyboard and pointer input preserve the resting border.
  */
 @Composable
 fun ToolCallCard(
@@ -100,9 +88,7 @@ fun ToolCallCard(
     val colors = HbTheme.colors
     val hovered by interactionSource.collectIsHoveredAsState()
     val pressed by interactionSource.collectIsPressedAsState()
-    var focused by remember { mutableStateOf(false) }
     val container = kitContainerColor(selected, enabled, hovered, pressed)
-    val border = kitBorderColor(focused, selected, enabled)
     val shape = HbShapes.Medium
     val expandable = onExpandedChange != null
     val reduced = HbTheme.motion == HbMotionPreference.Reduced
@@ -112,26 +98,25 @@ fun ToolCallCard(
         modifier = modifier
             .clip(shape)
             .background(container)
-            .border(if (focused) KitMetrics.FocusBorder else KitMetrics.Border, border, shape)
+            .border(KitMetrics.Border, colors.border.subtle, shape)
             .alpha(kitContentAlpha(enabled)),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
-                .onFocusChanged { focused = it.isFocused }
                 .heightIn(min = KitMetrics.CardMinHeight)
                 .clickable(
                     interactionSource = interactionSource,
-                    indication = null,
+                    indication = LocalIndication.current,
                     enabled = enabled && expandable,
                     role = Role.Button,
-                    onClick = { onExpandedChange?.invoke(!expanded) },
+                    onClick = { if (enabled) onExpandedChange?.invoke(!expanded) },
                 )
                 .semantics {
                     if (selected) this.selected = true
                     if (loading) stateDescription = "Выполняется…"
-                    if (expandable) {
+                    if (enabled && expandable) {
                         if (expanded) {
                             collapse { onExpandedChange?.invoke(false); true }
                         } else {
@@ -152,12 +137,12 @@ fun ToolCallCard(
                     horizontalArrangement = Arrangement.spacedBy(HbSpacing.S),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    BasicText(
+                    AuroraText(
                         text = title,
                         style = HbTypography.Label,
                         color = { colors.text.primary },
                     )
-                    BasicText(
+                    AuroraText(
                         text = tool,
                         style = HbTypography.Metadata,
                         color = { colors.text.muted },
@@ -165,7 +150,7 @@ fun ToolCallCard(
                 }
                 val subtitle = errorMessage ?: target ?: summary
                 if (subtitle != null) {
-                    BasicText(
+                    AuroraText(
                         text = subtitle,
                         style = HbTypography.Detail,
                         color = { if (errorMessage != null) colors.status.error.foreground else colors.text.secondary },
@@ -193,11 +178,7 @@ fun ToolCallCard(
             }
         }
 
-        AnimatedVisibility(
-            visible = bodyVisible,
-            enter = if (reduced) EnterTransition.None else fadeIn() + expandVertically(),
-            exit = if (reduced) ExitTransition.None else fadeOut() + shrinkVertically(),
-        ) {
+        ControlMotion.Details(bodyVisible, reduced) {
             Column(
                 modifier = Modifier.padding(
                     start = HbSpacing.M,
@@ -210,14 +191,14 @@ fun ToolCallCard(
                     HbProgress(label = "Выполняется…")
                 }
                 if (details != null) {
-                    BasicText(
+                    AuroraText(
                         text = details,
                         style = HbTypography.Code,
                         color = { colors.text.primary },
                     )
                 }
                 if (emptyMessage != null && details == null && errorMessage == null && !loading) {
-                    BasicText(
+                    AuroraText(
                         text = emptyMessage,
                         style = HbTypography.Detail,
                         color = { colors.text.muted },
@@ -236,7 +217,7 @@ fun ToolCallCard(
                             )
                         }
                         if (metadata != null) {
-                            BasicText(
+                            AuroraText(
                                 text = metadata,
                                 style = HbTypography.Metadata,
                                 color = { colors.text.muted },
@@ -244,7 +225,7 @@ fun ToolCallCard(
                         }
                     }
                 } else if (metadata != null) {
-                    BasicText(
+                    AuroraText(
                         text = metadata,
                         style = HbTypography.Metadata,
                         color = { colors.text.muted },

@@ -13,19 +13,15 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -46,6 +42,7 @@ import io.github.aequicor.heartbeat.designsystem.theme.HbShapes
 import io.github.aequicor.heartbeat.designsystem.theme.HbSpacing
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
+import ru.aequicor.uikit.components.AuroraText
 
 data class CommandPaletteItem(
     val id: String,
@@ -81,9 +78,7 @@ fun CommandPalette(
 ) {
     val colors = HbTheme.colors
     val hovered by interactionSource.collectIsHoveredAsState()
-    var focused by remember { mutableStateOf(false) }
     val container = kitContainerColor(selected = false, enabled = enabled, hovered = hovered, pressed = false)
-    val border = kitBorderColor(focused, selected = false, enabled = enabled)
     val shape = HbShapes.Large
     val activeIndex = selectedIndex.coerceIn(0, (items.size - 1).coerceAtLeast(0))
 
@@ -94,11 +89,16 @@ fun CommandPalette(
             .heightIn(max = KitMetrics.CommandPaletteMaxHeight)
             .clip(shape)
             .background(container)
-            .border(if (focused) KitMetrics.FocusBorder else KitMetrics.Border, border, shape)
+            .border(KitMetrics.Border, colors.border.subtle, shape)
             .hoverable(interactionSource = interactionSource, enabled = enabled)
-            .onFocusChanged { focused = it.hasFocus }
             .onPreviewKeyEvent { event ->
-                if (!enabled || event.type != KeyEventType.KeyDown || items.isEmpty()) {
+                if (!enabled || event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                if (event.key == Key.Escape) {
+                    onDismiss?.invoke()
+                    return@onPreviewKeyEvent onDismiss != null
+                }
+                // The owner can retain the previous results while a new query is pending.
+                if (loading || errorMessage != null || items.isEmpty()) {
                     return@onPreviewKeyEvent false
                 }
                 when (event.key) {
@@ -114,11 +114,6 @@ fun CommandPalette(
 
                     Key.Enter -> {
                         onRun(items[activeIndex])
-                        true
-                    }
-
-                    Key.Escape -> {
-                        onDismiss?.invoke()
                         true
                     }
 
@@ -150,7 +145,7 @@ fun CommandPalette(
                     size = KitMetrics.IconSmall,
                     tint = colors.status.error.foreground,
                 )
-                BasicText(
+                AuroraText(
                     text = errorMessage,
                     style = HbTypography.Detail,
                     color = { colors.status.error.foreground },
@@ -158,12 +153,12 @@ fun CommandPalette(
             }
 
             items.isEmpty() -> Column(verticalArrangement = Arrangement.spacedBy(HbSpacing.Xxs)) {
-                BasicText(
+                AuroraText(
                     text = emptyMessage,
                     style = HbTypography.Label,
                     color = { colors.text.secondary },
                 )
-                BasicText(
+                AuroraText(
                     text = "Попробуйте другое имя файла, команды или инструмента.",
                     style = HbTypography.Metadata,
                     color = { colors.text.muted },
@@ -216,7 +211,7 @@ fun CommandPalette(
                                     horizontalArrangement = Arrangement.spacedBy(HbSpacing.S),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    BasicText(
+                                    AuroraText(
                                         text = item.title,
                                         style = HbTypography.Label,
                                         color = { colors.text.primary },
@@ -226,7 +221,7 @@ fun CommandPalette(
                                     }
                                 }
                                 if (item.subtitle != null) {
-                                    BasicText(
+                                    AuroraText(
                                         text = item.subtitle,
                                         style = HbTypography.Metadata,
                                         color = { colors.text.muted },
@@ -244,19 +239,19 @@ fun CommandPalette(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             HbKeyHint(keys = listOf("↑", "↓"))
-            BasicText(
+            AuroraText(
                 text = "Навигация",
                 style = HbTypography.Metadata,
                 color = { colors.text.muted },
             )
             HbKeyHint(keys = listOf("Enter"))
-            BasicText(
+            AuroraText(
                 text = "Запустить",
                 style = HbTypography.Metadata,
                 color = { colors.text.muted },
             )
             HbKeyHint(keys = listOf("Esc"))
-            BasicText(
+            AuroraText(
                 text = "Закрыть",
                 style = HbTypography.Metadata,
                 color = { colors.text.muted },

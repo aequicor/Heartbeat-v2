@@ -23,7 +23,7 @@ class HbColorMappingTest {
 
     @Test
     fun auroraUsesTheSharedLightTextHierarchy() {
-        val text = HbColorPalettes.Light.toHbColors().text
+        val text = ru.aequicor.uikit.tokens.auroraLightColors().asApplicationColors().text
         listOf(HbAuroraColors.Ink, HbAuroraColors.DesktopInk, HbAuroraColors.MessageInk,
             HbAuroraColors.WorkInk, HbAuroraColors.NavigationInk).forEach { assertEquals(text.primary, it) }
         listOf(HbAuroraColors.Muted, HbAuroraColors.WorkMuted, HbAuroraColors.NavigationMuted)

@@ -28,11 +28,11 @@ import androidx.compose.ui.unit.Dp
 import io.github.aequicor.heartbeat.designsystem.components.HbOrientation
 import io.github.aequicor.heartbeat.designsystem.components.HbSplitter
 import io.github.aequicor.heartbeat.designsystem.components.HbSplitterLabels
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
-import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as Tokens
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillAction
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState
 import java.awt.Cursor
+import ru.aequicor.uikit.workspace.AuthoringLayout as Tokens
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
 
 private const val LogWidth = 0.60f
 private const val CaptionSize = 13
@@ -89,7 +89,7 @@ internal fun AgentWorkDialog(
 @Suppress("NoNullableLambdaWithDefaultNull") // Null means this surface has no stop action.
 internal fun CurrentProgress(state: SkillState, onRequests: () -> Unit, onStop: (() -> Unit)? = null) {
     key(state.run?.id, state.activeEnvironment, state.activeRepeat) {
-        ProgressTimeline(state.currentFeed(), onRequests, null, Modifier.fillMaxSize(), onStop)
+        HostedProgressTimeline(state.currentFeed(), onRequests, null, onStop, Modifier.fillMaxSize())
     }
 }
 
@@ -128,18 +128,19 @@ private fun QueueLogBody(
     layout: AgentWorkLayoutState,
     stage: WorkStage?,
 ) {
+    val authoringInk = Tokens.current
     BoxWithConstraints(Modifier.fillMaxSize()) {
         if (maxWidth >= Tokens.QueueInfoBreakpoint) {
             if (expanded) {
                 ResizableQueuePanes(feed, onRequests, layout.chatFraction, layout::resizeChat, maxWidth, stage)
             } else Row(Modifier.fillMaxSize()) {
-                ProgressTimeline(feed, onRequests, stage, Modifier.fillMaxWidth(LogWidth).fillMaxHeight())
-                Spacer(Modifier.width(Layout.Stroke).fillMaxHeight().background(Tokens.Outline))
+                HostedProgressTimeline(feed, onRequests, stage, Modifier.fillMaxWidth(LogWidth).fillMaxHeight())
+                Spacer(Modifier.width(Layout.Stroke).fillMaxHeight().background(authoringInk.Outline))
                 RepeatChanges(feed, Modifier.weight(1f))
             }
         } else if (expanded) {
             Column(Modifier.fillMaxSize()) {
-                ProgressTimeline(feed, onRequests, stage, Modifier.weight(1f).fillMaxWidth())
+                HostedProgressTimeline(feed, onRequests, stage, Modifier.weight(1f).fillMaxWidth())
                 RepeatChanges(feed, Modifier.weight(1f))
             }
         } else {
@@ -163,7 +164,7 @@ private fun ResizableQueuePanes(
     val resizeCursor = remember { PointerIcon(Cursor.getPredefinedCursor(Cursor.E_RESIZE_CURSOR)) }
     Row(Modifier.fillMaxSize()) {
         Box(Modifier.weight(current).fillMaxHeight()) {
-            ProgressTimeline(feed, onRequests, stage, Modifier.fillMaxSize())
+            HostedProgressTimeline(feed, onRequests, stage, Modifier.fillMaxSize())
         }
         HbSplitter(
             orientation = HbOrientation.Vertical,
@@ -206,13 +207,14 @@ private fun CompactProgress(feed: ProgressFeed, onRequests: () -> Unit, stage: W
         }
         pages.SaveableStateProvider(changes) {
             if (changes) RepeatChanges(feed, Modifier.fillMaxSize())
-            else ProgressTimeline(feed, onRequests, stage, Modifier.fillMaxSize())
+            else HostedProgressTimeline(feed, onRequests, stage, Modifier.fillMaxSize())
         }
     }
 }
 
 @Composable
 private fun RepeatChanges(feed: ProgressFeed, modifier: Modifier = Modifier) {
+    val authoringInk = Tokens.current
     val artifacts = feed.changes
     val changes = rememberImplementationDiff(artifacts)
     DiffList(modifier.fillMaxSize()) {
@@ -224,7 +226,7 @@ private fun RepeatChanges(feed: ProgressFeed, modifier: Modifier = Modifier) {
                 val files = artifacts?.changedFiles.orEmpty()
                 SkillText(if (files.isEmpty()) "Изменения" else "Изменённые файлы · ${files.size}", bold = true)
                 if (files.isEmpty() && changes.empty) {
-                    SkillText(changesHint(feed), color = Tokens.QueueStatusInk, size = CaptionSize)
+                    SkillText(changesHint(feed), color = authoringInk.QueueStatusInk, size = CaptionSize)
                 }
                 changes.unlisted.forEach { SkillText(it, size = CaptionSize) }
                 if (artifacts?.omittedFiles == true) SkillText("Список файлов неполный.", size = CaptionSize)

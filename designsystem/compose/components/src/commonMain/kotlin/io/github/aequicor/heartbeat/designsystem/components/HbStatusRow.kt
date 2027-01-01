@@ -8,15 +8,15 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.unit.dp
 import io.github.aequicor.heartbeat.designsystem.theme.HbSpacing
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
+import ru.aequicor.uikit.components.AuroraText
+import ru.aequicor.uikit.workspace.WorkspaceSize
 
 /**
  * Compact status row for a connection or an operation (HB-DS-026). The tone is carried by the
@@ -44,13 +44,13 @@ fun HbStatusRow(
                 .background(tone.foreground(colors)),
         )
         Column(verticalArrangement = Arrangement.spacedBy(HbSpacing.Xxs)) {
-            BasicText(
+            AuroraText(
                 text = label,
                 style = HbTypography.Label,
                 color = { colors.text.primary },
             )
             if (detail != null) {
-                BasicText(
+                AuroraText(
                     text = detail,
                     style = HbTypography.Caption,
                     color = { colors.text.secondary },
@@ -60,4 +60,4 @@ fun HbStatusRow(
     }
 }
 
-private val STATUS_INDICATOR = 8.dp
+private val STATUS_INDICATOR = WorkspaceSize.StatusIndicator

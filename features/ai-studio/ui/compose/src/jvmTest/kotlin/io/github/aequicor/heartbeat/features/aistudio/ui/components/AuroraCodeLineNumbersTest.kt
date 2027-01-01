@@ -24,6 +24,7 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import io.github.aequicor.heartbeat.designsystem.components.HbAuroraFont
+import io.github.aequicor.heartbeat.designsystem.foundation.HbAppearance
 import io.github.aequicor.heartbeat.designsystem.foundation.HbMotionPreference
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout
@@ -36,14 +37,15 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
-internal class AuroraCodeLineNumbersTest {
+internal // Pixel thresholds in this reference are calibrated for the light palette.
+class AuroraCodeLineNumbersTest {
 
     @Test
     fun numbersEveryLineOfAReplyCodeBlockOnItsOwnBaseline() = runDesktopComposeUiTest(800, 600) {
         val code = "first()\nsecond()\nthird()"
         val reply = Reply("reply", "12:59", text = "Result\n\n```kotlin\n$code\n```", status = ReplyStatus.Completed)
         setContent {
-            HbTheme(motion = HbMotionPreference.Reduced) {
+            HbTheme(appearance = HbAppearance.Light, motion = HbMotionPreference.Reduced) {
                 AuroraAgentMessage(
                     reply, expanded = false, expandedSteps = emptySet(), expandedEvents = emptySet(),
                     touch = false, onAction = {}, modifier = Modifier.width(720.dp),
@@ -76,7 +78,7 @@ internal class AuroraCodeLineNumbersTest {
         val code = "alpha()\nbeta()"
         val reply = Reply("reply", "12:59", text = "Result\n\n```kotlin\n$code\n```", status = ReplyStatus.Completed)
         setContent {
-            HbTheme(motion = HbMotionPreference.Reduced) {
+            HbTheme(appearance = HbAppearance.Light, motion = HbMotionPreference.Reduced) {
                 AuroraAgentMessage(
                     reply, expanded = false, expandedSteps = emptySet(), expandedEvents = emptySet(),
                     touch = false, onAction = {}, modifier = Modifier.width(720.dp),
@@ -96,7 +98,7 @@ internal class AuroraCodeLineNumbersTest {
         val tail = "short()"
         val reply = Reply("reply", "12:59", text = "```kotlin\n$folded\n$tail\n```", status = ReplyStatus.Completed)
         setContent {
-            HbTheme(motion = HbMotionPreference.Reduced) {
+            HbTheme(appearance = HbAppearance.Light, motion = HbMotionPreference.Reduced) {
                 AuroraAgentMessage(
                     reply, expanded = false, expandedSteps = emptySet(), expandedEvents = emptySet(),
                     touch = false, onAction = {}, modifier = Modifier.width(720.dp),
@@ -129,7 +131,7 @@ internal class AuroraCodeLineNumbersTest {
         val code = "first()\nsecond()\nthird()"
         val reply = Reply("reply", "12:59", text = "```kotlin\n$code\n```", status = ReplyStatus.Completed)
         setContent {
-            HbTheme(motion = HbMotionPreference.Reduced) {
+            HbTheme(appearance = HbAppearance.Light, motion = HbMotionPreference.Reduced) {
                 AuroraAgentMessage(
                     reply, expanded = false, expandedSteps = emptySet(), expandedEvents = emptySet(),
                     touch = false, onAction = {}, modifier = Modifier.width(720.dp),
@@ -157,7 +159,7 @@ internal class AuroraCodeLineNumbersTest {
         val state = TextFieldState("BEFORE\n```kotlin\nfirst()\nsecond()\n```", TextRange(0))
         setContent {
             CompositionLocalProvider(LocalDensity provides Density(2f)) {
-                HbTheme(fontFamily = HbAuroraFont()) {
+                HbTheme(appearance = HbAppearance.Light, fontFamily = HbAuroraFont()) {
                     AuroraMarkdownField(
                         state, onSend = {}, touch = false, canSend = true, maxTextHeight = 300.dp, focused = true,
                         referenceDraftId = "probe", referenceProjectId = null, references = null, onAction = {},
@@ -213,7 +215,7 @@ internal class AuroraCodeLineNumbersTest {
         val state = TextFieldState("BEFORE\n```\n$folded\nshort()\n```", TextRange(0))
         setContent {
             CompositionLocalProvider(LocalDensity provides Density(2f)) {
-                HbTheme(fontFamily = HbAuroraFont()) {
+                HbTheme(appearance = HbAppearance.Light, fontFamily = HbAuroraFont()) {
                     AuroraMarkdownField(
                         state, onSend = {}, touch = false, canSend = true, maxTextHeight = 300.dp, focused = true,
                         referenceDraftId = "probe", referenceProjectId = null, references = null, onAction = {},
@@ -241,7 +243,7 @@ internal class AuroraCodeLineNumbersTest {
         val state = TextFieldState("BEFORE\n```\n$folded\nshort()\n```", TextRange(0))
         setContent {
             CompositionLocalProvider(LocalDensity provides Density(2f)) {
-                HbTheme(fontFamily = HbAuroraFont()) {
+                HbTheme(appearance = HbAppearance.Light, fontFamily = HbAuroraFont()) {
                     AuroraMarkdownField(
                         state, onSend = {}, touch = false, canSend = true, maxTextHeight = 300.dp, focused = true,
                         referenceDraftId = "probe", referenceProjectId = null, references = null, onAction = {},
@@ -267,7 +269,7 @@ internal class AuroraCodeLineNumbersTest {
         val state = TextFieldState("BEFORE\n```\nfirst()\nsecond()\nshort()\n```", TextRange(0))
         setContent {
             CompositionLocalProvider(LocalDensity provides Density(2f)) {
-                HbTheme(fontFamily = HbAuroraFont()) {
+                HbTheme(appearance = HbAppearance.Light, fontFamily = HbAuroraFont()) {
                     AuroraMarkdownField(
                         state, onSend = {}, touch = false, canSend = true, maxTextHeight = 300.dp, focused = true,
                         referenceDraftId = "probe", referenceProjectId = null, references = null, onAction = {},

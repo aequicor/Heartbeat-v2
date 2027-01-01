@@ -1,5 +1,6 @@
 package io.github.aequicor.heartbeat.features.aistudio.ui.components
 
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
@@ -39,10 +40,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import io.github.aequicor.heartbeat.designsystem.components.HbFocusIndication
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as AuroraColors
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as AuroraLayout
 import io.github.aequicor.heartbeat.designsystem.theme.HbShapes
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
+import ru.aequicor.uikit.workspace.WorkspaceColors as AuroraColors
+import ru.aequicor.uikit.workspace.WorkspaceLayout as AuroraLayout
 
 internal val AuroraReadingScrollbarEndInset = maxOf(AuroraLayout.TimerThickness, AuroraLayout.Space / 2)
 internal val AuroraReadingScrollbarGutter = AuroraLayout.NavigationTrack + AuroraReadingScrollbarEndInset
@@ -61,6 +62,7 @@ internal fun AuroraResizeHandle(
     hitAreaPadding: PaddingValues,
     modifier: Modifier = Modifier,
 ) {
+    val workspaceInk = AuroraColors.current
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val hovered by interaction.collectIsHoveredAsState()
@@ -109,7 +111,8 @@ internal fun AuroraResizeHandle(
                     }
                 }
                 .combinedClickable(
-                    interactionSource = interaction, indication = null, onDoubleClick = onReset, onClick = {},
+                    interactionSource = interaction, indication = LocalIndication.current,
+                    onDoubleClick = onReset, onClick = {},
                 )
                 .then(focusRing),
         )
@@ -117,7 +120,7 @@ internal fun AuroraResizeHandle(
             Box(
                 Modifier.align(Alignment.Center)
                     .size(AuroraLayout.ResizeMarkWidth, AuroraLayout.ResizeMarkHeight)
-                    .background(AuroraColors.Primary.copy(alpha = ResizeMarkOpacity)),
+                    .background(workspaceInk.Primary.copy(alpha = ResizeMarkOpacity)),
             )
         }
     }

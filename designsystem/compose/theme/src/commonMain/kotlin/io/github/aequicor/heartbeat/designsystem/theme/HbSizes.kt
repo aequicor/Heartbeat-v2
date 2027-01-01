@@ -6,6 +6,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.aequicor.heartbeat.designsystem.foundation.HbGeometries
 import io.github.aequicor.heartbeat.designsystem.foundation.HbPaneGeometry
+import ru.aequicor.uikit.workspace.WorkspaceSize
 
 /**
  * Control sizes of the resolved density (HB-DS-009). A row uses a minimum height, so a large text
@@ -61,10 +62,10 @@ object HbSizes {
         get() = HbThemeDefaults.LocalGeometry.current.controlHeight >= HbGeometries.Touch.controlHeight
 }
 
-private val DenseIconSize = 18.dp
+private val DenseIconSize = WorkspaceSize.DenseIconSize
 
-private val TouchIconSize = 24.dp
+private val TouchIconSize = WorkspaceSize.TouchIconSize
 
-private val DenseControlGlyph = 10.dp
+private val DenseControlGlyph = WorkspaceSize.DenseControlGlyph
 
-private val TouchControlGlyph = 12.dp
+private val TouchControlGlyph = WorkspaceSize.TouchControlGlyph

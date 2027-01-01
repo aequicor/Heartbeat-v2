@@ -2,6 +2,7 @@ package io.github.aequicor.heartbeat.uikitsandbox.catalog
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -15,8 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -37,6 +36,7 @@ import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.uikitsandbox.UiKitBootstrap
 import io.github.aequicor.heartbeat.uikitsandbox.kit.KitMetrics
 import io.github.aequicor.heartbeat.uikitsandbox.launch.UiKitSection
+import ru.aequicor.uikit.components.AuroraText
 
 /**
  * The catalog shell: five sections, search, categories, counters, entry list and the docs page.
@@ -210,12 +210,12 @@ private fun UiKitTopBar(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(HbSpacing.Xxs),
             ) {
-                BasicText(
+                AuroraText(
                     text = view.section.title,
                     style = HbTypography.PageTitle,
                     color = { colors.text.primary },
                 )
-                BasicText(
+                AuroraText(
                     text = view.section.description,
                     style = HbTypography.Detail,
                     color = { colors.text.secondary },
@@ -263,7 +263,7 @@ private fun UiKitFilterRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(HbSpacing.S),
         ) {
-            BasicText(
+            AuroraText(
                 text = view.counter,
                 style = HbTypography.Metadata,
                 color = { colors.text.secondary },

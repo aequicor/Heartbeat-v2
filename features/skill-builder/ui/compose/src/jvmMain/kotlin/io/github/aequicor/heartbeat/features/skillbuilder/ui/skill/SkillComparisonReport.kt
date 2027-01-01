@@ -7,12 +7,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.selection.DisableSelection
-import androidx.compose.runtime.key
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -22,13 +21,14 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
-import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as SkillTokens
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Rubric
 import kotlinx.coroutines.delay
+import ru.aequicor.uikit.components.AuroraText
+import ru.aequicor.uikit.workspace.AuthoringLayout as SkillTokens
+import ru.aequicor.uikit.workspace.WorkspaceColors
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
 
 private const val Reassessment = "Повторная оценка сохранённой реализации."
 private const val ReportTextSize = 13
@@ -45,8 +45,10 @@ internal fun SkillExecutionReport(
     comparison: Boolean = false,
     screenshot: @Composable () -> Unit = {},
 ) {
+    val authoringInk = SkillTokens.current
     key(result.id) {
-        val report = remember(result.reportMarkdown) { parseMarkdown(result.reportMarkdown) }
+        val colors = ru.aequicor.uikit.workspace.AuthoringLayout.current
+        val report = remember(result.reportMarkdown, colors) { parseMarkdown(result.reportMarkdown, colors) }
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Layout.PaneGap)) {
             result.displayFailure?.let {
                 SkillFailurePanel(it)
@@ -64,7 +66,7 @@ internal fun SkillExecutionReport(
             }
             if (result.response.trimStart().startsWith(Reassessment)) {
                 SkillText("Оценщик проверил сохранённый код. Исполнитель повторно не запускался.",
-                    color = SkillTokens.FieldMuted, size = ReportTextSize)
+                    color = authoringInk.FieldMuted, size = ReportTextSize)
             }
             if (result.screenshotAvailable == true) DisableSelection { screenshot() }
             ReportMarkdown(result, report) { SkillAssessment(result, criteria, rubric) }
@@ -82,10 +84,11 @@ internal fun SkillExecutionReport(
 
 @Composable
 private fun ExecutorResponse(result: ExecutionResult) {
+    val authoringInk = SkillTokens.current
     var expanded by remember(result.id) { mutableStateOf(false) }
     val response = result.executorResponse
     if (response.isBlank()) {
-        SkillText("Ответ исполнителя не сохранён.", color = SkillTokens.FieldMuted, size = ReportTextSize)
+        SkillText("Ответ исполнителя не сохранён.", color = authoringInk.FieldMuted, size = ReportTextSize)
     } else {
         Column(verticalArrangement = Arrangement.spacedBy(Layout.Space)) {
             DisableSelection { RuleDisclosure("Ответ исполнителя", expanded) { expanded = !expanded } }
@@ -96,6 +99,7 @@ private fun ExecutorResponse(result: ExecutionResult) {
 
 @Composable
 private fun SkillReportSummary(result: ExecutionResult) {
+    val authoringInk = SkillTokens.current
     Column(verticalArrangement = Arrangement.spacedBy(Layout.PaneGap)) {
         Column(verticalArrangement = Arrangement.spacedBy(Layout.Space)) {
             SkillText("Проверки", Modifier.semantics { heading() }, bold = true)
@@ -105,7 +109,7 @@ private fun SkillReportSummary(result: ExecutionResult) {
             OutcomeDetails(result)
             val restoration = if (result.workspaceRestored) "Окружение восстановлено"
             else "Восстановление не подтверждено"
-            SkillText(restoration, size = ReportTextSize, color = SkillTokens.QueueStatusInk)
+            SkillText(restoration, size = ReportTextSize, color = authoringInk.QueueStatusInk)
         }
         Column(verticalArrangement = Arrangement.spacedBy(Layout.Space)) {
             val label = if (result.regressions.isEmpty()) "Регрессии не указаны"
@@ -154,17 +158,19 @@ internal fun SkillReportLogs(result: ExecutionResult) {
 
 @Composable
 internal fun SkillCode(value: String, added: Boolean = false, removed: Boolean = false) {
+    val workspaceInk = WorkspaceColors.current
+    val authoringInk = SkillTokens.current
     val surface = when {
-        added -> HbAuroraColors.DiffAddedSurface
-        removed -> HbAuroraColors.DiffDeletedSurface
-        else -> SkillTokens.CodeSurface
+        added -> workspaceInk.DiffAddedSurface
+        removed -> workspaceInk.DiffDeletedSurface
+        else -> authoringInk.CodeSurface
     }
     val ink = when {
-        added -> HbAuroraColors.DiffAddedInk
-        removed -> HbAuroraColors.DiffDeletedInk
-        else -> SkillTokens.MatrixInk
+        added -> workspaceInk.DiffAddedInk
+        removed -> workspaceInk.DiffDeletedInk
+        else -> authoringInk.MatrixInk
     }
-    BasicText(
+    AuroraText(
         value.ifEmpty { " " },
         Modifier.fillMaxWidth().background(surface)
             .padding(horizontal = Layout.ChromeInset, vertical = SkillTokens.DiffInset),
@@ -208,6 +214,7 @@ internal fun LazyListScope.implementationDiff(result: ExecutionResult, changes: 
 
 @Composable
 private fun OutcomeDetails(result: ExecutionResult) {
+    val authoringInk = SkillTokens.current
     result.outcomes.forEach { outcome ->
         var expanded by remember(outcome) { mutableStateOf(false) }
         val suffix = if (outcome.control) "" else " · попытка ${outcome.attempt}"
@@ -218,7 +225,7 @@ private fun OutcomeDetails(result: ExecutionResult) {
     }
     if (result.checks.isEmpty() && result.outcomes.isEmpty() && result.displayFailure == null) {
         SkillText("Оценщик не указал отдельные проверки.",
-            size = ReportTextSize, color = SkillTokens.FieldMuted)
+            size = ReportTextSize, color = authoringInk.FieldMuted)
     }
     result.checks.forEach { SkillText("• $it", size = ReportTextSize) }
 }

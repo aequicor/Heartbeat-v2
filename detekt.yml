@@ -71,6 +71,7 @@ Compose:
       - LocalColors
       - LocalMotion
       - LocalTypography
+      - LocalHostedAttachmentDispatchers
       - LocalGeometry
       - LocalLabel
       - LocalError

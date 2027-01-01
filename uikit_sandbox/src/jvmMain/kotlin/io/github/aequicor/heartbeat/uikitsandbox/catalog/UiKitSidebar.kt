@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -25,6 +24,7 @@ import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.uikitsandbox.kit.KitMetrics
 import io.github.aequicor.heartbeat.uikitsandbox.launch.UiKitSection
+import ru.aequicor.uikit.components.AuroraText
 
 /** Five sections, each with its own counter; the sidebar is the primary navigation of the catalog. */
 @Composable
@@ -42,12 +42,12 @@ fun UiKitSidebar(
         verticalArrangement = Arrangement.spacedBy(HbSpacing.M),
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(HbSpacing.Xxs)) {
-            BasicText(
+            AuroraText(
                 text = "Aurora UI kit",
                 style = HbTypography.Title,
                 color = { colors.text.primary },
             )
-            BasicText(
+            AuroraText(
                 text = "Каталог, docs и playground дизайн-системы",
                 style = HbTypography.Metadata,
                 color = { colors.text.muted },
@@ -69,18 +69,18 @@ fun UiKitSidebar(
             verticalArrangement = Arrangement.Bottom,
         ) {
             HbDivider()
-            BasicText(
+            AuroraText(
                 text = "Docs и реестр генерируются одной командой",
                 style = HbTypography.Metadata,
                 color = { colors.text.muted },
                 modifier = Modifier.padding(top = HbSpacing.S),
             )
-            BasicText(
+            AuroraText(
                 text = ":uikit_sandbox:generateUiKitDocs",
                 style = HbTypography.Code,
                 color = { colors.text.secondary },
             )
-            BasicText(
+            AuroraText(
                 text = ":uikit_sandbox:verifyUiKit",
                 style = HbTypography.Code,
                 color = { colors.text.secondary },
@@ -112,7 +112,7 @@ private fun SectionRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(HbSpacing.S),
     ) {
-        BasicText(
+        AuroraText(
             text = section.title,
             style = HbTypography.Label,
             color = { if (active) colors.selection.foreground else colors.text.primary },

@@ -1,7 +1,7 @@
 package io.github.aequicor.heartbeat.features.aistudio.ui.components
 
-import androidx.compose.ui.Modifier
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -11,20 +11,23 @@ import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as Colors
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
+import ru.aequicor.uikit.workspace.WorkspaceColors as Colors
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
 
 @Composable
 internal fun promptLinkSpanStyle() =
-    HbTypography.Metadata.copy(color = Colors.Primary, fontWeight = FontWeight.Medium).toSpanStyle()
+    HbTypography.Metadata.copy(color = Colors.current.Primary, fontWeight = FontWeight.Medium).toSpanStyle()
 
+@Composable
 internal fun Modifier.promptLinkDecoration(
     layoutProvider: () -> TextLayoutResult?,
     links: List<TextRange>,
     icon: Painter,
     scrollProvider: (TextLayoutResult) -> Float = { 0f },
-): Modifier = drawWithContent {
+): Modifier {
+    val chipColor = Colors.current.PromptReferenceChip
+    return drawWithContent {
     val layout = layoutProvider()
     if (layout == null) {
         drawContent()
@@ -47,7 +50,7 @@ internal fun Modifier.promptLinkDecoration(
             val center = (layout.getLineTop(line) + layout.getLineBottom(line)) / 2f - scroll
             val top = center - spanHeight / 2f
             if (end > start && top < size.height && top + spanHeight > 0f) {
-                drawRoundRect(Colors.PromptReferenceChip, Offset(start, top), Size(end - start, spanHeight), radius)
+                drawRoundRect(chipColor, Offset(start, top), Size(end - start, spanHeight), radius)
             }
         }
     }
@@ -63,4 +66,5 @@ internal fun Modifier.promptLinkDecoration(
             }
         }
     }
+}
 }

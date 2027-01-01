@@ -13,17 +13,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.rememberScrollbarAdapter
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
-import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as Tokens
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionSnapshot
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionVersion
+import ru.aequicor.uikit.components.AuroraText
+import ru.aequicor.uikit.workspace.AuthoringLayout as Tokens
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
 
 private const val ExcerptLines = 6
 private const val PercentScale = 100.0
@@ -61,6 +61,7 @@ internal fun RepeatArticle(
 
 @Composable
 private fun CriterionStrip(snapshot: ExecutionSnapshot, result: ExecutionResult) {
+    val authoringInk = Tokens.current
     val scroll = rememberScrollState()
     val unmatched = result.hasUnmatchedFeedback ||
         result.scores.isNotEmpty() && result.scores.size != snapshot.criteria.size
@@ -69,7 +70,8 @@ private fun CriterionStrip(snapshot: ExecutionSnapshot, result: ExecutionResult)
     val labels = listOf("Критерий", "Оценка", "Описание")
     if (unmatched) SkillText("Ответ оценщика без привязки к критериям", bold = true)
     labels.forEachIndexed { row, label ->
-        Row(Modifier.fillMaxWidth().background(if (row == 1) Tokens.SelectionSurface else Tokens.ControlSurface)) {
+        Row(Modifier.fillMaxWidth()
+            .background(if (row == 1) authoringInk.SelectionSurface else authoringInk.ControlSurface)) {
             SkillText(label, Modifier.width(Tokens.MatrixEnvironmentMinWidth).padding(Layout.ChromeInset), bold = true)
             Row(Modifier.weight(1f).horizontalScroll(scroll)) {
                 repeat(count) { index ->
@@ -91,17 +93,18 @@ private fun CriterionStrip(snapshot: ExecutionSnapshot, result: ExecutionResult)
 
 @Composable
 private fun RepeatFigure(rows: List<ExecutionResult>, selected: ExecutionResult) {
-    Column(Modifier.fillMaxWidth().background(Tokens.ControlSurface, SkillUi.shape).padding(Layout.ContentInset),
+    val authoringInk = Tokens.current
+    Column(Modifier.fillMaxWidth().background(authoringInk.ControlSurface, SkillUi.shape).padding(Layout.ContentInset),
         verticalArrangement = Arrangement.spacedBy(Layout.Space)) {
         rows.forEach { row ->
             val quality = checkNotNull(row.quality)
             Row(verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Layout.Space)) {
                 SkillText("№ ${row.number}", bold = row == selected)
-                Box(Modifier.weight(1f).height(Layout.ChromeInset).background(Tokens.Canvas)) {
+                Box(Modifier.weight(1f).height(Layout.ChromeInset).background(authoringInk.Canvas)) {
                     Box(Modifier.fillMaxWidth((quality / PercentScale).toFloat().coerceIn(0f, 1f))
                         .height(Layout.ChromeInset)
-                        .background(if (row == selected) Tokens.MatrixMarker else Tokens.FieldMuted))
+                        .background(if (row == selected) authoringInk.MatrixMarker else authoringInk.FieldMuted))
                 }
                 SkillText("${quality.skillPoints()}%", bold = row == selected)
             }
@@ -112,8 +115,9 @@ private fun RepeatFigure(rows: List<ExecutionResult>, selected: ExecutionResult)
 
 @Composable
 internal fun FigureCaption(number: Int, text: String) {
-    BasicText("Рисунок $number — $text", Modifier.fillMaxWidth(),
-        style = HbTypography.Body.copy(color = Tokens.FieldMuted, textAlign = TextAlign.Center))
+    val authoringInk = Tokens.current
+    AuroraText("Рисунок $number — $text", Modifier.fillMaxWidth(),
+        style = HbTypography.Body.copy(color = authoringInk.FieldMuted, textAlign = TextAlign.Center))
 }
 
 @Composable

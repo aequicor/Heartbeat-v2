@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -29,6 +28,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.ClipOp
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -41,20 +41,21 @@ import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as Colors
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraImageEditor as Editor
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ImageEditor.Mark
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.controlWheelZoom
 import kotlin.math.roundToInt
+import ru.aequicor.uikit.components.AuroraText as KitText
+import ru.aequicor.uikit.workspace.ImageEditorLayout as Editor
+import ru.aequicor.uikit.workspace.WorkspaceColors as Colors
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
 
 @Composable
 internal fun ImageEditorCanvas(
@@ -117,6 +118,7 @@ internal fun ImageEditorCanvas(
                 }
             },
     ) {
+        val cropHandleColor = Colors.current.DesktopPrimaryAction
         Canvas(
             Modifier.fillMaxSize().semantics { contentDescription = "Холст редактора" }
                 .imageEditorPlatformZoom { factor, anchor ->
@@ -210,7 +212,9 @@ internal fun ImageEditorCanvas(
         ) {
             if (imageBounds.width > 0f) {
                 drawImageEdit(original, document, imageBounds.topLeft, imageBounds.width / document.size.width, pending)
-                (cropPreview ?: crop)?.let { drawCrop(imageBounds, imageBounds.toCanvas(it, document.size)) }
+                (cropPreview ?: crop)?.let {
+                    drawCrop(imageBounds, imageBounds.toCanvas(it, document.size), cropHandleColor)
+                }
             }
         }
         if (imageBounds.width > 0f) {
@@ -225,6 +229,7 @@ internal fun ImageEditorCanvas(
 
 @Composable
 internal fun ImageMarkBadge(mark: Mark, number: Int, at: Offset, onClick: () -> Unit) {
+    val workspaceInk = Colors.current
     val radius = with(LocalDensity.current) { (Editor.MarkTarget / 2).roundToPx() }
     Box(
         Modifier.offset { IntOffset(at.x.roundToInt() - radius, at.y.roundToInt() - radius) }
@@ -234,12 +239,13 @@ internal fun ImageMarkBadge(mark: Mark, number: Int, at: Offset, onClick: () -> 
         contentAlignment = Alignment.Center,
     ) {
         Box(
-            Modifier.size(Editor.MarkDiameter).background(Colors.DesktopPrimaryAction, CircleShape)
-                .border(Layout.Stroke, Colors.DesktopOnPrimaryAction, CircleShape),
+            Modifier.size(Editor.MarkDiameter).background(workspaceInk.DesktopPrimaryAction, CircleShape)
+                .border(Layout.Stroke, workspaceInk.DesktopOnPrimaryAction, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
-            BasicText(number.toString(), style = HbTypography.Caption.copy(
-                color = Colors.DesktopOnPrimaryAction, fontSize = Editor.MarkNumber, fontWeight = FontWeight.SemiBold,
+            KitText(number.toString(), style = HbTypography.Caption.copy(
+                color = workspaceInk.DesktopOnPrimaryAction, fontSize = Editor.MarkNumber,
+                fontWeight = FontWeight.SemiBold,
             ), maxLines = 1)
         }
     }
@@ -273,7 +279,7 @@ private val cropHandles = listOf(
 
 private fun Rect.at(fraction: Offset): Offset = Offset(left + width * fraction.x, top + height * fraction.y)
 
-private fun DrawScope.drawCrop(image: Rect, crop: Rect) {
+private fun DrawScope.drawCrop(image: Rect, crop: Rect, handleColor: Color) {
     clipRect(crop.left, crop.top, crop.right, crop.bottom, clipOp = ClipOp.Difference) {
         drawRect(Editor.CropMask, image.topLeft, image.size)
     }
@@ -289,6 +295,6 @@ private fun DrawScope.drawCrop(image: Rect, crop: Rect) {
     for (position in cropHandles) {
         val at = crop.at(position) - Offset(handle / 2, handle / 2)
         drawRect(Editor.CropOutline, at, Size(handle, handle))
-        drawRect(Colors.DesktopPrimaryAction, at, Size(handle, handle), style = Stroke(Layout.Stroke.toPx()))
+        drawRect(handleColor, at, Size(handle, handle), style = Stroke(Layout.Stroke.toPx()))
     }
 }

@@ -79,3 +79,5 @@ include(
     ":shell:ui:compose",
 )
 include(":architecture-tests")
+
+includeBuild("vendor/aurora_compose/uikit") { name = "aurora-uikit" }

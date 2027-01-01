@@ -3,12 +3,12 @@ package io.github.aequicor.heartbeat.designsystem.components
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import io.github.aequicor.heartbeat.designsystem.theme.HbSpacing
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
+import ru.aequicor.uikit.components.AuroraText
 
 /**
  * Group of related form fields under one section title (HB-DS-016). The section owns spacing
@@ -28,13 +28,13 @@ fun HbFormSection(
         verticalArrangement = Arrangement.spacedBy(HbSpacing.S),
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(HbSpacing.Xs)) {
-            BasicText(
+            AuroraText(
                 text = title,
                 style = HbTypography.Title,
                 color = { colors.text.primary },
             )
             if (description != null) {
-                BasicText(
+                AuroraText(
                     text = description,
                     style = HbTypography.Detail,
                     color = { colors.text.secondary },

@@ -18,4 +18,8 @@ kotlin {
     sourceSets.jvmMain.dependencies {
         implementation(libs.windows.jna)
     }
+    sourceSets.jvmTest.dependencies {
+        implementation(libs.compose.ui.test)
+        implementation(compose.desktop.currentOs)
+    }
 }

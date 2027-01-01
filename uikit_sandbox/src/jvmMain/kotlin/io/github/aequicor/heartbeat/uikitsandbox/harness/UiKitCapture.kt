@@ -10,8 +10,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
@@ -32,10 +30,12 @@ import io.github.aequicor.heartbeat.uikitsandbox.kit.KitMetrics
 import io.github.aequicor.heartbeat.uikitsandbox.preview.UiKitPreviewHost
 import io.github.aequicor.heartbeat.uikitsandbox.registry.UiKitEntry
 import io.github.aequicor.heartbeat.uikitsandbox.registry.UiKitRegistry
-import org.jetbrains.skia.EncodedImageFormat
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.math.ceil
+import org.jetbrains.skia.EncodedImageFormat
+import ru.aequicor.uikit.components.AuroraText
+import ru.aequicor.uikit.workspace.WorkspaceShapes
 
 data class UiKitCaptureOptions(
     val id: String,
@@ -163,12 +163,12 @@ object UiKitCapture {
             verticalArrangement = Arrangement.spacedBy(TileGap.dp),
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(HbSpacing.Xxs)) {
-                BasicText(
+                AuroraText(
                     text = "Aurora UI kit — contact sheet",
                     style = HbTypography.PageTitle,
                     color = { colors.text.primary },
                 )
-                BasicText(
+                AuroraText(
                     text = "${entries.size} элементов · разделы: " +
                         entries.groupingBy { it.section.title }.eachCount().entries.joinToString { "${it.key} (${it.value})" },
                     style = HbTypography.Metadata,
@@ -201,12 +201,12 @@ object UiKitCapture {
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                BasicText(
+                AuroraText(
                     text = "${entry.section.title} / ${entry.title}",
                     style = HbTypography.Label,
                     color = { colors.text.primary },
                 )
-                BasicText(
+                AuroraText(
                     text = entry.status.id,
                     style = HbTypography.Metadata,
                     color = { colors.text.muted },

@@ -14,21 +14,19 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -58,10 +56,6 @@ import androidx.compose.ui.unit.dp
 import io.github.aequicor.heartbeat.designsystem.components.HbMenu
 import io.github.aequicor.heartbeat.designsystem.components.HbMenuAction
 import io.github.aequicor.heartbeat.designsystem.components.HbTooltip
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as Colors
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraHtmlViewer as Html
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraImageEditor
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as AuroraLayout
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.imageeditor.ImageEditorIconButton
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.imageeditor.imageEditorPlatformZoom
@@ -70,6 +64,12 @@ import io.github.aequicor.heartbeat.features.aistudio.ui.resources.attachment_vi
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.attachment_viewer_zoom_out
 import kotlin.math.ceil
 import kotlin.math.roundToInt
+import ru.aequicor.uikit.primitives.AuroraEditor
+import ru.aequicor.uikit.workspace.HtmlViewerLayout as Html
+import ru.aequicor.uikit.workspace.ImageEditorLayout
+import ru.aequicor.uikit.workspace.WorkspaceColors as Colors
+import ru.aequicor.uikit.workspace.WorkspaceLayout as AuroraLayout
+import ru.aequicor.uikit.workspace.WorkspaceShapes
 
 internal enum class HtmlViewportMode(val label: String, val preset: IntSize? = null) {
     Desktop("Desktop"),
@@ -107,6 +107,7 @@ internal fun HtmlViewportMenu(
     touch: Boolean,
     onSelect: (HtmlViewportMode) -> Unit,
 ) {
+    val workspaceInk = Colors.current
     var expanded by remember { mutableStateOf(false) }
     HbMenu(
         expanded = expanded,
@@ -128,8 +129,8 @@ internal fun HtmlViewportMenu(
         val label = "Размер области рендеринга: ${mode.label}"
         AuroraControl(
             { expanded = !expanded }, anchor, label = label, touch = touch,
-            enabled = enabled, round = false, background = Colors.Canvas,
-        ) { HtmlViewportIcon(mode, Colors.Ink) }
+            enabled = enabled, round = false, background = workspaceInk.Canvas,
+        ) { HtmlViewportIcon(mode, workspaceInk.Ink) }
     }
 }
 
@@ -163,6 +164,7 @@ private fun HtmlViewportIcon(mode: HtmlViewportMode, tint: Color) {
 
 @Composable
 internal fun HtmlViewerZoom(percent: Int, enabled: Boolean, touch: Boolean, onChange: (Int) -> Unit) {
+    val workspaceInk = Colors.current
     Row(verticalAlignment = Alignment.CenterVertically) {
         ImageEditorIconButton(
             "Уменьшить масштаб", Res.drawable.attachment_viewer_zoom_out,
@@ -173,7 +175,7 @@ internal fun HtmlViewerZoom(percent: Int, enabled: Boolean, touch: Boolean, onCh
             AuroraControl(
                 { onChange(HtmlZoomDefault) }, label = "Масштаб $percent%. Сбросить",
                 touch = touch, enabled = enabled && percent != HtmlZoomDefault,
-                round = false, background = Colors.ViewerSurface,
+                round = false, background = workspaceInk.ViewerSurface,
             ) { AuroraText("$percent%", small = true) }
         }
         ImageEditorIconButton(
@@ -191,6 +193,7 @@ internal fun HtmlViewportDimensions(
     touch: Boolean,
     onApply: (IntSize) -> Unit,
 ) {
+    val workspaceInk = Colors.current
     var width by remember(size) { mutableStateOf(size.width.toString()) }
     var height by remember(size) { mutableStateOf(size.height.toString()) }
     val focus = LocalFocusManager.current
@@ -212,7 +215,8 @@ internal fun HtmlViewportDimensions(
         HtmlViewportField("Ширина", width, { width = it }, enabled, apply)
         AuroraText("×", small = true)
         HtmlViewportField("Высота", height, { height = it }, enabled, apply)
-        AuroraControl(apply, touch = touch, enabled = enabled && valid, round = false, background = Colors.Canvas) {
+        AuroraControl(apply, touch = touch, enabled = enabled && valid, round = false,
+            background = workspaceInk.Canvas) {
             AuroraText("Применить", small = true)
         }
     }
@@ -226,19 +230,21 @@ private fun HtmlViewportField(
     enabled: Boolean,
     onApply: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(AuroraLayout.SmallRadius)
-    BasicTextField(
+    val workspaceShapes = WorkspaceShapes.current
+    val workspaceInk = Colors.current
+    val shape = workspaceShapes.rounded(AuroraLayout.SmallRadius)
+    AuroraEditor(
         value = text,
         onValueChange = { if (it.length <= 4 && it.all { char -> char in '0'..'9' }) onChange(it) },
         modifier = Modifier.width(Html.ZoomWidth).height(Html.ZoomHeight)
-            .background(Colors.Canvas, shape).border(AuroraLayout.Stroke, Colors.MessageDivider, shape)
+            .background(workspaceInk.Canvas, shape).border(AuroraLayout.Stroke, workspaceInk.MessageDivider, shape)
             .padding(horizontal = AuroraLayout.Space, vertical = AuroraLayout.SmallGap)
             .semantics { contentDescription = label },
         enabled = enabled,
         singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
         keyboardActions = KeyboardActions(onDone = { onApply() }),
-        textStyle = HbTypography.Label.copy(color = Colors.Ink),
+        textStyle = HbTypography.Label.copy(color = workspaceInk.Ink),
     )
 }
 
@@ -253,12 +259,14 @@ internal fun FittedHtmlViewport(
     onZoom: (Float, Offset) -> Unit = { _, _ -> },
     content: @Composable () -> Unit,
 ) {
+    val workspaceInk = Colors.current
+    val screenImageEditorRoles = ImageEditorLayout.current
     val vertical = rememberScrollState()
     val horizontal = rememberScrollState()
     var zoomScroll by remember(viewport.takeUnless { desktop }) { mutableStateOf<Offset?>(null) }
     var gestureZoom by remember(zoom) { mutableFloatStateOf(zoom) }
     BoxWithConstraints(
-        modifier.clipToBounds().background(if (desktop) Colors.Canvas else HbAuroraImageEditor.Canvas)
+        modifier.clipToBounds().background(if (desktop) workspaceInk.Canvas else screenImageEditorRoles.Canvas)
             .padding(if (desktop) Dp.Hairline else AuroraLayout.ContentInset),
     ) {
         val density = LocalDensity.current

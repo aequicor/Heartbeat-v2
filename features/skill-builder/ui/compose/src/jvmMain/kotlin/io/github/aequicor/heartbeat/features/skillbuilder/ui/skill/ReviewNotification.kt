@@ -4,7 +4,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.toArgb
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState
 import java.awt.AWTException
 import java.awt.Color as AwtColor
@@ -13,6 +12,7 @@ import java.awt.TrayIcon
 import java.awt.Window
 import java.awt.image.BufferedImage
 import kotlinx.coroutines.delay
+import ru.aequicor.uikit.workspace.WorkspaceColors
 
 private const val IconSize = 32
 private const val NotificationMillis = 15_000L
@@ -20,6 +20,7 @@ private const val NotificationMillis = 15_000L
 /** An idle recomposition, tab switch or reopening an existing review must not re-announce the pause. */
 @Composable
 internal fun ReviewNotification(state: SkillState) {
+    val workspaceInk = WorkspaceColors.current
     val seen = remember { mutableSetOf<String>() }
     val waiting = state.waiting?.takeIf { state.busy == null }
     LaunchedEffect(waiting?.id) {
@@ -29,7 +30,7 @@ internal fun ReviewNotification(state: SkillState) {
         val image = BufferedImage(IconSize, IconSize, BufferedImage.TYPE_INT_ARGB)
         val graphics = image.createGraphics()
         try {
-            graphics.color = AwtColor(HbAuroraColors.Error.toArgb(), true)
+            graphics.color = AwtColor(workspaceInk.Error.toArgb(), true)
             graphics.fillOval(0, 0, IconSize, IconSize)
         } finally {
             graphics.dispose()

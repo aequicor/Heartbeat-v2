@@ -27,13 +27,13 @@ import androidx.compose.ui.Modifier
 import io.github.aequicor.heartbeat.designsystem.components.HbButtonVariant
 import io.github.aequicor.heartbeat.designsystem.resources.Res
 import io.github.aequicor.heartbeat.designsystem.resources.ic_settings_back
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Aurora
-import io.github.aequicor.heartbeat.designsystem.theme.HbEngineSettingsLayout as Layout
 import io.github.aequicor.heartbeat.designsystem.theme.HbSpacing
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.features.aienginefacade.presentation.engines.EngineSettingsScreenAction as Action
 import io.github.aequicor.heartbeat.features.aienginefacade.presentation.engines.EngineSettingsScreenState as State
+import ru.aequicor.uikit.workspace.EngineSettingsLayout as Layout
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Aurora
 
 @Composable
 internal fun EngineSettingsContent(
@@ -131,17 +131,31 @@ private fun EditorPane(
                         editor.changed -> "Новое подключение"
                         else -> "Добавить подключение"
                     }
-                    Row(Modifier.fillMaxWidth().heightIn(min = Layout.fieldHeight),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        SettingsText(title, Modifier.weight(1f), HbTypography.PageTitle)
-                        if (editor.engineId != null) SettingsButton(
-                            "Настройки движка", { onAction(Action.OpenEngineSettings) },
-                            if (compact) Modifier else Modifier.width(Layout.engineSettingsWidth), startAligned = true,
-                        )
-                    }
+                    ConnectionHeading(title, editor.engineId != null) { onAction(Action.OpenEngineSettings) }
                     Spacer(Modifier.height(Layout.headingGap))
                     AcpConnectionEditor(editor, state, localHost, onAction)
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ConnectionHeading(title: String, hasEngine: Boolean, onOpenSettings: () -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val stacked = maxWidth < Layout.checkWidth + Layout.engineSettingsWidth + HbSpacing.S
+        if (hasEngine && stacked) {
+            Column(verticalArrangement = Arrangement.spacedBy(HbSpacing.S)) {
+                SettingsText(title, style = HbTypography.PageTitle)
+                SettingsButton("Настройки движка", onOpenSettings, startAligned = true)
+            }
+        } else {
+            Row(Modifier.fillMaxWidth().heightIn(min = Layout.fieldHeight),
+                horizontalArrangement = Arrangement.spacedBy(HbSpacing.S),
+                verticalAlignment = Alignment.CenterVertically) {
+                SettingsText(title, Modifier.weight(1f), HbTypography.PageTitle)
+                if (hasEngine) SettingsButton("Настройки движка", onOpenSettings,
+                    Modifier.width(Layout.engineSettingsWidth), startAligned = true)
             }
         }
     }

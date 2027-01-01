@@ -1,7 +1,7 @@
 package io.github.aequicor.heartbeat.features.aistudio.ui.components.imageeditor
 
 import androidx.compose.ui.graphics.Color
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraImageEditor as Editor
+import ru.aequicor.uikit.workspace.ImageEditorLayout as Editor
 
 internal enum class ImageEditorColor(val label: String, val color: Color) {
 

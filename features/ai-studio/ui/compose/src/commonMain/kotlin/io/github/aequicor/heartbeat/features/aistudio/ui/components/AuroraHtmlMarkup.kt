@@ -18,8 +18,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -47,10 +45,6 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.sp
 import io.github.aequicor.heartbeat.designsystem.components.HbTooltip
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as Colors
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraHtmlViewer as Html
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraImageEditor as Editor
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioAction
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.File
@@ -76,9 +70,17 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.painterResource
+import ru.aequicor.uikit.primitives.AuroraEditor
+import ru.aequicor.uikit.workspace.HtmlViewerLayout as Html
+import ru.aequicor.uikit.workspace.ImageEditorLayout as Editor
+import ru.aequicor.uikit.workspace.WorkspaceColors as Colors
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
+import ru.aequicor.uikit.workspace.WorkspaceShapes
 
 @Composable
 internal fun HtmlMarkupToolbar(editor: HtmlMarkupEditor) {
+    val workspaceInk = Colors.current
+    val screenImageEditorRoles = Editor.current
     Row(
         Modifier.widthIn(max = Html.ToolbarMaxWidth).horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(Layout.SmallGap),
@@ -95,8 +97,8 @@ internal fun HtmlMarkupToolbar(editor: HtmlMarkupEditor) {
             AuroraControl(
                 { editor.select(mode) }, Modifier.semantics { this.selected = selected },
                 enabled = !editor.saving, round = false,
-                background = if (selected) Editor.ToolMenuSelection else Colors.ViewerSurface,
-                hoverBackground = Colors.WorkHover,
+                background = if (selected) screenImageEditorRoles.ToolMenuSelection else workspaceInk.ViewerSurface,
+                hoverBackground = workspaceInk.WorkHover,
             ) {
                 glyph?.let { Image(painterResource(it), null, Modifier.padding(end = Layout.SmallGap)) }
                 AuroraText(mode.label, small = true)
@@ -107,15 +109,17 @@ internal fun HtmlMarkupToolbar(editor: HtmlMarkupEditor) {
 
 @Composable
 internal fun HtmlMarkupSave(editor: HtmlMarkupEditor, canSave: Boolean, onSave: () -> Unit) {
+    val workspaceInk = Colors.current
     val enabled = canSave && !editor.saving && (editor.draft.strokes.isNotEmpty() || editor.draft.marks.isNotEmpty())
     HbTooltip("Сохранить разметку") {
         AuroraControl(
             onSave, label = "Сохранить разметку", enabled = enabled, round = false,
-            background = if (enabled) Colors.Primary else Colors.Canvas,
+            background = if (enabled) workspaceInk.Primary else workspaceInk.Canvas,
         ) {
             Image(
                 painterResource(Res.drawable.image_editor_save), null,
-                colorFilter = ColorFilter.tint(if (enabled) Colors.DesktopOnPrimaryAction else Colors.Muted),
+                colorFilter = ColorFilter
+                    .tint(if (enabled) workspaceInk.DesktopOnPrimaryAction else workspaceInk.Muted),
             )
         }
     }
@@ -168,10 +172,12 @@ internal fun HtmlMarkupFooter(editor: HtmlMarkupEditor) {
 
 @Composable
 internal fun BoxScope.HtmlMarkupOverlay(editor: HtmlMarkupEditor) {
+    val workspaceShapes = WorkspaceShapes.current
+    val workspaceInk = Colors.current
     val density = LocalDensity.current
     val pageScale = LocalHtmlPageZoom.current
     val measurer = rememberTextMeasurer()
-    val accent = Colors.DesktopPrimaryAction
+    val accent = workspaceInk.DesktopPrimaryAction
     val labelStyle = HbTypography.Label
     var pending by remember(editor.mode) { mutableStateOf<ImageEditAnnotation?>(null) }
     var textAt by remember(editor.mode) { mutableStateOf<Offset?>(null) }
@@ -213,6 +219,7 @@ internal fun BoxScope.HtmlMarkupOverlay(editor: HtmlMarkupEditor) {
             )
         }
     }
+    val badgeInk = Colors.current.DesktopOnPrimaryAction
     Canvas(Modifier.matchParentSize().then(input)) {
         scale(pageScale, pageScale, Offset.Zero) {
             editor.draft.strokes.forEach { drawAnnotation(it) }
@@ -227,7 +234,7 @@ internal fun BoxScope.HtmlMarkupOverlay(editor: HtmlMarkupEditor) {
             editor.draft.marks.forEach { note ->
                 val target = editor.bounds[note.target.selector] ?: return@forEach
                 val label = measurer.measure(AnnotatedString(note.number.toString()), labelStyle)
-                drawMarkupBadge(target, label, accent, pageScale)
+                drawMarkupBadge(target, label, accent, pageScale, badgeInk)
             }
         }
     }
@@ -252,19 +259,22 @@ internal fun BoxScope.HtmlMarkupOverlay(editor: HtmlMarkupEditor) {
     if (status != null) {
         Box(
             Modifier.align(Alignment.TopCenter).padding(Layout.Space)
-                .background(Colors.ViewerSurface, RoundedCornerShape(Layout.SmallRadius))
-                .border(Layout.Stroke, Colors.Line, RoundedCornerShape(Layout.SmallRadius)).padding(Layout.Space),
+                .background(workspaceInk.ViewerSurface, workspaceShapes.rounded(Layout.SmallRadius))
+                .border(Layout.Stroke, workspaceInk.Line, workspaceShapes.rounded(Layout.SmallRadius))
+                .padding(Layout.Space),
         ) { AuroraText(status, small = true) }
     }
 }
 
 @Composable
 private fun BoxScope.HtmlMarkupPanel(editor: HtmlMarkupEditor) {
+    val workspaceInk = Colors.current
+    val screenImageEditorRoles = Editor.current
     val target = editor.editing
     when {
         target != null -> keyForHtmlMarkup(target.selector) {
             HtmlMarkupCard("Новый маркер") {
-                AuroraText(target.label, small = true, color = Colors.Muted)
+                AuroraText(target.label, small = true, color = workspaceInk.Muted)
                 HtmlMarkupInput("Комментарий", onCancel = editor::dismissPick, onSave = {
                     editor.draft.saveMark(target, it)
                     editor.dismissPick()
@@ -272,7 +282,7 @@ private fun BoxScope.HtmlMarkupPanel(editor: HtmlMarkupEditor) {
             }
         }
         editor.choices.isNotEmpty() -> HtmlMarkupCard("Элементы в точке") {
-            AuroraText("От верхнего к нижнему", small = true, color = Colors.Muted)
+            AuroraText("От верхнего к нижнему", small = true, color = workspaceInk.Muted)
             Column(Modifier.heightIn(max = Html.MarkListHeight).verticalScroll(rememberScrollState())) {
                 editor.choices.forEach { choice ->
                     AuroraControl(
@@ -284,7 +294,9 @@ private fun BoxScope.HtmlMarkupPanel(editor: HtmlMarkupEditor) {
                                 }
                             },
                         round = false,
-                        background = if (editor.focus?.selector == choice.selector) Editor.ToolMenuSelection else Colors.ViewerSurface,
+                        background = if (editor.focus?.selector == choice.selector) {
+                            screenImageEditorRoles.ToolMenuSelection
+                        } else workspaceInk.ViewerSurface,
                     ) { AuroraText(choice.label, small = true) }
                 }
             }
@@ -297,7 +309,7 @@ private fun BoxScope.HtmlMarkupPanel(editor: HtmlMarkupEditor) {
                         horizontalArrangement = Arrangement.spacedBy(Layout.SmallGap)) {
                         Column(Modifier.weight(1f)) {
                             AuroraText("${note.number}. ${note.target.label}", small = true)
-                            AuroraText(note.comment, small = true, color = Colors.Muted)
+                            AuroraText(note.comment, small = true, color = workspaceInk.Muted)
                         }
                         AuroraControl({ editor.draft.removeMark(note.number) }, round = false) {
                             AuroraText("Удалить", small = true)
@@ -307,7 +319,7 @@ private fun BoxScope.HtmlMarkupPanel(editor: HtmlMarkupEditor) {
             }
         }
         else -> HtmlMarkupCard("Выберите элемент") {
-            AuroraText("Нажмите на нужное место в макете.", small = true, color = Colors.Muted)
+            AuroraText("Нажмите на нужное место в макете.", small = true, color = workspaceInk.Muted)
         }
     }
 }
@@ -318,10 +330,12 @@ private fun keyForHtmlMarkup(selector: String, content: @Composable () -> Unit) 
 
 @Composable
 private fun BoxScope.HtmlMarkupCard(title: String, content: @Composable () -> Unit) {
-    val shape = RoundedCornerShape(Html.PanelRadius)
+    val workspaceShapes = WorkspaceShapes.current
+    val workspaceInk = Colors.current
+    val shape = workspaceShapes.rounded(Html.PanelRadius)
     Column(
         Modifier.align(Alignment.TopEnd).padding(Layout.ContentInset).widthIn(max = Html.PanelWidth)
-            .background(Colors.ViewerSurface, shape).border(Layout.Stroke, Colors.Line, shape)
+            .background(workspaceInk.ViewerSurface, shape).border(Layout.Stroke, workspaceInk.Line, shape)
             .padding(Layout.ContentInset),
         verticalArrangement = Arrangement.spacedBy(Layout.SmallGap),
     ) {
@@ -332,19 +346,21 @@ private fun BoxScope.HtmlMarkupCard(title: String, content: @Composable () -> Un
 
 @Composable
 private fun HtmlMarkupInput(label: String, onCancel: () -> Unit, onSave: (String) -> Unit) {
+    val workspaceShapes = WorkspaceShapes.current
+    val workspaceInk = Colors.current
     var value by remember { mutableStateOf("") }
     AuroraText(label, small = true)
-    BasicTextField(
+    AuroraEditor(
         value, { value = it.take(2_000) },
         Modifier.fillMaxWidth().heightIn(min = Html.CommentHeight)
-            .border(Layout.Stroke, Colors.Line, RoundedCornerShape(Layout.SmallRadius))
+            .border(Layout.Stroke, workspaceInk.Line, workspaceShapes.rounded(Layout.SmallRadius))
             .padding(Layout.Space),
-        textStyle = HbTypography.Label.copy(color = Colors.Ink),
+        textStyle = HbTypography.Label.copy(color = workspaceInk.Ink),
     )
     Row(horizontalArrangement = Arrangement.spacedBy(Layout.Space)) {
         AuroraControl(onCancel, round = false) { AuroraText("Отмена", small = true) }
-        AuroraControl({ onSave(value.trim()) }, enabled = value.isNotBlank(), round = false, background = Colors.Primary) {
-            AuroraText("Сохранить", small = true, color = Colors.DesktopOnPrimaryAction)
+        AuroraControl({ onSave(value.trim()) }, enabled = value.isNotBlank(), round = false, background = workspaceInk.Primary) {
+            AuroraText("Сохранить", small = true, color = workspaceInk.DesktopOnPrimaryAction)
         }
     }
 }
@@ -354,6 +370,7 @@ private fun DrawScope.drawMarkupBadge(
     label: androidx.compose.ui.text.TextLayoutResult,
     accent: Color,
     pageScale: Float,
+    badgeInk: Color,
 ) {
     val diameter = maxOf(Html.MarkDiameter.toPx(),
         maxOf(label.size.width, label.size.height) + Layout.ControlGap.toPx())
@@ -363,7 +380,7 @@ private fun DrawScope.drawMarkupBadge(
         (target.top * density * pageScale + radius).coerceIn(radius, (size.height - radius).coerceAtLeast(radius)),
     )
     drawCircle(accent, radius, center)
-    drawText(label, color = Colors.DesktopOnPrimaryAction,
+    drawText(label, color = badgeInk,
         topLeft = center - Offset(label.size.width / 2f, label.size.height / 2f))
 }
 

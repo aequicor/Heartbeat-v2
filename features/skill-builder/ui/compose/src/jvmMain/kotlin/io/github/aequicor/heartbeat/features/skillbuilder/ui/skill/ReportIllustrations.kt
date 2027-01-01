@@ -15,14 +15,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as Colors
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
-import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as Tokens
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillAction
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState
 import java.awt.FileDialog
 import java.awt.Frame
 import java.io.File
+import ru.aequicor.uikit.workspace.AuthoringLayout as Tokens
+import ru.aequicor.uikit.workspace.WorkspaceColors as Colors
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
 
 /** These pictures are local annotations. They never change the evaluator's Markdown or score. */
 @Composable
@@ -32,6 +32,8 @@ internal fun ReportIllustrations(
     editable: Boolean,
     onAction: (SkillAction) -> Unit,
 ) {
+    val workspaceInk = Colors.current
+    val authoringInk = Tokens.current
     val pictures = report.illustrations
     if (!editable && pictures.isEmpty()) return
     val resolver = remember(pictures, media) { media.forReport(pictures) }
@@ -44,7 +46,7 @@ internal fun ReportIllustrations(
             horizontalArrangement = Arrangement.spacedBy(Layout.Space),
         ) {
             val caption = if (pictures.isEmpty()) "Снимки к отчёту" else "Снимки, добавленные после оценки"
-            SkillText(caption, Modifier.weight(1f), size = 13, color = Tokens.HeaderMuted)
+            SkillText(caption, Modifier.weight(1f), size = 13, color = authoringInk.HeaderMuted)
             if (editable) {
                 SkillButton(if (report.saving) "Сохранение…" else "Добавить снимок", {
                     pickerFailed = false
@@ -54,7 +56,7 @@ internal fun ReportIllustrations(
             }
         }
         val error = if (pickerFailed) "Не удалось открыть выбор файла." else report.error
-        if (error != null) SkillText(error, color = Colors.Error, size = 13)
+        if (error != null) SkillText(error, color = workspaceInk.Error, size = 13)
         for (name in pictures.keys.sorted()) {
             key(report.execution, name) {
                 ReportFigure(name, resolver, editable && !report.saving) { removing = name }

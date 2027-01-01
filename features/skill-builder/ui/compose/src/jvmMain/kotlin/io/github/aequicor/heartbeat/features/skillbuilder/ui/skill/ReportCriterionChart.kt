@@ -22,12 +22,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as Colors
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
-import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as Tokens
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Criterion
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionSnapshot
+import ru.aequicor.uikit.workspace.AuthoringLayout as Tokens
+import ru.aequicor.uikit.workspace.WorkspaceColors as Colors
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
 
 private const val PreviewRows = 6
 private const val LevelLabelWidth = 110
@@ -101,11 +101,13 @@ private fun belowGate(level: Int?, criterion: Criterion): Boolean {
 
 @Composable
 private fun CriterionLevelRow(criterion: Criterion, level: Int?, previous: Int?, compact: Boolean) {
+    val workspaceInk = Colors.current
+    val authoringInk = Tokens.current
     val failed = belowGate(level, criterion)
     val color = when {
-        failed -> Colors.Error
-        previous != null && level != null && level < previous -> Tokens.HeaderAssessment
-        else -> Tokens.HeaderExecution
+        failed -> workspaceInk.Error
+        previous != null && level != null && level < previous -> authoringInk.HeaderAssessment
+        else -> authoringInk.HeaderExecution
     }
     val label = if (failed) "${criterion.title} · порог ${criterion.gate}" else criterion.title
     val maximum = criterion.levels.size
@@ -124,7 +126,7 @@ private fun CriterionLevelRow(criterion: Criterion, level: Int?, previous: Int?,
                 horizontalArrangement = Arrangement.spacedBy(Tokens.CriterionWeightGap),
             ) {
                 for (step in 1..maximum) {
-                    val ink = if (level != null && step <= level) color else Tokens.SelectionSurface
+                    val ink = if (level != null && step <= level) color else authoringInk.SelectionSurface
                     Box(Modifier.weight(1f).fillMaxHeight().background(ink))
                 }
             }

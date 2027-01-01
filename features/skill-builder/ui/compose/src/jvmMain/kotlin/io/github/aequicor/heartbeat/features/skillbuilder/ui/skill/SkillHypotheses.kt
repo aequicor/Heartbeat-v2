@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.selection.triStateToggleable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -36,8 +35,6 @@ import io.github.aequicor.heartbeat.designsystem.components.HbIcon
 import io.github.aequicor.heartbeat.designsystem.components.HbMenu
 import io.github.aequicor.heartbeat.designsystem.components.HbMenuAction
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
-import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as SkillTokens
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesis
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillAction
@@ -45,6 +42,9 @@ import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.Ski
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState.Step
 import io.github.aequicor.heartbeat.features.skillbuilder.ui.skill.SkillUi.ink
 import kotlin.uuid.Uuid
+import ru.aequicor.uikit.workspace.AuthoringLayout as SkillTokens
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
+import ru.aequicor.uikit.workspace.WorkspaceShapes
 
 private const val VerticalMenuAngle = 90f
 private const val HypothesisTitleSize = 16
@@ -214,8 +214,9 @@ private fun HypothesisHeading(
     onDelete: () -> Unit,
     onToggle: () -> Unit,
 ) {
+    val authoringInk = SkillTokens.current
     var menu by remember { mutableStateOf(false) }
-    val fill = if (h.selected) SkillTokens.SelectionSurface else SkillTokens.Canvas
+    val fill = if (h.selected) authoringInk.SelectionSurface else authoringInk.Canvas
     Row(Modifier.fillMaxWidth().background(fill)
         .clickable(remember { MutableInteractionSource() }, null, onClick = onToggle).padding(Layout.ChromeInset),
         horizontalArrangement = Arrangement.spacedBy(Layout.Space),
@@ -245,15 +246,17 @@ private fun HypothesisHeading(
 
 @Composable
 private fun HypothesisSelection(h: Hypothesis, onSave: (Hypothesis) -> Unit) {
+    val workspaceShapes = WorkspaceShapes.current
+    val authoringInk = SkillTokens.current
     Box(
         Modifier.size(SkillTokens.SelectionTarget)
-            .clip(RoundedCornerShape(SkillTokens.ChoiceRadius)).border(Layout.Stroke, ink)
-            .background(if (h.selected) ink else SkillTokens.Canvas)
+            .clip(workspaceShapes.rounded(SkillTokens.ChoiceRadius)).border(Layout.Stroke, ink)
+            .background(if (h.selected) ink else authoringInk.Canvas)
             .semantics { contentDescription = "Включить в запуск: ${h.name}" }
             .toggleable(value = h.selected, role = Role.Checkbox) { onSave(h.copy(selected = it)) },
         contentAlignment = Alignment.Center,
     ) {
-        if (h.selected) HbIcon(HbIconGlyph.Check, tint = SkillTokens.OnAction, size = SkillTokens.HeaderIcon)
+        if (h.selected) HbIcon(HbIconGlyph.Check, tint = authoringInk.OnAction, size = SkillTokens.HeaderIcon)
     }
 }
 

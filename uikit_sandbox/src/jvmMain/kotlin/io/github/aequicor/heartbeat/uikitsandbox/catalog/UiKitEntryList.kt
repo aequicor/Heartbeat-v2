@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -28,6 +27,7 @@ import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.uikitsandbox.kit.KitMetrics
 import io.github.aequicor.heartbeat.uikitsandbox.registry.UiKitEntry
+import ru.aequicor.uikit.components.AuroraText
 
 /** Result list of the active section, with the reason when it is empty. */
 @Composable
@@ -55,7 +55,7 @@ fun UiKitEntryList(
                 )
             }
         }
-        BasicText(
+        AuroraText(
             text = "Счётчик: ${view.counter}",
             style = HbTypography.Metadata,
             color = { colors.text.muted },
@@ -89,7 +89,7 @@ private fun EntryRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(HbSpacing.S),
         ) {
-            BasicText(
+            AuroraText(
                 text = entry.title,
                 style = HbTypography.Label,
                 color = { if (active) colors.selection.foreground else colors.text.primary },
@@ -102,7 +102,7 @@ private fun EntryRow(
                 tone = entry.status.tone,
             )
         }
-        BasicText(
+        AuroraText(
             text = entry.summary,
             style = HbTypography.Metadata,
             color = { colors.text.secondary },
@@ -110,7 +110,7 @@ private fun EntryRow(
             overflow = TextOverflow.Ellipsis,
         )
         Row(horizontalArrangement = Arrangement.spacedBy(HbSpacing.Xs)) {
-            BasicText(
+            AuroraText(
                 text = entry.id,
                 style = HbTypography.Code,
                 color = { colors.text.muted },
@@ -144,12 +144,12 @@ private fun EmptyList(reason: UiKitEmptyReason) {
         verticalArrangement = Arrangement.spacedBy(HbSpacing.Xs),
     ) {
         HbChip(label = "Пусто", tone = HbStatusTone.Warning)
-        BasicText(
+        AuroraText(
             text = title,
             style = HbTypography.Label,
             color = { colors.text.primary },
         )
-        BasicText(
+        AuroraText(
             text = hint,
             style = HbTypography.Detail,
             color = { colors.text.secondary },

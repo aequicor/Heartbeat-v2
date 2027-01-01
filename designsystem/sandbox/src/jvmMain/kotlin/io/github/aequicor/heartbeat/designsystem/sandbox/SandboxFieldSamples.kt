@@ -8,19 +8,21 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
+import io.github.aequicor.heartbeat.designsystem.components.HbAvatar
 import io.github.aequicor.heartbeat.designsystem.components.HbButton
 import io.github.aequicor.heartbeat.designsystem.components.HbButtonVariant
 import io.github.aequicor.heartbeat.designsystem.components.HbCheckbox
+import io.github.aequicor.heartbeat.designsystem.components.HbChip
+import io.github.aequicor.heartbeat.designsystem.components.HbColumn
 import io.github.aequicor.heartbeat.designsystem.components.HbCombobox
 import io.github.aequicor.heartbeat.designsystem.components.HbCopyButton
+import io.github.aequicor.heartbeat.designsystem.components.HbFlowRow
 import io.github.aequicor.heartbeat.designsystem.components.HbFormField
 import io.github.aequicor.heartbeat.designsystem.components.HbKeyHint
 import io.github.aequicor.heartbeat.designsystem.components.HbLazyList
@@ -29,6 +31,7 @@ import io.github.aequicor.heartbeat.designsystem.components.HbMenu
 import io.github.aequicor.heartbeat.designsystem.components.HbMenuAction
 import io.github.aequicor.heartbeat.designsystem.components.HbMenuSeparator
 import io.github.aequicor.heartbeat.designsystem.components.HbRadioGroup
+import io.github.aequicor.heartbeat.designsystem.components.HbRow
 import io.github.aequicor.heartbeat.designsystem.components.HbScrollArea
 import io.github.aequicor.heartbeat.designsystem.components.HbSearchField
 import io.github.aequicor.heartbeat.designsystem.components.HbSecretField
@@ -36,18 +39,15 @@ import io.github.aequicor.heartbeat.designsystem.components.HbSegmentedControl
 import io.github.aequicor.heartbeat.designsystem.components.HbSelect
 import io.github.aequicor.heartbeat.designsystem.components.HbSettingsRow
 import io.github.aequicor.heartbeat.designsystem.components.HbSwitch
-import io.github.aequicor.heartbeat.designsystem.components.HbTextArea
 import io.github.aequicor.heartbeat.designsystem.components.HbTabs
+import io.github.aequicor.heartbeat.designsystem.components.HbTextArea
 import io.github.aequicor.heartbeat.designsystem.components.HbTextField
 import io.github.aequicor.heartbeat.designsystem.foundation.HbSpace
-import io.github.aequicor.heartbeat.designsystem.components.HbAvatar
-import io.github.aequicor.heartbeat.designsystem.components.HbColumn
-import io.github.aequicor.heartbeat.designsystem.components.HbFlowRow
-import io.github.aequicor.heartbeat.designsystem.components.HbRow
-import io.github.aequicor.heartbeat.designsystem.components.HbChip
 import io.github.aequicor.heartbeat.designsystem.theme.HbColors
 import io.github.aequicor.heartbeat.designsystem.theme.HbSpacing
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
+import ru.aequicor.uikit.components.AuroraText
+import ru.aequicor.uikit.workspace.WorkspaceSize
 
 /** Action, field and selection samples of the sandbox (HB-DS-039). */
 @Composable
@@ -66,7 +66,7 @@ internal fun Actions(colors: HbColors) {
         HbLink(text = "Открыть проект", onClick = {})
         HbCopyButton(label = "Копировать", copiedLabel = "Скопировано", onCopy = { true })
         HbKeyHint(keys = listOf("Ctrl", "K"))
-        BasicText(
+        AuroraText(
             text = "Текст",
             style = HbTypography.Label,
             color = { colors.text.secondary },
@@ -174,26 +174,26 @@ internal fun LayoutSamples(colors: HbColors) {
         }
         HbRow(spacing = HbSpace.Six) {
             HbAvatar(initials = "HB", contentDescription = "Рабочая область")
-            BasicText(
+            AuroraText(
                 text = "Строка с зазором из шкалы",
                 style = HbTypography.Label,
                 color = { colors.text.primary },
             )
         }
         HbColumn(spacing = HbSpace.Four) {
-            BasicText("Первый пункт колонки", style = HbTypography.Label, color = { colors.text.primary })
-            BasicText("Второй пункт колонки", style = HbTypography.Label, color = { colors.text.secondary })
+            AuroraText("Первый пункт колонки", style = HbTypography.Label, color = { colors.text.primary })
+            AuroraText("Второй пункт колонки", style = HbTypography.Label, color = { colors.text.secondary })
         }
     }
 }
 
-private val FLOW_WIDTH = 420.dp
+private val FLOW_WIDTH = WorkspaceSize.FlowWidth
 
-private val SCROLL_WIDTH = 280.dp
+private val SCROLL_WIDTH = WorkspaceSize.ScrollWidth
 
-private val SCROLL_HEIGHT = 72.dp
+private val SCROLL_HEIGHT = WorkspaceSize.ScrollHeight
 
-private val LAZY_HEIGHT = 120.dp
+private val LAZY_HEIGHT = WorkspaceSize.LazyHeight
 
 /** Menu trigger and scroll area of the extended kit, kept separately to bound the sample length. */
 @Composable
@@ -220,7 +220,7 @@ private fun ExtendedKitMenu(colors: HbColors) {
         HbScrollArea(modifier = Modifier.width(SCROLL_WIDTH).height(SCROLL_HEIGHT)) {
             Column(verticalArrangement = Arrangement.spacedBy(HbSpacing.Xxs)) {
                 repeat(5) {
-                    BasicText(
+                    AuroraText(
                         text = "Строка ${it + 1}",
                         style = HbTypography.Caption,
                         color = { colors.text.secondary },
@@ -262,7 +262,7 @@ internal fun ExtendedKit(colors: HbColors) {
             key = { it },
             modifier = Modifier.height(LAZY_HEIGHT),
         ) { item ->
-            BasicText(
+            AuroraText(
                 text = item,
                 style = HbTypography.Label,
                 color = { colors.text.primary },

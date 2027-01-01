@@ -16,8 +16,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -44,9 +42,11 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import io.github.aequicor.heartbeat.designsystem.components.HbIcon
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
-import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as Tokens
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
+import ru.aequicor.uikit.primitives.AuroraEditor
+import ru.aequicor.uikit.workspace.AuthoringLayout as Tokens
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
+import ru.aequicor.uikit.workspace.WorkspaceShapes
 
 private const val MinCount = 1
 private const val DefaultMaxCount = 10
@@ -75,13 +75,15 @@ internal fun SkillCountField(
     modifier: Modifier = Modifier,
     maxCount: Int = DefaultMaxCount,
 ) {
+    val workspaceShapes = WorkspaceShapes.current
+    val authoringInk = Tokens.current
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
     val hovered by source.collectIsHoveredAsState()
-    val stroke = if (focused) Tokens.InputsFocus else Tokens.InputsBorder
-    val shape = RoundedCornerShape(Tokens.InputsCountRadius)
+    val stroke = if (focused) authoringInk.InputsFocus else authoringInk.InputsBorder
+    val shape = workspaceShapes.rounded(Tokens.InputsCountRadius)
     Row(
-        modifier.hoverable(source).background(Tokens.Canvas, shape)
+        modifier.hoverable(source).background(authoringInk.Canvas, shape)
             .border(Layout.Stroke, stroke, shape)
             .padding(start = Tokens.InputsTextInset, end = Layout.SmallGap),
         verticalAlignment = Alignment.CenterVertically,
@@ -105,9 +107,10 @@ private fun CountInput(
     maxCount: Int,
     modifier: Modifier = Modifier,
 ) {
+    val authoringInk = Tokens.current
     val focus = LocalFocusManager.current
     var cleared by remember(value) { mutableStateOf(false) }
-    BasicTextField(
+    AuroraEditor(
         value = if (cleared) "" else value.toString(),
         onValueChange = { candidate ->
             cleared = candidate.isBlank()
@@ -118,7 +121,7 @@ private fun CountInput(
             .onFocusChanged { if (!it.isFocused) cleared = false }
             .onPreviewKeyEvent { key -> countKey(key, value, maxCount, onValueChange) { focus.clearFocus() } },
         textStyle = HbTypography.Body.copy(
-            color = Tokens.InputsInk,
+            color = authoringInk.InputsInk,
             fontSize = Tokens.BodySize,
             lineHeight = Tokens.BodyLineHeight,
             fontFeatureSettings = "tnum",
@@ -157,11 +160,13 @@ private fun CountArrow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val workspaceShapes = WorkspaceShapes.current
+    val authoringInk = Tokens.current
     val source = remember { MutableInteractionSource() }
     val hovered by source.collectIsHoveredAsState()
     val focused by source.collectIsFocusedAsState()
-    val shape = RoundedCornerShape(Tokens.ChoiceRadius)
-    val color = if (enabled && (hovered || focused)) Tokens.SelectionSurface else Tokens.Canvas
+    val shape = workspaceShapes.rounded(Tokens.ChoiceRadius)
+    val color = if (enabled && (hovered || focused)) authoringInk.SelectionSurface else authoringInk.Canvas
     Box(
         modifier.width(Layout.DocumentListIndent).skillFocus().clip(shape).background(color)
             .semantics { contentDescription = label }
@@ -171,7 +176,7 @@ private fun CountArrow(
         if (visible || hovered || focused) HbIcon(
             HbIconGlyph.ChevronDown,
             Modifier.rotate(if (up) UpAngle else 0f),
-            tint = if (enabled) Tokens.MatrixInk else Tokens.DisabledAction,
+            tint = if (enabled) authoringInk.MatrixInk else authoringInk.OnDisabledAction,
             size = Layout.MessageMenuChevron,
         )
     }

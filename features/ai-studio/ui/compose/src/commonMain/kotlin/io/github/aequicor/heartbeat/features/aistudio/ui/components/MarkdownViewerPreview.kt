@@ -12,11 +12,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -44,14 +42,10 @@ import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as Colors
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraMarkdown as Doc
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraViewer as Viewer
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.File
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ReplyBlock
@@ -63,9 +57,15 @@ import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.diagramK
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.parseReplyMarkdown
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.Res
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.markdown_expand
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlin.coroutines.cancellation.CancellationException
+import ru.aequicor.uikit.components.AuroraText as KitText
+import ru.aequicor.uikit.workspace.MarkdownLayout as Doc
+import ru.aequicor.uikit.workspace.ViewerLayout as Viewer
+import ru.aequicor.uikit.workspace.WorkspaceColors as Colors
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
+import ru.aequicor.uikit.workspace.WorkspaceShapes
 
 @Composable
 @Suppress("InjectDispatcher") // The visible revision owns Markdown preparation and bitmap decoding.
@@ -79,6 +79,7 @@ internal fun MarkdownViewerPreview(
     onRestored: () -> Unit,
     onAction: (Action) -> Unit,
 ) {
+    val workspaceInk = Colors.current
     val parsed by rememberLoadedState(document.text) {
         withContext(Dispatchers.Default) { parseReplyMarkdown(document.text) }
     }
@@ -108,15 +109,15 @@ internal fun MarkdownViewerPreview(
         }
     }
     val bodyStyle = HbTypography.Label.copy(fontSize = Doc.BodySize,
-        lineHeight = Doc.BodyLine, color = Colors.DesktopInk)
-    Box(Modifier.fillMaxSize().background(Colors.ViewerSurface)) {
+        lineHeight = Doc.BodyLine, color = workspaceInk.DesktopInk)
+    Box(Modifier.fillMaxSize().background(workspaceInk.ViewerSurface)) {
         Box(Modifier.fillMaxWidth().verticalScroll(scroll), contentAlignment = Alignment.TopCenter) {
             CompositionLocalProvider(LocalUriHandler provides scopedUriHandler) {
                 SelectionContainer {
                     Column(Modifier.width(columnWidth).padding(start = Doc.PageInset,
                         end = Doc.PageInset, top = Doc.PageTop, bottom = Doc.PageInset)) {
                         if (prepared == null && document.text.isNotEmpty()) {
-                            BasicText(document.text, style = bodyStyle)
+                            KitText(document.text, style = bodyStyle)
                         }
                         prepared?.blocks?.forEachIndexed { i, block ->
                             key(block.source.id, block.source::class) {
@@ -143,7 +144,7 @@ internal fun MarkdownViewerPreview(
                                     }
                                     paragraph != null && previous?.level == 1 && target == null && !hasLinkedBadge -> AuroraReplyText(
                                         block.text, Modifier.padding(top = Layout.ChromeInset),
-                                        style = bodyStyle.copy(color = Colors.DesktopWorkMuted,
+                                        style = bodyStyle.copy(color = workspaceInk.DesktopWorkMuted,
                                             fontSize = Doc.SubtitleSize, lineHeight = Doc.SubtitleLine),
                                     )
                                     target != null && embedded != null -> MarkdownEmbeddedFile(
@@ -183,6 +184,8 @@ private fun MarkdownLinkParagraph(
     onOpen: (String, String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val workspaceShapes = WorkspaceShapes.current
+    val screenMarkdownRoles = Doc.current
     val links = remember(text, approved) {
         text.getLinkAnnotations(0, text.length).mapNotNull { range ->
             val url = (range.item as? LinkAnnotation.Url)?.url?.takeIf { it in approved } ?: return@mapNotNull null
@@ -192,7 +195,7 @@ private fun MarkdownLinkParagraph(
     val density = LocalDensity.current
     val measurer = rememberTextMeasurer()
     val badgeStyle = HbTypography.Metadata.copy(
-        color = Doc.LinkInk, fontSize = Doc.LinkSize, fontWeight = FontWeight.Medium,
+        color = screenMarkdownRoles.LinkInk, fontSize = Doc.LinkSize, fontWeight = FontWeight.Medium,
     )
     val content = links.mapIndexed { index, (start, end, url) ->
         val opener = "inline:$paragraphId:$index"
@@ -203,12 +206,12 @@ private fun MarkdownLinkParagraph(
             val focus = rememberMarkdownOpener(opener, restoreOpener, onRestored)
             Box(
                 Modifier.fillMaxSize().focusRequester(focus)
-                    .background(Doc.LinkFill, RoundedCornerShape(Doc.LinkRadius))
+                    .background(screenMarkdownRoles.LinkFill, workspaceShapes.rounded(Doc.LinkRadius))
                     .semantics { contentDescription = label }
                     .clickable { onOpen(url, opener) },
                 contentAlignment = Alignment.Center,
             ) {
-                BasicText(label, style = badgeStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                KitText(label, style = badgeStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }.toMap()
@@ -223,7 +226,7 @@ private fun MarkdownLinkParagraph(
             append(text.subSequence(offset, text.length))
         }
     }
-    BasicText(decorated, modifier, style, inlineContent = content)
+    KitText(decorated, modifier, style, inlineContent = content)
 }
 
 @Composable
@@ -237,6 +240,8 @@ private fun MarkdownEmbeddedFile(
     onOpen: (String) -> Unit,
     modifier: Modifier,
 ) {
+    val workspaceShapes = WorkspaceShapes.current
+    val workspaceInk = Colors.current
     val format = file.diagramKind
     val focus = rememberMarkdownOpener(opener, restoreOpener, onRestored)
     val reveal = rememberAttachmentRevealAction(file)
@@ -251,7 +256,8 @@ private fun MarkdownEmbeddedFile(
                 onExpand = { onOpen(opener) },
             )
             reveal?.error?.let {
-                AuroraText(it, Modifier.padding(horizontal = Layout.ContentInset), small = true, color = Colors.Error)
+                AuroraText(it, Modifier.padding(horizontal = Layout.ContentInset), small = true,
+                    color = workspaceInk.Error)
             }
         }
         return
@@ -267,23 +273,23 @@ private fun MarkdownEmbeddedFile(
             }
         }
     }
-    val shape = RoundedCornerShape(Viewer.FieldRadius)
+    val shape = workspaceShapes.rounded(Viewer.FieldRadius)
     val bodyOpener = "$opener:body"
     val bodyFocus = rememberMarkdownOpener(bodyOpener, restoreOpener, onRestored)
-    Column(modifier.fillMaxWidth().border(Layout.Stroke, Colors.HeaderOutline, shape)) {
+    Column(modifier.fillMaxWidth().border(Layout.Stroke, workspaceInk.HeaderOutline, shape)) {
         Row(
             Modifier.fillMaxWidth().height(Doc.PreviewHeader).padding(start = Doc.PreviewInset, end = Layout.Space),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            BasicText(file.name, Modifier.weight(1f), style = HbTypography.Label.copy(color = Colors.DesktopInk),
+            KitText(file.name, Modifier.weight(1f), style = HbTypography.Label.copy(color = workspaceInk.DesktopInk),
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
-            BasicText(file.kind, style = HbTypography.Metadata.copy(color = Colors.DesktopWorkMuted))
+            KitText(file.kind, style = HbTypography.Metadata.copy(color = workspaceInk.DesktopWorkMuted))
             AttachmentRevealButton(reveal)
             MarkdownIconButton("Развернуть превью", Modifier.focusRequester(focus), onClick = { onOpen(opener) }) {
                 MarkdownViewerIcon(Res.drawable.markdown_expand, Layout.Glyph)
             }
         }
-        Box(Modifier.fillMaxWidth().height(Layout.Stroke).background(Colors.HeaderOutline))
+        Box(Modifier.fillMaxWidth().height(Layout.Stroke).background(workspaceInk.HeaderOutline))
         Box(
             Modifier.fillMaxWidth().focusRequester(bodyFocus).clickable { onOpen(bodyOpener) }
                 .padding(Layout.ContentInset),
@@ -295,15 +301,16 @@ private fun MarkdownEmbeddedFile(
                     rendered, file.name,
                     Modifier.widthIn(max = Doc.PreviewWidth).fillMaxWidth()
                         .heightIn(min = Doc.PreviewHeight, max = Doc.PreviewHeight)
-                        .border(Layout.Stroke, Colors.HeaderOutline, shape).padding(Layout.Space),
+                        .border(Layout.Stroke, workspaceInk.HeaderOutline, shape).padding(Layout.Space),
                 )
             } else {
-                BasicText(file.previewText()?.lineSequence()?.take(8)?.joinToString("\n")?.take(1200) ?: file.name,
-                    style = HbTypography.Code.copy(color = Colors.DesktopWorkMuted), maxLines = 8, overflow = TextOverflow.Ellipsis)
+                KitText(file.previewText()?.lineSequence()?.take(8)?.joinToString("\n")?.take(1200) ?: file.name,
+                    style = HbTypography.Code.copy(color = workspaceInk.DesktopWorkMuted), maxLines = 8,
+                    overflow = TextOverflow.Ellipsis)
             }
         }
         reveal?.error?.let {
-            AuroraText(it, Modifier.padding(horizontal = Layout.ContentInset), small = true, color = Colors.Error)
+            AuroraText(it, Modifier.padding(horizontal = Layout.ContentInset), small = true, color = workspaceInk.Error)
         }
     }
 }

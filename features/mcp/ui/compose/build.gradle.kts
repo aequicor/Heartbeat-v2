@@ -14,4 +14,8 @@ kotlin {
     sourceSets.jvmMain.dependencies {
         implementation(project(":di:api"))
     }
+    sourceSets.jvmTest.dependencies {
+        implementation(libs.compose.ui.test)
+        implementation(compose.desktop.currentOs)
+    }
 }

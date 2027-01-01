@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
@@ -26,25 +25,28 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraAttachments as FileStyle
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as Colors
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.File
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ReplyBlock
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.diagramKind
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.previewCodeLines
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import ru.aequicor.uikit.components.AuroraText as KitText
+import ru.aequicor.uikit.workspace.AttachmentLayout as FileStyle
+import ru.aequicor.uikit.workspace.WorkspaceColors as Colors
+import ru.aequicor.uikit.workspace.WorkspaceColorsRoles
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
 
 internal sealed interface AttachmentPreviewDocument {
 
@@ -78,7 +80,9 @@ internal sealed interface AttachmentPreviewDocument {
 @Suppress("InjectDispatcher") // Formatting is scoped to the open document and its current display mode.
 internal fun rememberAttachmentDocument(file: File, source: Boolean): AttachmentPreviewDocument? = key(file, source) {
     val font = auroraCodeFontFamily()
-    val document by produceState<AttachmentPreviewDocument?>(null, file, source, font) {
+    val colors = Colors.current
+    val ink = currentAuroraRichInk()
+    val document by produceState<AttachmentPreviewDocument?>(null, file, source, font, colors, ink) {
         if (file.image != null) return@produceState
         value = try {
             withContext(Dispatchers.Default) {
@@ -92,11 +96,15 @@ internal fun rememberAttachmentDocument(file: File, source: Boolean): Attachment
                     val parsed = markdown.document()
                     val plain = parsed.plainText
                     if (plain != null) AttachmentPreviewDocument.Markdown(emptyList(), plain.lines())
-                    else AttachmentPreviewDocument.Markdown(parsed.prepareRichDocument(font).blocks, emptyList())
+                    else AttachmentPreviewDocument.Markdown(
+                        parsed.prepareRichDocument(font, ink = ink).blocks, emptyList(),
+                    )
                 } else {
-                    val code = prepareAuroraCode(text, file.previewCodeLines(text), previous = null).lines
+                    val code = prepareAuroraCode(
+                        text, file.previewCodeLines(text), previous = null, colors = colors,
+                    ).lines
                     val isLog = file.name.endsWith(".log", ignoreCase = true)
-                    AttachmentPreviewDocument.Source(if (isLog) code.map(::highlightLogLevel) else code)
+                    AttachmentPreviewDocument.Source(if (isLog) code.map { highlightLogLevel(it, colors) } else code)
                 }
             }
         } catch (cancelled: CancellationException) {
@@ -142,11 +150,12 @@ private fun AttachmentSourceViewport(
     hit: AttachmentSearchHits.Hit?,
     queryLength: Int,
 ) {
+    val workspaceInk = Colors.current
     val list = rememberLazyListState()
     val horizontal = rememberScrollState()
-    val style = HbTypography.Code.copy(color = Colors.DesktopInk,
+    val style = HbTypography.Code.copy(color = workspaceInk.DesktopInk,
         fontSize = FileStyle.CodeSize, lineHeight = FileStyle.CodeLine)
-    val numberStyle = style.copy(color = Colors.DesktopWorkMuted, fontSize = FileStyle.NumberSize)
+    val numberStyle = style.copy(color = workspaceInk.DesktopWorkMuted, fontSize = FileStyle.NumberSize)
     val widthMeasurer = rememberTextMeasurer()
     val longest = remember(lines) { lines.maxByOrNull { it.length } }
     val contentWidth = if (!wrap && longest != null) with(LocalDensity.current) {
@@ -158,20 +167,20 @@ private fun AttachmentSourceViewport(
         val scroller = if (wrap) Modifier else Modifier.horizontalScroll(horizontal)
         SelectionContainer(Modifier.fillMaxSize().then(scroller)) {
             Box(Modifier.width(width).fillMaxHeight()) {
-                Box(Modifier.fillMaxHeight().width(LineNumberWidth).background(Colors.ViewerLineNumbers))
+                Box(Modifier.fillMaxHeight().width(LineNumberWidth).background(workspaceInk.ViewerLineNumbers))
                 LazyColumn(Modifier.fillMaxSize().padding(vertical = Layout.SmallGap), state = list) {
                     items(lines.size) { index ->
                         val match = hit?.takeIf { it.row == index }
                         Row(Modifier.fillMaxWidth().heightIn(min = FileStyle.LineHeight)) {
                             DisableSelection {
-                                BasicText(
+                                KitText(
                                     (index + 1).toString(),
                                         Modifier.width(LineNumberWidth).padding(start = FileStyle.NumberInset),
                                     style = numberStyle,
                                 )
                             }
-                            BasicText(
-                                lines[index].showHit(match?.offset, queryLength),
+                            KitText(
+                                lines[index].showHit(match?.offset, queryLength, workspaceInk.ActiveSearchMatch),
                                 Modifier.weight(1f).padding(start = FileStyle.CodeInset),
                                 style = style, softWrap = wrap,
                             )
@@ -189,16 +198,19 @@ private fun AttachmentMarkdownViewport(
     hit: AttachmentSearchHits.Hit?,
     queryLength: Int,
 ) {
+    val workspaceInk = Colors.current
     val list = rememberLazyListState()
-    val style = HbTypography.Body.copy(color = Colors.DesktopInk)
+    val style = HbTypography.Body.copy(color = workspaceInk.DesktopInk)
     LaunchedEffect(hit) { hit?.let { list.scrollToItem(it.row) } }
     SelectionContainer(Modifier.widthIn(max = Layout.Composer)
         .fillMaxWidth().fillMaxHeight().padding(FileStyle.PageInset)) {
         LazyColumn(Modifier.fillMaxSize(), state = list) {
             if (document.blocks.isEmpty()) {
                 items(document.plainLines.size) { index ->
-                    BasicText(
-                        AnnotatedString(document.plainLines[index]).showHit(hit?.takeIf { it.row == index }?.offset, queryLength),
+                    KitText(
+                        AnnotatedString(document.plainLines[index]).showHit(
+                            hit?.takeIf { it.row == index }?.offset, queryLength, workspaceInk.ActiveSearchMatch,
+                        ),
                         style = style,
                     )
                 }
@@ -206,7 +218,7 @@ private fun AttachmentMarkdownViewport(
                 items(document.blocks.size) { index ->
                     val block = document.blocks[index]
                     if (hit?.row == index) {
-                        Box(Modifier.fillMaxWidth().background(Colors.ActiveSearchMatch)) {
+                        Box(Modifier.fillMaxWidth().background(workspaceInk.ActiveSearchMatch)) {
                             AuroraRichBlocks(listOf(block), touch = false, streaming = false, firstGroup = index == 0, bodyStyle = style)
                         }
                     } else {
@@ -234,21 +246,21 @@ private fun PreparedBlock.searchableText(): String = buildString {
     }
 }
 
-private fun AnnotatedString.showHit(offset: Int?, length: Int): AnnotatedString {
+private fun AnnotatedString.showHit(offset: Int?, length: Int, color: Color): AnnotatedString {
     if (offset == null) return this
     return buildAnnotatedString {
         append(this@showHit)
-        addStyle(SpanStyle(background = Colors.ActiveSearchMatch), offset, (offset + length).coerceAtMost(this@showHit.length))
+        addStyle(SpanStyle(background = color), offset, (offset + length).coerceAtMost(this@showHit.length))
     }
 }
 
-private fun highlightLogLevel(line: AnnotatedString): AnnotatedString {
+private fun highlightLogLevel(line: AnnotatedString, colors: WorkspaceColorsRoles): AnnotatedString {
     val level = LogLevel.find(line.text) ?: return line
     val ink = when (level.value.uppercase()) {
-        "ERROR", "FATAL", "CRITICAL" -> Colors.Error
-        "WARN", "WARNING" -> Colors.SyntaxNumber
-        "INFO" -> Colors.SyntaxKeyword
-        else -> Colors.SyntaxComment
+        "ERROR", "FATAL", "CRITICAL" -> colors.Error
+        "WARN", "WARNING" -> colors.SyntaxNumber
+        "INFO" -> colors.SyntaxKeyword
+        else -> colors.SyntaxComment
     }
     return buildAnnotatedString {
         append(line)

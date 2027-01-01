@@ -12,13 +12,13 @@ import androidx.compose.ui.Modifier
 import io.github.aequicor.heartbeat.designsystem.components.HbMenu
 import io.github.aequicor.heartbeat.designsystem.components.HbMenuAction
 import io.github.aequicor.heartbeat.designsystem.components.HbMenuPresentation
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraAttachments as FileStyle
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioAction
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.Res
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.attachment_upload_file
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.chat_attachment_upload
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
+import ru.aequicor.uikit.workspace.AttachmentLayout as FileStyle
 
 @Composable
 internal expect fun rememberAttachmentFileLauncher(

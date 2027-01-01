@@ -16,6 +16,10 @@ kotlin {
         implementation(project(":navigation:decompose-compose"))
         implementation(project(":di:api"))
     }
+    sourceSets.jvmTest.dependencies {
+        implementation(libs.compose.ui.test)
+        implementation(compose.desktop.currentOs)
+    }
 }
 
 compose.resources {

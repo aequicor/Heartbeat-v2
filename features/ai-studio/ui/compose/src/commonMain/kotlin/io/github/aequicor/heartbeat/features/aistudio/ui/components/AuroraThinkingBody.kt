@@ -1,5 +1,6 @@
 package io.github.aequicor.heartbeat.features.aistudio.ui.components
 
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -8,7 +9,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.text.selection.SelectionState
 import androidx.compose.foundation.text.selection.rememberSelectionState
@@ -21,6 +21,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.IntrinsicMeasurable
 import androidx.compose.ui.layout.IntrinsicMeasureScope
 import androidx.compose.ui.layout.Layout
@@ -30,33 +31,33 @@ import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.lerp
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.lerp
-import kotlin.math.ceil
-import kotlin.math.roundToInt
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.style.TextOverflow
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as AuroraColors
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as AuroraLayout
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.DetailFormat
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ReplyBlock
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ReplyDocument
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ReplyInline
-import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.WorkEvent
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.StepStatus
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.WorkEvent
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AuroraReferenceSelection
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.parseReplyMarkdown
+import kotlin.math.ceil
+import kotlin.math.roundToInt
+import ru.aequicor.uikit.workspace.WorkspaceColors as AuroraColors
+import ru.aequicor.uikit.workspace.WorkspaceLayout as AuroraLayout
+import ru.aequicor.uikit.workspace.WorkspaceShapes
 
 private const val ThinkingLinesPerBlock = 32
 private const val ThinkingPreviewMaxLines = 2
@@ -68,6 +69,7 @@ internal fun AuroraThinkingBody(
     text: String,
     selection: SelectionState,
 ) {
+    val workspaceInk = AuroraColors.current
     val selecting by remember(selection) { derivedStateOf { selection.selectedTexts.isNotEmpty() } }
     val viewport = remember(eventId) { ThinkingViewport(splitThinkingText(text, listOf(), 0)) }
     // Foundation releases the whole selection when one of its selected text nodes changes.
@@ -79,7 +81,7 @@ internal fun AuroraThinkingBody(
             val tail = remember { ThinkingTextTail() }
             val modifier = if (index == shown.blocks.lastIndex) tail.modifier else Modifier
             AuroraReplyText(
-                block, modifier, HbTypography.Detail.copy(color = AuroraColors.DesktopInk),
+                block, modifier, HbTypography.Detail.copy(color = workspaceInk.DesktopInk),
                 onTextLayout = tail::update, revealSource = shown.source, revealOffset = shown.offsets[index],
             )
         }
@@ -165,6 +167,8 @@ internal fun AuroraSharedThinkingCaption(
     onClick: () -> Unit,
     onPlaced: (Float) -> Unit,
 ) {
+    val workspaceShapes = WorkspaceShapes.current
+    val workspaceInk = AuroraColors.current
     val progress = expansion()
     val space = AuroraLayout.Space
     val compactStart = AuroraLayout.DesktopWorkIconColumn + space
@@ -172,17 +176,17 @@ internal fun AuroraSharedThinkingCaption(
     val start = lerp(compactStart, space, progress)
     val textInsets = PaddingValues(start = start, end = padding)
     val panelInsets = if (document.plainText != null) Modifier.padding(textInsets) else Modifier
-    val shape = RoundedCornerShape(AuroraLayout.SmallRadius)
+    val shape = workspaceShapes.rounded(AuroraLayout.SmallRadius)
     val style = lerp(
-        HbTypography.Caption.copy(color = AuroraColors.DesktopWorkMuted),
-        HbTypography.Detail.copy(color = AuroraColors.DesktopInk),
+        HbTypography.Caption.copy(color = workspaceInk.DesktopWorkMuted),
+        HbTypography.Detail.copy(color = workspaceInk.DesktopInk),
         progress,
     )
     val selection = rememberSelectionState()
     val source = reference?.copy(kind = AuroraReferenceSelection.Kind.Reasoning)
     val rawText = if (event.hasUnloadedDetails) event.summary else event.details
     val click = if (expanded) Modifier else Modifier.clickable(
-        interactionSource = null, indication = null, enabled = ready, onClick = onClick,
+        interactionSource = null, indication = LocalIndication.current, enabled = ready, onClick = onClick,
     )
     AuroraReferenceRegion(
         source, rawText, selection,
@@ -193,8 +197,8 @@ internal fun AuroraSharedThinkingCaption(
                 onPlaced(progress)
             }
         }.then(click).padding(end = space)
-            .background(AuroraColors.WorkAccess.copy(alpha = progress), shape)
-            .border(AuroraLayout.Stroke, AuroraColors.WorkDivider.copy(alpha = progress), shape)
+            .background(workspaceInk.WorkAccess.copy(alpha = progress), shape)
+            .border(AuroraLayout.Stroke, workspaceInk.WorkDivider.copy(alpha = progress), shape)
             .padding(vertical = padding).then(panelInsets),
     ) {
         ProvideRichSelectionClipboard(selection) {
@@ -204,7 +208,7 @@ internal fun AuroraSharedThinkingCaption(
                     val paragraphs = remember(plain) { plain.split(ThinkingParagraphBreak).map(::AnnotatedString) }
                     ThinkingCaptionViewport(paragraphs, style, progress)
                 } else {
-                    CompositionLocalProvider(LocalAuroraRichInk provides WorkDetailRichInk) {
+                    CompositionLocalProvider(LocalAuroraRichInk provides currentWorkDetailRichInk()) {
                         ThinkingMarkdownViewport(document, preview, selection, style, progress, textInsets)
                     }
                 }

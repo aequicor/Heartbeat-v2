@@ -2,6 +2,7 @@
 
 package io.github.aequicor.heartbeat.features.aistudio.ui.components
 
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
@@ -17,10 +18,12 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout
 import kotlin.math.roundToInt
+import ru.aequicor.uikit.workspace.WorkspaceColors
+import ru.aequicor.uikit.workspace.WorkspaceColorsRoles
+import ru.aequicor.uikit.workspace.WorkspaceLayout
 
+@Composable
 internal fun Modifier.composerCodeSurfaces(
     layoutProvider: () -> TextLayoutResult?,
     surfaces: List<ComposerCodeSurface>,
@@ -28,12 +31,14 @@ internal fun Modifier.composerCodeSurfaces(
     geometry: ComposerMarkdownGeometry,
     numberStyle: TextStyle,
     scrollProvider: () -> Float,
-): Modifier = drawBehind {
+): Modifier {
+    val colors = WorkspaceColors.current
+    return drawBehind {
     val layout = layoutProvider() ?: return@drawBehind
     val scroll = scrollProvider()
     val first = layout.getLineForVerticalPosition(scroll)
     val last = layout.getLineForVerticalPosition(scroll + size.height)
-    val gap = HbAuroraLayout.SmallGap.toPx()
+    val gap = WorkspaceLayout.SmallGap.toPx()
     clipRect {
         for (surface in surfaces) {
             val header = layout.getLineForOffset(surface.range.start)
@@ -41,8 +46,8 @@ internal fun Modifier.composerCodeSurfaces(
             if (header > last) break
             if (closing < first) continue
             val body = layout.getLineForOffset(surface.bodyStart)
-            drawCodeCard(layout, surface, geometry, header, body, closing, scroll)
-            drawFolds(layout, maxOf(body, first)..minOf(closing - 1, last), scroll)
+            drawCodeCard(layout, surface, geometry, header, body, closing, scroll, colors)
+            drawFolds(layout, maxOf(body, first)..minOf(closing - 1, last), scroll, colors.MessageMuted)
         }
         for (line in lines) {
             val index = layout.getLineForOffset(line.offset)
@@ -60,7 +65,9 @@ internal fun Modifier.composerCodeSurfaces(
     }
 }
 
-private fun DrawScope.drawFolds(layout: TextLayoutResult, rows: IntRange, scroll: Float) {
+}
+
+private fun DrawScope.drawFolds(layout: TextLayoutResult, rows: IntRange, scroll: Float, color: Color) {
     for (line in rows) {
         val end = layout.getLineEnd(line)
         if (end <= layout.getLineStart(line) || endsOnLineBreak(layout.layoutInput.text, end)) continue
@@ -73,10 +80,10 @@ private fun DrawScope.drawFolds(layout: TextLayoutResult, rows: IntRange, scroll
             else -> null
         }
         val row = if (marker == null) line + 1 else line
-        val x = marker ?: (layout.getLineLeft(row) - HbAuroraLayout.SmallGap.toPx() - box.width)
+        val x = marker ?: (layout.getLineLeft(row) - WorkspaceLayout.SmallGap.toPx() - box.width)
         drawCodeFoldMarker(
             x, layout.getLineTop(row) - scroll, layout.getLineBottom(row) - scroll,
-            box.width, HbAuroraColors.MessageMuted,
+            box.width, color,
         )
     }
 }
@@ -89,15 +96,16 @@ private fun DrawScope.drawCodeCard(
     body: Int,
     closing: Int,
     scroll: Float,
+    colors: WorkspaceColorsRoles,
 ) {
-    val inset = HbAuroraLayout.ContentInset.toPx()
-    val radius = CornerRadius(HbAuroraLayout.SmallRadius.toPx())
-    val stroke = HbAuroraLayout.Stroke.toPx().roundToInt().coerceAtLeast(1).toFloat()
+    val inset = WorkspaceLayout.ContentInset.toPx()
+    val radius = CornerRadius(WorkspaceLayout.SmallRadius.toPx())
+    val stroke = WorkspaceLayout.Stroke.toPx().roundToInt().coerceAtLeast(1).toFloat()
     val band = geometry.band.toPx()
     val bodyTop = layout.getLineTop(body) - scroll
     val bodyBottom = if (closing > body) layout.getLineBottom(closing - 1) - scroll else bodyTop
     // Anchor the header to the actual code grid, including when the editable info string wraps.
-    val rule = bodyTop - HbAuroraLayout.Space.toPx() - stroke
+    val rule = bodyTop - WorkspaceLayout.Space.toPx() - stroke
     val top = when {
         !surface.hasHeader -> bodyTop
         body > header + 1 -> layout.getLineTop(header) - scroll
@@ -108,9 +116,9 @@ private fun DrawScope.drawCodeCard(
         surface.editing -> layout.getLineBottom(closing) - scroll
         else -> bodyBottom + inset
     }
-    drawRoundRect(HbAuroraColors.WorkHover, Offset(0f, top), Size(size.width, bottom - top), radius)
+    drawRoundRect(colors.WorkHover, Offset(0f, top), Size(size.width, bottom - top), radius)
     if (surface.hasHeader && body > header) {
-        drawRect(HbAuroraColors.WorkDivider, Offset(0f, rule), Size(size.width, stroke))
+        drawRect(colors.WorkDivider, Offset(0f, rule), Size(size.width, stroke))
         val label = surface.label
         if (label != null) {
             val measured = geometry.measurer.measure(
@@ -121,9 +129,9 @@ private fun DrawScope.drawCodeCard(
         }
     }
     if (body < closing) {
-        val gap = HbAuroraLayout.SmallGap.toPx()
+        val gap = WorkspaceLayout.SmallGap.toPx()
         val edge = (layout.getLineLeft(body) - gap / 2f - stroke / 2f).roundToInt().toFloat()
-        drawRect(HbAuroraColors.WorkDivider, Offset(edge, bodyTop), Size(stroke, bodyBottom - bodyTop))
+        drawRect(colors.WorkDivider, Offset(edge, bodyTop), Size(stroke, bodyBottom - bodyTop))
     }
 }
 

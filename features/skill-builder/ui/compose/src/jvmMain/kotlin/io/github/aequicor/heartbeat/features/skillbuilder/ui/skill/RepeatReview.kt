@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -31,9 +30,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import io.github.aequicor.heartbeat.designsystem.components.HbIcon
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as Colors
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
-import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as Tokens
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesis
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillAction
@@ -41,6 +37,10 @@ import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.Ski
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillAction.Review.Decision
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.continuation
+import ru.aequicor.uikit.workspace.AuthoringLayout as Tokens
+import ru.aequicor.uikit.workspace.WorkspaceColors as Colors
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
+import ru.aequicor.uikit.workspace.WorkspaceShapes
 
 @Composable
 internal fun QueueButton(
@@ -50,17 +50,19 @@ internal fun QueueButton(
     primary: Boolean = false,
     icon: HbIconGlyph? = null,
 ) {
+    val workspaceShapes = WorkspaceShapes.current
+    val authoringInk = Tokens.current
     val source = remember { MutableInteractionSource() }
     val focus by source.collectIsFocusedAsState()
     val hover by source.collectIsHoveredAsState()
-    val shape = RoundedCornerShape(Tokens.QueueButtonRadius)
-    val ink = if (primary) Tokens.OnAction else Tokens.QueueText
+    val shape = workspaceShapes.rounded(Tokens.QueueButtonRadius)
+    val ink = if (primary) authoringInk.OnAction else authoringInk.QueueText
     val surface = when {
-        primary -> if (hover) Tokens.ActionHover else Tokens.QueueText
-        hover -> Tokens.HeaderHover
-        else -> Tokens.Canvas
+        primary -> if (hover) authoringInk.ActionHover else authoringInk.Action
+        hover -> authoringInk.HeaderHover
+        else -> authoringInk.Canvas
     }
-    val edge = if (focus) Tokens.HeaderGeneration else if (primary) surface else Tokens.QueueEdge
+    val edge = if (focus) authoringInk.HeaderGeneration else if (primary) surface else authoringInk.QueueEdge
     Row(
         modifier.skillFocus().heightIn(min = Tokens.HeaderControlHeight).clip(shape).background(surface)
             .border(if (focus) Layout.FrameStroke else Layout.Stroke, edge, shape)
@@ -86,6 +88,8 @@ internal fun RepeatReview(
     onAction: (SkillAction) -> Unit,
     onDecision: (Decision) -> Unit,
 ) {
+    val workspaceInk = Colors.current
+    val authoringInk = Tokens.current
     val waiting = state.waiting?.id == result.id
     val conflict = state.reviewConflict.takeIf { waiting }
     var expanded by remember(result.id) { mutableStateOf(false) }
@@ -93,13 +97,13 @@ internal fun RepeatReview(
     val output = result.artifacts?.changedFiles.orEmpty()
     val caption = state.reviewFolderCaption(waiting)
     Column(
-        Modifier.fillMaxWidth().background(Tokens.QueueSurface)
+        Modifier.fillMaxWidth().background(authoringInk.QueueSurface)
             .padding(horizontal = Tokens.QueueCardPadding, vertical = Tokens.QueueReviewInset),
         verticalArrangement = Arrangement.spacedBy(Tokens.HeaderRowGap),
     ) {
         ReviewWorktree(state, waiting)
         if (conflict != null) {
-            SkillText(conflict, color = Colors.Error)
+            SkillText(conflict, color = workspaceInk.Error)
             QueueButton("Повторить перенос", { onDecision(Decision.Retry) }, icon = HbIconGlyph.Retry)
             return@Column
         }
@@ -109,9 +113,9 @@ internal fun RepeatReview(
         }
         if (!waiting && !state.canRestartRevision) {
             Column(verticalArrangement = Arrangement.spacedBy(Layout.ControlGap)) {
-                SkillText("Можно продолжить", bold = true, color = Tokens.QueueText)
+                SkillText("Можно продолжить", bold = true, color = authoringInk.QueueText)
                 SkillText("Проект восстановлен. Оценщик получит сохранённый результат повтора № ${result.number}.",
-                    size = 13, color = Tokens.QueueSecondary)
+                    size = 13, color = authoringInk.QueueSecondary)
             }
         }
         val files: @Composable () -> Unit = {
@@ -201,14 +205,16 @@ private fun ReviewButtons(
 
 @Composable
 private fun FileDisclosure(count: Int, caption: String?, expanded: Boolean, waiting: Boolean, onToggle: () -> Unit) {
+    val workspaceShapes = WorkspaceShapes.current
+    val authoringInk = Tokens.current
     val source = remember { MutableInteractionSource() }
     val focus by source.collectIsFocusedAsState()
     val hover by source.collectIsHoveredAsState()
-    val shape = RoundedCornerShape(Tokens.QueueButtonRadius)
+    val shape = workspaceShapes.rounded(Tokens.QueueButtonRadius)
     Row(
         Modifier.skillFocus().clip(shape)
-            .then(if (hover) Modifier.background(Tokens.HeaderHover) else Modifier)
-            .then(if (focus) Modifier.border(Layout.FrameStroke, Tokens.HeaderGeneration, shape) else Modifier)
+            .then(if (hover) Modifier.background(authoringInk.HeaderHover) else Modifier)
+            .then(if (focus) Modifier.border(Layout.FrameStroke, authoringInk.HeaderGeneration, shape) else Modifier)
             .semantics { stateDescription = if (expanded) "Файлы раскрыты" else "Файлы свёрнуты" }
             .clickable(source, null, role = Role.Button, onClick = onToggle)
             .padding(horizontal = Tokens.CompactGap, vertical = Tokens.QueuePillPadding),
@@ -221,11 +227,11 @@ private fun FileDisclosure(count: Int, caption: String?, expanded: Boolean, wait
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Layout.SmallGap),
             ) {
-                SkillText(fileSummary(count, waiting), bold = true, size = 13, color = Tokens.QueueText)
+                SkillText(fileSummary(count, waiting), bold = true, size = 13, color = authoringInk.QueueText)
                 HbIcon(HbIconGlyph.ChevronDown, Modifier.rotate(if (expanded) 0f else Tokens.QueueChevronClosed),
-                    tint = Tokens.QueueSecondary, size = Tokens.QueueClockSize)
+                    tint = authoringInk.QueueSecondary, size = Tokens.QueueClockSize)
             }
-            if (caption != null) SkillText(caption, size = 12, color = Tokens.QueueSecondary)
+            if (caption != null) SkillText(caption, size = 12, color = authoringInk.QueueSecondary)
         }
     }
 }
@@ -252,16 +258,18 @@ private fun fileSummary(count: Int, waiting: Boolean): String = when {
 
 @Composable
 private fun FileList(title: String, items: List<String>, status: (String) -> String) {
+    val authoringInk = Tokens.current
     if (items.isEmpty()) return
     SkillText("${fileCount(items.size)} $title", size = 13, bold = true)
-    Column(Modifier.fillMaxWidth().background(Tokens.Canvas, SkillUi.shape).padding(horizontal = Layout.ContentInset)) {
+    Column(Modifier.fillMaxWidth().background(authoringInk.Canvas, SkillUi.shape).padding(horizontal =
+        Layout.ContentInset)) {
         items.forEach { name ->
             Row(Modifier.fillMaxWidth().padding(vertical = Layout.Space),
                 horizontalArrangement = Arrangement.spacedBy(Layout.Space),
                 verticalAlignment = Alignment.CenterVertically) {
-                HbIcon(HbIconGlyph.Document, tint = Tokens.QueueSecondary, size = Layout.Glyph)
+                HbIcon(HbIconGlyph.Document, tint = authoringInk.QueueSecondary, size = Layout.Glyph)
                 SkillText(name, Modifier.weight(1f), size = 12)
-                SkillText(status(name), size = 12, color = Tokens.QueueSecondary)
+                SkillText(status(name), size = 12, color = authoringInk.QueueSecondary)
             }
         }
     }

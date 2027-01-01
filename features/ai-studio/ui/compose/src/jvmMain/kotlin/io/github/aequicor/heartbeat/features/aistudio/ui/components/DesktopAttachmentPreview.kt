@@ -15,10 +15,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -47,9 +46,6 @@ import io.github.aequicor.heartbeat.designsystem.components.HbMenu
 import io.github.aequicor.heartbeat.designsystem.components.HbMenuPresentation
 import io.github.aequicor.heartbeat.designsystem.components.HbTooltip
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as Colors
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraImageEditor as Editor
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
 import io.github.aequicor.heartbeat.designsystem.theme.HbSpacing as Spacing
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.File
@@ -62,6 +58,11 @@ import io.github.aequicor.heartbeat.features.aistudio.ui.resources.attachment_vi
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.attachment_viewer_wrap
 import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.painterResource
+import ru.aequicor.uikit.components.AuroraText as KitText
+import ru.aequicor.uikit.primitives.AuroraEditor
+import ru.aequicor.uikit.workspace.ImageEditorLayout as Editor
+import ru.aequicor.uikit.workspace.WorkspaceColors as Colors
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
 
 @Composable
 internal fun AuroraDesktopAttachmentPreview(
@@ -73,6 +74,7 @@ internal fun AuroraDesktopAttachmentPreview(
     actionError: String? = null,
     onSaveEditedImage: ((ImageEditResult) -> Unit)? = null,
 ) {
+    val workspaceInk = Colors.current
     val reveal = rememberAttachmentRevealAction(file)
     val error = reveal?.error ?: actionError
     if (file.image != null) {
@@ -110,7 +112,7 @@ internal fun AuroraDesktopAttachmentPreview(
 
     LaunchedEffect(file.openId) { closeFocus.requestFocus() }
     Column(
-        modifier.fillMaxSize().background(Colors.ViewerSurface).onPreviewKeyEvent { event ->
+        modifier.fillMaxSize().background(workspaceInk.ViewerSurface).onPreviewKeyEvent { event ->
             if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
             when {
                 event.key == Key.Escape -> {
@@ -126,11 +128,11 @@ internal fun AuroraDesktopAttachmentPreview(
         },
     ) {
         Row(
-            Modifier.fillMaxWidth().height(Layout.FileViewerHeader).background(Colors.ViewerToolbar)
+            Modifier.fillMaxWidth().height(Layout.FileViewerHeader).background(workspaceInk.ViewerToolbar)
                 .padding(start = Spacing.M, end = Layout.Space),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            BasicText(
+            KitText(
                 file.name, Modifier.weight(1f), viewerToolbarStyle(),
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
@@ -170,7 +172,8 @@ internal fun AuroraDesktopAttachmentPreview(
             )
         }
         if (error != null) {
-            AuroraText(error, Modifier.fillMaxWidth().padding(horizontal = Spacing.M, vertical = Layout.Space), color = Colors.Error)
+            AuroraText(error, Modifier.fillMaxWidth().padding(horizontal = Spacing.M, vertical = Layout.Space),
+                color = workspaceInk.Error)
         }
         if (searchVisible) {
             AttachmentSearchBar(
@@ -216,18 +219,20 @@ private fun AttachmentSearchBar(
     onMove: (Int) -> Unit,
     onClose: () -> Unit,
 ) {
+    val workspaceInk = Colors.current
     val focus = remember { FocusRequester() }
     LaunchedEffect(focus) { focus.requestFocus() }
     Row(
-        Modifier.fillMaxWidth().background(Colors.ViewerToolbar).padding(horizontal = Spacing.M, vertical = Layout.SmallGap),
+        Modifier.fillMaxWidth().background(workspaceInk.ViewerToolbar).padding(horizontal = Spacing.M,
+            vertical = Layout.SmallGap),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Layout.Space),
     ) {
-        BasicTextField(
+        AuroraEditor(
             value = query,
             onValueChange = onQueryChange,
             singleLine = true,
-            textStyle = HbTypography.Label.copy(color = Colors.DesktopInk),
+            textStyle = HbTypography.Label.copy(color = workspaceInk.DesktopInk),
             modifier = Modifier.weight(1f).focusRequester(focus).semantics { contentDescription = "Найти в файле" }
                 .onPreviewKeyEvent { event ->
                     if (event.type != KeyEventType.KeyDown || event.key != Key.Enter) return@onPreviewKeyEvent false
@@ -235,13 +240,14 @@ private fun AttachmentSearchBar(
                     true
                 },
             decorationBox = { inner ->
-                Box(Modifier.fillMaxWidth().background(Colors.ViewerSurface).padding(horizontal = Layout.ChromeInset, vertical = Layout.ControlGap)) {
-                    if (query.isEmpty()) BasicText("Найти в файле", style = HbTypography.Label.copy(color = Colors.DesktopWorkMuted))
+                Box(Modifier.fillMaxWidth().background(workspaceInk.ViewerSurface).padding(horizontal = Layout.ChromeInset, vertical = Layout.ControlGap)) {
+                    if (query.isEmpty()) KitText("Найти в файле", style = HbTypography.Label
+                        .copy(color = workspaceInk.DesktopWorkMuted))
                     inner()
                 }
             },
         )
-        BasicText(counter, style = viewerToolbarStyle())
+        KitText(counter, style = viewerToolbarStyle())
         AuroraHeaderButton("Предыдущее совпадение", { onMove(-1) }, enabled = hasResults) {
             HbIcon(HbIconGlyph.ChevronDown, Modifier.rotate(180f), size = Layout.Glyph)
         }
@@ -282,7 +288,10 @@ private fun ViewerIcon(icon: DrawableResource, size: Dp = Layout.Glyph) {
 
 @Composable
 private fun viewerToolbarStyle() =
-    HbTypography.Metadata.copy(color = Colors.DesktopWorkMuted, fontSize = Editor.ViewerMetadataSize, lineHeight = Editor.ViewerMetadataLine)
+    HbTypography.Metadata.copy(color = Colors.current.DesktopWorkMuted, fontSize = Editor.ViewerMetadataSize,
+        lineHeight = Editor.ViewerMetadataLine)
 
+@Composable
+@ReadOnlyComposable
 private fun selectedBackground(selected: Boolean) =
-    if (selected) Colors.NavigationHover else Editor.NoFill
+    if (selected) Colors.current.NavigationHover else Editor.NoFill

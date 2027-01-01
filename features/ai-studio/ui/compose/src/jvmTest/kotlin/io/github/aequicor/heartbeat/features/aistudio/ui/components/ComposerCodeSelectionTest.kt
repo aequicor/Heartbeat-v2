@@ -28,18 +28,19 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import io.github.aequicor.heartbeat.designsystem.components.HbAuroraFont
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors
+import io.github.aequicor.heartbeat.designsystem.foundation.HbAppearance
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import ru.aequicor.uikit.theme.Aurora
 
 @OptIn(ExperimentalTestApi::class, ExperimentalComposeUiApi::class)
 internal class ComposerCodeSelectionTest {
 
     @Test
-    fun shiftSelectionUsesTheSameRowsAsTheHeaderCaret() = withCode { field, state ->
-        val caret = field.inkRows(HbAuroraColors.Primary)
+    fun shiftSelectionUsesTheSameRowsAsTheHeaderCaret() = withCaret { field, state, caretColor ->
+        val caret = field.inkRows(caretColor)
         field.performKeyInput {
             keyDown(Key.ShiftLeft)
             repeat(3) { pressKey(Key.DirectionLeft) }
@@ -50,8 +51,8 @@ internal class ComposerCodeSelectionTest {
     }
 
     @Test
-    fun draggingAcrossTheLabelKeepsTheHeaderPaddingClear() = withCode { field, state ->
-        val caret = field.inkRows(HbAuroraColors.Primary)
+    fun draggingAcrossTheLabelKeepsTheHeaderPaddingClear() = withCaret { field, state, caretColor ->
+        val caret = field.inkRows(caretColor)
         val layout = field.layout()
         val first = layout.getCursorRect(0).center
         val last = layout.getCursorRect(Source.indexOf('\n')).center
@@ -66,11 +67,11 @@ internal class ComposerCodeSelectionTest {
     }
 
     @Test
-    fun selectingAcrossTheHeaderDoesNotFillTheDividerOrLineNumbers() = withCode { field, state ->
-        val header = field.inkRows(HbAuroraColors.Primary)
+    fun selectingAcrossTheHeaderDoesNotFillTheDividerOrLineNumbers() = withCaret { field, state, caretColor ->
+        val header = field.inkRows(caretColor)
         val code = Source.indexOf("import")
         state.edit { selection = TextRange(code + 2) }
-        val body = field.inkRows(HbAuroraColors.Primary)
+        val body = field.inkRows(caretColor)
         val end = code + "import".length
         for (range in listOf(TextRange(1, end), TextRange(end, 1))) {
             state.edit { selection = range }
@@ -83,10 +84,10 @@ internal class ComposerCodeSelectionTest {
     }
 
     @Test
-    fun selectionTracksAScrolledHeaderAtNormalDensity() = withCode(
+    fun selectionTracksAScrolledHeaderAtNormalDensity() = withCaret(
         prefix = "Строка выше\n".repeat(22), scale = 1f,
-    ) { field, state ->
-        val caret = field.inkRows(HbAuroraColors.Primary)
+    ) { field, state, caretColor ->
+        val caret = field.inkRows(caretColor)
         field.performKeyInput {
             keyDown(Key.ShiftLeft)
             keyDown(Key.MetaLeft)
@@ -192,11 +193,31 @@ internal class ComposerCodeSelectionTest {
         prefix: String = "",
         scale: Float = 2f,
         verify: (SemanticsNodeInteraction, TextFieldState) -> Unit,
+    ) = renderCode(source, prefix, scale, HbAppearance.System) { field, state, _ -> verify(field, state) }
+
+    private fun withCaret(
+        prefix: String = "",
+        scale: Float = 2f,
+        verify: (SemanticsNodeInteraction, TextFieldState, Color) -> Unit,
+    ) {
+        for (appearance in listOf(HbAppearance.Light, HbAppearance.Dark)) {
+            renderCode(Source, prefix, scale, appearance, verify)
+        }
+    }
+
+    private fun renderCode(
+        source: String,
+        prefix: String,
+        scale: Float,
+        appearance: HbAppearance,
+        verify: (SemanticsNodeInteraction, TextFieldState, Color) -> Unit,
     ) = runDesktopComposeUiTest(800, 500) {
         val state = TextFieldState(prefix + source, TextRange(prefix.length + 3))
+        var caretColor = Color.Unspecified
         setContent {
             CompositionLocalProvider(LocalDensity provides Density(scale), LocalCursorBlinkEnabled provides false) {
-                HbTheme(fontFamily = HbAuroraFont()) {
+                HbTheme(appearance = appearance, fontFamily = HbAuroraFont()) {
+                    caretColor = Aurora.colors.primary
                     val colors = TextSelectionColors(handleColor = Color.Magenta, backgroundColor = Color.Magenta)
                     CompositionLocalProvider(LocalTextSelectionColors provides colors) {
                         AuroraMarkdownField(
@@ -210,7 +231,7 @@ internal class ComposerCodeSelectionTest {
         }
         val field = onNodeWithContentDescription("Сообщение")
         field.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
-        verify(field, state)
+        verify(field, state, caretColor)
         assertEquals(prefix + source, state.text.toString())
     }
 

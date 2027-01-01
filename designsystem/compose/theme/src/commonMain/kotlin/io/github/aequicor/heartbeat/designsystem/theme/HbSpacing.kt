@@ -1,15 +1,16 @@
 package io.github.aequicor.heartbeat.designsystem.theme
 
-import androidx.compose.ui.unit.dp
-import io.github.aequicor.heartbeat.designsystem.foundation.HbSpace
+import androidx.compose.ui.unit.Dp
+import ru.aequicor.uikit.tokens.AuroraSpacing
 
-/** Base spacing grid of the application, resolved from the portable [HbSpace] scale. */
+/** Fallback spacing for non-composable measurements and intrinsic calculations. */
 object HbSpacing {
-    val None = 0.dp
-    val Xxs = HbSpace.Two.dp
-    val Xs = HbSpace.Four.dp
-    val S = HbSpace.Eight.dp
-    val M = HbSpace.Sixteen.dp
-    val L = HbSpace.TwentyFour.dp
-    val Xl = HbSpace.ThirtyTwo.dp
+    private val scale = AuroraSpacing()
+    val None = Dp.Hairline
+    val Xxs = scale.tiny
+    val Xs = scale.extraSmall
+    val S = scale.small
+    val M = scale.large
+    val L = scale.extraLarge
+    val Xl = scale.extraExtraLarge
 }

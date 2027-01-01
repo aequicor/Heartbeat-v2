@@ -28,7 +28,7 @@ import io.github.aequicor.heartbeat.designsystem.components.HbDialog
 import io.github.aequicor.heartbeat.designsystem.components.HbMenuAction
 import io.github.aequicor.heartbeat.designsystem.components.HbMenuSeparator
 import io.github.aequicor.heartbeat.designsystem.components.HbTextField
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
 
 internal class ComposerListMenu(val editing: ComposerListEditing) {
     internal var active by mutableStateOf<ComposerListFormat?>(null)

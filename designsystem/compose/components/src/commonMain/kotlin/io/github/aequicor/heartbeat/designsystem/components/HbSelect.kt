@@ -6,13 +6,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -27,8 +26,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.unit.Dp
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.collapse
@@ -37,17 +34,20 @@ import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.expand
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import io.github.aequicor.heartbeat.designsystem.resources.Res
 import io.github.aequicor.heartbeat.designsystem.resources.hb_no_options
-import io.github.aequicor.heartbeat.designsystem.theme.HbSizes
 import io.github.aequicor.heartbeat.designsystem.theme.HbShapes
+import io.github.aequicor.heartbeat.designsystem.theme.HbSizes
 import io.github.aequicor.heartbeat.designsystem.theme.HbSpacing
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import org.jetbrains.compose.resources.stringResource
+import ru.aequicor.uikit.components.AuroraText
+import ru.aequicor.uikit.workspace.WorkspaceLayout
+import ru.aequicor.uikit.workspace.WorkspaceSize
 
 /**
  * Selection from a closed list (HB-DS-018).
@@ -101,7 +101,7 @@ fun <T> HbAuroraFieldSelect(
     optionGroup: ((T) -> String?)? = null,
     optionLabel: (T) -> String,
 ) {
-    var width by remember { mutableStateOf(0.dp) }
+    var width by remember { mutableStateOf(WorkspaceSize.None) }
     val density = LocalDensity.current
     val anchor = modifier.onSizeChanged { width = with(density) { it.width.toDp() } }
     SelectField(options, selected, onSelect, label, placeholder, optionLabel, true, { it }, width, anchor, optionGroup)
@@ -287,17 +287,17 @@ private fun SelectTrigger(
                 error = error,
                 onExpandedChange = onExpandedChange,
             )
-            .padding(horizontal = if (aurora) HbAuroraLayout.ContentInset else HbSpacing.S, vertical = HbSpacing.Xs),
+            .padding(horizontal = if (aurora) WorkspaceLayout.ContentInset else HbSpacing.S, vertical = HbSpacing.Xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        BasicText(
+        AuroraText(
             text = text,
             style = HbTypography.Label,
             color = { contentColor },
             modifier = Modifier.weight(1f),
         )
         HbChevronGlyph(color = chevronColor, expanded = expanded,
-            modifier = if (aurora) Modifier.size(HbAuroraLayout.Glyph) else Modifier)
+            modifier = if (aurora) Modifier.size(WorkspaceLayout.Glyph) else Modifier)
     }
 }
 
@@ -321,7 +321,6 @@ private fun Modifier.selectSemantics(
     if (error != null) this.error(error)
 }
 
-
 private fun selectToggle(expanded: Boolean, open: () -> Unit, close: () -> Unit) {
     if (expanded) close() else open()
 }
@@ -330,7 +329,6 @@ private fun selectExpanded(shouldExpand: Boolean, open: () -> Unit, close: () ->
     if (shouldExpand) open() else close()
 }
 
+private val FIELD_BORDER = WorkspaceSize.Stroke
 
-private val FIELD_BORDER = 1.dp
-
-private val POPUP_OFFSET = 4.dp
+private val POPUP_OFFSET = WorkspaceSize.Inset

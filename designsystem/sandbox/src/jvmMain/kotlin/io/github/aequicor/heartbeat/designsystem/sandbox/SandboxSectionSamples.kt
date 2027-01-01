@@ -10,10 +10,8 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import io.github.aequicor.heartbeat.designsystem.components.HbAvatar
 import io.github.aequicor.heartbeat.designsystem.components.HbBadge
 import io.github.aequicor.heartbeat.designsystem.components.HbBanner
@@ -45,6 +43,8 @@ import io.github.aequicor.heartbeat.designsystem.theme.HbColors
 import io.github.aequicor.heartbeat.designsystem.theme.HbSpacing
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
+import ru.aequicor.uikit.components.AuroraText
+import ru.aequicor.uikit.workspace.WorkspaceSize
 
 /** Navigation, list, structure, metadata, feedback and workspace samples of the sandbox. */
 @Composable
@@ -67,7 +67,7 @@ internal fun NavigationAndLists(colors: HbColors) {
             onExpandedChange = {},
             stateDescription = "Развёрнуто",
         ) {
-            BasicText(
+            AuroraText(
                 text = "read_file · 12 строк",
                 style = HbTypography.Caption,
                 color = { colors.text.secondary },
@@ -133,7 +133,7 @@ internal fun Metadata(colors: HbColors) {
         HbBadge(label = "Внимание", tone = HbStatusTone.Warning)
         HbBadge(label = "Ошибка", tone = HbStatusTone.Error)
         HbStatusRow(label = "Подключено", detail = "Проверено 2 мин назад", tone = HbStatusTone.Success)
-        BasicText(
+        AuroraText(
             text = "Обычный текст",
             style = HbTypography.Label,
             color = { colors.text.secondary },
@@ -154,7 +154,7 @@ internal fun Feedback(colors: HbColors) {
         HbProgress(progress = 0.42f, label = "Загрузка истории")
         HbProgress(progress = null, label = "Ожидание ответа")
         HbStatusRow(label = "Ожидает подтверждения", tone = HbStatusTone.Warning)
-        BasicText(
+        AuroraText(
             text = "Конец каталога",
             style = HbTypography.Metadata,
             color = { colors.text.secondary },
@@ -175,7 +175,7 @@ internal fun Workspace(colors: HbColors) {
             actions = {
                 HbIconButton(contentDescription = "Новый диалог", onClick = {}) {
                     val iconColors = HbTheme.colors
-                    BasicText(
+                    AuroraText(
                         text = "+",
                         style = HbTypography.Label,
                         color = { iconColors.text.primary },
@@ -184,7 +184,7 @@ internal fun Workspace(colors: HbColors) {
                 HbKeyHint(keys = listOf("Ctrl", "N"))
             },
         )
-        Row(modifier = Modifier.height(96.dp)) {
+        Row(modifier = Modifier.height(WorkspaceSize.PreviewRowHeight)) {
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -231,7 +231,7 @@ internal fun Surfaces(colors: HbColors) {
             closeLabel = "Закрыть параметры",
             modifier = Modifier.width(SURFACE_WIDTH),
         ) {
-            BasicText(
+            AuroraText(
                 text = "Модель: heartbeat-fast",
                 style = HbTypography.Caption,
                 color = { colors.text.secondary },
@@ -248,10 +248,10 @@ internal fun Surfaces(colors: HbColors) {
     }
 }
 
-private val SURFACE_WIDTH = 320.dp
+private val SURFACE_WIDTH = WorkspaceSize.SurfaceWidth
 
-private val SURFACE_HEIGHT = 180.dp
+private val SURFACE_HEIGHT = WorkspaceSize.SurfaceHeight
 
-private val SIDEBAR_WIDTH = 264.dp
+private val SIDEBAR_WIDTH = WorkspaceSize.SidebarWidth
 
-private val SIDEBAR_HEIGHT = 140.dp
+private val SIDEBAR_HEIGHT = WorkspaceSize.SidebarHeight

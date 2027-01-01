@@ -8,8 +8,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
+import ru.aequicor.uikit.workspace.WorkspaceSize
 
 /**
  * Separator between surfaces or form groups. A divider is a decorative boundary: it separates
@@ -39,4 +39,4 @@ fun HbDivider(
     }
 }
 
-private val dividerThickness = 1.dp
+private val dividerThickness = WorkspaceSize.Stroke

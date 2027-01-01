@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -26,6 +25,7 @@ import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.uikitsandbox.UiKitBootstrap
 import io.github.aequicor.heartbeat.uikitsandbox.kit.KitMetrics
+import ru.aequicor.uikit.components.AuroraText
 
 /**
  * Explicit failure of the initial route. It names the invalid value, the valid choices and the exact
@@ -58,29 +58,29 @@ fun UiKitFailureScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     HbChip(label = "Маршрут не открыт", tone = HbStatusTone.Error)
-                    BasicText(
+                    AuroraText(
                         text = "UiKitInitial.launch",
                         style = HbTypography.Code,
                         color = { colors.text.muted },
                     )
                 }
-                BasicText(
+                AuroraText(
                     text = failure.title,
                     style = HbTypography.PageTitle,
                     color = { colors.text.primary },
                 )
-                BasicText(
+                AuroraText(
                     text = failure.detail,
                     style = HbTypography.Body,
                     color = { colors.text.primary },
                 )
-                BasicText(
+                AuroraText(
                     text = failure.hint,
                     style = HbTypography.Detail,
                     color = { colors.text.secondary },
                 )
                 if (failure.alternatives.isNotEmpty()) {
-                    BasicText(
+                    AuroraText(
                         text = "Ближайшие допустимые маршруты",
                         style = HbTypography.Label,
                         color = { colors.text.primary },
@@ -95,7 +95,7 @@ fun UiKitFailureScreen(
                         }
                     }
                 }
-                BasicText(
+                AuroraText(
                     text = "Маршрут задаётся в UiKitInitial.kt; override для CI — " +
                         "-Phb.uikit.id / HB_UIKIT_ID. Молчаливого fallback нет.",
                     style = HbTypography.Metadata,

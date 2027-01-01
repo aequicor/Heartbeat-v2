@@ -1,10 +1,10 @@
 package io.github.aequicor.heartbeat.features.aistudio.ui.components
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.produceState
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -20,9 +20,8 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntSize
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as AuroraColors
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as AuroraLayout
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.Res
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -30,7 +29,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.decodeToImageBitmap
-import kotlin.math.roundToInt
+import ru.aequicor.uikit.workspace.WorkspaceColors as AuroraColors
+import ru.aequicor.uikit.workspace.WorkspaceLayout as AuroraLayout
 
 internal class AuroraBackdrop(
     val colors: ImageBitmap,
@@ -56,15 +56,15 @@ private fun ImageBitmap.isOpaque(): Boolean {
     return pixels.all { it ushr ArgbAlphaShift == OpaqueAlpha }
 }
 
-
 @Composable
 internal fun Modifier.auroraBackdrop(
     backdrop: AuroraBackdrop?,
     bake: Boolean = true,
     worker: CoroutineDispatcher = Dispatchers.Default,
 ): Modifier {
+    val workspaceInk = AuroraColors.current
     if (backdrop == null) {
-        return drawBehind { drawRect(AuroraColors.ChatBackdrop) }
+        return drawBehind { drawRect(workspaceInk.ChatBackdrop) }
     }
 
     val tileWidth = with(LocalDensity.current) { AuroraLayout.PatternTile.roundToPx().coerceAtLeast(1) }

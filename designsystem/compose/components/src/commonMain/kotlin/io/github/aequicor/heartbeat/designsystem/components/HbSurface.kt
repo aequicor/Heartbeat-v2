@@ -10,10 +10,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 import io.github.aequicor.heartbeat.designsystem.theme.HbShapes
 import io.github.aequicor.heartbeat.designsystem.theme.HbSurfaceColors
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
+import ru.aequicor.uikit.workspace.WorkspaceSize
 
 /**
  * Opaque surface container of a semantic role (HB-DS-002). Base surfaces carry no shadow: layering
@@ -24,7 +24,7 @@ fun HbSurface(
     modifier: Modifier = Modifier,
     role: HbSurfaceRole = HbSurfaceRole.Base,
     shape: Shape = HbShapes.Large,
-    contentPadding: Dp = 0.dp,
+    contentPadding: Dp = WorkspaceSize.None,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val colors = HbTheme.colors

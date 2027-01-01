@@ -1,8 +1,5 @@
 package io.github.aequicor.heartbeat.designsystem.components
 
-import androidx.compose.animation.core.LinearOutSlowInEasing
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -28,11 +25,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.util.lerp
 import io.github.aequicor.heartbeat.designsystem.foundation.HbMotionPreference
-import io.github.aequicor.heartbeat.designsystem.foundation.HbMotions
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
-
-private const val BadgeExpansionMillis = 160
+import ru.aequicor.uikit.motion.ControlMotion
+import ru.aequicor.uikit.workspace.WorkspaceLayout
 
 /** A desktop menu can replace its badge or fade in at a separate pointer anchor. */
 data class HbMenuMotion(
@@ -50,11 +45,7 @@ internal class HbMenuVisual(val progress: () -> Float) {
 @Composable
 internal fun rememberHbMenuVisual(expanded: Boolean, motion: HbMenuMotion?): HbMenuVisual? {
     if (motion == null || HbTheme.motion == HbMotionPreference.Reduced) return null
-    val animation = if (motion.replaceTrigger) tween<Float>(BadgeExpansionMillis, easing = LinearOutSlowInEasing)
-    else tween(HbMotions.Default.ordinaryTransitionMs)
-    val progress = animateFloatAsState(
-        if (expanded) 1f else 0f, animation, label = "Message menu",
-    )
+    val progress = ControlMotion.menu(expanded, motion.replaceTrigger)
     return remember(progress) { HbMenuVisual { progress.value } }
 }
 
@@ -99,13 +90,13 @@ private fun Modifier.clipFromBadge(visual: HbMenuVisual): Modifier = drawWithCon
     if (progress == 1f) {
         drawContent()
     } else {
-        val radius = HbAuroraLayout.MessageMenuBadge.toPx() / 2
+        val radius = WorkspaceLayout.MessageMenuBadge.toPx() / 2
         val (x, y) = visual.anchor
         val bounds = Rect(
             lerp(x - radius, 0f, progress), lerp(y - radius, 0f, progress),
             lerp(x + radius, size.width, progress), lerp(y + radius, size.height, progress),
         )
-        val corner = CornerRadius(lerp(radius, HbAuroraLayout.SmallRadius.toPx(), progress))
+        val corner = CornerRadius(lerp(radius, WorkspaceLayout.SmallRadius.toPx(), progress))
         val shape = Path().apply { addRoundRect(RoundRect(bounds, corner)) }
         clipPath(shape) { this@drawWithContent.drawContent() }
     }

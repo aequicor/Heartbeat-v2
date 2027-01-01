@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
@@ -36,11 +35,12 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
-import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as Tokens
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.AgentRequest
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillAction
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState
+import ru.aequicor.uikit.workspace.AuthoringLayout as Tokens
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
+import ru.aequicor.uikit.workspace.WorkspaceShapes
 
 @Composable
 internal fun BoxScope.SkillRequests(
@@ -77,12 +77,14 @@ internal fun BoxScope.SkillRequests(
 
 @Composable
 private fun RequestSurface(onClose: () -> Unit, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    val shape = RoundedCornerShape(Tokens.RequestPanelRadius)
+    val workspaceShapes = WorkspaceShapes.current
+    val authoringInk = Tokens.current
+    val shape = workspaceShapes.rounded(Tokens.RequestPanelRadius)
     val focus = remember { FocusRequester() }
     SideEffect(Unit) { focus.requestFocus() }
     Column(
-        modifier.fillMaxWidth().shadow(Tokens.RequestsShadow, shape).background(Tokens.Canvas, shape)
-            .border(Layout.Stroke, Tokens.RequestPanelOutline, shape)
+        modifier.fillMaxWidth().shadow(Tokens.RequestsShadow, shape).background(authoringInk.Canvas, shape)
+            .border(Layout.Stroke, authoringInk.RequestPanelOutline, shape)
             .onPreviewKeyEvent {
                 if (it.key == Key.Escape && it.type == KeyEventType.KeyDown) { onClose(); true } else false
             }
@@ -158,10 +160,11 @@ private fun SkillState.requestContext(request: AgentRequest): SkillState {
 
 @Composable
 private fun NoRequests() {
+    val authoringInk = Tokens.current
     Column(verticalArrangement = Arrangement.spacedBy(Tokens.RequestGap)) {
         RequestText("Нет ожидающих запросов", size = Tokens.RequestEmpty, weight = FontWeight.Medium)
         RequestText("Опросники и запросы разрешений появятся здесь, когда потребуется ваше участие.",
-            color = Tokens.RequestMuted)
+            color = authoringInk.RequestMuted)
     }
 }
 
@@ -172,6 +175,7 @@ private fun RequestFinished(
     response: SkillAction.Answer?,
     onClose: () -> Unit,
 ) {
+    val authoringInk = Tokens.current
     val attempted = response?.request == previous.copy(sending = false)
     val declined = response?.option == "decline"
     val key = previous.session to previous.id
@@ -181,21 +185,21 @@ private fun RequestFinished(
         when {
             attempted && declined -> {
                 RequestHeading("Запрос отменён")
-                RequestText("Ответ не отправлен.", color = Tokens.RequestMuted)
+                RequestText("Ответ не отправлен.", color = authoringInk.RequestMuted)
             }
             accepted -> {
                 RequestHeading("Ответ принят")
-                RequestText("Агент подтвердил ответ.", color = Tokens.RequestMuted)
+                RequestText("Агент подтвердил ответ.", color = authoringInk.RequestMuted)
             }
             attempted && state.busy != null -> {
                 RequestHeading("Запрос закрыт")
-                RequestText("Ответ передан в сессию.", color = Tokens.RequestMuted)
+                RequestText("Ответ передан в сессию.", color = authoringInk.RequestMuted)
             }
             else -> {
                 RequestContext(state)
                 RequestHeading("Запрос больше не актуален")
                 RequestText("Сессия завершена или запрос отменён движком. Ответ не будет отправлен.",
-                    size = Tokens.RequestBody, color = Tokens.RequestMuted)
+                    size = Tokens.RequestBody, color = authoringInk.RequestMuted)
             }
         }
         RequestButton("Закрыть", onClose, Modifier.fillMaxWidth(), compact = true)
@@ -204,9 +208,10 @@ private fun RequestFinished(
 
 @Composable
 private fun DeliveryNotice(state: SkillState, onCheck: () -> Unit) {
+    val authoringInk = Tokens.current
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Tokens.RequestGap)) {
         RequestHeading("Нет подтверждения от агента")
-        RequestText(state.deliveryMessage ?: "Сначала проверьте статус запроса", color = Tokens.RequestMuted)
+        RequestText(state.deliveryMessage ?: "Сначала проверьте статус запроса", color = authoringInk.RequestMuted)
         RequestButton("Проверить статус", onCheck, enabled = state.busy == null)
     }
 }
@@ -219,6 +224,7 @@ private fun RequestEntry(
     onClose: () -> Unit,
     onAction: (SkillAction) -> Unit,
 ) {
+    val authoringInk = Tokens.current
     val answers = drafts.answers[request].orEmpty()
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Tokens.RequestGap)) {
         when {
@@ -227,15 +233,16 @@ private fun RequestEntry(
             else -> Questionnaire(request, state, answers, { drafts.answers[request] = it }, onClose, onAction)
         }
         val failure = state.failure?.message
-        if (failure != null) RequestText(failure, color = Tokens.RequestMuted)
+        if (failure != null) RequestText(failure, color = authoringInk.RequestMuted)
     }
 }
 
 @Composable
 private fun SendingNotice() {
+    val authoringInk = Tokens.current
     Column(verticalArrangement = Arrangement.spacedBy(Tokens.RequestSmallGap)) {
         RequestHeading("Отправка ответа…")
-        RequestText("Подтверждения ещё нет. Повторная отправка недоступна", color = Tokens.RequestMuted)
+        RequestText("Подтверждения ещё нет. Повторная отправка недоступна", color = authoringInk.RequestMuted)
     }
 }
 

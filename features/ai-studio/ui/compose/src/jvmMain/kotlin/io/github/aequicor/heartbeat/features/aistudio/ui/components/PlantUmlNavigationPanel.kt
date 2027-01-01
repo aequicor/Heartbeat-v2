@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,10 +31,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.aequicor.heartbeat.designsystem.components.HbIcon
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as Colors
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraDiagram as Diagram
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.PlantUmlNavigation
+import ru.aequicor.uikit.workspace.DiagramLayout as Diagram
+import ru.aequicor.uikit.workspace.WorkspaceColors as Colors
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
+import ru.aequicor.uikit.workspace.WorkspaceShapes
 
 @Composable
 internal fun PlantUmlNavigationPanel(
@@ -45,6 +45,9 @@ internal fun PlantUmlNavigationPanel(
     onHide: () -> Unit,
     modifier: Modifier,
 ) {
+    val workspaceShapes = WorkspaceShapes.current
+    val workspaceInk = Colors.current
+    val screenDiagramRoles = Diagram.current
     var opened by rememberSaveable { mutableStateOf(listOf("systems")) }
     val visible = buildList {
         fun visit(row: PlantUmlNavigation.Row, depth: Int) {
@@ -53,7 +56,7 @@ internal fun PlantUmlNavigationPanel(
         }
         navigation.roots.forEach { visit(it, 0) }
     }
-    Column(modifier.background(Colors.Pearl)) {
+    Column(modifier.background(workspaceInk.Pearl)) {
         PlantUmlPaneHeader("Структура") {
             Spacer(Modifier.weight(1f))
             PlantUmlPanelButton("Скрыть структуру", left = true, active = true, onClick = onHide)
@@ -66,8 +69,8 @@ internal fun PlantUmlNavigationPanel(
                     Modifier.fillMaxWidth().heightIn(min =
                         if (row.kind == PlantUmlNavigation.Kind.Relation) Diagram.RelationHeight else
                             Diagram.NodeHeight)
-                        .clip(RoundedCornerShape(Diagram.NodeRadius))
-                        .background(if (selected) Diagram.Selection else Color.Transparent)
+                        .clip(workspaceShapes.rounded(Diagram.NodeRadius))
+                        .background(if (selected) screenDiagramRoles.Selection else Color.Transparent)
                         .padding(start = (depth.coerceAtMost(7) * 14).dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -81,7 +84,7 @@ internal fun PlantUmlNavigationPanel(
                             contentAlignment = Alignment.Center,
                         ) {
                             HbIcon(HbIconGlyph.ChevronDown, Modifier.rotate(if (expanded) 0f else -90f),
-                                tint = Colors.DesktopWorkMuted, size = Layout.SmallGlyph)
+                                tint = workspaceInk.DesktopWorkMuted, size = Layout.SmallGlyph)
                         }
                     } else Spacer(Modifier.size(Diagram.ToggleWidth, Diagram.NodeHeight))
                     Row(
@@ -95,19 +98,23 @@ internal fun PlantUmlNavigationPanel(
                     ) {
                         when (row.kind) {
                             PlantUmlNavigation.Kind.Group, PlantUmlNavigation.Kind.Container ->
-                                HbIcon(HbIconGlyph.FolderOpen, size = Layout.SmallGlyph, tint = Colors.DesktopWorkMuted)
-                            PlantUmlNavigation.Kind.Element -> PlantUmlGlyph(PlantUmlIcon.Layers, Colors.DesktopWorkMuted)
-                            PlantUmlNavigation.Kind.Relation -> PlantUmlGlyph(PlantUmlIcon.Link, Colors.DesktopWorkMuted)
+                                HbIcon(HbIconGlyph.FolderOpen, size = Layout.SmallGlyph,
+                                    tint = workspaceInk.DesktopWorkMuted)
+                            PlantUmlNavigation.Kind.Element -> PlantUmlGlyph(PlantUmlIcon.Layers,
+                                workspaceInk.DesktopWorkMuted)
+                            PlantUmlNavigation.Kind.Relation -> PlantUmlGlyph(PlantUmlIcon.Link,
+                                workspaceInk.DesktopWorkMuted)
                             PlantUmlNavigation.Kind.Field -> Unit
                         }
                         Column(Modifier.weight(1f)) {
                             AuroraText(row.label, small = true, lines = 1)
                             if (row.kind == PlantUmlNavigation.Kind.Relation)
-                                AuroraText(row.detail, color = Colors.DesktopWorkMuted, small = true, lines = 1)
+                                AuroraText(row.detail, color = workspaceInk.DesktopWorkMuted, small = true, lines = 1)
                         }
                         val value = if (row.kind == PlantUmlNavigation.Kind.Group) row.children.size.toString()
                             else row.detail.takeUnless { row.kind == PlantUmlNavigation.Kind.Relation }.orEmpty()
-                        if (value.isNotEmpty()) AuroraText(value, color = Colors.DesktopWorkMuted, small = true, lines = 1)
+                        if (value.isNotEmpty()) AuroraText(value, color = workspaceInk.DesktopWorkMuted,
+                            small = true, lines = 1)
                     }
                 }
             }

@@ -41,8 +41,6 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
-import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as Tokens
 import java.awt.Cursor
 import java.awt.Toolkit
 import java.awt.datatransfer.Clipboard
@@ -56,6 +54,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import ru.aequicor.uikit.workspace.AuthoringLayout as Tokens
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
 
 private const val CopyFeedbackMillis = 1_800L
 private const val PercentScale = 100
@@ -127,12 +127,13 @@ internal fun copyPicture(image: ImageBitmap, clipboard: Clipboard) {
 
 @Composable
 private fun AttachmentViewer(image: ImageBitmap, name: String, dispatchers: SkillDispatchers, onClose: () -> Unit) {
+    val authoringInk = Tokens.current
     val view = remember(image) { PictureViewport(image.width, image.height) }
     val focus = remember { FocusRequester() }
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         val (status, copy) = rememberImageCopy(image, dispatchers)
         Column(
-            Modifier.fillMaxSize().background(Tokens.Canvas).onPreviewKeyEvent {
+            Modifier.fillMaxSize().background(authoringInk.Canvas).onPreviewKeyEvent {
                 if (it.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 when {
                     it.key == Key.Escape -> onClose()
@@ -159,7 +160,7 @@ private fun AttachmentViewer(image: ImageBitmap, name: String, dispatchers: Skil
                 if (status.isNotEmpty()) {
                     SkillText(
                         status,
-                        Modifier.align(Alignment.BottomCenter).background(Tokens.Canvas).padding(Layout.Space),
+                        Modifier.align(Alignment.BottomCenter).background(authoringInk.Canvas).padding(Layout.Space),
                         size = 12,
                     )
                 }

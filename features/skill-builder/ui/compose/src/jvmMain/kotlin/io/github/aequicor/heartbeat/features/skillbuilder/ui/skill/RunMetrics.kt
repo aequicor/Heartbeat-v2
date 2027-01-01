@@ -10,8 +10,6 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
-import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as Tokens
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionSnapshot
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState
@@ -19,6 +17,8 @@ import java.math.BigDecimal
 import java.math.RoundingMode
 import kotlin.time.TimeSource
 import kotlinx.coroutines.delay
+import ru.aequicor.uikit.workspace.AuthoringLayout as Tokens
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
 
 private const val TickMillis = 1_000L
 private const val Minute = 60L
@@ -26,6 +26,7 @@ private const val AmountPrecision = 5
 
 @Composable
 internal fun RunMetrics(state: SkillState) {
+    val authoringInk = Tokens.current
     val run = state.run ?: return
     val active = state.busy != null && state.activeRepeat > 0 && state.phase != null
     var current by remember(run.id, state.activeEnvironment, state.activeRepeat, active) { mutableLongStateOf(0) }
@@ -44,7 +45,7 @@ internal fun RunMetrics(state: SkillState) {
         Modifier.padding(bottom = Layout.Space),
         verticalArrangement = Arrangement.spacedBy(Layout.SmallGap),
     ) {
-        metrics.forEach { SkillText(it, size = 13, color = Tokens.FieldMuted) }
+        metrics.forEach { SkillText(it, size = 13, color = authoringInk.FieldMuted) }
     }
 }
 

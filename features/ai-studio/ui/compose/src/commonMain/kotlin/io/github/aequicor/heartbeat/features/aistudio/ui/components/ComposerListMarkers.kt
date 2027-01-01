@@ -5,8 +5,8 @@ import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ReplyBlock
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
 
 // Shared by the composer and message bubbles. The inset precedes the number,
 // independently of the measured column between the marker and the item text.

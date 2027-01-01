@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -38,13 +37,14 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import io.github.aequicor.heartbeat.designsystem.components.HbFocusIndication
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
-import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as Tokens
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillAction
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState.Step
+import ru.aequicor.uikit.components.AuroraText
+import ru.aequicor.uikit.workspace.AuthoringLayout as Tokens
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
 
 private val Labels = listOf("Параметры", "Гипотезы", "Критерии", "Исполнение", "Сравнение")
 
@@ -103,28 +103,29 @@ private fun WizardStep(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val authoringInk = Tokens.current
     val source = remember { MutableInteractionSource() }
     val focus = source.collectIsFocusedAsState().value && HbFocusIndication.keyboardNavigation
     val hover by source.collectIsHoveredAsState()
     val color = when {
-        signal != null -> Tokens.HeaderGeneration
-        selected -> Tokens.HeaderInk
-        !enabled -> Tokens.HeaderDisabled
-        else -> Tokens.FieldMuted
+        signal != null -> authoringInk.HeaderGeneration
+        selected -> authoringInk.HeaderInk
+        !enabled -> authoringInk.HeaderDisabled
+        else -> authoringInk.FieldMuted
     }
     val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
     val label = Labels[step.ordinal]
     BoxWithConstraints(
         modifier.heightIn(min = Tokens.HeaderNavHeight)
-            .then(if (hover && enabled) Modifier.background(Tokens.ControlSurface, SkillUi.shape) else Modifier)
-            .then(if (focus) Modifier.border(Layout.Stroke, Tokens.HeaderMuted, SkillUi.shape) else Modifier)
+            .then(if (hover && enabled) Modifier.background(authoringInk.ControlSurface, SkillUi.shape) else Modifier)
+            .then(if (focus) Modifier.border(Layout.Stroke, authoringInk.HeaderMuted, SkillUi.shape) else Modifier)
             .semantics { contentDescription = label; signal?.let { stateDescription = it } }
             .selectable(selected, source, null, enabled, Role.Tab, onClick),
         contentAlignment = Alignment.Center,
     ) {
         val compact = maxWidth < Tokens.HeaderStageWidth * scale
         val title: @Composable () -> Unit = {
-            BasicText(label, style = HbTypography.Label.copy(
+            AuroraText(label, style = HbTypography.Label.copy(
                 textAlign = TextAlign.Center,
                 color = color, fontSize = if (compact) Tokens.DetailSize else Tokens.HeaderStepSize,
                 lineHeight = Tokens.CodeLineHeight,
@@ -155,10 +156,11 @@ private fun WizardStep(
 
 @Composable
 private fun StepNumber(step: Step, selected: Boolean, signal: String?) {
+    val authoringInk = Tokens.current
     Box(
         Modifier.size(Tokens.StepIndicator * LocalDensity.current.fontScale.coerceAtLeast(1f))
-            .background(if (selected) Tokens.HeaderInk else Tokens.Canvas, CircleShape)
-            .border(Layout.Stroke, if (selected) Tokens.HeaderInk else Tokens.HeaderEdge, CircleShape),
+            .background(if (selected) authoringInk.HeaderInk else authoringInk.Canvas, CircleShape)
+            .border(Layout.Stroke, if (selected) authoringInk.HeaderInk else authoringInk.HeaderEdge, CircleShape),
         Alignment.Center,
     ) {
         val mark = when (signal) {
@@ -167,8 +169,8 @@ private fun StepNumber(step: Step, selected: Boolean, signal: String?) {
             "Агент работает" -> "…"
             else -> (step.ordinal + 1).toString()
         }
-        BasicText(mark, style = HbTypography.Label.copy(
-            color = if (selected) Tokens.OnAction else Tokens.FieldMuted, fontSize = Tokens.DetailSize,
+        AuroraText(mark, style = HbTypography.Label.copy(
+            color = if (selected) authoringInk.OnAction else authoringInk.FieldMuted, fontSize = Tokens.DetailSize,
         ))
     }
 }

@@ -2,7 +2,6 @@ package io.github.aequicor.heartbeat.features.settings.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -26,7 +25,6 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.github.aequicor.heartbeat.designsystem.components.HbButton
@@ -36,7 +34,6 @@ import io.github.aequicor.heartbeat.designsystem.components.HbIconButton
 import io.github.aequicor.heartbeat.designsystem.components.HbSearchField
 import io.github.aequicor.heartbeat.designsystem.components.HbText
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Aurora
 import io.github.aequicor.heartbeat.designsystem.theme.HbShapes
 import io.github.aequicor.heartbeat.designsystem.theme.HbSpacing
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
@@ -45,6 +42,8 @@ import io.github.aequicor.heartbeat.features.settings.api.SettingsPageDescriptor
 import io.github.aequicor.heartbeat.features.settings.api.SettingsPageId
 import io.github.aequicor.heartbeat.features.settings.ui.ComposeSettingsPageRegistry
 import io.github.aequicor.heartbeat.navigation.compose.ComposeSettingsPageProvider.SearchResult
+import ru.aequicor.uikit.primitives.auroraClickable
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Aurora
 
 @Composable
 internal fun SettingsSearch(
@@ -94,10 +93,10 @@ internal fun SettingsSearch(
                     HbText(group, Modifier.padding(HbSpacing.S), HbTypography.Caption)
                     entries.forEach { match ->
                         Row(Modifier.fillMaxWidth().heightIn(min = Aurora.DesktopTarget).clip(HbShapes.Small)
-                            .clickable(role = Role.Button) { onSelect(match.pageId, match.field) }
+                            .auroraClickable(HbShapes.Small) { onSelect(match.pageId, match.field) }
                             .padding(horizontal = HbSpacing.S), verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween) {
-                            HbText(match.label, style = HbTypography.Label)
+                            HbText(match.label, Modifier.weight(1f), style = HbTypography.Label)
                             HbIcon(HbIconGlyph.ChevronDown, Modifier.rotate(ForwardRotation), size = Aurora.SmallGlyph)
                         }
                     }

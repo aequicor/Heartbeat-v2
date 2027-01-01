@@ -2,18 +2,11 @@
 
 package io.github.aequicor.heartbeat.designsystem.components
 
-import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.ui.Modifier
@@ -26,12 +19,13 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.dp
 import io.github.aequicor.heartbeat.designsystem.foundation.HbMotionPreference
-import io.github.aequicor.heartbeat.designsystem.foundation.HbMotions
 import io.github.aequicor.heartbeat.designsystem.theme.HbSpacing
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
+import ru.aequicor.uikit.components.AuroraText
+import ru.aequicor.uikit.motion.ControlMotion
+import ru.aequicor.uikit.workspace.WorkspaceSize
 
 /**
  * Progress of a bounded operation (HB-DS-026).
@@ -55,7 +49,7 @@ fun HbProgress(
 
     Column(modifier = modifier) {
         if (label != null) {
-            BasicText(
+            AuroraText(
                 text = label,
                 style = HbTypography.Caption,
                 color = { colors.text.secondary },
@@ -93,30 +87,14 @@ fun HbProgress(
     }
 }
 
-private val TRACK_HEIGHT = 4.dp
+private val TRACK_HEIGHT = WorkspaceSize.Inset
 
 private const val IndeterminateSegment = 0.3f
-
-private val IndeterminateTravelMs = HbMotions.Default.deliberateTransitionMs * 3
-
-private val IndeterminateEasing = CubicBezierEasing(0.42f, 0f, 0.58f, 1f)
 
 @Composable
 private fun rememberIndeterminatePosition(): State<Float>? {
     if (HbTheme.motion == HbMotionPreference.Reduced) {
         return null
     }
-    val transition = rememberInfiniteTransition(label = "progress")
-    return transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(
-                durationMillis = IndeterminateTravelMs,
-                easing = IndeterminateEasing,
-            ),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "progressOffset",
-    )
+    return ControlMotion.progress()
 }

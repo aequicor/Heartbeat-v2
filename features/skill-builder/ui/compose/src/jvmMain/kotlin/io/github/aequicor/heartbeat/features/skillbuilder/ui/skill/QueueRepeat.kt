@@ -16,8 +16,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,14 +33,15 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import io.github.aequicor.heartbeat.designsystem.components.HbIcon
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
-import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as Tokens
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesis
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillAction
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillAction.Review.Decision
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState
+import ru.aequicor.uikit.workspace.AuthoringLayout as Tokens
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
+import ru.aequicor.uikit.workspace.WorkspaceShapes
 
 @Composable
 internal fun QueueRepeat(
@@ -98,11 +99,13 @@ private fun SkillState.isActiveRepeat(environment: String, number: Int, result: 
     busy != null && !seriesStarting && activeEnvironment == environment && activeRepeat == number &&
         result?.restored != true
 
+@Composable
+@ReadOnlyComposable
 private fun Modifier.repeatCard(highlighted: Boolean): Modifier {
-    val shape = RoundedCornerShape(Tokens.QueueCardRadius)
+    val shape = WorkspaceShapes.rounded(Tokens.QueueCardRadius)
     return fillMaxWidth().then(if (highlighted) Modifier.shadow(Tokens.QueueCardElevation, shape) else Modifier)
-        .clip(shape).background(Tokens.Canvas)
-        .border(Layout.Stroke, if (highlighted) Tokens.QueueEdge else Tokens.Outline, shape)
+        .clip(shape).background(Tokens.current.Canvas)
+        .border(Layout.Stroke, if (highlighted) Tokens.current.QueueEdge else Tokens.current.Outline, shape)
 }
 
 @Composable
@@ -114,6 +117,7 @@ private fun ActiveRepeat(
     environment: String,
     onRequests: () -> Unit,
 ) {
+    val authoringInk = Tokens.current
     Column {
         if (state.requests.isNotEmpty()) {
             QueueButton("Открыть запрос", onRequests, Modifier.padding(Layout.Space))
@@ -132,19 +136,20 @@ private fun ActiveRepeat(
         }
         QueueDivider()
         Column(
-            Modifier.fillMaxWidth().background(Tokens.QueueSurface)
+            Modifier.fillMaxWidth().background(authoringInk.QueueSurface)
                 .padding(horizontal = Tokens.QueueCardPadding, vertical = Tokens.QueueReviewInset),
             verticalArrangement = Arrangement.spacedBy(Layout.ControlGap),
         ) {
             SkillText(if (assessing) "Оценка результатов" else "Исполнитель работает", bold = true)
-            SkillText(copy, size = 13, color = Tokens.QueueSecondary)
+            SkillText(copy, size = 13, color = authoringInk.QueueSecondary)
         }
     }
 }
 
 @Composable
 private fun QueueDivider() {
-    Spacer(Modifier.fillMaxWidth().height(Layout.Stroke).background(Tokens.Outline))
+    val authoringInk = Tokens.current
+    Spacer(Modifier.fillMaxWidth().height(Layout.Stroke).background(authoringInk.Outline))
 }
 
 @Composable
@@ -162,6 +167,7 @@ private fun RepeatHeader(
     onAction: (SkillAction) -> Unit,
     onDecision: (Decision) -> Unit,
 ) {
+    val authoringInk = Tokens.current
     val waiting = !active && result != null && result.id == state.waiting?.id
     val input = state.current ?: plan
     val armed = input.hasBreakpoint(environment, number, plan.repeats)
@@ -186,7 +192,7 @@ private fun RepeatHeader(
             if (elapsed != null && showTime) {
                 QueueTimer()
                 SkillText(elapsed.durationText(), Modifier.padding(horizontal = Layout.ControlGap),
-                    size = 12, color = Tokens.QueueSecondary)
+                    size = 12, color = authoringInk.QueueSecondary)
             }
             if (active || result != null) SkillIcon(HbIconGlyph.Message, "Работа агента", onLog)
             RepeatMenu(state, plan, environment, number, result, waiting, onAction, onDecision)
@@ -205,14 +211,16 @@ private fun RepeatDisclosure(
     onToggle: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val workspaceShapes = WorkspaceShapes.current
+    val authoringInk = Tokens.current
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
     val hovered by source.collectIsHoveredAsState()
-    val shape = RoundedCornerShape(Tokens.QueueButtonRadius)
+    val shape = workspaceShapes.rounded(Tokens.QueueButtonRadius)
     FlowRow(
         modifier.skillFocus().clip(shape)
-            .then(if (hovered) Modifier.background(Tokens.ControlSurface) else Modifier)
-            .then(if (focused) Modifier.border(Layout.FrameStroke, Tokens.HeaderGeneration, shape) else Modifier)
+            .then(if (hovered) Modifier.background(authoringInk.ControlSurface) else Modifier)
+            .then(if (focused) Modifier.border(Layout.FrameStroke, authoringInk.HeaderGeneration, shape) else Modifier)
             .semantics { stateDescription = if (expanded) "Этапы раскрыты" else "Этапы свёрнуты" }
             .clickable(source, null, role = Role.Button, onClick = onToggle)
             .heightIn(min = Tokens.HeaderControlHeight).padding(Tokens.CompactGap),
@@ -224,34 +232,34 @@ private fun RepeatDisclosure(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Tokens.HeaderGap),
         ) {
-            SkillText("Повтор $number", bold = true, color = Tokens.QueueText)
+            SkillText("Повтор $number", bold = true, color = authoringInk.QueueText)
             if (version != null) {
-                SkillText("·", size = 13, color = Tokens.QueueInactive)
-                SkillText("Версия $version", size = 13, color = Tokens.QueueSecondary)
+                SkillText("·", size = 13, color = authoringInk.QueueInactive)
+                SkillText("Версия $version", size = 13, color = authoringInk.QueueSecondary)
             }
             HbIcon(HbIconGlyph.ChevronDown, Modifier.rotate(if (expanded) 0f else Tokens.QueueChevronClosed),
-                tint = Tokens.QueueSecondary, size = Tokens.QueuePrimaryIcon)
+                tint = authoringInk.QueueSecondary, size = Tokens.QueuePrimaryIcon)
         }
         if (waiting) {
             Row(
-                Modifier.background(Tokens.BreakpointSurface, RoundedCornerShape(Tokens.QueuePillRadius))
+                Modifier.background(authoringInk.BreakpointSurface, workspaceShapes.rounded(Tokens.QueuePillRadius))
                     .padding(horizontal = Layout.Space, vertical = Tokens.QueuePillPadding),
                 horizontalArrangement = Arrangement.spacedBy(Tokens.CompactGap),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                QueuePause(Tokens.BreakpointInk, Tokens.HeaderRowGap)
-                SkillText(status, size = 12, color = Tokens.BreakpointInk, bold = true)
+                QueuePause(authoringInk.BreakpointInk, Tokens.HeaderRowGap)
+                SkillText(status, size = 12, color = authoringInk.BreakpointInk, bold = true)
             }
         } else if (assessed) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Layout.SmallGap),
             ) {
-                HbIcon(HbIconGlyph.Check, tint = Tokens.QueueSuccess, size = Tokens.QueueClockSize)
-                SkillText(status, size = 12, color = Tokens.QueueSuccess)
+                HbIcon(HbIconGlyph.Check, tint = authoringInk.QueueSuccess, size = Tokens.QueueClockSize)
+                SkillText(status, size = 12, color = authoringInk.QueueSuccess)
             }
         } else {
-            SkillText(status, size = 12, color = Tokens.QueueSecondary)
+            SkillText(status, size = 12, color = authoringInk.QueueSecondary)
         }
     }
 }

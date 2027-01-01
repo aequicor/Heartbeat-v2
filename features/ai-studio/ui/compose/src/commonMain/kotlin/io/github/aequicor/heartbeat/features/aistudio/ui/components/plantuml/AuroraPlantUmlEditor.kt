@@ -15,8 +15,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -55,9 +53,6 @@ import androidx.compose.ui.unit.IntSize
 import io.github.aequicor.heartbeat.designsystem.components.HbMenu
 import io.github.aequicor.heartbeat.designsystem.components.HbMenuAction
 import io.github.aequicor.heartbeat.designsystem.components.HbMenuPresentation
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as Colors
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraPlantUmlEditor as Editor
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.File
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ImageEditor
@@ -85,11 +80,16 @@ import io.github.aequicor.heartbeat.features.aistudio.ui.resources.image_editor_
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.image_editor_redo
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.image_editor_save
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.image_editor_undo
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.debounce
-import kotlin.math.roundToInt
+import ru.aequicor.uikit.components.AuroraText as KitText
+import ru.aequicor.uikit.primitives.AuroraEditor
+import ru.aequicor.uikit.workspace.DiagramEditorLayout as Editor
+import ru.aequicor.uikit.workspace.WorkspaceColors as Colors
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
 
 private enum class PlantUmlView(val label: String) {
 
@@ -269,7 +269,8 @@ private fun PlantUmlEditorContent(
     saveError: String?,
     onClose: () -> Unit,
 ) {
-    BoxWithConstraints(Modifier.fillMaxSize().background(Colors.ViewerSurface)) {
+    val workspaceInk = Colors.current
+    BoxWithConstraints(Modifier.fillMaxSize().background(workspaceInk.ViewerSurface)) {
         val wide = maxWidth >= Editor.HeaderBreakpoint
         val mode = if (editor.view == PlantUmlView.Split && !wide) PlantUmlView.Diagram else editor.view
         SideEffect(editor) {
@@ -293,14 +294,14 @@ private fun PlantUmlEditorContent(
             PlantUmlDivider()
             EditorViewOptions(editor, mode, wide)
             PlantUmlDivider()
-            saveError?.let { AuroraText(it, Modifier.padding(Layout.ContentInset), color = Colors.Error) }
+            saveError?.let { AuroraText(it, Modifier.padding(Layout.ContentInset), color = workspaceInk.Error) }
             Row(Modifier.fillMaxWidth().weight(1f)) {
                 if (mode != PlantUmlView.Diagram) PlantUmlSource(
                     editor.history.value, { editor.history = editor.history.edit(it) },
                     Modifier.weight(1f).focusRequester(editor.sourceFocus),
                 )
                 if (mode == PlantUmlView.Split) {
-                    Spacer(Modifier.fillMaxHeight().width(Layout.Stroke).background(Colors.Line))
+                    Spacer(Modifier.fillMaxHeight().width(Layout.Stroke).background(workspaceInk.Line))
                 }
                 if (mode != PlantUmlView.Source) {
                     PlantUmlPreview(
@@ -325,13 +326,14 @@ private fun EditorHeader(
     onSaveImage: (() -> Unit)?,
     onClose: () -> Unit,
 ) {
+    val workspaceInk = Colors.current
     Row(
         Modifier.fillMaxWidth().height(Editor.HeaderHeight).padding(horizontal = Layout.ContentInset),
         horizontalArrangement = Arrangement.spacedBy(Layout.Space),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        BasicText(
-            name, Modifier.weight(1f), HbTypography.Label.copy(color = Colors.DesktopInk),
+        KitText(
+            name, Modifier.weight(1f), HbTypography.Label.copy(color = workspaceInk.DesktopInk),
             maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
         HbMenu(
@@ -418,6 +420,7 @@ private fun EditorViewOptions(editor: PlantUmlEditorState, mode: PlantUmlView, w
 
 @Composable
 private fun EditorFooter(editor: PlantUmlEditorState, mode: PlantUmlView) {
+    val workspaceInk = Colors.current
     val history = editor.history
     val viewport = editor.viewport
     PlantUmlToolbar {
@@ -443,7 +446,7 @@ private fun EditorFooter(editor: PlantUmlEditorState, mode: PlantUmlView) {
         }
         AuroraText(
             "${editor.text.count { it == '\n' } + 1} строк · ${editor.text.length} симв.",
-            small = true, color = Colors.DesktopWorkMuted,
+            small = true, color = workspaceInk.DesktopWorkMuted,
         )
     }
 }
@@ -460,17 +463,20 @@ private fun PlantUmlToolbar(content: @Composable () -> Unit) {
 
 @Composable
 internal fun PlantUmlButton(label: String, active: Boolean? = null, enabled: Boolean = true, onClick: () -> Unit) {
+    val workspaceInk = Colors.current
     AuroraControl(
         onClick, if (active == null) Modifier else Modifier.semantics { selected = active },
         label = label, round = false, enabled = enabled,
-        background = if (active == true) Colors.NavigationHover else Colors.ViewerSurface,
-        hoverBackground = Colors.WorkHover,
-    ) { AuroraText(label, color = if (enabled) Colors.DesktopInk else Colors.DesktopWorkMuted, small = true) }
+        background = if (active == true) workspaceInk.NavigationHover else workspaceInk.ViewerSurface,
+        hoverBackground = workspaceInk.WorkHover,
+    ) { AuroraText(label, color = if (enabled) workspaceInk.DesktopInk else workspaceInk.DesktopWorkMuted,
+    small = true) }
 }
 
 @Composable
 private fun PlantUmlDivider() {
-    Box(Modifier.fillMaxWidth().height(Layout.Stroke).background(Colors.Line))
+    val workspaceInk = Colors.current
+    Box(Modifier.fillMaxWidth().height(Layout.Stroke).background(workspaceInk.Line))
 }
 
 @Composable
@@ -479,20 +485,23 @@ private fun PlantUmlSource(
     onEdit: (TextFieldValue) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val style = HbTypography.Code.copy(color = Colors.DesktopInk, fontFamily = auroraCodeFontFamily())
-    BasicTextField(
+    val workspaceInk = Colors.current
+    val screenDiagramEditorRoles = Editor.current
+    val style = HbTypography.Code.copy(color = workspaceInk.DesktopInk, fontFamily = auroraCodeFontFamily())
+    AuroraEditor(
         value, onValueChange = onEdit,
-        modifier = modifier.fillMaxSize().background(Editor.SourceSurface)
+        modifier = modifier.fillMaxSize().background(screenDiagramEditorRoles.SourceSurface)
             .semantics { contentDescription = "Исходник PlantUML" }
             .padding(
                 start = Editor.SourceStartInset, end = Editor.SourceEndInset,
                 top = Editor.SourceTopInset, bottom = Editor.SourceBottomInset,
             ),
         textStyle = style,
-        cursorBrush = SolidColor(Colors.DesktopInk),
+        cursorBrush = SolidColor(workspaceInk.DesktopInk),
         decorationBox = { inner ->
             Box(Modifier.fillMaxSize()) {
-                if (value.text.isEmpty()) BasicText("@startuml", style = style.copy(color = Editor.PlaceholderInk))
+                if (value.text.isEmpty()) KitText("@startuml", style = style.copy(color =
+                    screenDiagramEditorRoles.PlaceholderInk))
                 inner()
             }
         },

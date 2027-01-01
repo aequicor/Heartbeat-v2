@@ -9,15 +9,15 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.BaselineShift
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextIndent
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
 import kotlin.math.roundToInt
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
 
 /** Reserve the same marker columns and code header as the corresponding message blocks. */
 internal class ComposerMarkdownGeometry(

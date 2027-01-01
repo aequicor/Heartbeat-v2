@@ -20,17 +20,18 @@ import androidx.compose.ui.semantics.collectionInfo
 import androidx.compose.ui.semantics.collectionItemInfo
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
-import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as Tokens
+import ru.aequicor.uikit.workspace.AuthoringLayout as Tokens
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
 
 /** Screenshot columns share the available width, keeping row identifiers narrow. */
 @Composable
 internal fun MarkdownTable(table: MarkdownBlock.Table) {
+    val authoringInk = Tokens.current
     val rows = table.rows
     val columns = rows.first().indices
     val pictures = remember(table) { columns.filter { i -> rows.any { it[i].hasPictures() } } }
     BoxWithConstraints(
-        Modifier.fillMaxWidth().clip(SkillUi.shape).border(Layout.Stroke, Tokens.Outline, SkillUi.shape)
+        Modifier.fillMaxWidth().clip(SkillUi.shape).border(Layout.Stroke, authoringInk.Outline, SkillUi.shape)
             .semantics { collectionInfo = CollectionInfo(rows.size, columns.count()) },
     ) {
         val labelWidth = Tokens.MarkdownLabelMinWidth
@@ -41,7 +42,7 @@ internal fun MarkdownTable(table: MarkdownBlock.Table) {
         else pictureWidth * pictures.size + labelWidth * (columns.count() - pictures.size)
         Column(Modifier.horizontalScroll(rememberScrollState()).width(totalWidth)) {
             rows.forEachIndexed { r, cells ->
-                val background = if (r == 0) Tokens.ControlSurface else Tokens.Canvas
+                val background = if (r == 0) authoringInk.ControlSurface else authoringInk.Canvas
                 Row(Modifier.background(background)) {
                     cells.forEachIndexed { c, cell ->
                         val width = when {

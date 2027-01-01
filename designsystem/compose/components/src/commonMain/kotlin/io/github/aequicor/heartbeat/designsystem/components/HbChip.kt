@@ -4,7 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -14,6 +13,7 @@ import androidx.compose.ui.semantics.semantics
 import io.github.aequicor.heartbeat.designsystem.theme.HbSpacing
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
+import ru.aequicor.uikit.components.AuroraText
 
 /**
  * Compact metadata chip with content-aware sizing (HB-DS-018). A chip is display-only: it is not
@@ -49,7 +49,7 @@ fun HbChip(
             .padding(horizontal = HbSpacing.S, vertical = HbSpacing.Xs),
         contentAlignment = Alignment.Center,
     ) {
-        BasicText(
+        AuroraText(
             text = label,
             style = HbTypography.Metadata,
             color = { contentColor },

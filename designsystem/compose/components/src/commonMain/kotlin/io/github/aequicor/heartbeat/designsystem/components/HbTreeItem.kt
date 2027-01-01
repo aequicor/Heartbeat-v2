@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -33,7 +32,6 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.dp
 import io.github.aequicor.heartbeat.designsystem.resources.Res
 import io.github.aequicor.heartbeat.designsystem.resources.hb_collapse
 import io.github.aequicor.heartbeat.designsystem.resources.hb_expand
@@ -45,6 +43,8 @@ import io.github.aequicor.heartbeat.designsystem.theme.HbSpacing
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import org.jetbrains.compose.resources.stringResource
+import ru.aequicor.uikit.components.AuroraText
+import ru.aequicor.uikit.workspace.WorkspaceSize
 
 /**
  * Row of a tree (HB-DS-019).
@@ -129,7 +129,7 @@ fun HbTreeItem(
                 onClick = toggleExpansion,
             )
         }
-        BasicText(
+        AuroraText(
             text = label,
             style = HbTypography.Label,
             color = { contentColor },
@@ -224,6 +224,6 @@ private fun TreeExpandControl(
 private fun treeStateDescription(state: String?, level: String?): String? =
     listOfNotNull(state, level).joinToString(", ").ifEmpty { null }
 
-private val INDENT_STEP = 16.dp
+private val INDENT_STEP = WorkspaceSize.IndentStep
 
-private val selectionIndicatorWidth = 2.dp
+private val selectionIndicatorWidth = WorkspaceSize.Indicator

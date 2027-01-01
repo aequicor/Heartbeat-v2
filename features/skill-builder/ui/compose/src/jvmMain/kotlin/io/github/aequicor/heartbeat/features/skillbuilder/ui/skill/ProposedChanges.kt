@@ -16,10 +16,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as Colors
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesis
+import ru.aequicor.uikit.workspace.WorkspaceColors as Colors
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
 
 @Composable
 internal fun ProposedChanges(
@@ -119,7 +119,7 @@ private fun LazyListScope.describeChanges(
             SkillCode(reference.files[path] ?: "Удаление файла")
         }
     } else if (changes.count == 0 && removed.isEmpty()) item {
-        SkillText("Промпт и файлы не изменены.", color = Colors.Muted)
+        SkillText("Промпт и файлы не изменены.", color = Colors.current.Muted)
     }
     draftDiff(changes, previous)
     items(removed.toList()) { path -> SkillText("Правка файла $path исключена из гипотезы.") }
@@ -136,8 +136,9 @@ private fun ConfirmChanges(
     onConfirm: () -> Unit,
     revising: Boolean,
 ) {
+    val workspaceInk = Colors.current
     if (hasProposal) {
-        SkillText("Предложение агента ожидает подтверждения", color = Colors.Muted, size = 12)
+        SkillText("Предложение агента ожидает подтверждения", color = workspaceInk.Muted, size = 12)
         SkillButton("Ожидает подтверждения", onConfirm, Modifier.fillMaxWidth(), primary = false, enabled = false)
     } else {
         val note = when {
@@ -148,7 +149,7 @@ private fun ConfirmChanges(
             !existing || hasDraft -> "Черновик сохраняется автоматически"
             else -> "Сохранённая версия"
         }
-        SkillText(note, color = Colors.Muted, size = 12)
+        SkillText(note, color = workspaceInk.Muted, size = 12)
         val label = confirmLabel(revising, nextRun, existing)
         SkillButton(label, onConfirm, Modifier.fillMaxWidth(), primary = true, enabled = canConfirm)
     }

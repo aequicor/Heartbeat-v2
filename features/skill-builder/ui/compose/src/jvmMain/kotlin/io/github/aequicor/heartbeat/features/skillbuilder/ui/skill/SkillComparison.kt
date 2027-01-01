@@ -19,8 +19,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -41,8 +39,6 @@ import io.github.aequicor.heartbeat.designsystem.components.HbMenu
 import io.github.aequicor.heartbeat.designsystem.components.HbMenuAction
 import io.github.aequicor.heartbeat.designsystem.components.HbTooltip
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
-import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as SkillTokens
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionSnapshot
@@ -50,6 +46,10 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Execution
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesis
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillAction
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState
+import ru.aequicor.uikit.components.AuroraText
+import ru.aequicor.uikit.workspace.AuthoringLayout as SkillTokens
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
+import ru.aequicor.uikit.workspace.WorkspaceShapes
 
 @Composable
 internal fun SkillComparison(
@@ -186,6 +186,7 @@ private fun ComparisonContent(
     onVersionChange: (ExecutionVersion, Int) -> Unit,
     onAction: (SkillAction) -> Unit,
 ) {
+    val authoringInk = SkillTokens.current
     if (snapshot == null || column == null) {
         Column(verticalArrangement = Arrangement.spacedBy(Layout.PaneGap)) {
             SkillText("Сравнение пока недоступно", bold = true, size = 16)
@@ -210,7 +211,7 @@ private fun ComparisonContent(
                 else -> null
             }
             if (comparison != null) {
-                SkillText("$comparison · ↑ рост · ↓ снижение", size = 12, color = SkillTokens.ComparisonNoteInk)
+                SkillText("$comparison · ↑ рост · ↓ снижение", size = 12, color = authoringInk.ComparisonNoteInk)
             }
             var scaleOpen by remember(snapshot.id) { mutableStateOf(false) }
             RuleDisclosure("Как рассчитана оценка", scaleOpen) { scaleOpen = !scaleOpen }
@@ -225,9 +226,10 @@ private fun ComparisonContent(
 
 @Composable
 private fun ChangedInputsNotice() {
+    val authoringInk = SkillTokens.current
     SkillText(
         "После запуска настройки изменились. Чтобы проверить их, запустите задачу заново.",
-        size = 13, color = SkillTokens.ComparisonNoteInk,
+        size = 13, color = authoringInk.ComparisonNoteInk,
     )
 }
 
@@ -273,6 +275,7 @@ internal fun SkillChoice(
     plain: Boolean = false,
     onSelect: (String) -> Unit,
 ) {
+    val authoringInk = SkillTokens.current
     var expanded by remember { mutableStateOf(false) }
     HbMenu(
         expanded = expanded,
@@ -285,34 +288,36 @@ internal fun SkillChoice(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Layout.SmallGap)) {
             SkillText(label, size = 13)
-            HbIcon(HbIconGlyph.ChevronDown, tint = SkillTokens.HeaderInk, size = Layout.MenuGlyph)
+            HbIcon(HbIconGlyph.ChevronDown, tint = authoringInk.HeaderInk, size = Layout.MenuGlyph)
         } else ReportChoiceButton(label, { expanded = !expanded }, modifier)
     }
 }
 
 @Composable
 private fun ReportChoiceButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val workspaceShapes = WorkspaceShapes.current
+    val authoringInk = SkillTokens.current
     val interaction = remember { MutableInteractionSource() }
     val focus = interaction.collectIsFocusedAsState().value && HbFocusIndication.keyboardNavigation
     val hover by interaction.collectIsHoveredAsState()
-    val pill = RoundedCornerShape(SkillTokens.FloatingActionRadius)
+    val pill = workspaceShapes.rounded(SkillTokens.FloatingActionRadius)
     Row(
         modifier.skillFocus().widthIn(min = SkillTokens.ComparisonChoiceWidth)
             .heightIn(min = SkillTokens.ComparisonChoiceHeight).clip(pill)
-            .background(if (hover) SkillTokens.ControlSurface else SkillTokens.Canvas)
-            .border(Layout.Stroke, if (focus) SkillTokens.MatrixMarker else SkillTokens.ComparisonChoiceOutline, pill)
+            .background(if (hover) authoringInk.ControlSurface else authoringInk.Canvas)
+            .border(Layout.Stroke, if (focus) authoringInk.MatrixMarker else authoringInk.ComparisonChoiceOutline, pill)
             .clickable(interaction, null, role = Role.Button, onClick = onClick)
             .padding(horizontal = Layout.ControlGap),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Layout.ControlGap, Alignment.CenterHorizontally),
     ) {
-        BasicText(
+        AuroraText(
             label, maxLines = 1, overflow = TextOverflow.Ellipsis,
             style = HbTypography.Label.copy(
-                color = SkillTokens.MatrixInk, fontSize = SkillTokens.DetailSize, fontWeight = FontWeight.Medium,
+                color = authoringInk.MatrixInk, fontSize = SkillTokens.DetailSize, fontWeight = FontWeight.Medium,
             ),
         )
-        HbIcon(HbIconGlyph.ChevronDown, tint = SkillTokens.QueueStatusInk, size = Layout.PaneGap)
+        HbIcon(HbIconGlyph.ChevronDown, tint = authoringInk.QueueStatusInk, size = Layout.PaneGap)
     }
 }
 

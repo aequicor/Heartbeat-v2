@@ -16,7 +16,6 @@ jetbrains-markdown = "0.7.9"
 kotlinx-serialization = "1.6.3"
 junit = "4.13.2"
 konsist = "1.0.0-beta.1"
-jewel = "0.42.0-263.7307.200"
 jbr-api = "1.9.0"
 jna = "5.19.1"
 ktor = "3.5.2"
@@ -74,8 +73,6 @@ kotlin-test = { module = "org.jetbrains.kotlin:kotlin-test", version.ref = "kotl
 junit = { module = "junit:junit", version.ref = "junit" }
 konsist = { module = "com.lemonappdev:konsist", version.ref = "konsist" }
 kotlin-compiler-embeddable = { module = "org.jetbrains.kotlin:kotlin-compiler-embeddable", version.ref = "kotlin" }
-jewel-int-ui-standalone = { module = "org.jetbrains.jewel:jewel-int-ui-standalone", version.ref = "jewel" }
-jewel-decorated-window = { module = "org.jetbrains.jewel:jewel-decorated-window", version.ref = "jewel" }
 jetbrains-runtime-api = { module = "org.jetbrains.runtime:jbr-api", version.ref = "jbr-api" }
 jna = { module = "net.java.dev.jna:jna", version.ref = "jna" }
 windows-jna = { module = "net.java.dev.jna:jna-platform", version.ref = "jna" }

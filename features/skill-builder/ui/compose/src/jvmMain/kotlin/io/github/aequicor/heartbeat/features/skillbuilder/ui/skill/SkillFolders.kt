@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -31,14 +30,15 @@ import io.github.aequicor.heartbeat.designsystem.components.HbMenuAction
 import io.github.aequicor.heartbeat.designsystem.components.HbMenuMotion
 import io.github.aequicor.heartbeat.designsystem.components.HbMenuSeparator
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
-import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as Tokens
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillAction
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState
 import io.github.vinceglb.filekit.dialogs.compose.rememberDirectoryPickerLauncher
 import io.github.vinceglb.filekit.path
+import ru.aequicor.uikit.components.AuroraText
+import ru.aequicor.uikit.workspace.AuthoringLayout as Tokens
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
 
 private const val OpenFolder = "Открыть папку…"
 
@@ -53,19 +53,20 @@ internal fun rememberSkillFolderPicker(onAction: (SkillAction.Folder) -> Unit): 
 
 @Composable
 internal fun OpenFolderButton(enabled: Boolean, onOpen: () -> Unit) {
+    val authoringInk = Tokens.current
     val source = remember { MutableInteractionSource() }
     val hovered by source.collectIsHoveredAsState()
     val focused by source.collectIsFocusedAsState()
     Row(
         Modifier.fillMaxWidth().height(Tokens.SidebarActionHeight).clip(SkillUi.shape)
-            .background(if (hovered) Tokens.HeaderHover else Tokens.Canvas)
-            .border(Layout.Stroke, if (focused) Tokens.Ink else Tokens.HeaderEdge, SkillUi.shape)
+            .background(if (hovered) authoringInk.HeaderHover else authoringInk.Canvas)
+            .border(Layout.Stroke, if (focused) authoringInk.Ink else authoringInk.HeaderEdge, SkillUi.shape)
             .clickable(source, null, enabled, role = Role.Button, onClick = onOpen)
             .padding(horizontal = Layout.Space),
         horizontalArrangement = Arrangement.spacedBy(Tokens.HeaderGap, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val color = if (enabled) Tokens.Ink else Tokens.HeaderDisabled
+        val color = if (enabled) authoringInk.Ink else authoringInk.HeaderDisabled
         HbIcon(HbIconGlyph.FolderOpen, tint = color, size = Tokens.HeaderIcon)
         SkillText(OpenFolder, size = 13, color = color)
     }
@@ -78,6 +79,7 @@ internal fun ProjectSelector(
     onOpen: () -> Unit,
     onAction: (SkillAction) -> Unit,
 ) {
+    val authoringInk = Tokens.current
     var expanded by remember(input.id) { mutableStateOf(false) }
     val project = state.projects.firstOrNull { it.id == input.project }
     val items = state.projects.map { entry ->
@@ -101,27 +103,28 @@ internal fun ProjectSelector(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Layout.Space),
         ) {
-            HbIcon(HbIconGlyph.FolderOpen, tint = Tokens.FieldMuted, size = Tokens.HeaderIcon)
-            BasicText(
+            HbIcon(HbIconGlyph.FolderOpen, tint = authoringInk.FieldMuted, size = Tokens.HeaderIcon)
+            AuroraText(
                 project?.name ?: "Выбрать проект", Modifier.weight(1f, fill = false),
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
                 style = HbTypography.Label.copy(
-                    color = Tokens.FieldMuted, fontWeight = FontWeight.Medium, fontSize = Tokens.BodySize,
+                    color = authoringInk.FieldMuted, fontWeight = FontWeight.Medium, fontSize = Tokens.BodySize,
                 ),
             )
-            HbIcon(HbIconGlyph.ChevronDown, tint = Tokens.FieldMuted, size = Tokens.HeaderIcon)
+            HbIcon(HbIconGlyph.ChevronDown, tint = authoringInk.FieldMuted, size = Tokens.HeaderIcon)
         }
     }
 }
 
 @Composable
 internal fun FolderNameDialog(pending: SkillState.FolderName?, onAction: (SkillAction) -> Unit) {
+    val authoringInk = Tokens.current
     if (pending == null) return
     val name = remember(pending) { mutableStateOf(pending.suggested) }
     val cancel = { onAction(SkillAction.Folder.Cancel) }
     SkillDialog("Название проекта", cancel) {
         SkillText(pending.error)
-        SkillText(pending.directory, size = 13, color = Tokens.FieldMuted)
+        SkillText(pending.directory, size = 13, color = authoringInk.FieldMuted)
         SkillField(name.value, "Название проекта", { name.value = it })
         Row(horizontalArrangement = Arrangement.spacedBy(Layout.Space)) {
             SkillButton("Отмена", cancel)

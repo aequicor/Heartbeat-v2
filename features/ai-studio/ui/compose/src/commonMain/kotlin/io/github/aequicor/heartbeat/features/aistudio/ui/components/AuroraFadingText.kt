@@ -1,6 +1,5 @@
 package io.github.aequicor.heartbeat.features.aistudio.ui.components
 
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -16,7 +15,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as AuroraColors
+import ru.aequicor.uikit.components.AuroraText as KitText
+import ru.aequicor.uikit.workspace.WorkspaceColors as AuroraColors
 
 @Composable
 internal fun AuroraFadingText(
@@ -26,12 +26,13 @@ internal fun AuroraFadingText(
     modifier: Modifier = Modifier,
     onOverflowChange: (Boolean) -> Unit = {},
 ) {
+    val workspaceInk = AuroraColors.current
     var truncated by remember(text) { mutableStateOf(false) }
     val fade = if (!truncated) Modifier else Modifier
         .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
         .drawWithCache {
             val mask = Brush.horizontalGradient(
-                listOf(AuroraColors.ContentMask, Color.Transparent),
+                listOf(workspaceInk.ContentMask, Color.Transparent),
                 startX = (size.width - fadeWidth.toPx()).coerceAtLeast(0f),
                 endX = size.width,
             )
@@ -40,7 +41,7 @@ internal fun AuroraFadingText(
                 drawRect(mask, blendMode = BlendMode.DstIn)
             }
         }
-    BasicText(
+    KitText(
         text, modifier.then(fade), style = style, maxLines = 1, softWrap = false, overflow = TextOverflow.Clip,
         onTextLayout = { layout ->
             val overflow = layout.getLineRight(0) > layout.size.width

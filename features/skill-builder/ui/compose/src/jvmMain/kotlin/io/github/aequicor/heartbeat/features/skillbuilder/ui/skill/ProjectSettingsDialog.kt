@@ -21,18 +21,19 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as Colors
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
-import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as Tokens
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ProjectSettings.SnapshotExclusion
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ProjectSettings.SnapshotScope
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillAction
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState
 import io.github.vinceglb.filekit.dialogs.compose.rememberDirectoryPickerLauncher
 import io.github.vinceglb.filekit.path
+import ru.aequicor.uikit.workspace.AuthoringLayout as Tokens
+import ru.aequicor.uikit.workspace.WorkspaceColors as Colors
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
 
 @Composable
 internal fun ProjectSettingsDialog(state: SkillState, onAction: (SkillAction) -> Unit) {
+    val authoringInk = Tokens.current
     val project = state.current?.let { input -> state.projects.firstOrNull { it.id == input.project } }
     if (!state.projectSettingsOpen || project == null) return
     var pendingScope by remember { mutableStateOf(SnapshotScope.Public) }
@@ -53,12 +54,12 @@ internal fun ProjectSettingsDialog(state: SkillState, onAction: (SkillAction) ->
     val public = state.projectSettings.exclusions.filter { it.scope == SnapshotScope.Public }
     val private = state.projectSettings.exclusions.filter { it.scope == SnapshotScope.Private }
     SkillDialog("Настройки проекта", { if (!saving) onAction(SkillAction.CloseProjectSettings) }) {
-        SkillText(project.path, size = 13, color = Tokens.FieldMuted)
+        SkillText(project.path, size = 13, color = authoringInk.FieldMuted)
         SkillText(
             "Исключённые папки не попадают в снимок восстановления и не откатываются после проверки. " +
                 "Выберите папку или введите шаблон. */out исключает out на один уровень ниже корня, " +
                 "**/out — на любой глубине, включая корень. В имени * заменяет любую часть, ? — один символ.",
-            size = 13, color = Tokens.QueueStatusInk,
+            size = 13, color = authoringInk.QueueStatusInk,
         )
         ExclusionSection(
             title = "Публичные (pub)",
@@ -95,9 +96,11 @@ private fun ProjectSettingsActions(
     saving: Boolean,
     onAction: (SkillAction) -> Unit,
 ) {
-    if (error != null) SkillText(error, color = Colors.Warning, size = 13)
+    val workspaceInk = Colors.current
+    val authoringInk = Tokens.current
+    if (error != null) SkillText(error, color = workspaceInk.Warning, size = 13)
     else if (pending) {
-        SkillText("Добавьте шаблон в список или очистите поле.", size = 13, color = Tokens.FieldMuted)
+        SkillText("Добавьте шаблон в список или очистите поле.", size = 13, color = authoringInk.FieldMuted)
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Layout.Space)) {
         SkillButton("Отмена", { onAction(SkillAction.CloseProjectSettings) }, enabled = !saving)
@@ -122,12 +125,13 @@ private fun ExclusionSection(
     onPickDirectory: () -> Unit,
     onRemove: (String) -> Unit,
 ) {
+    val authoringInk = Tokens.current
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Layout.SmallGap)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             SkillText(title, Modifier.weight(1f), bold = true)
             SkillButton("Добавить папку…", onPickDirectory, enabled = enabled)
         }
-        SkillText(description, size = 13, color = Tokens.QueueStatusInk)
+        SkillText(description, size = 13, color = authoringInk.QueueStatusInk)
         val normalized = pattern.trim().replace('\\', '/').trimEnd('/')
         val listed = exclusions.any { it.path == normalized }
         val updatePattern by rememberUpdatedState(onPatternChange)

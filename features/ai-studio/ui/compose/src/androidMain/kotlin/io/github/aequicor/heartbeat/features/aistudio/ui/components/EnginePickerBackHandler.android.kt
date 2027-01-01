@@ -1,7 +1,7 @@
 package io.github.aequicor.heartbeat.features.aistudio.ui.components
 
 import androidx.compose.runtime.Composable
-import androidx.activity.compose.BackHandler
+import ru.aequicor.uikit.components.ai_chat.AuroraWizardBackHandler
 
 @Composable
-internal actual fun EnginePickerBackHandler(onBack: () -> Unit) = BackHandler(onBack = onBack)
+internal actual fun EnginePickerBackHandler(onBack: () -> Unit) = AuroraWizardBackHandler(onBack)

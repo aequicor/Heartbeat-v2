@@ -2,6 +2,7 @@ package io.github.aequicor.heartbeat.features.aistudio.ui.components.imageeditor
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -22,13 +23,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,12 +36,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.dropShadow
-import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -56,30 +55,33 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.TextUnit
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as Colors
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraImageEditor as Editor
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
-import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.designsystem.theme.HbSpacing as Spacing
+import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ImageEditor
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ImageEditor.Mark
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.AuroraAttachmentModal
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.AuroraControl
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.AuroraText
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.Res
-import io.github.aequicor.heartbeat.features.aistudio.ui.resources.image_editor_lock
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.ibm_plex_mono
+import io.github.aequicor.heartbeat.features.aistudio.ui.resources.image_editor_lock
+import kotlin.math.roundToInt
 import org.jetbrains.compose.resources.Font
 import org.jetbrains.compose.resources.painterResource
-import kotlin.math.roundToInt
+import ru.aequicor.uikit.components.AuroraText as KitText
+import ru.aequicor.uikit.primitives.AuroraEditor
+import ru.aequicor.uikit.workspace.ImageEditorLayout as Editor
+import ru.aequicor.uikit.workspace.WorkspaceColors as Colors
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
+import ru.aequicor.uikit.workspace.WorkspaceShapes
 
 @Composable
 internal fun ImageEditorMarkForm(
@@ -92,13 +94,15 @@ internal fun ImageEditorMarkForm(
     readOnly: Boolean = false,
     displayedPixel: IntOffset = IntOffset(mark.x, mark.y),
 ) {
+    val workspaceInk = Colors.current
+    val screenImageEditorRoles = Editor.current
     var name by remember(mark) { mutableStateOf(mark.name) }
     var description by remember(mark) { mutableStateOf(mark.description) }
     var measuredHeight by remember { mutableStateOf(0) }
     val density = LocalDensity.current
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxSize().background(Editor.Scrim)
-            .clickable(interactionSource = null, indication = null, onClick = onCancel))
+        Box(Modifier.fillMaxSize().background(screenImageEditorRoles.Scrim)
+            .clickable(interactionSource = null, indication = LocalIndication.current, onClick = onCancel))
         val cardWidth = (maxWidth - Editor.FormMargin).coerceIn(Layout.Stroke, Editor.FormWidth)
         val width = with(density) { cardWidth.toPx() }
         val height = measuredHeight.toFloat()
@@ -123,7 +127,7 @@ internal fun ImageEditorMarkForm(
                 lineTo(center - halfArrowWidth, edge)
                 lineTo(center + halfArrowWidth, edge)
                 close()
-            }, Colors.ViewerSurface)
+            }, workspaceInk.ViewerSurface)
         }
         Column(
             Modifier.offset { IntOffset(left.roundToInt(), top.roundToInt()) }
@@ -149,10 +153,10 @@ internal fun ImageEditorMarkForm(
                 Spacer(Modifier.height(Editor.FormActionGap))
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     if (editing) AuroraControl(
-                        onDelete, label = "Удалить метку", background = Colors.ViewerSurface,
+                        onDelete, label = "Удалить метку", background = workspaceInk.ViewerSurface,
                         horizontalPadding = Spacing.None, round = false,
                     ) {
-                        AuroraText("Удалить", color = Colors.FileIssueInk, small = true)
+                        AuroraText("Удалить", color = workspaceInk.FileIssueInk, small = true)
                     }
                     Spacer(Modifier.weight(1f))
                     ImageEditorFormAction(
@@ -186,6 +190,8 @@ internal fun ImageEditorSaveForm(
     onSave: (String, String) -> Unit,
     onCancel: () -> Unit,
 ) {
+    val workspaceShapes = WorkspaceShapes.current
+    val workspaceInk = Colors.current
     var name by remember { mutableStateOf(defaultName) }
     var text by remember { mutableStateOf(document.description.text) }
     var selectedMark by remember { mutableStateOf<Int?>(null) }
@@ -206,7 +212,7 @@ internal fun ImageEditorSaveForm(
                 ImageEditorSavePreview(
                     original, document, previewImage, outputSize, outputDescription.marks,
                     Modifier.fillMaxWidth().height(Editor.FormPreviewHeight)
-                        .clip(RoundedCornerShape(Layout.SmallRadius))
+                        .clip(workspaceShapes.rounded(Layout.SmallRadius))
                         .onGloballyPositioned { previewPosition = it.positionInRoot() },
                 ) { selected, position ->
                     selectedMark = selected
@@ -244,8 +250,9 @@ internal fun ImageEditorSaveForm(
                     footer = outputDescription.footer(),
                 )
                 Spacer(Modifier.height(Editor.FormActionGap))
-                if (largeDraft) AuroraText("Копия больше 1 МиБ и будет отправлена ссылкой", small = true, color = Colors.DesktopWorkMuted)
-                status?.let { AuroraText(it, small = true, color = Colors.FileIssueInk) }
+                if (largeDraft) AuroraText("Копия больше 1 МиБ и будет отправлена ссылкой", small = true,
+                    color = workspaceInk.DesktopWorkMuted)
+                status?.let { AuroraText(it, small = true, color = workspaceInk.FileIssueInk) }
                 ImageEditorSaveButtonRow(name, text, exporting, saveAvailable && mark == null, onSave)
             }
             val anchor = previewAnchor
@@ -285,14 +292,16 @@ private fun ImageEditorSaveButtonRow(
 internal fun ImageEditorFooterDescription(
     footer: String,
     showDivider: Boolean = true,
-    textColor: Color = Colors.DesktopWorkMuted,
+    textColor: Color = Colors.current.DesktopWorkMuted,
     textSize: TextUnit = Editor.FormMetadata,
 ) {
+    val screenImageEditorRoles = Editor.current
     if (footer.isEmpty()) return
-    if (showDivider) Box(Modifier.fillMaxWidth().padding(vertical = Layout.Space).height(Layout.Stroke).background(Editor.FormDivider))
+    if (showDivider) Box(Modifier.fillMaxWidth().padding(vertical = Layout.Space).height(Layout.Stroke)
+        .background(screenImageEditorRoles.FormDivider))
     Row(horizontalArrangement = Arrangement.spacedBy(Layout.ControlGap)) {
         SelectionContainer(Modifier.weight(1f)) {
-            BasicText(footer, style = HbTypography.Code.copy(
+            KitText(footer, style = HbTypography.Code.copy(
                 color = textColor, fontFamily = FontFamily(Font(Res.font.ibm_plex_mono)), fontSize = textSize,
             ))
         }
@@ -339,6 +348,7 @@ private fun ImageEditorSavePreview(
 
 @Composable
 internal fun ImageEditorTextForm(onCancel: () -> Unit, onApply: (String) -> Unit) {
+    val screenImageEditorRoles = Editor.current
     var text by remember { mutableStateOf("") }
     Box(
         Modifier.fillMaxSize().onPreviewKeyEvent { event ->
@@ -349,8 +359,8 @@ internal fun ImageEditorTextForm(onCancel: () -> Unit, onApply: (String) -> Unit
         },
         contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.fillMaxSize().background(Editor.Scrim)
-            .clickable(interactionSource = null, indication = null, onClick = onCancel))
+        Box(Modifier.fillMaxSize().background(screenImageEditorRoles.Scrim)
+            .clickable(interactionSource = null, indication = LocalIndication.current, onClick = onCancel))
         Column(
             Modifier.widthIn(max = Editor.FormWidth).fillMaxWidth()
                 .imageEditorFormSurface().imageEditorFormPadding(),
@@ -365,11 +375,13 @@ internal fun ImageEditorTextForm(onCancel: () -> Unit, onApply: (String) -> Unit
     }
 }
 
+@Composable
+@ReadOnlyComposable
 private fun Modifier.imageEditorFormSurface(): Modifier {
-    val shape = RoundedCornerShape(Editor.FormRadius)
+    val shape = WorkspaceShapes.rounded(Editor.FormRadius)
     return dropShadow(shape, Shadow(Editor.FormElevation, Editor.FormShadow, offset = DpOffset(Spacing.None, Editor.FormShadowOffset)))
-        .background(Colors.ViewerSurface, shape)
-        .border(Layout.Stroke, Colors.Line, shape)
+        .background(Colors.current.ViewerSurface, shape)
+        .border(Layout.Stroke, Colors.current.Line, shape)
 }
 
 private fun Modifier.imageEditorFormPadding(): Modifier = padding(
@@ -386,17 +398,19 @@ private fun ImageEditorFormHeader(
     closeLabel: String = "Отмена",
     height: Dp = Editor.FormHeaderHeight,
 ) {
+    val workspaceInk = Colors.current
     Row(Modifier.fillMaxWidth().height(height), verticalAlignment = Alignment.CenterVertically) {
-        BasicText(title, Modifier.weight(1f), HbTypography.Label.copy(
-            color = Colors.DesktopInk, fontWeight = FontWeight.SemiBold, fontSize = Editor.FormTitle,
+        KitText(title, Modifier.weight(1f), HbTypography.Label.copy(
+            color = workspaceInk.DesktopInk, fontWeight = FontWeight.SemiBold, fontSize = Editor.FormTitle,
         ), maxLines = 1, overflow = TextOverflow.Ellipsis)
         AuroraControl(
             onCancel, Modifier.width(Editor.FormCancelWidth), label = closeLabel,
-            background = Colors.ViewerSurface, hoverBackground = Colors.WorkHover, round = false,
+            background = workspaceInk.ViewerSurface, hoverBackground = workspaceInk.WorkHover, round = false,
             horizontalPadding = Spacing.None,
         ) {
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                BasicText(closeLabel, style = HbTypography.Label.copy(color = Colors.DesktopInk, fontSize = Editor.FormText))
+                KitText(closeLabel, style = HbTypography.Label.copy(color = workspaceInk.DesktopInk,
+                    fontSize = Editor.FormText))
             }
         }
     }
@@ -404,21 +418,23 @@ private fun ImageEditorFormHeader(
 
 @Composable
 private fun ImageEditorFormMetadata(text: String) {
-    BasicText(text, Modifier.height(Spacing.M), HbTypography.Label.copy(
-        color = Editor.FormFieldLine, fontSize = Editor.FormMetadata, lineHeight = Editor.FormMetadata,
+    val screenImageEditorRoles = Editor.current
+    KitText(text, Modifier.height(Spacing.M), HbTypography.Label.copy(
+        color = screenImageEditorRoles.FormFieldLine, fontSize = Editor.FormMetadata, lineHeight = Editor.FormMetadata,
     ))
 }
 
 @Composable
 private fun ImageEditorFormAction(label: String, onClick: () -> Unit, enabled: Boolean) {
+    val workspaceInk = Colors.current
     AuroraControl(
         onClick, Modifier.height(Editor.ToolSize).widthIn(min = Editor.FormActionWidth),
         label = label, enabled = enabled, background = Editor.ActionSurface.copy(alpha = if (enabled) 1f else 0.4f),
         round = false,
     ) {
         Box(Modifier.widthIn(min = Editor.FormActionWidth - Layout.Space * 2), contentAlignment = Alignment.Center) {
-            BasicText(label, style = HbTypography.Label.copy(
-                color = Colors.ViewerSurface, fontSize = Editor.FormText, fontWeight = FontWeight.Medium,
+            KitText(label, style = HbTypography.Label.copy(
+                color = workspaceInk.ViewerSurface, fontSize = Editor.FormText, fontWeight = FontWeight.Medium,
             ))
         }
     }
@@ -432,6 +448,7 @@ private fun ImageEditorSingleLineField(
     suffix: String? = null,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
 ) {
+    val screenImageEditorRoles = Editor.current
     Column(Modifier.fillMaxWidth()) {
         ImageEditorFieldLabel(title, Modifier.height(Editor.FormLabelHeight))
         Box(Modifier.fillMaxWidth().height(Editor.SingleLineFieldHeight)) {
@@ -444,10 +461,12 @@ private fun ImageEditorSingleLineField(
                     title, value, onChange, Modifier.weight(1f), singleLine = true, keyboardOptions = keyboardOptions,
                 )
                 suffix?.let {
-                    BasicText(it, style = HbTypography.Label.copy(color = Editor.FormFieldLine, fontSize = Editor.FormText))
+                    KitText(it, style = HbTypography.Label.copy(color = screenImageEditorRoles.FormFieldLine,
+                        fontSize = Editor.FormText))
                 }
             }
-            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(Layout.Stroke).background(Editor.FormFieldLine))
+            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(Layout.Stroke)
+                .background(screenImageEditorRoles.FormFieldLine))
         }
     }
 }
@@ -460,11 +479,14 @@ private fun ImageEditorDescriptionField(
     placeholder: String? = null,
     footer: String = "",
 ) {
+    val workspaceShapes = WorkspaceShapes.current
+    val workspaceInk = Colors.current
+    val screenImageEditorRoles = Editor.current
     Box(Modifier.fillMaxWidth()) {
         Column(
             Modifier.fillMaxWidth().padding(top = Editor.DescriptionLabelOverlap)
                 .heightIn(min = Editor.MultilineFieldHeight)
-                .border(Layout.Stroke, Editor.FormFieldLine, RoundedCornerShape(Editor.FormFieldRadius))
+                .border(Layout.Stroke, screenImageEditorRoles.FormFieldLine, workspaceShapes.rounded(Editor.FormFieldRadius))
                 .padding(Layout.ContentInset),
         ) {
             ImageEditorTextInput(
@@ -473,21 +495,23 @@ private fun ImageEditorDescriptionField(
                 placeholder = placeholder,
             )
             if (footer.isNotEmpty()) {
-                Box(Modifier.fillMaxWidth().padding(vertical = Layout.Space).height(Layout.Stroke).background(Editor.FormDivider))
+                Box(Modifier.fillMaxWidth().padding(vertical = Layout.Space).height(Layout.Stroke)
+                    .background(screenImageEditorRoles.FormDivider))
                 Box(Modifier.fillMaxWidth().heightIn(min = Editor.DescriptionPreviewHeight)) {
                     ImageEditorFooterDescription(footer, showDivider = false)
                 }
             }
         }
         ImageEditorFieldLabel(title, Modifier.padding(start = Layout.Space)
-            .background(Colors.ViewerSurface).padding(horizontal = Layout.SmallGap))
+            .background(workspaceInk.ViewerSurface).padding(horizontal = Layout.SmallGap))
     }
 }
 
 @Composable
 private fun ImageEditorFieldLabel(text: String, modifier: Modifier) {
-    BasicText(text, modifier, HbTypography.Label.copy(
-        color = Editor.FormFieldLine, fontSize = Editor.FormLabel, fontWeight = FontWeight.Medium,
+    val screenImageEditorRoles = Editor.current
+    KitText(text, modifier, HbTypography.Label.copy(
+        color = screenImageEditorRoles.FormFieldLine, fontSize = Editor.FormLabel, fontWeight = FontWeight.Medium,
         lineHeight = Editor.FormLabel,
     ))
 }
@@ -502,15 +526,17 @@ private fun ImageEditorTextInput(
     placeholder: String? = null,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
 ) {
-    val style = HbTypography.Label.copy(color = Colors.DesktopInk, fontSize = Editor.FormText, lineHeight = HbTypography.Label.lineHeight)
-    BasicTextField(
+    val workspaceInk = Colors.current
+    val style = HbTypography.Label.copy(color = workspaceInk.DesktopInk, fontSize = Editor.FormText,
+        lineHeight = HbTypography.Label.lineHeight)
+    AuroraEditor(
         value, onChange, modifier.semantics { contentDescription = title },
         singleLine = singleLine, maxLines = if (singleLine) 1 else 5, keyboardOptions = keyboardOptions,
-        textStyle = style, cursorBrush = SolidColor(Colors.DesktopPrimaryAction),
+        textStyle = style, cursorBrush = SolidColor(workspaceInk.DesktopPrimaryAction),
         decorationBox = { content ->
             Box {
                 if (value.isEmpty() && placeholder != null) {
-                    BasicText(placeholder, style = style.copy(color = Colors.DesktopWorkMuted))
+                    KitText(placeholder, style = style.copy(color = workspaceInk.DesktopWorkMuted))
                 }
                 content()
             }

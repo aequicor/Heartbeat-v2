@@ -1,7 +1,6 @@
 package io.github.aequicor.heartbeat.features.aistudio.ui.components
 
 import androidx.compose.foundation.shape.GenericShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -25,11 +24,14 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.LayoutDirection
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as Colors
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
+import ru.aequicor.uikit.workspace.WorkspaceColors as Colors
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
+import ru.aequicor.uikit.workspace.WorkspaceShapes
 
 @Composable
 internal fun Modifier.auroraSidebarSurface(captionCut: Dp, captionHeight: Dp): Modifier {
+    val workspaceShapes = WorkspaceShapes.current
+    val workspaceInk = Colors.current
     val radius = Layout.NavigationPanelRadius
     val hasCut = captionCut > Dp.Hairline
     val leftToRight = LocalLayoutDirection.current == LayoutDirection.Ltr
@@ -48,13 +50,13 @@ internal fun Modifier.auroraSidebarSurface(captionCut: Dp, captionHeight: Dp): M
                 if (direction == LayoutDirection.Rtl) mirror(size.width)
             }
         } else {
-            RoundedCornerShape(bottomStart = radius)
+            workspaceShapes.joined(bottomStart = radius)
         }
     }
     return drawBehind {
         val underlayWidth = (captionCut + radius).toPx()
         drawRect(
-            Colors.WorkspaceRail,
+            workspaceInk.WorkspaceRail,
             topLeft = Offset(if (leftToRight) 0f else size.width - underlayWidth, 0f),
             size = Size(underlayWidth, size.height),
         )
@@ -62,7 +64,7 @@ internal fun Modifier.auroraSidebarSurface(captionCut: Dp, captionHeight: Dp): M
         if (!hasCut && corner > 0f) {
             val blur = Layout.Space.toPx()
             val outer = corner + blur
-            val ink = Colors.NavigationPanelShadow.copy(alpha = Colors.NavigationPanelShadow.alpha / 2)
+            val ink = workspaceInk.NavigationPanelShadow.copy(alpha = workspaceInk.NavigationPanelShadow.alpha / 2)
             drawRect(
                 brush = Brush.radialGradient(
                     0f to ink,
@@ -80,7 +82,7 @@ internal fun Modifier.auroraSidebarSurface(captionCut: Dp, captionHeight: Dp): M
             shape,
             Shadow(
                 radius = Layout.Space,
-                color = Colors.NavigationPanelShadow,
+                color = workspaceInk.NavigationPanelShadow,
                 offset = DpOffset(if (leftToRight) -Layout.ChromeInset else Layout.ChromeInset, Dp.Hairline),
             ),
         ) else Modifier,
@@ -96,7 +98,7 @@ internal fun Modifier.auroraSidebarSurface(captionCut: Dp, captionHeight: Dp): M
             val height = size.height.coerceAtLeast(1f)
             val solid = (inset * 2 / height).coerceAtMost(0.5f)
             val taperStart = (1f - Layout.NavigationOutlineTaper.toPx() / height).coerceAtLeast(solid)
-            val ink = Colors.NavigationPanelOutline
+            val ink = workspaceInk.NavigationPanelOutline
             // Ease the outline into the window edge.
             val outline = Brush.verticalGradient(
                 0f to ink.copy(alpha = 0f),
@@ -106,15 +108,15 @@ internal fun Modifier.auroraSidebarSurface(captionCut: Dp, captionHeight: Dp): M
                 endY = height,
             )
             onDrawBehind {
-                drawOutline(outer, Colors.DesktopCanvas)
+                drawOutline(outer, workspaceInk.DesktopCanvas)
                 clipPath(boundary) { drawPath(edge, outline, style = Stroke(width = inset * 2)) }
             }
         } else {
             val fill = shape.createOutline(Size((size.width - inset).coerceAtLeast(0f), size.height), layoutDirection, this)
             onDrawBehind {
-                drawOutline(outer, Colors.NavigationPanelOutline)
+                drawOutline(outer, workspaceInk.NavigationPanelOutline)
                 translate(left = if (leftToRight) inset else 0f) {
-                    drawOutline(fill, Colors.DesktopCanvas)
+                    drawOutline(fill, workspaceInk.DesktopCanvas)
                 }
             }
         }

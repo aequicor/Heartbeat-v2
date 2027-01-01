@@ -1,6 +1,5 @@
 package io.github.aequicor.heartbeat.features.skillbuilder.ui.skill
 
-import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -10,8 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
-import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as Tokens
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionSnapshot
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionVersion
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Gate
@@ -21,6 +19,8 @@ import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.Ski
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState.SeriesRecommendation
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState.SeriesRecommendation.Verdict
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.continuation
+import ru.aequicor.uikit.workspace.AuthoringLayout as Tokens
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
 
 @Composable
 internal fun ComparisonSummary(
@@ -50,6 +50,7 @@ private fun SeriesSummary(
     current: Boolean,
     onSelect: (ExecutionVersion) -> Unit,
 ) {
+    val authoringInk = Tokens.current
     val leader = summary.leader
     Column(
         Modifier.fillMaxWidth().padding(bottom = Layout.PaneGap),
@@ -57,7 +58,7 @@ private fun SeriesSummary(
     ) {
         val headline = leader?.let { "Лидер среди гипотез · ${it.title}" } ?: "Недостаточно данных для выбора"
         SkillText(headline, Modifier.semantics { heading() }, bold = true, size = 16)
-        if (leader != null) SkillText(summary.rating(leader.planned), size = 13, color = Tokens.ComparisonNoteInk)
+        if (leader != null) SkillText(summary.rating(leader.planned), size = 13, color = authoringInk.ComparisonNoteInk)
         if (current) SkillText(summary.advice(), bold = true)
         if (leader != null) {
             snapshot.reasons(leader, summary.verdict).forEach { SkillText(it, size = 13) }
@@ -66,7 +67,8 @@ private fun SeriesSummary(
         if (summary.declines.isNotEmpty()) SkillText("↓ Хуже · ${summary.declines.quoted()}", size = 13)
         if (leader != null) ConcernScores(snapshot, leader, summary.concerns)
         if (leader != null && summary.excluded > 0) {
-            SkillText("Вариантов без полной оценки · ${summary.excluded}", size = 13, color = Tokens.ComparisonNoteInk)
+            SkillText("Вариантов без полной оценки · ${summary.excluded}", size = 13,
+                color = authoringInk.ComparisonNoteInk)
         }
         if (leader != null && selected?.key != leader.key) {
             DisableSelection { SkillButton("Показать лидера", { onSelect(leader) }) }

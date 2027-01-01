@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -33,13 +32,14 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.dp
 import io.github.aequicor.heartbeat.designsystem.foundation.HbEffects
 import io.github.aequicor.heartbeat.designsystem.theme.HbShapes
 import io.github.aequicor.heartbeat.designsystem.theme.HbSizes
 import io.github.aequicor.heartbeat.designsystem.theme.HbSpacing
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
+import ru.aequicor.uikit.components.AuroraText
+import ru.aequicor.uikit.workspace.WorkspaceSize
 
 /**
  * Segmented control for a small set of peer choices (HB-DS-018). Each segment is a radio option in
@@ -153,7 +153,7 @@ private fun RowScope.Segment(
             .padding(horizontal = HbSpacing.S, vertical = HbSpacing.S),
         contentAlignment = Alignment.Center,
     ) {
-        BasicText(
+        AuroraText(
             text = label,
             style = HbTypography.Label,
             color = { contentColor },
@@ -161,6 +161,6 @@ private fun RowScope.Segment(
     }
 }
 
-private val segmentBorder = 1.dp
+private val segmentBorder = WorkspaceSize.Stroke
 
-private val segmentIndicator = 2.dp
+private val segmentIndicator = WorkspaceSize.Indicator

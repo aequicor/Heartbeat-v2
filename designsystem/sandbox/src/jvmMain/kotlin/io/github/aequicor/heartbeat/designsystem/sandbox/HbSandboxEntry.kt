@@ -11,15 +11,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.DpSize
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
-import io.github.aequicor.heartbeat.designsystem.components.HbTabs
 import io.github.aequicor.heartbeat.designsystem.components.HbDesktopFocusIndication
+import io.github.aequicor.heartbeat.designsystem.components.HbTabs
 import io.github.aequicor.heartbeat.designsystem.foundation.HbAppearance
 import io.github.aequicor.heartbeat.designsystem.theme.HbSpacing
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
+import ru.aequicor.uikit.workspace.WorkspaceSize
 
 /**
  * Desktop sandbox of the design system (HB-DS-039).
@@ -36,7 +36,8 @@ object HbSandboxEntry {
             Window(
                 onCloseRequest = ::exitApplication,
                 title = "Heartbeat Lab — каталог дизайн-системы",
-                state = rememberWindowState(size = DpSize(1440.dp, 1000.dp)),
+                state = rememberWindowState(size = DpSize(WorkspaceSize.GalleryWindowWidth,
+                    WorkspaceSize.GalleryWindowHeight)),
             ) {
                 HbTheme(appearance = HbAppearance.System) {
                     HbDesktopFocusIndication(Modifier.fillMaxSize()) {

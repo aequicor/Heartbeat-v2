@@ -9,8 +9,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 import io.github.aequicor.heartbeat.designsystem.theme.HbSpacing
+import ru.aequicor.uikit.workspace.WorkspaceSize
 
 /**
  * Lazy list of the kit (HB-DS-009): a bounded scrolling viewport with externally owned state and
@@ -27,7 +27,7 @@ fun <T> HbLazyList(
     state: LazyListState = rememberLazyListState(),
     key: ((item: T) -> Any)? = null,
     spacing: Dp = HbSpacing.Xs,
-    contentPadding: PaddingValues = PaddingValues(0.dp),
+    contentPadding: PaddingValues = PaddingValues(WorkspaceSize.None),
     itemContent: @Composable (item: T) -> Unit,
 ) {
     LazyColumn(

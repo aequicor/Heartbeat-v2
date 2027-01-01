@@ -37,13 +37,14 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import io.github.aequicor.heartbeat.designsystem.components.HbAuroraFont
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors
+import io.github.aequicor.heartbeat.designsystem.foundation.HbAppearance
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.parseReplyMarkdown
 import java.awt.datatransfer.DataFlavor
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import ru.aequicor.uikit.theme.Aurora
 
 @OptIn(ExperimentalTestApi::class, ExperimentalComposeUiApi::class)
 internal class ComposerPreviewTransitionsTest {
@@ -103,7 +104,7 @@ internal class ComposerPreviewTransitionsTest {
     @Test
     fun cursorAndSelectionDoNotIncludeListMargins() {
         val source = "И это приводит к следующему выводу:\n1) весь мир фантик\n2) прп"
-        withField(source) { field, state ->
+        withCaretField(source) { field, state, caretColor ->
             val layout = field.layout()
             assertEquals(32f, layout.getLineLeft(1), 1f)
             assertEquals(44f, layout.getLineBaseline(2) - layout.getLineBaseline(1), 1f)
@@ -111,7 +112,7 @@ internal class ComposerPreviewTransitionsTest {
                 val normal = if (word == "это") 44 else 40
                 val at = source.indexOf(word)
                 state.edit { selection = TextRange(at) }
-                assertEquals(normal, field.verticalInk(HbAuroraColors.Primary), word)
+                assertEquals(normal, field.verticalInk(caretColor), word)
                 state.edit { selection = TextRange(at, at + 3) }
                 assertEquals(normal, field.verticalInk(Color.Magenta), word)
             }
@@ -122,16 +123,16 @@ internal class ComposerPreviewTransitionsTest {
     fun emptyContinuationCaretIsPaintedAtTheItemColumnAtTheEndAndBetweenItems() {
         val item = "1) первый"
         for (suffix in listOf("", "\n2) второй")) {
-            withField(item + suffix) { field, state ->
+            withCaretField(item + suffix) { field, state, caretColor ->
                 state.edit { selection = TextRange(item.length) }
                 val column = field.layout().getCursorRect("1) ".length).left
                 field.performKeyInput { keyDown(Key.AltLeft); pressKey(Key.Enter); keyUp(Key.AltLeft) }
                 val pixels = field.captureToImage().toPixelMap()
                 val x = (0 until pixels.width).first { x ->
-                    (0 until pixels.height).any { y -> pixels[x, y].toArgb() == HbAuroraColors.Primary.toArgb() }
+                    (0 until pixels.height).any { y -> pixels[x, y].toArgb() == caretColor.toArgb() }
                 }
                 assertEquals(column, x.toFloat(), 1f)
-                assertEquals(40, field.verticalInk(HbAuroraColors.Primary))
+                assertEquals(40, field.verticalInk(caretColor))
             }
         }
     }
@@ -446,15 +447,33 @@ internal class ComposerPreviewTransitionsTest {
         source: String,
         clipboard: Clipboard? = null,
         verify: ComposeUiTest.(SemanticsNodeInteraction, TextFieldState) -> Unit,
+    ) = renderField(source, clipboard, HbAppearance.System) { field, state, _ -> verify(field, state) }
+
+    private fun withCaretField(
+        source: String,
+        verify: ComposeUiTest.(SemanticsNodeInteraction, TextFieldState, Color) -> Unit,
+    ) {
+        for (appearance in listOf(HbAppearance.Light, HbAppearance.Dark)) {
+            renderField(source, null, appearance, verify)
+        }
+    }
+
+    private fun renderField(
+        source: String,
+        clipboard: Clipboard?,
+        appearance: HbAppearance,
+        verify: ComposeUiTest.(SemanticsNodeInteraction, TextFieldState, Color) -> Unit,
     ) = runDesktopComposeUiTest(1000, 700) {
         val state = TextFieldState(source)
+        var caretColor = Color.Unspecified
         setContent {
             CompositionLocalProvider(
                 LocalDensity provides Density(2f),
                 LocalCursorBlinkEnabled provides false,
                 LocalClipboard provides (clipboard ?: LocalClipboard.current),
             ) {
-                HbTheme(fontFamily = HbAuroraFont()) {
+                HbTheme(appearance = appearance, fontFamily = HbAuroraFont()) {
+                    caretColor = Aurora.colors.primary
                     CompositionLocalProvider(
                         LocalTextSelectionColors provides TextSelectionColors(Color.Magenta, Color.Magenta),
                     ) {
@@ -469,6 +488,6 @@ internal class ComposerPreviewTransitionsTest {
         }
         val field = onNodeWithContentDescription("Сообщение")
         field.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
-        verify(field, state)
+        verify(field, state, caretColor)
     }
 }

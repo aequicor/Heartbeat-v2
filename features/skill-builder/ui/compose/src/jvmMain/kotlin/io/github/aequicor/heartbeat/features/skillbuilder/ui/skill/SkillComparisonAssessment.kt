@@ -16,8 +16,6 @@ import androidx.compose.ui.semantics.collectionInfo
 import androidx.compose.ui.semantics.collectionItemInfo
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
-import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as Tokens
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Criterion
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.CriterionLevels
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
@@ -26,6 +24,8 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Execution
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Gate
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Rubric
 import java.util.Locale
+import ru.aequicor.uikit.workspace.AuthoringLayout as Tokens
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
 
 private const val TableSize = 13
 private const val ColumnCount = 3
@@ -119,17 +119,18 @@ private fun gainText(value: Double?, reference: Double?): String {
 
 @Composable
 internal fun AssessmentLegend() {
+    val authoringInk = Tokens.current
     Column(verticalArrangement = Arrangement.spacedBy(Layout.SmallGap)) {
         SkillText(
             "Уровень даёт от 0 до 1 балла. Вес задаёт вклад критерия в итог. " +
                 "Для допуска нужно пройти каждый обязательный порог и все проверки.",
-            size = TableSize, color = Tokens.ComparisonNoteInk,
+            size = TableSize, color = authoringInk.ComparisonNoteInk,
         )
         SkillText(
             "Оценка = сумма (вес × балл) / сумма весов × 100%. Прочерк означает, что данных недостаточно. " +
                 "Сначала сравниваем допуск и регрессии, затем результат независимых проверок, средний балл " +
                 "и худший повтор. При равенстве предпочтение получает более ранняя версия.",
-            size = TableSize, color = Tokens.ComparisonNoteInk,
+            size = TableSize, color = authoringInk.ComparisonNoteInk,
         )
     }
 }
@@ -137,6 +138,7 @@ internal fun AssessmentLegend() {
 @Composable
 @Suppress("CyclomaticComplexMethod") // Rows differ only by the source of the label and the score.
 internal fun SkillAssessment(result: ExecutionResult, criteria: List<String>, rubric: Rubric? = null) {
+    val authoringInk = Tokens.current
     if (result.review != null) {
         SkillText(result.assessmentGap() ?: "Ручная проверка", bold = true)
         if (result.feedback.isNotBlank()) SkillText(result.feedback, size = TableSize)
@@ -160,7 +162,7 @@ internal fun SkillAssessment(result: ExecutionResult, criteria: List<String>, ru
         }
         SkillText(
             "Критерии не оценены: $reason. $advice",
-            size = TableSize, color = Tokens.QueueStatusInk,
+            size = TableSize, color = authoringInk.QueueStatusInk,
         )
         return
     }
@@ -222,6 +224,7 @@ private fun ExecutionResult.missingLevels(count: Int): String {
 
 @Composable
 private fun AssessmentTotal(result: ExecutionResult, count: Int, unmatched: Boolean) {
+    val authoringInk = Tokens.current
     val percentage = result.quality
     val text = when {
         result.review != null -> result.assessmentGap() ?: "Ручная проверка"
@@ -233,13 +236,14 @@ private fun AssessmentTotal(result: ExecutionResult, count: Int, unmatched: Bool
         result.gate == null -> "Взвешенная оценка · ${percentage.skillPoints()}%"
         else -> "Взвешенная оценка · ${percentage.skillPoints()}% · ${result.gate?.label()}"
     }
-    SkillText(text, size = TableSize, color = Tokens.QueueStatusInk)
+    SkillText(text, size = TableSize, color = authoringInk.QueueStatusInk)
 }
 
 @Composable
 private fun AssessmentRow(index: Int, criterion: String, points: String, reason: String) {
+    val authoringInk = Tokens.current
     val header = index == 0
-    val tint = if (header) Modifier.background(Tokens.ControlSurface) else Modifier
+    val tint = if (header) Modifier.background(authoringInk.ControlSurface) else Modifier
     Column(
         Modifier.fillMaxWidth().then(tint).padding(Layout.Space),
         verticalArrangement = Arrangement.spacedBy(Layout.SmallGap),

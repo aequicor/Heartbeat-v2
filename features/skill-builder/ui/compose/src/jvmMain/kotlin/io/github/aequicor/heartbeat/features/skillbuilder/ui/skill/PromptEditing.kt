@@ -7,8 +7,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -45,11 +43,13 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.IntRect
-import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as Tokens
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptStage
 import kotlin.math.roundToInt
+import ru.aequicor.uikit.components.AuroraText
+import ru.aequicor.uikit.primitives.AuroraEditor
+import ru.aequicor.uikit.workspace.AuthoringLayout as Tokens
 
 internal fun TextFieldValue.insertToken(token: String, range: TextRange): TextFieldValue {
     val next = text.replaceRange(range.min, range.max, token)
@@ -67,12 +67,15 @@ internal fun PromptEditing(
     onVariable: (TextRange, IntRect) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val chips = remember(field.text, stage) { PromptChips(stage, field.text) }
+    val authoringInk = Tokens.current
+    val chips = remember(field.text, stage, authoringInk.VariableInk) {
+        PromptChips(stage, field.text, authoringInk.VariableInk)
+    }
     var layout by remember(chips) { mutableStateOf<TextLayoutResult?>(null) }
     val style = HbTypography.Body.copy(
-        color = Tokens.InputsInk, fontSize = Tokens.BodySize, lineHeight = Tokens.PromptTextLine,
+        color = authoringInk.InputsInk, fontSize = Tokens.BodySize, lineHeight = Tokens.PromptTextLine,
     )
-    BasicTextField(
+    AuroraEditor(
         field, onChange,
         modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(Tokens.PromptPreviewInset)
             .focusRequester(focus).skillFocus()
@@ -89,7 +92,8 @@ internal fun PromptEditing(
         onTextLayout = { layout = it },
         decorationBox = { text ->
             ChipSurface(input, stage, chips, layout, onVariable) {
-                if (field.text.isEmpty()) BasicText("Введите промпт…", style = style.copy(color = Tokens.FieldMuted))
+                if (field.text.isEmpty()) AuroraText("Введите промпт…", style = style.copy(color =
+                    authoringInk.FieldMuted))
                 text()
             }
         },
@@ -148,12 +152,14 @@ private fun LayoutCoordinates.anchorFor(area: Rect): IntRect? {
     )
 }
 
+@Composable
 private fun Modifier.chipSurface(
     areas: List<PromptChips.Area>,
     hover: PromptChips.Area?,
     onHover: (PromptChips.Area?) -> Unit,
 ): Modifier {
     if (areas.isEmpty()) return this
+    val colors = Tokens.current
     val cursor = if (hover == null) Modifier
     else Modifier.pointerHoverIcon(PointerIcon.Hand, overrideDescendants = true)
     return drawBehind {
@@ -161,9 +167,9 @@ private fun Modifier.chipSurface(
         val edge = Stroke(Tokens.PromptTokenEdge.toPx())
         for (area in areas) {
             val bounds = area.bounds
-            val background = if (area == hover) Tokens.VariableEdge else Tokens.VariableFill
+            val background = if (area == hover) colors.VariableEdge else colors.VariableFill
             drawRoundRect(background, bounds.topLeft, bounds.size, radius)
-            drawRoundRect(Tokens.VariableEdge, bounds.topLeft, bounds.size, radius, style = edge)
+            drawRoundRect(colors.VariableEdge, bounds.topLeft, bounds.size, radius, style = edge)
         }
     }.pointerInput(areas) {
         awaitPointerEventScope {

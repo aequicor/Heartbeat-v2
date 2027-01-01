@@ -54,4 +54,4 @@ private fun TokenStatusColors.toComposeColors(): HbStatusColors = HbStatusColors
     container = container.toComposeColor(),
 )
 
-private fun TokenColor.toComposeColor(): Color = Color(red = red, green = green, blue = blue, alpha = alpha)
+private fun TokenColor.toComposeColor(): Color = Color(toArgb())

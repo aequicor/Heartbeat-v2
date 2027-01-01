@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -30,6 +29,7 @@ import io.github.aequicor.heartbeat.designsystem.theme.HbSizes
 import io.github.aequicor.heartbeat.designsystem.theme.HbSpacing
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
+import ru.aequicor.uikit.components.AuroraText
 
 /**
  * Disclosure section: a header that expands its content (HB-DS-019). The header is a button whose
@@ -81,13 +81,13 @@ fun HbDisclosure(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(HbSpacing.Xxs),
             ) {
-                BasicText(
+                AuroraText(
                     text = title,
                     style = HbTypography.Label,
                     color = { colors.text.primary },
                 )
                 if (subtitle != null) {
-                    BasicText(
+                    AuroraText(
                         text = subtitle,
                         style = HbTypography.Caption,
                         color = { colors.text.secondary },

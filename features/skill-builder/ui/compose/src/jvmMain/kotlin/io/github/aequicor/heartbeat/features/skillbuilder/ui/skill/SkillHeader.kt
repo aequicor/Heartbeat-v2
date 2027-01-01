@@ -21,9 +21,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -58,14 +55,17 @@ import io.github.aequicor.heartbeat.designsystem.components.HbFocusIndication
 import io.github.aequicor.heartbeat.designsystem.components.HbIcon
 import io.github.aequicor.heartbeat.designsystem.components.HbTooltip
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
-import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as Tokens
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillAction
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState.Stage
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState.Step
+import ru.aequicor.uikit.components.AuroraText
+import ru.aequicor.uikit.primitives.AuroraEditor
+import ru.aequicor.uikit.workspace.AuthoringLayout as Tokens
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
+import ru.aequicor.uikit.workspace.WorkspaceShapes
 
 private const val InactiveOpacity = 0.62f
 private const val EngineFraction = 0.39f
@@ -84,11 +84,12 @@ internal fun SkillHeader(
     onRequests: () -> Unit,
     onLog: () -> Unit,
 ) {
+    val authoringInk = Tokens.current
     val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
     BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.BottomStart) {
         val compact = maxWidth <= Tokens.HeaderNarrowAt * scale
         val inset = if (compact) Tokens.HeaderRowGap else Tokens.HeaderInset
-        Spacer(Modifier.fillMaxWidth().height(Layout.Stroke).background(Tokens.Outline))
+        Spacer(Modifier.fillMaxWidth().height(Layout.Stroke).background(authoringInk.Outline))
         Column(
             Modifier.fillMaxWidth().padding(start = inset, end = inset, top = Tokens.HeaderRowGap),
             verticalArrangement = Arrangement.spacedBy(Tokens.HeaderGap),
@@ -161,6 +162,7 @@ private fun HeaderIdentity(
     onMenu: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val authoringInk = Tokens.current
     val project = state.projects.firstOrNull { it.id == input.project }
     FlowRow(
         modifier, maxItemsInEachRow = if (compact) 1 else 2,
@@ -176,7 +178,7 @@ private fun HeaderIdentity(
                 ProjectSelector(state, input, onOpenFolder, onAction)
             }
             if (!compact) {
-                HbIcon(HbIconGlyph.ChevronDown, Modifier.rotate(RightAngle), Tokens.HeaderInk, Tokens.HeaderIcon)
+                HbIcon(HbIconGlyph.ChevronDown, Modifier.rotate(RightAngle), authoringInk.HeaderInk, Tokens.HeaderIcon)
             }
         }
         // Keep the same field instance while crossing layout breakpoints, including an unfinished draft.
@@ -187,19 +189,21 @@ private fun HeaderIdentity(
 
 @Composable
 internal fun Modifier.headerButton(enabled: Boolean, profile: Boolean = false, onClick: () -> Unit): Modifier {
+    val workspaceShapes = WorkspaceShapes.current
+    val authoringInk = Tokens.current
     val source = remember { MutableInteractionSource() }
     val hovered by source.collectIsHoveredAsState()
     val focused = source.collectIsFocusedAsState().value && HbFocusIndication.keyboardNavigation
-    val shape = RoundedCornerShape(if (profile) Tokens.HeaderProfileRadius else Tokens.ComposerRadius)
+    val shape = workspaceShapes.rounded(if (profile) Tokens.HeaderProfileRadius else Tokens.ComposerRadius)
     val fill = when {
-        hovered && enabled -> Tokens.ControlSurface
-        profile -> Tokens.SidebarCanvas
-        else -> Tokens.Canvas
+        hovered && enabled -> authoringInk.ControlSurface
+        profile -> authoringInk.SidebarCanvas
+        else -> authoringInk.Canvas
     }
     val edge = when {
-        focused -> Tokens.HeaderInk
-        profile && hovered -> Tokens.FieldOutline
-        profile -> Tokens.Outline
+        focused -> authoringInk.HeaderInk
+        profile && hovered -> authoringInk.FieldOutline
+        profile -> authoringInk.Outline
         else -> fill
     }
     return alpha(if (enabled) 1f else InactiveOpacity).clip(shape).background(fill)
@@ -214,11 +218,12 @@ private fun ExperimentTitle(
     onAction: (SkillAction) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val authoringInk = Tokens.current
     var editing by remember(input.id) { mutableStateOf(false) }
     var restore by remember(input.id) { mutableStateOf(false) }
     val titleFocus = remember { FocusRequester() }
     val style = HbTypography.Label.copy(
-        color = Tokens.HeaderInk, fontSize = Tokens.HeaderTitleText, fontWeight = FontWeight.SemiBold,
+        color = authoringInk.HeaderInk, fontSize = Tokens.HeaderTitleText, fontWeight = FontWeight.SemiBold,
         lineHeight = Tokens.BodyLineHeight, letterSpacing = Tokens.HeaderTitleTracking,
     )
     if (editing) {
@@ -244,9 +249,9 @@ private fun ExperimentTitle(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Layout.Space),
             ) {
-                BasicText(input.name, Modifier.weight(1f, fill = false), style = style,
+                AuroraText(input.name, Modifier.weight(1f, fill = false), style = style,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
-                HbIcon(HbIconGlyph.Pencil, tint = Tokens.HeaderDisabled, size = Layout.MenuGlyph)
+                HbIcon(HbIconGlyph.Pencil, tint = authoringInk.HeaderDisabled, size = Layout.MenuGlyph)
             }
         }
     }
@@ -259,6 +264,7 @@ private fun ExperimentNameInput(
     onFinish: (String?, Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val authoringInk = Tokens.current
     val focus = remember { FocusRequester() }
     var active by remember { mutableStateOf(false) }
     var ended by remember { mutableStateOf(false) }
@@ -270,9 +276,9 @@ private fun ExperimentNameInput(
         }
     }
     SideEffect { focus.requestFocus() }
-    BasicTextField(
+    AuroraEditor(
         draft, { if (it.text.length <= TitleLimit || it.text.length <= draft.text.length) draft = it },
-        modifier.width(Tokens.HeaderTitleLimit).border(Layout.Stroke, Tokens.FieldOutline, SkillUi.shape)
+        modifier.width(Tokens.HeaderTitleLimit).border(Layout.Stroke, authoringInk.FieldOutline, SkillUi.shape)
             .padding(Layout.Space).focusRequester(focus).semantics { contentDescription = "Название эксперимента" }
             .onFocusChanged { if (it.isFocused) active = true else if (active) end(true, false) }
             .onPreviewKeyEvent {
@@ -309,6 +315,7 @@ private fun HeaderProfile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val authoringInk = Tokens.current
     val stage = state.headerStage
     val role = stage.label
     val profile = stage.profile(input)
@@ -330,7 +337,7 @@ private fun HeaderProfile(
                     top = Layout.SmallGap, bottom = Layout.SmallGap)
             val settings: @Composable () -> Unit = {
                 HbIcon(HbIconGlyph.SettingsWorkspace, Modifier.padding(start = Tokens.CompactGap),
-                    Tokens.FieldMuted, Tokens.HeaderIcon)
+                    authoringInk.FieldMuted, Tokens.HeaderIcon)
             }
             if (compact) {
                 Column(button, verticalArrangement = Arrangement.spacedBy(Layout.SmallGap)) {
@@ -356,17 +363,19 @@ private fun HeaderProfile(
 
 @Composable
 private fun RoleBadge(stage: Stage, role: String, modifier: Modifier = Modifier) {
-    val shape = RoundedCornerShape(Tokens.ControlRadius)
+    val workspaceShapes = WorkspaceShapes.current
+    val authoringInk = Tokens.current
+    val shape = workspaceShapes.rounded(Tokens.ControlRadius)
     Row(
-        modifier.heightIn(min = Tokens.HeaderStageHeight).background(Tokens.Canvas, shape)
-            .border(Layout.Stroke, Tokens.Outline, shape)
+        modifier.heightIn(min = Tokens.HeaderStageHeight).background(authoringInk.Canvas, shape)
+            .border(Layout.Stroke, authoringInk.Outline, shape)
             .padding(start = Layout.Space, end = Layout.ChromeInset),
         horizontalArrangement = Arrangement.spacedBy(Layout.Space),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         AgentStageIcon(stage)
-        BasicText(role, style = HbTypography.Label.copy(
-            color = Tokens.HeaderInk, fontSize = Tokens.HeaderTitleSize, fontWeight = FontWeight.SemiBold,
+        AuroraText(role, style = HbTypography.Label.copy(
+            color = authoringInk.HeaderInk, fontSize = Tokens.HeaderTitleSize, fontWeight = FontWeight.SemiBold,
         ))
     }
 }
@@ -379,15 +388,16 @@ private fun ProfileValues(
     compact: Boolean,
     modifier: Modifier = Modifier,
 ) {
+    val authoringInk = Tokens.current
     val gap = if (compact) Layout.ControlGap else Layout.ChromeInset
     BoxWithConstraints(modifier) {
         val engineWidth = minOf(maxWidth * EngineFraction, Tokens.HeaderEngineWidth)
         val effortWidth = minOf(maxWidth * EffortFraction, Tokens.HeaderEffortWidth)
         Row(verticalAlignment = Alignment.CenterVertically) {
             ProfileLabel(engine, Modifier.widthIn(max = engineWidth).padding(horizontal = gap))
-            Spacer(Modifier.width(Layout.Stroke).height(Layout.Glyph).background(Tokens.HeaderEdge))
+            Spacer(Modifier.width(Layout.Stroke).height(Layout.Glyph).background(authoringInk.HeaderEdge))
             ProfileLabel(model, Modifier.weight(1f, fill = false).padding(horizontal = gap))
-            Spacer(Modifier.width(Layout.Stroke).height(Layout.Glyph).background(Tokens.HeaderEdge))
+            Spacer(Modifier.width(Layout.Stroke).height(Layout.Glyph).background(authoringInk.HeaderEdge))
             ProfileLabel(effort, Modifier.widthIn(max = effortWidth).padding(horizontal = gap))
         }
     }
@@ -395,8 +405,9 @@ private fun ProfileValues(
 
 @Composable
 private fun ProfileLabel(text: String, modifier: Modifier = Modifier) {
-    BasicText(text, modifier, maxLines = 1, overflow = TextOverflow.Ellipsis,
+    val authoringInk = Tokens.current
+    AuroraText(text, modifier, maxLines = 1, overflow = TextOverflow.Ellipsis,
         style = HbTypography.Label.copy(
-            color = Tokens.HeaderInk, fontSize = Tokens.HeaderTitleSize, fontWeight = FontWeight.Medium,
+            color = authoringInk.HeaderInk, fontSize = Tokens.HeaderTitleSize, fontWeight = FontWeight.Medium,
         ))
 }

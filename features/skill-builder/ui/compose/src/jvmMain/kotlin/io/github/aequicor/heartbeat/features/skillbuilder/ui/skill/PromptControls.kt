@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -28,9 +27,10 @@ import androidx.compose.ui.text.font.FontWeight
 import io.github.aequicor.heartbeat.designsystem.components.HbIcon
 import io.github.aequicor.heartbeat.designsystem.components.HbTooltip
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
-import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as Tokens
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
+import ru.aequicor.uikit.components.AuroraText
+import ru.aequicor.uikit.workspace.AuthoringLayout as Tokens
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
 
 @Composable
 internal fun PromptTool(
@@ -41,15 +41,17 @@ internal fun PromptTool(
     trailing: Boolean = false,
     icon: @Composable (Color) -> Unit = {},
 ) {
+    val authoringInk = Tokens.current
     val interactions = remember { MutableInteractionSource() }
     val hover by interactions.collectIsHoveredAsState()
     val focus by interactions.collectIsFocusedAsState()
-    val tint = if (hover || focus) Tokens.Ink else Tokens.PromptIconInk
+    val tint = if (hover || focus) authoringInk.Ink else authoringInk.PromptIconInk
     HbTooltip(label, modifier = modifier, enabled = iconOnly) {
         Row(
             Modifier.skillFocus().clip(SkillUi.shape)
-                .background(if (hover) Tokens.HeaderHover else Color.Transparent)
-                .then(if (focus) Modifier.border(Layout.FrameStroke, Tokens.InputsFocus, SkillUi.shape) else Modifier)
+                .background(if (hover) authoringInk.HeaderHover else Color.Transparent)
+                .then(if (focus) Modifier.border(Layout.FrameStroke, authoringInk.InputsFocus,
+                    SkillUi.shape) else Modifier)
                 .pointerHoverIcon(PointerIcon.Hand)
                 .then(if (iconOnly) Modifier.semantics { contentDescription = label } else Modifier)
                 .clickable(interactions, null, role = Role.Button, onClick = onClick)
@@ -62,7 +64,7 @@ internal fun PromptTool(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             icon(tint)
-            if (!iconOnly) BasicText(label, style = HbTypography.Label.copy(
+            if (!iconOnly) AuroraText(label, style = HbTypography.Label.copy(
                 fontSize = Tokens.HeaderTitleSize, fontWeight = FontWeight.Medium, color = tint,
             ))
             if (trailing) HbIcon(HbIconGlyph.ChevronDown, tint = tint, size = Layout.MessageMenuChevron)

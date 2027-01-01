@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -20,6 +19,7 @@ import io.github.aequicor.heartbeat.uikitsandbox.UiKitBootstrap
 import io.github.aequicor.heartbeat.uikitsandbox.kit.KitMetrics
 import io.github.aequicor.heartbeat.uikitsandbox.launch.UiKitInitial
 import io.github.aequicor.heartbeat.uikitsandbox.launch.UiKitOverrideSource
+import ru.aequicor.uikit.components.AuroraText
 
 /**
  * Visible launch contract: the code default, the effective route after automation overrides, the
@@ -57,7 +57,7 @@ fun UiKitDebugPanel(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 HbChip(label = "Эффективный маршрут", tone = HbStatusTone.Info)
-                BasicText(
+                AuroraText(
                     text = "${launch.route}@${launch.state}",
                     style = HbTypography.Code,
                     color = { colors.text.primary },
@@ -72,7 +72,7 @@ fun UiKitDebugPanel(
             DebugRow("reducedMotion", "${launch.reducedMotion} · ${effective.sourceOf("reduced-motion")}")
             DebugRow("registry", "v${bootstrap.registry.version} · ${bootstrap.registry.total} элементов · " +
                 bootstrap.registry.updatedAt)
-            BasicText(
+            AuroraText(
                 text = "Initial params (типизированы)",
                 style = HbTypography.Label,
                 color = { colors.text.primary },
@@ -80,13 +80,13 @@ fun UiKitDebugPanel(
             bootstrap.params.forEach { (name, value) ->
                 DebugRow(name, "${value.type} = ${value.display}")
             }
-            BasicText(
+            AuroraText(
                 text = "Изменить в коде: UiKitInitial.launch.copy(id = \"${bootstrap.entry.id}\", " +
                     "state = \"${bootstrap.state}\")",
                 style = HbTypography.Code,
                 color = { colors.text.secondary },
             )
-            BasicText(
+            AuroraText(
                 text = "CI: -Phb.uikit.id=${bootstrap.entry.id} -Phb.uikit.state=${bootstrap.state} " +
                     "или HB_UIKIT_ID / HB_UIKIT_STATE. Код остаётся главным способом.",
                 style = HbTypography.Metadata,
@@ -104,13 +104,13 @@ private fun DebugRow(label: String, value: String) {
         horizontalArrangement = Arrangement.spacedBy(HbSpacing.M),
         verticalAlignment = Alignment.Top,
     ) {
-        BasicText(
+        AuroraText(
             text = label,
             style = HbTypography.Metadata,
             color = { colors.text.muted },
             modifier = Modifier.width(KitMetrics.DebugLabelWidth),
         )
-        BasicText(
+        AuroraText(
             text = value,
             style = HbTypography.Code,
             color = { colors.text.primary },

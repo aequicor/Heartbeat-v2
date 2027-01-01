@@ -22,7 +22,6 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
@@ -30,6 +29,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
@@ -39,16 +39,16 @@ import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.lerp
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.sp
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as AuroraColors
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as AuroraLayout
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ReplyBlock
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ReplyDocument
+import ru.aequicor.uikit.workspace.WorkspaceColors as AuroraColors
+import ru.aequicor.uikit.workspace.WorkspaceLayout as AuroraLayout
 
 @Composable
 internal fun AuroraRichDocument(
@@ -77,7 +77,9 @@ internal fun AuroraRichDocument(
     }
 
     val monospace = auroraCodeFontFamily()
-    val ready = prepared?.takeIf { it.monospace == monospace } ?: rememberPreparedDocument(document, monospace)
+    val ink = currentAuroraRichInk()
+    val ready = prepared?.takeIf { it.monospace == monospace && it.ink == ink }
+        ?: rememberPreparedDocument(document, monospace)
     val visible = selectedPreparedDocument(ready, selection)
     ProvideRichSelectionClipboard(selection) {
         SelectionContainer(state = selection, modifier = modifier) {
@@ -192,6 +194,7 @@ private fun AuroraRichBlock(
     thinkingExpansion: Float,
     fullWidth: Boolean,
 ) {
+    val workspaceInk = AuroraColors.current
     val textPadding = if (textGap > Dp.Hairline) Modifier.padding(top = textGap) else Modifier
     val lines = thinkingDisclosure?.lines(prepared.source.id)
     val textBounds = textPadding.then(lines?.modifier ?: Modifier)
@@ -211,7 +214,7 @@ private fun AuroraRichBlock(
             Modifier.drawBehind {
                 val stroke = AuroraLayout.FrameStroke.toPx()
                 val x = if (layoutDirection == LayoutDirection.Ltr) stroke / 2 else size.width - stroke / 2
-                drawLine(AuroraColors.MessageDivider, Offset(x, 0f), Offset(x, size.height), stroke)
+                drawLine(workspaceInk.MessageDivider, Offset(x, 0f), Offset(x, size.height), stroke)
             }.padding(start = AuroraLayout.ContentInset),
         ) {
             AuroraRichBlocks(
@@ -228,7 +231,7 @@ private fun AuroraRichBlock(
             AuroraRichTable(requireNotNull(prepared.table), touch, fullWidth)
         }
         is ReplyBlock.Rule -> AuroraReplyArrivalBlock {
-            Spacer(Modifier.fillMaxWidth().height(AuroraLayout.Stroke).background(AuroraColors.MessageDivider))
+            Spacer(Modifier.fillMaxWidth().height(AuroraLayout.Stroke).background(workspaceInk.MessageDivider))
         }
         is ReplyBlock.Code, is ReplyBlock.Diagram -> AuroraReplyArrivalBlock {
             AuroraSourceBlock(

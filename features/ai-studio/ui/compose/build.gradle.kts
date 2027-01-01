@@ -1,5 +1,3 @@
-@file:OptIn(org.jetbrains.compose.ExperimentalComposeLibrary::class)
-
 plugins {
     id("heartbeat-desktop-wheel")
     id("heartbeat-kmp-compose")
@@ -20,6 +18,7 @@ kotlin {
         implementation(libs.androidx.core)
     }
     sourceSets.commonMain.dependencies {
+        implementation("ru.aequicor.aurora:ai-chat")
         implementation(compose.components.resources)
         implementation(project(":designsystem:compose:components"))
         implementation(project(":features:ai-studio:api"))
@@ -34,7 +33,7 @@ kotlin {
         implementation(libs.kotlinx.serialization.json)
     }
     sourceSets.jvmTest.dependencies {
-        implementation(compose.uiTest)
+        implementation(libs.compose.ui.test)
         implementation(compose.desktop.currentOs)
     }
 }

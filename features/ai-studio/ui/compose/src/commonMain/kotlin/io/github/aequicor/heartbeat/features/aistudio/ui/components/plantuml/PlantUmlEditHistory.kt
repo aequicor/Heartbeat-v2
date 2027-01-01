@@ -2,9 +2,9 @@ package io.github.aequicor.heartbeat.features.aistudio.ui.components.plantuml
 
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraPlantUmlEditor
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
+import ru.aequicor.uikit.workspace.DiagramEditorLayout
 
 /**
  * Undo history of the source field. A continuous typing burst is a single step: the state before the
@@ -27,12 +27,12 @@ internal data class PlantUmlEditHistory(
         }
         val now = TimeSource.Monotonic.markNow()
         val continuesBurst = !force && lastEdit != null &&
-            lastEdit.elapsedNow().inWholeMilliseconds < HbAuroraPlantUmlEditor.TypingHistoryWindowMs &&
+            lastEdit.elapsedNow().inWholeMilliseconds < DiagramEditorLayout.TypingHistoryWindowMs &&
             isSingleCharacterEdit(value, next)
         val undo = if (continuesBurst) {
             undoStack
         } else {
-            (undoStack + value.copy(composition = null)).takeLast(HbAuroraPlantUmlEditor.HistoryLimit)
+            (undoStack + value.copy(composition = null)).takeLast(DiagramEditorLayout.HistoryLimit)
         }
         return copy(value = next, undoStack = undo, redoStack = listOf(), lastEdit = now.takeUnless { force })
     }
@@ -42,7 +42,7 @@ internal data class PlantUmlEditHistory(
         return copy(
             value = previous,
             undoStack = undoStack.dropLast(1),
-            redoStack = (redoStack + value.copy(composition = null)).takeLast(HbAuroraPlantUmlEditor.HistoryLimit),
+            redoStack = (redoStack + value.copy(composition = null)).takeLast(DiagramEditorLayout.HistoryLimit),
             lastEdit = null,
         )
     }
@@ -51,7 +51,7 @@ internal data class PlantUmlEditHistory(
         val next = redoStack.lastOrNull() ?: return this
         return copy(
             value = next,
-            undoStack = (undoStack + value.copy(composition = null)).takeLast(HbAuroraPlantUmlEditor.HistoryLimit),
+            undoStack = (undoStack + value.copy(composition = null)).takeLast(DiagramEditorLayout.HistoryLimit),
             redoStack = redoStack.dropLast(1),
             lastEdit = null,
         )

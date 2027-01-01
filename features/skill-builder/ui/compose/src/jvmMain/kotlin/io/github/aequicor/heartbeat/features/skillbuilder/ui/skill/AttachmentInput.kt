@@ -36,9 +36,6 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import io.github.aequicor.heartbeat.designsystem.components.HbIcon
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as Colors
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
-import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as Tokens
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptAttachment
 import java.awt.FileDialog
 import java.awt.Frame
@@ -50,6 +47,9 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import ru.aequicor.uikit.workspace.AuthoringLayout as Tokens
+import ru.aequicor.uikit.workspace.WorkspaceColors as Colors
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
 
 private const val DescriptionFieldHeight = 100
 private const val MaxEmbeddedBytes = 1_048_576L
@@ -277,7 +277,8 @@ internal fun rememberAttachmentEditor(
 
 @Composable
 internal fun AttachmentStatus(editor: AttachmentInput.Editor) {
-    if (editor.reading) SkillText("Чтение выбранного файла…", color = Colors.Muted)
+    val workspaceInk = Colors.current
+    if (editor.reading) SkillText("Чтение выбранного файла…", color = workspaceInk.Muted)
     if (editor.error.isNotEmpty() && editor.target == null) AttachmentError(editor.error)
 }
 
@@ -292,6 +293,7 @@ internal fun AttachmentDialog(
     dispatchers: SkillDispatchers,
     field: String? = null,
 ) {
+    val workspaceInk = Colors.current
     val target = editor.target ?: return
     SideEffect(editor.target?.id) { editor.focus.requestFocus() }
     val store = LocalSkillAttachmentFiles.current
@@ -306,7 +308,7 @@ internal fun AttachmentDialog(
             Modifier.fillMaxWidth().onPreviewKeyEvent { attachmentShortcut(it, editor) },
             verticalArrangement = Arrangement.spacedBy(Layout.MessageGap),
         ) {
-            SkillText("Выбран файл: ${target.name}", color = Colors.Muted)
+            SkillText("Выбран файл: ${target.name}", color = workspaceInk.Muted)
             AttachmentPreview(target, store, dispatchers)
             SkillText("Имя файла", bold = true)
             SkillField(editor.name, "Имя вложения", {
@@ -341,6 +343,8 @@ private fun AttachmentPreview(
     store: SkillAttachmentFiles?,
     dispatchers: SkillDispatchers,
 ) {
+    val workspaceInk = Colors.current
+    val authoringInk = Tokens.current
     val image = rememberAttachmentImage(file, store, dispatchers)
     if (file.isImage() && image != null) {
         Column(verticalArrangement = Arrangement.spacedBy(Layout.Space)) {
@@ -351,26 +355,26 @@ private fun AttachmentPreview(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Layout.Space),
             ) {
-                SkillText(file.typeAndSize(), Modifier.weight(1f), size = 12, color = Colors.Muted)
+                SkillText(file.typeAndSize(), Modifier.weight(1f), size = 12, color = workspaceInk.Muted)
                 ImageCopyAction(image, dispatchers)
             }
         }
     } else {
         Row(
-            Modifier.fillMaxWidth().background(Tokens.PromptTabFill, SkillUi.shape)
+            Modifier.fillMaxWidth().background(authoringInk.PromptTabFill, SkillUi.shape)
                 .padding(Layout.ContentInset),
             horizontalArrangement = Arrangement.spacedBy(Layout.Space),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
-                Modifier.size(Layout.FileTile).background(Tokens.Canvas, SkillUi.shape),
+                Modifier.size(Layout.FileTile).background(authoringInk.Canvas, SkillUi.shape),
                 contentAlignment = Alignment.Center,
             ) {
-                HbIcon(HbIconGlyph.Document, tint = Tokens.InputsMuted, size = Layout.LargeGlyph)
+                HbIcon(HbIconGlyph.Document, tint = authoringInk.InputsMuted, size = Layout.LargeGlyph)
             }
             Column(Modifier.weight(1f)) {
                 SkillText(file.name, bold = true, size = 13)
-                SkillText(file.typeAndSize(), size = 12, color = Colors.Muted)
+                SkillText(file.typeAndSize(), size = 12, color = workspaceInk.Muted)
             }
         }
     }

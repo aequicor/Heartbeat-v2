@@ -1,5 +1,6 @@
 package io.github.aequicor.heartbeat.features.skillbuilder.ui.skill
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -10,6 +11,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -20,6 +22,7 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import io.github.aequicor.heartbeat.designsystem.components.HbAuroraFont
+import io.github.aequicor.heartbeat.designsystem.foundation.HbAppearance
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult.Activity
@@ -35,7 +38,10 @@ import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.Ski
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState.AssistantMessage
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState.AssistantProposal
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState.AssistantReport
+import java.awt.image.BufferedImage
 import java.io.File
+import java.nio.file.Files
+import javax.imageio.ImageIO
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -75,7 +81,7 @@ class AssistantPanelTest {
         }
         onNodeWithContentDescription("Запросы агентов").assertExists()
         onNodeWithContentDescription("Агент эксперимента").performClick()
-        onNodeWithContentDescription("Отправить сообщение").assertIsNotEnabled()
+        onNodeWithContentDescription("Отправить").assertIsNotEnabled()
         onNodeWithContentDescription("Сообщение агенту").performTextInput("Изучи отчёт")
         onNodeWithContentDescription("Закрыть чат").performClick()
         onNodeWithContentDescription("Сообщение агенту").assertDoesNotExist()
@@ -83,7 +89,7 @@ class AssistantPanelTest {
         onNodeWithContentDescription("Сообщение агенту").performKeyInput { pressKey(Key.Enter) }
         waitForIdle()
         assertEquals(Assistant.Send(input.id, "Изучи отчёт"), actions.filterIsInstance<Assistant>().single())
-        onNodeWithContentDescription("Отправить сообщение").assertIsNotEnabled()
+        onNodeWithContentDescription("Отправить").assertIsNotEnabled()
     }
 
     @Test
@@ -161,6 +167,14 @@ class AssistantPanelTest {
         onNodeWithText("Проверить цены").assertExists()
         onNodeWithText("Прошлые действия").assertExists()
         onNodeWithText("Подтвердить").assertDoesNotExist()
+        onNodeWithText("Отклонено").performScrollTo().performClick()
+        onNodeWithText("Проверить цены").assertDoesNotExist()
+        onNodeWithText("Прошлые действия").assertDoesNotExist()
+        onNodeWithText("Как улучшить итог?").assertExists()
+        onNodeWithContentDescription("Сообщение агенту").performTextInput("Продолжим")
+        onNodeWithContentDescription("Сообщение агенту").performKeyInput { pressKey(Key.Enter) }
+        waitForIdle()
+        assertEquals(Assistant.Send(input.id, "Продолжим"), actions.last())
     }
 
     @Test
@@ -180,7 +194,7 @@ class AssistantPanelTest {
         }
         onNodeWithText("Читаю отчёт").assertExists()
         onNodeWithContentDescription("Сообщение агенту").assertExists()
-        onNodeWithContentDescription("Остановить ответ").performClick()
+        onNodeWithContentDescription("Остановить").performClick()
         waitForIdle()
         assertEquals(Assistant.Stop, actions.last())
     }
@@ -213,10 +227,9 @@ class AssistantPanelTest {
         capture("thought")
         runOnIdle { chat = chat.copy(activity = listOf(thought, step)) }
         onNodeWithText(step.title).assertExists()
-        onNodeWithText(thought.title).assertDoesNotExist()
+        onNodeWithText(thought.title).assertExists()
         capture("worker")
-        onNodeWithText("Ход работы").performClick()
-        onNodeWithText("Агент · Размышления").assertExists()
+        onNodeWithTag("tool-preview-thought").performClick()
         onNodeWithText(thought.title).assertExists()
         onNodeWithText(step.title).assertExists()
         capture("expanded")
@@ -232,7 +245,7 @@ class AssistantPanelTest {
         setContent { HbTheme { AssistantLayout(wizard.copy(assistant = chat), dispatchers, {}, {}) {} } }
 
         onNodeWithText("Готовлю ответ…").assertExists()
-        onNodeWithContentDescription("Остановить ответ").assertIsEnabled()
+        onNodeWithContentDescription("Остановить").assertIsEnabled()
         onNodeWithText(previous.title).assertDoesNotExist()
         onNodeWithText("Ход работы").assertDoesNotExist()
 
@@ -240,7 +253,7 @@ class AssistantPanelTest {
         onNodeWithText(trial.title).assertExists()
         runOnIdle { chat = chat.copy(activity = listOf(trial, message)) }
         onNodeWithText(message.title).assertExists()
-        onNodeWithText("Ход работы").performClick()
+        onNodeWithTag("tool-trial").performClick()
         onNodeWithText(trial.title).assertExists()
         onNodeWithText(previous.title).assertDoesNotExist()
 
@@ -276,7 +289,7 @@ class AssistantPanelTest {
         val read = Activity("read", "Мастер", "tool", "Изучаю отчёт")
         runOnIdle { chat = chat.copy(activity = listOf(read)) }
         onNodeWithText(read.title).assertExists()
-        onNodeWithText("Ход работы").performClick()
+        onNodeWithTag("tool-read").performClick()
         assertNoEvaluation()
         val answer = AssistantMessage(text = "Нет правой колонки и пункта \"Profile\".", activity = listOf(read))
         runOnIdle { chat = AssistantChat(messages = listOf(question, answer)) }
@@ -288,30 +301,40 @@ class AssistantPanelTest {
 
     @Test
     fun failedMessageCanBeEditedAndResentWithOnlyTheDeferredImage() = runDesktopComposeUiTest(1024, 840) {
-        val files = listOf("11.png", "12.png").map {
-            PromptAttachment(name = it, managedPath = "skill-builder/a/$it", mimeType = "image/png")
+        val data = Files.createTempDirectory("assistant-attachments-")
+        val source = Files.createTempDirectory("assistant-images-")
+        val store = SkillAttachmentFiles(data)
+        val files = listOf("11.png", "12.png").map { name ->
+            val file = source.resolve(name)
+            check(ImageIO.write(BufferedImage(2, 2, BufferedImage.TYPE_INT_ARGB), "png", file.toFile()))
+            store.import(file.toString(), "assistant")
         }
         val request = AssistantMessage(text = "Повтори", user = true, files = files)
         var current by mutableStateOf(state.copy(assistant = AssistantChat(unsent = request)))
         val actions = mutableListOf<SkillAction>()
         setContent {
             HbTheme {
-                AssistantLayout(current, dispatchers, { action ->
-                    if (action == Assistant.Toggle) current = current.copy(assistantOpen = false)
-                    else actions += action
-                }, {}) {}
+                CompositionLocalProvider(LocalSkillAttachmentFiles provides store) {
+                    AssistantLayout(current, dispatchers, { action ->
+                        if (action == Assistant.Toggle) current = current.copy(assistantOpen = false)
+                        else actions += action
+                    }, {}) {}
+                }
             }
         }
-        onNodeWithContentDescription("Удалить вложение 11.png").performClick()
-        onNodeWithContentDescription("Изменить вложение 12.png").performClick()
-        onNodeWithText("Отложенное чтение · выкл").performClick()
-        onNodeWithText("Сохранить").performClick()
+        onNodeWithTag("draft-file-${files.first().id}").performClick()
+        onNodeWithTag("remove-${files.first().id}").performClick()
+        onNodeWithTag("draft-file-${files.last().id}").performClick()
+        onNodeWithTag("file-deferred").performClick()
+        onNodeWithTag("file-confirm").performClick()
         onNodeWithContentDescription("Закрыть чат").performClick()
         runOnIdle { current = current.copy(assistantOpen = true) }
-        onNodeWithContentDescription("Удалить вложение 11.png").assertDoesNotExist()
-        onNodeWithContentDescription("Отправить сообщение").performClick()
+        onNodeWithTag("draft-file-${files.first().id}").assertDoesNotExist()
+        onNodeWithContentDescription("Отправить").performClick()
         val corrected = files.last().copy(deferred = true)
         assertEquals(Assistant.Send(input.id, "Повтори", listOf(corrected)), actions.single())
+        data.toFile().deleteRecursively()
+        source.toFile().deleteRecursively()
     }
 
     @Test
@@ -397,10 +420,15 @@ class AssistantPanelTest {
         for (width in listOf(1440, 1024, 640)) {
             runDesktopComposeUiTest(width, if (width == 640) 1040 else 940) {
                 val current = salesExample()
-                setContent { HbTheme(fontFamily = HbAuroraFont()) { SkillScreen(current, dispatchers) {} } }
+                var appearance by mutableStateOf(HbAppearance.System)
+                setContent {
+                    HbTheme(appearance = appearance, fontFamily = HbAuroraFont()) {
+                        SkillScreen(current, dispatchers) {}
+                    }
+                }
                 val requests = onNodeWithContentDescription("Запросы агентов").fetchSemanticsNode().boundsInRoot
                 val robot = onNodeWithContentDescription("Агент эксперимента").fetchSemanticsNode().boundsInRoot
-                val send = onNodeWithContentDescription("Отправить сообщение").fetchSemanticsNode().boundsInRoot
+                val send = onNodeWithContentDescription("Отправить").fetchSemanticsNode().boundsInRoot
                 val inputBox = onNodeWithContentDescription("Сообщение агенту").fetchSemanticsNode().boundsInRoot
                 assertTrue(robot.left >= requests.right && robot.width > 0)
                 assertTrue(inputBox.right <= send.left && inputBox.width > 0 && send.height > 0)
@@ -410,8 +438,16 @@ class AssistantPanelTest {
                 if (output != null) {
                     val file = File(output, "assistant-$width.png")
                     file.parentFile.mkdirs()
-                    Image.makeFromBitmap(onRoot().captureToImage().asSkiaBitmap()).use { image ->
-                        checkNotNull(image.encodeToData()).use { data -> file.writeBytes(data.bytes) }
+                    fun capture(target: File) {
+                        Image.makeFromBitmap(onRoot().captureToImage().asSkiaBitmap()).use { image ->
+                            checkNotNull(image.encodeToData()).use { data -> target.writeBytes(data.bytes) }
+                        }
+                    }
+                    capture(file)
+                    for (mode in listOf(HbAppearance.Light, HbAppearance.Dark)) {
+                        runOnIdle { appearance = mode }
+                        waitForIdle()
+                        capture(File(output, "assistant-$width-${mode.name.lowercase()}.png"))
                     }
                 }
             }

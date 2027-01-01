@@ -2,9 +2,6 @@
 
 package io.github.aequicor.heartbeat.features.aistudio.ui.components
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
@@ -18,8 +15,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -57,12 +52,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import io.github.aequicor.heartbeat.designsystem.components.HbIcon
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
 import io.github.aequicor.heartbeat.designsystem.foundation.HbMotionPreference
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as AuroraColors
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as AuroraLayout
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioAction
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.Request
+import ru.aequicor.uikit.components.AuroraText as KitText
+import ru.aequicor.uikit.motion.ControlMotion
+import ru.aequicor.uikit.workspace.WorkspaceColors as AuroraColors
+import ru.aequicor.uikit.workspace.WorkspaceLayout as AuroraLayout
+import ru.aequicor.uikit.workspace.WorkspaceShapes
 
 @Composable
 internal fun AuroraRequestPanel(
@@ -72,6 +70,8 @@ internal fun AuroraRequestPanel(
     modifier: Modifier = Modifier,
     inlineStop: Boolean = true,
 ) {
+    val workspaceShapes = WorkspaceShapes.current
+    val workspaceInk = AuroraColors.current
     val questions = request as? Request.Questions
     val listening = questions?.timed == true && !questions.frozen
     val currentAction by rememberUpdatedState(onAction)
@@ -85,10 +85,10 @@ internal fun AuroraRequestPanel(
         }
     }
     val stop = { currentAction(AiStudioAction.CancelTurn) }
-    val shape = RoundedCornerShape(AuroraLayout.ContentInset)
+    val shape = workspaceShapes.rounded(AuroraLayout.ContentInset)
     Column(
-        modifier.fillMaxWidth().clip(shape).background(AuroraColors.Request)
-            .border(AuroraLayout.Stroke, AuroraColors.RequestTrack, shape)
+        modifier.fillMaxWidth().clip(shape).background(workspaceInk.Request)
+            .border(AuroraLayout.Stroke, workspaceInk.RequestTrack, shape)
             .auroraRequestInteraction(request.id, interaction, stop),
     ) {
         AuroraRequestTimer(questions)
@@ -124,9 +124,10 @@ private fun Modifier.auroraRequestInteraction(
 
 @Composable
 private fun AuroraRequestTimer(questions: Request.Questions?) {
+    val workspaceInk = AuroraColors.current
     val remaining = questions?.remaining ?: 1f
     // Interpolate between 250 ms ticks so the bar glides instead of ratcheting 4x/second.
-    val gliding by animateFloatAsState(remaining, tween(250, easing = LinearEasing), label = "Request timer")
+    val gliding by ControlMotion.timer(remaining)
     val fraction = if (HbTheme.motion == HbMotionPreference.Reduced) remaining else gliding
     val name = when {
         questions?.timed != true -> "Без ограничения времени"
@@ -134,13 +135,13 @@ private fun AuroraRequestTimer(questions: Request.Questions?) {
         else -> "Оставшееся время"
     }
     Box(
-        Modifier.fillMaxWidth().height(AuroraLayout.TimerThickness).background(AuroraColors.RequestTrack)
+        Modifier.fillMaxWidth().height(AuroraLayout.TimerThickness).background(workspaceInk.RequestTrack)
             .semantics {
                 contentDescription = name
                 if (questions?.timed == true) progressBarRangeInfo = ProgressBarRangeInfo(remaining, 0f..1f)
             },
     ) {
-        Box(Modifier.fillMaxWidth(fraction).height(AuroraLayout.TimerThickness).background(AuroraColors.Amber))
+        Box(Modifier.fillMaxWidth(fraction).height(AuroraLayout.TimerThickness).background(workspaceInk.Amber))
     }
 }
 
@@ -178,12 +179,13 @@ private fun AuroraPermission(
 
 @Composable
 private fun AuroraPermissionDetails(request: Request.Permission) {
+    val workspaceInk = AuroraColors.current
     Column {
         listOf(request.target, request.arguments, request.scope)
             .filter(String::isNotBlank)
             .forEach { detail ->
                 Box(Modifier.heightIn(min = AuroraLayout.RequestDetailLine), contentAlignment = Alignment.CenterStart) {
-                    AuroraText(detail, color = AuroraColors.RequestSecondary)
+                    AuroraText(detail, color = workspaceInk.RequestSecondary)
                 }
             }
     }
@@ -195,6 +197,7 @@ private fun AuroraQuestions(
     touch: Boolean,
     onAction: (AiStudioAction) -> Unit,
 ) {
+    val workspaceInk = AuroraColors.current
     val gap = if (touch) AuroraLayout.ContentInset else AuroraLayout.Space
     val scroll = rememberScrollState()
     var aboveTitleHeight by remember(panel.id) { mutableIntStateOf(0) }
@@ -224,7 +227,7 @@ private fun AuroraQuestions(
                 panel.message?.let { message ->
                     AuroraRequestMarkdown(
                         message, touch, Modifier.onSizeChanged { aboveTitleHeight = it.height },
-                        color = AuroraColors.RequestSecondary,
+                        color = workspaceInk.RequestSecondary,
                     )
                 }
                 AuroraQuestionHeader(
@@ -232,11 +235,11 @@ private fun AuroraQuestions(
                     modifier = Modifier.onSizeChanged { titleHeight = it.height }.hideScrolledRequestBody(pinned),
                 )
                 panel.question.description?.let { description ->
-                    AuroraRequestMarkdown(description, touch, color = AuroraColors.RequestSecondary)
+                    AuroraRequestMarkdown(description, touch, color = workspaceInk.RequestSecondary)
                 }
                 panel.error?.let { error ->
                     AuroraRequestLabel(
-                        error, color = AuroraColors.RequestError,
+                        error, color = workspaceInk.RequestError,
                         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                     )
                 }
@@ -259,7 +262,8 @@ private fun AuroraQuestionHeader(
     modifier: Modifier = Modifier,
     maxLines: Int = Int.MAX_VALUE,
 ) {
-    val chevron by animateFloatAsState(if (collapsed) 180f else 0f, tween(180), label = "questionnaire collapse")
+    val workspaceInk = AuroraColors.current
+    val chevron by ControlMotion.chevron(if (collapsed) 180f else 0f)
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val paged = !collapsed && panel.hasPager
         val inlinePager = paged && maxWidth >= AuroraLayout.RequestHorizontalHeader && HbTheme.textScale <= 1.35f
@@ -276,11 +280,11 @@ private fun AuroraQuestionHeader(
                         label = if (collapsed) "Развернуть опросник" else "Свернуть опросник",
                         touch = touch,
                         background = Color.Transparent,
-                        focus = AuroraColors.Amber,
+                        focus = workspaceInk.Amber,
                     ) {
                         HbIcon(
                             HbIconGlyph.ChevronDown, Modifier.rotate(chevron),
-                            tint = AuroraColors.RequestSecondary, size = AuroraLayout.Glyph,
+                            tint = workspaceInk.RequestSecondary, size = AuroraLayout.Glyph,
                         )
                     }
                 }
@@ -310,6 +314,7 @@ private fun AuroraRequestTitle(
     title: String, modifier: Modifier = Modifier, required: Boolean = false, compact: Boolean = false,
     maxLines: Int = Int.MAX_VALUE,
 ) {
+    val workspaceInk = AuroraColors.current
     Row(
         modifier.heightIn(min = AuroraLayout.WorkTitleLine).semantics {
             heading()
@@ -321,13 +326,13 @@ private fun AuroraRequestTitle(
     ) {
         Box(Modifier.height(AuroraLayout.WorkTitleLine), contentAlignment = Alignment.Center) {
             HbIcon(
-                HbIconGlyph.Message, tint = AuroraColors.Amber,
+                HbIconGlyph.Message, tint = workspaceInk.Amber,
                 size = if (compact) AuroraLayout.Glyph else AuroraLayout.RequestGlyph,
             )
         }
         val style = HbTypography.PaneTitle
-        BasicText(
-            title, style = style.copy(color = AuroraColors.RequestText),
+        KitText(
+            title, style = style.copy(color = workspaceInk.RequestText),
             maxLines = maxLines, overflow = if (maxLines == 1) TextOverflow.Ellipsis else TextOverflow.Clip,
         )
     }
@@ -340,14 +345,15 @@ internal fun AuroraRequestStop(
     modifier: Modifier = Modifier,
     floating: Boolean = false,
 ) {
+    val workspaceInk = AuroraColors.current
     AuroraControl(
         onStop,
         modifier,
         label = "Остановить работу",
         touch = touch,
-        background = if (floating) AuroraColors.Request else Color.Transparent,
-        focus = AuroraColors.Amber,
+        background = if (floating) workspaceInk.Request else Color.Transparent,
+        focus = workspaceInk.Amber,
     ) {
-        HbIcon(HbIconGlyph.Close, tint = AuroraColors.RequestSecondary, size = AuroraLayout.Glyph)
+        HbIcon(HbIconGlyph.Close, tint = workspaceInk.RequestSecondary, size = AuroraLayout.Glyph)
     }
 }

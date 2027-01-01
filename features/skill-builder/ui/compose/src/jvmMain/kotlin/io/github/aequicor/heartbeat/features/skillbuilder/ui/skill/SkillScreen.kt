@@ -19,14 +19,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
-import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as SkillTokens
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillAction
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState.Step
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.canResumeGuardedEvaluation
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.continuation
+import ru.aequicor.uikit.workspace.AuthoringLayout as SkillTokens
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
 
 @Composable
 internal fun SkillScreen(
@@ -66,6 +66,7 @@ private fun SkillWorkspace(
     dispatchers: SkillDispatchers,
     onAction: (SkillAction) -> Unit,
 ) {
+    val authoringInk = SkillTokens.current
     var panel by remember { mutableStateOf("") }
     var sidebar by remember { mutableStateOf(false) }
     var collapsed by remember { mutableStateOf(false) }
@@ -75,7 +76,7 @@ private fun SkillWorkspace(
         if (action is SkillAction.Folder.Open) sidebar = false
         onAction(action)
     }
-    BoxWithConstraints(Modifier.fillMaxSize().background(SkillTokens.Canvas)) {
+    BoxWithConstraints(Modifier.fillMaxSize().background(authoringInk.Canvas)) {
         val draftRequests = state.chats.values.filter { it.experiment == state.current?.id }
             .flatMap { it.requests } + state.assistant.requests
         val requests = if (draftRequests.isEmpty()) state else state.copy(requests = state.requests + draftRequests)
@@ -102,7 +103,7 @@ private fun SkillWorkspace(
             }
         }
         if (sidebar && narrow) {
-            Box(Modifier.fillMaxSize().background(SkillTokens.SidebarScrim).clickable { sidebar = false })
+            Box(Modifier.fillMaxSize().background(authoringInk.SidebarScrim).clickable { sidebar = false })
             SkillSidebar(state, openFolder) { sidebar = false; onAction(it) }
         }
         FolderNameDialog(state.folderName, onAction)

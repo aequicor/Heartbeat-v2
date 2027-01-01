@@ -4,7 +4,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -26,13 +25,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -58,9 +56,6 @@ import io.github.aequicor.heartbeat.designsystem.components.HbBrandLogo
 import io.github.aequicor.heartbeat.designsystem.components.HbFocusIndication
 import io.github.aequicor.heartbeat.designsystem.components.HbIcon
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as AuroraColors
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as AuroraLayout
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraWorkspace as Chrome
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.features.aistudio.component.ProjectsSessionsComponent
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioAction
@@ -71,11 +66,9 @@ import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudio
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.Res
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.aurora_new_chat_icon
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.aurora_project_closed_icon
-import io.github.aequicor.heartbeat.features.aistudio.ui.resources.aurora_project_new_chat_icon
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.aurora_project_open_icon
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.collapse_child_sessions
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.expand_child_sessions
-import io.github.aequicor.heartbeat.features.aistudio.ui.resources.new_project_session
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.new_session
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.scroll_sessions
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.search_sessions
@@ -85,6 +78,12 @@ import io.github.aequicor.heartbeat.features.aistudio.ui.resources.session_new_r
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.session_working
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
+import ru.aequicor.uikit.components.AuroraText as KitText
+import ru.aequicor.uikit.primitives.auroraClickable
+import ru.aequicor.uikit.workspace.WorkspaceChrome as Chrome
+import ru.aequicor.uikit.workspace.WorkspaceColors as AuroraColors
+import ru.aequicor.uikit.workspace.WorkspaceLayout as AuroraLayout
+import ru.aequicor.uikit.workspace.WorkspaceShapes
 
 @Composable
 internal fun AuroraDesktopSidebar(
@@ -154,7 +153,12 @@ private fun SidebarHeader(
             centerActionContent = true,
             searchPlaceholder = stringResource(Res.string.search_sessions_placeholder),
         ) {
-            Image(painterResource(Res.drawable.aurora_new_chat_icon), null, Modifier.size(AuroraLayout.Glyph))
+            Image(
+                painter = painterResource(Res.drawable.aurora_new_chat_icon),
+                contentDescription = null,
+                modifier = Modifier.size(AuroraLayout.Glyph),
+                colorFilter = ColorFilter.tint(AuroraColors.current.NavigationOnPrimaryAction),
+            )
         }
     }
 }
@@ -182,7 +186,7 @@ private fun SidebarRow(
             .hoverable(interaction)
             .then(focusGroupModifier)
             .navigationBackground(row.selected, hovered)
-            .then(if (child) Modifier.branch(row.lastChild) else Modifier),
+            .then(if (child) Modifier.branch(row.lastChild, AuroraColors.current.NavigationBranch) else Modifier),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
@@ -211,17 +215,7 @@ private fun SidebarRow(
             )
         }
         if (project) {
-            SidebarAction(
-                stringResource(Res.string.new_project_session, row.displayTitle()),
-                { onAction(AiStudioAction.CreateSessionInProject(row.project)) },
-                Modifier.width(AuroraLayout.NavigationSearchTarget),
-            ) {
-                Image(
-                    painterResource(Res.drawable.aurora_project_new_chat_icon), null,
-                    Modifier.size(AuroraLayout.Glyph),
-                    colorFilter = ColorFilter.tint(AuroraColors.NavigationIcon),
-                )
-            }
+            NewProjectSession(row, onAction)
         } else {
             AuroraSessionActions(row, archiveVisible = hovered || (focused && HbFocusIndication.keyboardNavigation), onAction = onAction, rowHeight = rowHeight)
         }
@@ -237,16 +231,19 @@ private fun SidebarTitle(
     projectActive: Boolean,
     modifier: Modifier = Modifier,
 ) {
+    val workspaceShapes = WorkspaceShapes.current
+    val workspaceInk = AuroraColors.current
+    val screenWorkspaceChromeRoles = Chrome.current
     val interaction = remember { MutableInteractionSource() }
     val hasFocus by interaction.collectIsFocusedAsState()
     val showFocus = hasFocus && HbFocusIndication.keyboardNavigation
-    val shape = RoundedCornerShape(AuroraLayout.NavigationRowRadius)
+    val shape = workspaceShapes.rounded(AuroraLayout.NavigationRowRadius)
     Row(
         modifier.heightIn(min = rowHeight)
             .clip(shape)
-            .then(if (showFocus) Modifier.border(AuroraLayout.Stroke, AuroraColors.Primary, shape) else Modifier)
+            .then(if (showFocus) Modifier.border(AuroraLayout.Stroke, workspaceInk.Primary, shape) else Modifier)
             .semantics { if (row.kind == NavigationKind.Chat) selected = row.selected }
-            .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
+            .auroraClickable(shape, interactionSource = interaction, role = Role.Button, onClick = onClick)
             .padding(
                 start = indentation,
                 top = if (row.depth > 0) AuroraLayout.Stroke * 2 else AuroraLayout.NavigationVerticalInset,
@@ -257,7 +254,7 @@ private fun SidebarTitle(
         if (row.isProjectGroup) {
             SidebarProjectTitle(row, projectActive)
         } else if (row.kind == NavigationKind.Chat) {
-            val ink = if (row.depth > 0) AuroraColors.NavigationMuted else Chrome.RootProjectInk
+            val ink = if (row.depth > 0) workspaceInk.NavigationMuted else screenWorkspaceChromeRoles.RootProjectInk
             val style = HbTypography.Label.copy(color = ink)
             AuroraFadingText(
                 row.displayTitle(),
@@ -266,18 +263,19 @@ private fun SidebarTitle(
                 Modifier.weight(1f, fill = false),
             )
         } else {
-            SidebarText(row.displayTitle(), Modifier.weight(1f, fill = false), color = AuroraColors.NavigationMuted)
+            SidebarText(row.displayTitle(), Modifier.weight(1f, fill = false), color = workspaceInk.NavigationMuted)
         }
     }
 }
 
 @Composable
 private fun RowScope.SidebarProjectTitle(row: NavigationRow, selected: Boolean) {
-    val ink = if (selected) AuroraColors.NavigationFolderActive else AuroraColors.DesktopInk
+    val workspaceInk = AuroraColors.current
+    val ink = if (selected) workspaceInk.NavigationFolderActive else workspaceInk.DesktopInk
     if (row.kind == NavigationKind.Section) {
         HbIcon(
             HbIconGlyph.Message,
-            tint = if (selected) ink else AuroraColors.NavigationIcon,
+            tint = if (selected) ink else workspaceInk.NavigationIcon,
             size = AuroraLayout.NavigationSymbol,
         )
     } else {
@@ -307,10 +305,10 @@ private val NavigationRow.isProjectGroup: Boolean
 internal fun SidebarText(
     label: String,
     modifier: Modifier = Modifier,
-    color: Color = AuroraColors.Ink,
+    color: Color = AuroraColors.current.Ink,
     style: TextStyle = HbTypography.Label,
 ) {
-    BasicText(
+    KitText(
         label, modifier,
         style.copy(color = color),
         maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -325,24 +323,26 @@ internal fun SidebarAction(
     rowHeight: Dp = AuroraLayout.NavigationRow,
     content: @Composable () -> Unit,
 ) {
+    val workspaceShapes = WorkspaceShapes.current
+    val workspaceInk = AuroraColors.current
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val hovered by interaction.collectIsHoveredAsState()
     val showFocus = focused && HbFocusIndication.keyboardNavigation
-    val shape = RoundedCornerShape(AuroraLayout.NavigationRowRadius)
+    val shape = workspaceShapes.rounded(AuroraLayout.NavigationRowRadius)
     Box(
         modifier.heightIn(min = rowHeight).clip(shape)
-            .then(if (hovered) Modifier.background(AuroraColors.NavigationHover) else Modifier)
-            .then(if (showFocus) Modifier.border(AuroraLayout.Stroke, AuroraColors.Primary, shape) else Modifier)
+            .then(if (hovered) Modifier.background(workspaceInk.NavigationHover) else Modifier)
+            .then(if (showFocus) Modifier.border(AuroraLayout.Stroke, workspaceInk.Primary, shape) else Modifier)
             .hoverable(interaction)
             .semantics { contentDescription = label }
-            .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick),
+            .auroraClickable(shape, interactionSource = interaction, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) { content() }
 }
 
 @Composable
-internal fun SidebarChevron(expanded: Boolean, color: Color = AuroraColors.DesktopInk) {
+internal fun SidebarChevron(expanded: Boolean, color: Color = AuroraColors.current.DesktopInk) {
     Canvas(Modifier.size(AuroraLayout.Glyph)) {
         val quarter = size.width / 4
         val middle = size.width / 2
@@ -366,6 +366,7 @@ internal fun SidebarChevron(expanded: Boolean, color: Color = AuroraColors.Deskt
 
 @Composable
 internal fun SidebarStatus(status: NavigationStatus, modifier: Modifier = Modifier) {
+    val workspaceInk = AuroraColors.current
     val labelResource = when (status) {
         NavigationStatus.Unread -> Res.string.session_new_result
         NavigationStatus.Working -> Res.string.session_working
@@ -378,9 +379,9 @@ internal fun SidebarStatus(status: NavigationStatus, modifier: Modifier = Modifi
                     .semantics { contentDescription = label },
             ) {
                 when (status) {
-                    NavigationStatus.Unread -> drawCircle(AuroraColors.SessionUnread)
+                    NavigationStatus.Unread -> drawCircle(workspaceInk.SessionUnread)
                     NavigationStatus.Working -> drawCircle(
-                        AuroraColors.SessionWorking, style = Stroke(AuroraLayout.Stroke.toPx()),
+                        workspaceInk.SessionWorking, style = Stroke(AuroraLayout.Stroke.toPx()),
                     )
                     NavigationStatus.Attention -> {
                         val diamond = Path().apply {
@@ -390,28 +391,30 @@ internal fun SidebarStatus(status: NavigationStatus, modifier: Modifier = Modifi
                             lineTo(0f, center.y)
                             close()
                         }
-                        drawPath(diamond, AuroraColors.SessionAttention)
+                        drawPath(diamond, workspaceInk.SessionAttention)
                     }
                 }
             }
     }
 }
 
+@Composable
+@ReadOnlyComposable
 private fun Modifier.navigationBackground(selected: Boolean, hovered: Boolean): Modifier {
+    val ink = AuroraColors.current
     val color = when {
-        selected && hovered -> AuroraColors.NavigationSelectedHover
-        selected -> AuroraColors.NavigationSelected
-        hovered -> AuroraColors.NavigationHover
+        selected && hovered -> ink.NavigationSelectedHover
+        selected -> ink.NavigationSelected
+        hovered -> ink.NavigationHover
         else -> Color.Transparent
     }
-    return background(color, RoundedCornerShape(AuroraLayout.NavigationRowRadius))
+    return background(color, WorkspaceShapes.current.rounded(AuroraLayout.NavigationRowRadius))
 }
 
-private fun Modifier.branch(last: Boolean): Modifier = drawWithCache {
+private fun Modifier.branch(last: Boolean, color: Color): Modifier = drawWithCache {
     val x = (AuroraLayout.NavigationIndent - AuroraLayout.Space - AuroraLayout.NavigationSymbol / 2).toPx()
     val y = size.height / 2
     val stroke = AuroraLayout.Stroke.toPx()
-    val color = AuroraColors.NavigationBranch
     val branch = Path().apply {
         val width = AuroraLayout.NavigationBranchBendHeight.toPx()
         val height = width.coerceAtMost(y)

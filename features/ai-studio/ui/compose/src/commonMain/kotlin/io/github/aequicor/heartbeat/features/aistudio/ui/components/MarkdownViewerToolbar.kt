@@ -12,8 +12,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -34,10 +32,6 @@ import io.github.aequicor.heartbeat.designsystem.components.HbMenuAction
 import io.github.aequicor.heartbeat.designsystem.components.HbMenuPresentation
 import io.github.aequicor.heartbeat.designsystem.components.HbTooltip
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as Colors
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraMarkdown as Doc
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraViewer as Viewer
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.designsystem.theme.HbWindowCaption
 import io.github.aequicor.heartbeat.designsystem.theme.HbWindowClientArea
@@ -51,9 +45,17 @@ import io.github.aequicor.heartbeat.features.aistudio.ui.resources.markdown_mode
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.markdown_save
 import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.painterResource
+import ru.aequicor.uikit.components.AuroraText as KitText
+import ru.aequicor.uikit.workspace.MarkdownLayout as Doc
+import ru.aequicor.uikit.workspace.ViewerLayout as Viewer
+import ru.aequicor.uikit.workspace.WorkspaceColors as Colors
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
+import ru.aequicor.uikit.workspace.WorkspaceShapes
 
 @Composable
 internal fun MarkdownViewerToolbar(level: MarkdownViewerState.Level, onAction: (Action) -> Unit) {
+    val workspaceShapes = WorkspaceShapes.current
+    val workspaceInk = Colors.current
     val document = level.document
     val caption = HbWindowCaption.current
     val reveal = rememberAttachmentRevealAction(level.file)
@@ -64,8 +66,8 @@ internal fun MarkdownViewerToolbar(level: MarkdownViewerState.Level, onAction: (
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Layout.Space),
         ) {
-            BasicText(level.file.name, Modifier.weight(1f, fill = true),
-                style = HbTypography.Label.copy(color = Colors.DesktopInk,
+            KitText(level.file.name, Modifier.weight(1f, fill = true),
+                style = HbTypography.Label.copy(color = workspaceInk.DesktopInk,
                     fontSize = Doc.ToolbarTitle, fontWeight = FontWeight.SemiBold),
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (document != null) {
@@ -75,11 +77,12 @@ internal fun MarkdownViewerToolbar(level: MarkdownViewerState.Level, onAction: (
                     else -> ""
                 }
                 if (status.isNotEmpty()) {
-                    BasicText(status, style = HbTypography.Metadata.copy(color = Colors.DesktopWorkMuted), maxLines = 1)
+                    KitText(status, style = HbTypography.Metadata.copy(color = workspaceInk.DesktopWorkMuted),
+                        maxLines = 1)
                 }
                 HbWindowClientArea { clientArea ->
                     Row(
-                        clientArea.background(Colors.ViewerToolbar, RoundedCornerShape(Viewer.FieldRadius))
+                        clientArea.background(workspaceInk.ViewerToolbar, workspaceShapes.rounded(Viewer.FieldRadius))
                             .padding(Doc.ModeInset),
                         horizontalArrangement = Arrangement.spacedBy(Doc.ModeGap),
                     ) {
@@ -93,14 +96,14 @@ internal fun MarkdownViewerToolbar(level: MarkdownViewerState.Level, onAction: (
             if (reveal != null) HbWindowClientArea { AttachmentRevealButton(reveal, it) }
             HbWindowClientArea { clientArea ->
                 MarkdownIconButton("Закрыть просмотр", clientArea, onClick = { onAction(Action.CloseTop(level.id)) }) {
-                    HbIcon(HbIconGlyph.Close, size = Layout.LargeGlyph, tint = Colors.DesktopInk)
+                    HbIcon(HbIconGlyph.Close, size = Layout.LargeGlyph, tint = workspaceInk.DesktopInk)
                 }
             }
         }
-        Spacer(Modifier.fillMaxWidth().height(Layout.Stroke).background(Colors.ViewerDivider))
+        Spacer(Modifier.fillMaxWidth().height(Layout.Stroke).background(workspaceInk.ViewerDivider))
         (reveal?.error ?: document?.error)?.let {
-            BasicText(it, Modifier.padding(horizontal = Doc.ToolbarInset, vertical = Layout.ControlGap),
-                style = HbTypography.Metadata.copy(color = Colors.Error))
+            KitText(it, Modifier.padding(horizontal = Doc.ToolbarInset, vertical = Layout.ControlGap),
+                style = HbTypography.Metadata.copy(color = workspaceInk.Error))
         }
     }
 }
@@ -114,9 +117,10 @@ private fun MarkdownModeButton(
     id: String,
     onAction: (Action) -> Unit,
 ) {
+    val workspaceInk = Colors.current
     MarkdownIconButton(
         label, Modifier.semantics { selected = mode == current },
-        fill = if (mode == current) Colors.HeaderOutline else Color.Transparent,
+        fill = if (mode == current) workspaceInk.HeaderOutline else Color.Transparent,
         onClick = { onAction(Action.SelectMode(id, mode)) },
     ) { MarkdownViewerIcon(icon, Doc.ModeIcon) }
 }
@@ -145,6 +149,8 @@ private fun MarkdownSaveButton(
     modifier: Modifier,
     onAction: (Action) -> Unit,
 ) {
+    val workspaceInk = Colors.current
+    val screenViewerRoles = Viewer.current
     val enabled = document.dirty && !document.writing
     var open by remember(enabled) { mutableStateOf(false) }
     HbMenu(
@@ -158,13 +164,13 @@ private fun MarkdownSaveButton(
         popupWidth = Doc.SaveMenuWidth,
         modifier = modifier,
     ) { trigger ->
-        val ink = if (enabled) Colors.DesktopOnPrimaryAction else Colors.DesktopWorkMuted
+        val ink = if (enabled) workspaceInk.DesktopOnPrimaryAction else workspaceInk.DesktopWorkMuted
         HbTooltip(if (enabled) "Сохранить" else "Нет изменений для сохранения", trigger) {
             AuroraHeaderButton(
                 "Сохранить", { open = true }, Modifier.width(Doc.SaveWidth),
                     height = Doc.SaveHeight, verticalInset = Dp.Hairline,
-                enabled = enabled, fill = if (enabled) Viewer.Primary else Colors.HeaderOutline,
-                hoverFill = Colors.DesktopInk, contentPadding = PaddingValues(horizontal = Layout.ChromeInset),
+                enabled = enabled, fill = if (enabled) screenViewerRoles.Primary else workspaceInk.HeaderOutline,
+                hoverFill = workspaceInk.DesktopInk, contentPadding = PaddingValues(horizontal = Layout.ChromeInset),
             ) {
                 MarkdownViewerIcon(Res.drawable.markdown_save, Doc.SaveIcon, ink)
                 Spacer(Modifier.width(Doc.SaveGap))

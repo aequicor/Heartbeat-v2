@@ -263,7 +263,7 @@ internal fun ComposerBlocks.Overlay(
     SideEffect { sync(blocks, editingSelection, focused) }
     if (blocks.isEmpty()) return
     val cache = LocalDiagramPreviews.current ?: remember { AuroraDiagramPreviews() }
-    val ink = LocalAuroraRichInk.current
+    val ink = currentAuroraRichInk()
     val font = auroraCodeFontFamily()
     Box(modifier.fillMaxSize().clipToBounds()) {
         for (block in blocks) {

@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.view.ViewGroup
 import android.webkit.ConsoleMessage
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
@@ -12,17 +13,15 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.view.ViewGroup
-import android.widget.FrameLayout
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.viewinterop.AndroidView
 import java.io.ByteArrayInputStream
 import java.net.HttpURLConnection.HTTP_FORBIDDEN
 import java.net.HttpURLConnection.HTTP_OK
+import ru.aequicor.uikit.workspace.AuroraNativeSurface
 
 internal actual val supportsNativeHtmlZoom: Boolean = false
 
@@ -39,24 +38,16 @@ internal actual fun AuroraHtmlBrowser(
     val payload = remember(source, initialHeight, restoredHeight) {
         htmlSandboxPage(source, initialHeight, markup = true, restoredHeight = restoredHeight).encodeToByteArray()
     }
-    AndroidView(
+    AuroraNativeSurface(
         modifier = modifier,
-        factory = { FrameLayout(it) },
-        update = { container ->
-            val web = runtime.nativePage as? WebView ?: createHtmlWebView(container.context, payload, markup, runtime)
-            if (web.parent !== container) {
-                (web.parent as? ViewGroup)?.removeView(web)
-                container.addView(web, FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
-                ))
-            }
+        view = { context -> runtime.nativePage as? WebView ?: createHtmlWebView(context, payload, markup, runtime) },
+        update = { web ->
             if (runtime.ready) {
                 web.evaluateJavascript("window.heartbeatSetAutoHeight?.($autoHeight)") {
                     if (runtime.onContentHeight == null) web.resizeHtmlViewport()
                 }
             }
         },
-        onRelease = { it.removeAllViews() },
     )
 }
 

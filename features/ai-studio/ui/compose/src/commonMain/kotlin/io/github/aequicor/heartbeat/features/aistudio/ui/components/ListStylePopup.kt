@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
@@ -38,8 +37,9 @@ import io.github.aequicor.heartbeat.designsystem.components.HbDivider
 import io.github.aequicor.heartbeat.designsystem.components.HbMenuAction
 import io.github.aequicor.heartbeat.designsystem.components.HbMenuEntry
 import io.github.aequicor.heartbeat.designsystem.components.HbMenuItem
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
+import ru.aequicor.uikit.workspace.WorkspaceShapes
 
 @Composable
 internal fun ListStylePopup(
@@ -48,11 +48,12 @@ internal fun ListStylePopup(
     modifier: Modifier = Modifier,
     onDismiss: () -> Unit,
 ) {
+    val workspaceShapes = WorkspaceShapes.current
     val position = remember(anchor) { PromptReferencePopupPosition(Rect(anchor.toOffset(), Size.Zero), 0) }
     Popup(position, onDismissRequest = onDismiss, properties = PopupProperties(focusable = true)) {
         val focus = LocalFocusManager.current
         val first = remember { FocusRequester() }
-        val shape = RoundedCornerShape(Layout.SmallRadius)
+        val shape = workspaceShapes.rounded(Layout.SmallRadius)
         Column(
             modifier.width(Layout.ProjectNameFieldWidth)
                 .shadow(Layout.Space, shape).clip(shape)

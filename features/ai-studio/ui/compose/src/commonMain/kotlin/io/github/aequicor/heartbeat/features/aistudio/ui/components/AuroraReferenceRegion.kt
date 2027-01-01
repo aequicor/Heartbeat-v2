@@ -21,11 +21,11 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraQuote as Quote
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AuroraReferenceSelection
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AuroraReferenceSelection.Kind
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import ru.aequicor.uikit.workspace.QuoteLayout as Quote
 
 internal val LocalAuroraReferenceRegion = compositionLocalOf<AuroraReferenceRow.Region?> { null }
 internal val LocalAuroraReferenceHighlight = compositionLocalOf<AuroraReferenceHighlight?> { null }
@@ -40,6 +40,7 @@ internal fun AuroraReferenceRegion(
     objectSelectable: Boolean = false,
     content: @Composable () -> Unit,
 ) {
+    val sourceHighlight = Quote.current.SourceHighlight
     val row = LocalAuroraReferenceRow.current
     if (row == null || source == null) {
         if (modifier == Modifier) content() else Box(modifier) { content() }
@@ -74,7 +75,7 @@ internal fun AuroraReferenceRegion(
             .bringIntoViewRequester(requester)
             .drawBehind {
                 val opacity = if (selected) 1f else if (whole) highlight?.alpha ?: 0f else 0f
-                if (opacity > 0f) drawRect(AuroraSourceHighlight, alpha = opacity * 0.62f)
+                if (opacity > 0f) drawRect(sourceHighlight, alpha = opacity * 0.62f)
             },
     ) {
         CompositionLocalProvider(LocalAuroraReferenceRegion provides region, content = content)
@@ -88,6 +89,7 @@ internal fun Modifier.auroraReferenceText(
     layout: () -> TextLayoutResult?,
 ): Modifier {
     val region = LocalAuroraReferenceRegion.current ?: return this
+    val sourceHighlight = Quote.current.SourceHighlight
     val highlight = LocalAuroraReferenceHighlight.current?.takeIf { it.jump.target.matches(region.source) }
     val segmentOffset = LocalAuroraReferenceSourceOffset.current
     val fragment = remember(region, text, sourceOffset, segmentOffset) {
@@ -123,12 +125,12 @@ internal fun Modifier.auroraReferenceText(
             val current = currentLayout()
             if (current != null) {
                 for (part in selected) {
-                    drawPath(current.getPathForRange(part.first, part.last + 1), AuroraSourceHighlight, alpha = 0.72f)
+                    drawPath(current.getPathForRange(part.first, part.last + 1), sourceHighlight, alpha = 0.72f)
                 }
             }
             if (current != null && alpha > 0f) {
                 for (part in visible) {
-                    drawPath(current.getPathForRange(part.first, part.last + 1), AuroraSourceHighlight, alpha = alpha * 0.8f)
+                    drawPath(current.getPathForRange(part.first, part.last + 1), sourceHighlight, alpha = alpha * 0.8f)
                 }
             }
         }
@@ -227,5 +229,3 @@ internal fun AuroraReferenceSelection.replySource(): AuroraReferenceSelection = 
     } else copy(kind = Kind.ToolCall, attachmentId = null, range = null, selectedText = null)
     else -> AuroraReferenceSelection(messageId, Kind.Message, revisionId = revisionId)
 }
-
-private val AuroraSourceHighlight = Quote.SourceHighlight

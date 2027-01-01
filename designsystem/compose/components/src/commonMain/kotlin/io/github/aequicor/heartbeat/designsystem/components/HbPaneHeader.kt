@@ -7,16 +7,15 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.unit.dp
 import io.github.aequicor.heartbeat.designsystem.theme.HbSizes
 import io.github.aequicor.heartbeat.designsystem.theme.HbSpacing
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
+import ru.aequicor.uikit.components.AuroraText
 
 /**
  * Header of one workspace pane (HB-DS-032). The pane keeps its own title, so a narrow window still
@@ -46,13 +45,13 @@ fun HbPaneHeader(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(HbSpacing.Xxs),
         ) {
-            BasicText(
+            AuroraText(
                 text = title,
                 style = titleStyle,
                 color = { colors.text.primary },
             )
             if (subtitle != null) {
-                BasicText(
+                AuroraText(
                     text = subtitle,
                     style = HbTypography.Caption,
                     color = { colors.text.secondary },
@@ -62,4 +61,3 @@ fun HbPaneHeader(
         actions()
     }
 }
-

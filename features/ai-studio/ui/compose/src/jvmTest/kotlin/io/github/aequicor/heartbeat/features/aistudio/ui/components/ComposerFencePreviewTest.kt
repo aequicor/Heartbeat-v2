@@ -26,7 +26,6 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import io.github.aequicor.heartbeat.designsystem.components.HbAuroraFont
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors
 import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.parseReplyMarkdown
@@ -34,6 +33,8 @@ import kotlin.math.roundToInt
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import ru.aequicor.uikit.workspace.WorkspaceColors
+import ru.aequicor.uikit.workspace.WorkspaceColorsRoles
 
 @OptIn(ExperimentalTestApi::class)
 internal class ComposerFencePreviewTest {
@@ -203,9 +204,11 @@ internal class ComposerFencePreviewTest {
     private fun verifyCodeSurface(blankInside: Boolean, blankAfter: Boolean) = runDesktopComposeUiTest(960, 600) {
         val prefix = "BEFORE\n"
         val state = TextFieldState(prefix, TextRange(prefix.length))
+        var palette: WorkspaceColorsRoles = WorkspaceColors
         setContent {
             CompositionLocalProvider(LocalDensity provides Density(2f)) {
                 HbTheme(fontFamily = HbAuroraFont()) {
+                    palette = WorkspaceColors.current
                     AuroraMarkdownField(
                         state, onSend = {}, touch = false, canSend = true, maxTextHeight = 300.dp, focused = true,
                         referenceDraftId = "probe", referenceProjectId = null, references = null, onAction = {},
@@ -252,14 +255,14 @@ internal class ComposerFencePreviewTest {
         val surfaceEnd = layout.getLineBottom(lastCodeLine).roundToInt() +
             with(Density(2f)) { HbAuroraLayout.ContentInset.roundToPx() }
         val pixels = field.captureToImage().toPixelMap()
-        val color = HbAuroraColors.WorkHover.toArgb()
+        val color = palette.WorkHover.toArgb()
         val rule = with(Density(2f)) { HbAuroraLayout.Stroke.toPx().roundToInt().coerceAtLeast(1) }
         val band = with(Density(2f)) { HbAuroraLayout.FilePaneHeader.toPx().roundToInt() }
         val divider = surfaceStart + band
         assertTrue(divider + rule <= layout.getLineTop(bodyLine), "Code overlaps the header")
         val filled = ((surfaceStart until surfaceEnd).toList() - (divider until divider + rule).toSet())
         assertEquals(filled, (0 until pixels.height).filter { pixels[pixels.width / 2, it].toArgb() == color })
-        assertEquals(HbAuroraColors.WorkDivider.toArgb(), pixels[pixels.width / 2, divider + rule / 2].toArgb())
+        assertEquals(palette.WorkDivider.toArgb(), pixels[pixels.width / 2, divider + rule / 2].toArgb())
     }
 
     @Test

@@ -4,6 +4,8 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ReplyBlock
+import ru.aequicor.uikit.workspace.WorkspaceColors
+import ru.aequicor.uikit.workspace.WorkspaceColorsRoles
 
 internal fun codeDecorations(
     block: ReplyBlock.Code,
@@ -11,6 +13,7 @@ internal fun codeDecorations(
     codeStyle: TextStyle,
     geometry: ComposerMarkdownGeometry?,
     out: MutableList<MarkdownDecoration>,
+    colors: WorkspaceColorsRoles = WorkspaceColors,
 ) {
     val opening = block.openingFence
     val content = block.contentRange
@@ -22,7 +25,7 @@ internal fun codeDecorations(
     if (geometry != null && hasBody) {
         // The parser starts nested fences after the list or quotation prefix.
         // Keep that indentation in the header instead of creating an empty paragraph.
-        geometry.layoutCode(block, source, source.lineAt(opening.first), bodyStart, out)
+        geometry.layoutCode(block, source, source.lineAt(opening.first), bodyStart, out, colors)
     }
     if (closing == null) return
     val markerEnd = closing.first + source.substring(closing).trimEnd(' ', '\t').length
@@ -42,7 +45,7 @@ internal fun codeDecorations(
             styleRange = sameLine, lineNumber = 1, reveal = lineReveal,
         )
     } else {
-        out += block.codeLineDecorations(source, content, codeStyle.toSpanStyle(), lineReveal)
+        out += block.codeLineDecorations(source, content, codeStyle.toSpanStyle(), lineReveal, colors)
     }
     out += MarkdownDecoration(
         construct = (source.fenceMarkerStart(closing) ?: closing.first) until markerEnd,
@@ -86,6 +89,7 @@ private fun ReplyBlock.Code.codeLineDecorations(
     range: IntRange,
     style: SpanStyle,
     reveal: IntRange,
+    colors: WorkspaceColorsRoles,
 ): List<MarkdownDecoration> = buildList {
     var start = range.first
     var index = 0
@@ -98,7 +102,7 @@ private fun ReplyBlock.Code.codeLineDecorations(
         val highlights = if (line != null && syntaxStart >= start && source.startsWith(line.text, syntaxStart)) {
             val shift = syntaxStart - start
             line.highlights.map {
-                AnnotatedString.Range(it.kind.codeHighlightStyle, shift + it.start, shift + it.end)
+                AnnotatedString.Range(it.kind.codeHighlightStyle(colors), shift + it.start, shift + it.end)
             }
         } else listOf()
         add(MarkdownDecoration(
@@ -121,6 +125,7 @@ private fun ComposerMarkdownGeometry.layoutCode(
     opening: Int,
     body: Int,
     out: MutableList<MarkdownDecoration>,
+    colors: WorkspaceColorsRoles,
 ) {
     val closing = block.closingFence
     val end = closing?.let { source.afterLine(it.first) } ?: source.length
@@ -137,7 +142,7 @@ private fun ComposerMarkdownGeometry.layoutCode(
             codeSurface = opening until end,
             reveal = IntRange.EMPTY,
         )
-        val rows = block.codeLineDecorations(source, body until end, codeStyle.toSpanStyle(), IntRange.EMPTY)
+        val rows = block.codeLineDecorations(source, body until end, codeStyle.toSpanStyle(), IntRange.EMPTY, colors)
         out += rows
         if (blankLine) out += emptyCodeLine(end, rows.size + 1)
     }

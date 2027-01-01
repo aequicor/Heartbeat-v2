@@ -6,16 +6,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.unit.IntOffset
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as Colors
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraPlantUmlEditor as Editor
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ImageEditor.Mark
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.AttachmentOverlayBackHandler
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.AuroraText
@@ -28,6 +24,10 @@ import io.github.aequicor.heartbeat.features.aistudio.ui.components.imageeditor.
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.imageeditor.ImageEditorViewport
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.imageeditor.pixelCenter
 import kotlin.math.roundToInt
+import ru.aequicor.uikit.workspace.DiagramEditorLayout as Editor
+import ru.aequicor.uikit.workspace.WorkspaceColors as Colors
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
+import ru.aequicor.uikit.workspace.WorkspaceShapes
 
 @Composable
 internal fun PlantUmlPreview(
@@ -43,8 +43,9 @@ internal fun PlantUmlPreview(
     onMarks: (List<Mark>) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val screenDiagramEditorRoles = Editor.current
     Box(
-        modifier.fillMaxSize().background(Editor.PreviewSurface).padding(Editor.PreviewInset),
+        modifier.fillMaxSize().background(screenDiagramEditorRoles.PreviewSurface).padding(Editor.PreviewInset),
         contentAlignment = Alignment.Center,
     ) {
         if (preview != null && document != null) {
@@ -79,22 +80,10 @@ internal fun PlantUmlPreview(
             }
         }
         if (status != null && editedMark == null) {
-            Row(
-                Modifier.align(if (preview == null) Alignment.Center else Alignment.BottomCenter)
-                    .background(
-                        if (onRetry == null) Editor.PreviewStatusSurface else Editor.PreviewErrorSurface,
-                        RoundedCornerShape(Editor.PreviewStatusRadius),
-                    )
-                    .padding(Editor.PreviewStatusInset),
-                horizontalArrangement = Arrangement.spacedBy(Layout.Space),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                AuroraText(
-                    status, Modifier.weight(1f, fill = false), small = true,
-                    color = if (onRetry == null) Colors.DesktopWorkMuted else Colors.Error,
-                )
-                if (onRetry != null) PlantUmlButton("Повторить", onClick = onRetry)
-            }
+            PlantUmlStatus(
+                status = status, onRetry = onRetry,
+                modifier = Modifier.align(if (preview == null) Alignment.Center else Alignment.BottomCenter),
+            )
         }
     }
 }
@@ -132,4 +121,29 @@ private fun PlantUmlMarkForm(
             (mark.y * preview.logicalSize.height / document.size.height).roundToInt(),
         ),
     )
+}
+
+@Composable
+private fun PlantUmlStatus(status: String, onRetry: (() -> Unit)?, modifier: Modifier = Modifier) {
+    val workspaceShapes = WorkspaceShapes.current
+    val workspaceInk = Colors.current
+    val screenDiagramEditorRoles = Editor.current
+    Row(
+        modifier
+            .background(
+                if (onRetry == null) {
+                    screenDiagramEditorRoles.PreviewStatusSurface
+                } else screenDiagramEditorRoles.PreviewErrorSurface,
+                workspaceShapes.rounded(Editor.PreviewStatusRadius),
+            )
+            .padding(Editor.PreviewStatusInset),
+        horizontalArrangement = Arrangement.spacedBy(Layout.Space),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        AuroraText(
+            status, Modifier.weight(1f, fill = false), small = true,
+            color = if (onRetry == null) workspaceInk.DesktopWorkMuted else workspaceInk.Error,
+        )
+        if (onRetry != null) PlantUmlButton("Повторить", onClick = onRetry)
+    }
 }

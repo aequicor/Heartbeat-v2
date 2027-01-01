@@ -16,8 +16,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -27,11 +25,13 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.text.style.TextOverflow
-import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.Chat
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as AuroraColors
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as AuroraLayout
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.Chat
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.Quota
+import ru.aequicor.uikit.components.AuroraText as KitText
+import ru.aequicor.uikit.workspace.WorkspaceColors as AuroraColors
+import ru.aequicor.uikit.workspace.WorkspaceLayout as AuroraLayout
+import ru.aequicor.uikit.workspace.WorkspaceShapes
 
 @Composable
 internal fun AuroraHeaderMetrics(
@@ -39,6 +39,7 @@ internal fun AuroraHeaderMetrics(
     compact: Boolean,
     modifier: Modifier = Modifier,
 ) {
+    val workspaceInk = AuroraColors.current
     val context = chat.contextPercent
     val quota = chat.quota
     if (context == null && quota == null) return
@@ -53,15 +54,15 @@ internal fun AuroraHeaderMetrics(
         }
         AuroraHeaderButton(
             details.joinToString(", "), open,
-            trigger.then(width).auroraFloatingHeaderSurface(AuroraColors.FloatingHeaderSurface),
+            trigger.then(width).auroraFloatingHeaderSurface(workspaceInk.FloatingHeaderSurface),
             height = AuroraLayout.HeaderButton, radius = AuroraLayout.FloatingHeaderRadius,
             contentPadding = PaddingValues(horizontal = AuroraLayout.ContentInset),
             verticalInset = AuroraLayout.SmallGap,
         ) {
             if (!compact) {
-                BasicText(
+                KitText(
                     if (context == null) "Лимиты" else "Контекст",
-                    style = HbTypography.Label.copy(color = AuroraColors.MessageMuted),
+                    style = HbTypography.Label.copy(color = workspaceInk.MessageMuted),
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
                 val gap = Modifier.width(AuroraLayout.HeaderClusterGap)
@@ -99,6 +100,7 @@ private fun auroraMetricDetails(context: Int?, quota: Quota?) = listOfNotNull(
 
 @Composable
 private fun AuroraMetricValues(context: Int?, quota: Quota?) {
+    val workspaceInk = AuroraColors.current
     Row(
         horizontalArrangement = Arrangement.spacedBy(AuroraLayout.ChromeInset),
         verticalAlignment = Alignment.CenterVertically,
@@ -106,7 +108,7 @@ private fun AuroraMetricValues(context: Int?, quota: Quota?) {
         if (context != null) AuroraContextPercent(context)
         if (context != null && quota != null) {
             Box(Modifier.size(AuroraLayout.Stroke, AuroraLayout.HeaderRuleHeight)
-                .background(AuroraColors.HeaderMetricTrack))
+                .background(workspaceInk.HeaderMetricTrack))
         }
         if (quota != null) AuroraQuota(quota)
     }
@@ -114,13 +116,14 @@ private fun AuroraMetricValues(context: Int?, quota: Quota?) {
 
 @Composable
 private fun AuroraContextPercent(context: Int, touch: Boolean = false) {
-    val accent = if (touch) AuroraColors.TouchHeaderMetricAccent else AuroraColors.HeaderMetricAccent
+    val workspaceInk = AuroraColors.current
+    val accent = if (touch) workspaceInk.TouchHeaderMetricAccent else workspaceInk.HeaderMetricAccent
     Row(horizontalArrangement = Arrangement.spacedBy(AuroraLayout.ControlGap),
         verticalAlignment = Alignment.CenterVertically) {
         Canvas(Modifier.size(AuroraLayout.SmallGlyph)) {
             val width = (if (touch) AuroraLayout.WorkEventStroke else AuroraLayout.HeaderRingStroke).toPx()
             val ring = Stroke(width, cap = if (touch) StrokeCap.Round else StrokeCap.Butt)
-            drawCircle(AuroraColors.HeaderMetricTrack, radius = (size.minDimension - width) / 2f, style = ring)
+            drawCircle(workspaceInk.HeaderMetricTrack, radius = (size.minDimension - width) / 2f, style = ring)
             inset(width / 2f) {
                 drawArc(
                     accent, startAngle = -90f, sweepAngle = 360f * percent(context),
@@ -128,27 +131,29 @@ private fun AuroraContextPercent(context: Int, touch: Boolean = false) {
                 )
             }
         }
-        AuroraMetricValue("$context%", if (touch) AuroraColors.Ink else AuroraColors.MessageInk)
+        AuroraMetricValue("$context%", if (touch) workspaceInk.Ink else workspaceInk.MessageInk)
     }
 }
 
 @Composable
 private fun AuroraQuota(quota: Quota, touch: Boolean = false) {
-    val accent = if (touch) AuroraColors.TouchHeaderMetricAccent else AuroraColors.HeaderMetricAccent
+    val workspaceShapes = WorkspaceShapes.current
+    val workspaceInk = AuroraColors.current
+    val accent = if (touch) workspaceInk.TouchHeaderMetricAccent else workspaceInk.HeaderMetricAccent
     Column(horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(AuroraLayout.SmallGap)) {
-        AuroraMetricValue("${quota.hours} ч", if (touch) AuroraColors.Muted else AuroraColors.MessageMuted)
+        AuroraMetricValue("${quota.hours} ч", if (touch) workspaceInk.Muted else workspaceInk.MessageMuted)
         Box(Modifier.size(AuroraLayout.HeaderQuotaTrack, AuroraLayout.HeaderQuotaHeight)
-            .clip(RoundedCornerShape(AuroraLayout.FrameStroke)).background(AuroraColors.HeaderMetricTrack)) {
+            .clip(workspaceShapes.rounded(AuroraLayout.FrameStroke)).background(workspaceInk.HeaderMetricTrack)) {
             Box(Modifier.fillMaxWidth(percent(quota.usedPercent)).fillMaxHeight()
-                .clip(RoundedCornerShape(AuroraLayout.FrameStroke)).background(accent))
+                .clip(workspaceShapes.rounded(AuroraLayout.FrameStroke)).background(accent))
         }
     }
 }
 
 @Composable
 private fun AuroraMetricValue(text: String, color: Color) {
-    BasicText(
+    KitText(
         text, style = HbTypography.Metadata.copy(color = color),
         maxLines = 1, overflow = TextOverflow.Ellipsis,
     )

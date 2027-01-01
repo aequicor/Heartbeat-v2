@@ -2,31 +2,28 @@ package io.github.aequicor.heartbeat.features.aienginefacade.ui.settings
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import io.github.aequicor.heartbeat.designsystem.components.HbButtonVariant
 import io.github.aequicor.heartbeat.designsystem.components.HbIcon
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Aurora
-import io.github.aequicor.heartbeat.designsystem.theme.HbEngineSettingsLayout as Layout
 import io.github.aequicor.heartbeat.designsystem.theme.HbSpacing
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
@@ -34,6 +31,9 @@ import io.github.aequicor.heartbeat.features.aienginefacade.presentation.engines
 import io.github.aequicor.heartbeat.features.aienginefacade.presentation.engines.AcpConnectionFormChange
 import io.github.aequicor.heartbeat.features.aienginefacade.presentation.engines.EngineSettingField
 import io.github.aequicor.heartbeat.features.aienginefacade.presentation.engines.EngineSettingsScreenState as State
+import ru.aequicor.uikit.workspace.EngineSettingsLayout as Layout
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Aurora
+import ru.aequicor.uikit.workspace.WorkspaceShapes
 
 private const val NameWeight = 0.37f
 private const val ValueWeight = 0.63f
@@ -43,12 +43,13 @@ private const val ValueWeight = 0.63f
 @Composable
 internal fun AcpEnvironmentFields(form: AcpConnectionForm, state: State.Loaded,
     onEdit: (AcpConnectionFormChange) -> Unit) {
+    val workspaceShapes = WorkspaceShapes.current
     var requestedRow by remember { mutableStateOf<Long?>(null) }
     SettingGroup(EngineSettingField.Environment, state) {
         SettingsText("Эти переменные передаются процессу ACP-агента при запуске.",
             style = HbTypography.Caption, color = HbTheme.colors.text.muted)
         Row(Modifier.fillMaxWidth().padding(top = HbSpacing.Xs).background(HbTheme.colors.surface.subtle,
-            RoundedCornerShape(HbSpacing.Xs))
+            workspaceShapes.rounded(HbSpacing.Xs))
             .heightIn(min = Aurora.NavigationRow), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(HbSpacing.S)) {
             SettingsText("Параметр", Modifier.weight(NameWeight).padding(start = Aurora.ContentInset),

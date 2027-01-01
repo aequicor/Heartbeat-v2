@@ -13,8 +13,8 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.vector.PathParser
-import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as Tokens
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState.Stage
+import ru.aequicor.uikit.workspace.AuthoringLayout as Tokens
 
 private const val IconViewport = 24f
 private val IconStroke = Stroke(width = 1.7f, cap = StrokeCap.Round, join = StrokeJoin.Round)
@@ -25,12 +25,13 @@ private val Check = PathParser().parsePathString("M5 12.5l4.5 4.5L19 6.5").toPat
 
 @Composable
 internal fun AgentStageIcon(stage: Stage) {
+    val authoringInk = Tokens.current
     when (stage) {
-        Stage.Assistant -> WorkingRobot(active = false, ink = Tokens.Ink)
-        Stage.Generation -> StageGlyph(Bulb, Tokens.HeaderGeneration)
-        Stage.Criteria, Stage.Preparation -> StageGlyph(Criteria, Tokens.HeaderCriteria)
-        Stage.Execution -> StageGlyph(Play, Tokens.HeaderExecution)
-        Stage.Assessment -> StageGlyph(Check, Tokens.HeaderAssessment)
+        Stage.Assistant -> WorkingRobot(active = false, ink = authoringInk.Ink)
+        Stage.Generation -> StageGlyph(Bulb, authoringInk.HeaderGeneration)
+        Stage.Criteria, Stage.Preparation -> StageGlyph(Criteria, authoringInk.HeaderCriteria)
+        Stage.Execution -> StageGlyph(Play, authoringInk.HeaderExecution)
+        Stage.Assessment -> StageGlyph(Check, authoringInk.HeaderAssessment)
     }
 }
 

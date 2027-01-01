@@ -1,6 +1,5 @@
 package io.github.aequicor.heartbeat.features.aistudio.ui.components
 
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.remember
@@ -9,12 +8,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as AuroraColors
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
+import ru.aequicor.uikit.components.AuroraText as KitText
+import ru.aequicor.uikit.workspace.WorkspaceColors as AuroraColors
 
 @Composable
 @ReadOnlyComposable
-internal fun auroraMessageStyle(): TextStyle = HbTypography.Body.copy(color = AuroraColors.MessageInk)
+internal fun auroraMessageStyle(): TextStyle = HbTypography.Body.copy(color = AuroraColors.current.MessageInk)
 
 internal data class AuroraHeadingSize(val fontSize: Float, val lineHeight: Float)
 
@@ -43,7 +43,7 @@ internal fun auroraLabelStyle(color: Color): TextStyle = HbTypography.Label.copy
 
 @Composable
 @ReadOnlyComposable
-internal fun auroraTimestampStyle(): TextStyle = HbTypography.Metadata.copy(color = AuroraColors.MessageMuted)
+internal fun auroraTimestampStyle(): TextStyle = HbTypography.Metadata.copy(color = AuroraColors.current.MessageMuted)
 
 internal enum class AuroraWorkRole {
     Action, StageTitle, Summary, Detail, Metadata,
@@ -54,7 +54,7 @@ internal fun AuroraWorkText(
     text: String,
     role: AuroraWorkRole,
     modifier: Modifier = Modifier,
-    color: Color = AuroraColors.WorkInk,
+    color: Color = AuroraColors.current.WorkInk,
     maxLines: Int = Int.MAX_VALUE,
     revealKey: Any? = null,
     animateReveal: Boolean = true,
@@ -74,6 +74,6 @@ internal fun AuroraWorkText(
             maxLines = maxLines, overflow = TextOverflow.Ellipsis, cascade = false, animateReveal = animateReveal,
         )
     } else {
-        BasicText(text, modifier, ink, onTextLayout = onTextLayout, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
+        KitText(text, modifier, ink, onTextLayout = onTextLayout, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
     }
 }

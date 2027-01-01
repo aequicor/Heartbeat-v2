@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -25,6 +24,7 @@ import io.github.aequicor.heartbeat.features.aistudio.presentation.contract.AiSt
 import io.github.aequicor.heartbeat.features.aistudio.ui.AiStudioSettingsContributor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import ru.aequicor.uikit.components.AuroraText as KitText
 
 /**
  * AI studio settings page. The page owns its state and handlers: the avatar visibility is read from
@@ -68,7 +68,7 @@ internal fun AiStudioSettingsPage(
             )
             val message = error
             if (message != null) {
-                BasicText(
+                KitText(
                     text = message,
                     modifier = Modifier.padding(horizontal = HbSpacing.M),
                     style = HbTypography.Detail,

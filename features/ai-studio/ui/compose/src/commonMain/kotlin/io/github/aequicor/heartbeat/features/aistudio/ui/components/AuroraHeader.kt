@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,7 +16,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -25,8 +25,7 @@ import io.github.aequicor.heartbeat.designsystem.components.HbIcon
 import io.github.aequicor.heartbeat.designsystem.components.HbMenuAction
 import io.github.aequicor.heartbeat.designsystem.components.HbMenuEntry
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as AuroraColors
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as AuroraLayout
+import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioAction
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState
@@ -38,6 +37,9 @@ import io.github.aequicor.heartbeat.features.aistudio.ui.resources.new_session
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.projects_sessions
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.session_in_project
 import org.jetbrains.compose.resources.stringResource
+import ru.aequicor.uikit.workspace.WorkspaceColors as AuroraColors
+import ru.aequicor.uikit.workspace.WorkspaceLayout as AuroraLayout
+import ru.aequicor.uikit.workspace.WorkspaceShapes
 
 @Composable
 internal fun AuroraHeader(
@@ -78,22 +80,28 @@ private fun AuroraTouchHeader(
         val inset = Modifier.padding(horizontal = AuroraLayout.ContentInset)
         val settings = state.agentSettingsFor(chat.id)
         AuroraTouchChatTitle(chat, state.sessionBootstrap, showNavigation, state.visibleSubagents, onAction, inset)
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(AuroraLayout.Space),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (state.sessionBootstrap != null || chat.configuration != null) {
-                Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+        if (state.sessionBootstrap != null || chat.configuration != null) {
+            BoxWithConstraints(inset.fillMaxWidth()) {
+                val available = (maxWidth - AuroraLayout.Space * 2).coerceAtLeast(AuroraLayout.TouchTarget)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(AuroraLayout.Space),
+                    verticalArrangement = Arrangement.spacedBy(AuroraLayout.SmallGap),
+                ) {
                     AuroraChatEngineParameters(
                         state.sessionBootstrap?.picker ?: state.chatEnginePicker, chat.configuration, true, onAction,
                         agentSettings = settings, settingsBusy = state.agentControlsBusy(chat.id),
+                        viewportWidth = available,
                     )
                     AuroraSecurityMode(state, chat, onAction, touch = true)
                     AuroraAgentSettingsMenu(settings, state.agentControlsBusy(chat.id), touch = true, onAction)
+                    AuroraTouchMetrics(chat)
                 }
-            } else AuroraTouchParameters(chat, onAction, Modifier.weight(1f))
-            AuroraTouchMetrics(chat, Modifier.padding(end = AuroraLayout.ContentInset))
+            }
+        } else {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                AuroraTouchParameters(chat, onAction, Modifier.weight(1f))
+                AuroraTouchMetrics(chat, Modifier.padding(end = AuroraLayout.ContentInset))
+            }
         }
         AuroraAgentSettingsWarnings(settings, onAction, inset)
         AuroraHeaderStorageError(state.navigationErrorText(), inset)
@@ -109,6 +117,7 @@ private fun AuroraTouchChatTitle(
     onAction: (AiStudioAction) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val workspaceInk = AuroraColors.current
     Row(
         modifier,
         horizontalArrangement = Arrangement.spacedBy(AuroraLayout.SmallGap),
@@ -119,7 +128,7 @@ private fun AuroraTouchChatTitle(
                 stringResource(Res.string.projects_sessions),
                 { onAction(AiStudioAction.ExpandChats) },
             ) {
-                AiStudioIcon(AiStudioGlyph.Menu, Modifier.size(AuroraLayout.Glyph), AuroraColors.Muted)
+                AiStudioIcon(AiStudioGlyph.Menu, Modifier.size(AuroraLayout.Glyph), workspaceInk.Muted)
             }
         }
         val actions = listOf(
@@ -132,27 +141,34 @@ private fun AuroraTouchChatTitle(
         val title = chat.displayTitle()
         val project = chat.displayProject()
         BoxWithConstraints(Modifier.weight(1f).auroraHeaderSurface(radius, outline = false)) {
+            val compact = maxWidth < AuroraLayout.ProjectPickerWidth * HbTheme.textScale
+            val inset = if (compact) AuroraLayout.SmallGap else AuroraLayout.Space
             val projectModifier = Modifier.widthIn(max = maxWidth * 0.52f)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 AuroraHeaderMenu(actions, Modifier.weight(1f), touch = true) { trigger, open, _ ->
                     AuroraHeaderButton(
                         stringResource(Res.string.session_in_project, title, bootstrap?.projectTitle ?: project),
                         open, trigger.fillMaxWidth(), height = AuroraLayout.TouchTarget, radius = radius,
-                        contentPadding = PaddingValues(horizontal = AuroraLayout.Space),
+                        contentPadding = PaddingValues(horizontal = inset),
+                        verticalInset = if (compact) AuroraLayout.SmallGap else AuroraLayout.HeaderControlVerticalInset,
                     ) {
                         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                            AuroraHeaderText(title, style = HbTypography.PaneTitle)
+                            AuroraHeaderText(
+                                title,
+                                style = if (compact) HbTypography.Label else HbTypography.PaneTitle,
+                                maxLines = if (compact) 2 else 1,
+                            )
                         }
                     }
                 }
                 Box(
                     Modifier.width(AuroraLayout.FrameStroke).height(AuroraLayout.Glyph)
-                        .background(AuroraColors.NavigationSearchOutline),
+                        .background(workspaceInk.NavigationSearchOutline),
                 )
                 if (bootstrap == null) {
-                    AuroraStaticProject(project, projectModifier.padding(horizontal = AuroraLayout.Space))
+                    AuroraStaticProject(project, projectModifier.padding(horizontal = inset), compact = compact)
                 } else {
-                    AuroraProjectSelector(bootstrap, touch = true, onAction, projectModifier)
+                    AuroraProjectSelector(bootstrap, touch = true, onAction, projectModifier, compact = compact)
                 }
             }
         }
@@ -162,10 +178,11 @@ private fun AuroraTouchChatTitle(
 
 @Composable
 private fun AuroraTouchSubagents(agents: List<Subagent>, onAction: (AiStudioAction) -> Unit) {
+    val workspaceInk = AuroraColors.current
     val actions = agents.map { HbMenuAction(it.title, { onAction(it.open) }) }
     AuroraHeaderMenu(actions, alignEnd = true, touch = true) { trigger, open, _ ->
         AuroraTouchHeaderIcon("Субагенты · ${agents.size}", open, trigger) {
-            HbIcon(HbIconGlyph.Branch, tint = AuroraColors.Muted, size = AuroraLayout.Glyph)
+            HbIcon(HbIconGlyph.Branch, tint = workspaceInk.Muted, size = AuroraLayout.Glyph)
         }
     }
 }
@@ -220,6 +237,7 @@ private fun AuroraTouchParameters(
 
 @Composable
 private fun AuroraTouchParameter(value: String, label: String, actions: List<HbMenuEntry>) {
+    val workspaceInk = AuroraColors.current
     AuroraHeaderMenu(actions, touch = true) { trigger, open, _ ->
         AuroraHeaderButton(
             "$label, $value", open, trigger, height = AuroraLayout.TouchTarget,
@@ -228,7 +246,7 @@ private fun AuroraTouchParameter(value: String, label: String, actions: List<HbM
             AuroraHeaderText(value, Modifier.widthIn(max = AuroraLayout.ParameterMaxWidth))
             HbIcon(
                 HbIconGlyph.ChevronDown, Modifier.padding(start = AuroraLayout.SmallGap),
-                tint = AuroraColors.Muted, size = AuroraLayout.SmallGlyph,
+                tint = workspaceInk.Muted, size = AuroraLayout.SmallGlyph,
             )
         }
     }
@@ -236,11 +254,13 @@ private fun AuroraTouchParameter(value: String, label: String, actions: List<HbM
 
 @Composable
 internal fun AuroraHeaderStorageError(problem: String?, modifier: Modifier = Modifier) {
+    val workspaceShapes = WorkspaceShapes.current
+    val workspaceInk = AuroraColors.current
     if (problem != null) {
         AuroraText(
-            problem, modifier.background(AuroraColors.Pearl, RoundedCornerShape(AuroraLayout.SmallRadius))
+            problem, modifier.background(workspaceInk.Pearl, workspaceShapes.rounded(AuroraLayout.SmallRadius))
                 .padding(AuroraLayout.Space),
-            color = AuroraColors.Error, small = true,
+            color = workspaceInk.Error, small = true,
         )
     }
 }

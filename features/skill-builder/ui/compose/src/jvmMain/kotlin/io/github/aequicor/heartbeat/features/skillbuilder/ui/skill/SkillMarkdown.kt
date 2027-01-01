@@ -4,7 +4,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -23,8 +22,6 @@ import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
-import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as Tokens
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionSnapshot
@@ -32,6 +29,9 @@ import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.Ski
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState
 import io.github.aequicor.heartbeat.navigation.compose.LocalExternalFileOpener
 import kotlinx.coroutines.launch
+import ru.aequicor.uikit.components.AuroraText
+import ru.aequicor.uikit.workspace.AuthoringLayout as Tokens
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
 
 // A project-scoped file resolver follows the same composition as the platform's URI handler,
 // including nested preview dialogs. Never default to the process's working directory.
@@ -68,6 +68,7 @@ internal fun ReportMarkdown(
     blocks: List<MarkdownBlock>,
     assessment: @Composable () -> Unit,
 ) {
+    val authoringInk = Tokens.current
     val execution = result.id
     val source = LocalReportSource.current
     val media = LocalMarkdownMedia.current
@@ -77,7 +78,7 @@ internal fun ReportMarkdown(
     val loading = source != null && selection == null && result.reportMarkdown.isNotBlank()
     if (source != null && loading) {
         SideEffect(execution) { source.request(SkillAction.LoadReportImages(execution)) }
-        SkillText("Загрузка отчёта…", color = Tokens.FieldMuted, size = 13)
+        SkillText("Загрузка отчёта…", color = authoringInk.FieldMuted, size = 13)
     }
     val saved = selection?.images.orEmpty()
     val resolver = remember(execution, saved, media) { media?.forReport(saved) }
@@ -103,7 +104,8 @@ internal fun ReportMarkdown(
 
 @Composable
 internal fun SkillMarkdown(value: String, modifier: Modifier = Modifier) {
-    val blocks = remember(value) { parseMarkdown(value) }
+    val colors = ru.aequicor.uikit.workspace.AuthoringLayout.current
+    val blocks = remember(value, colors) { parseMarkdown(value, colors) }
     MarkdownBody(blocks, modifier)
 }
 
@@ -165,17 +167,18 @@ internal fun MarkdownContent(
     modifier: Modifier = Modifier,
     header: Boolean = false,
 ) {
+    val authoringInk = Tokens.current
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Layout.Space)) {
         blocks.forEach { block ->
             when (block) {
                 is MarkdownBlock.Code -> SkillCode(block.text)
                 is MarkdownBlock.Picture -> MarkdownPicture(block, LocalMarkdownMedia.current)
                 is MarkdownBlock.Table -> MarkdownTable(block)
-                is MarkdownBlock.Text -> BasicText(
+                is MarkdownBlock.Text -> AuroraText(
                     text = block.text,
                     modifier = if (block.heading) Modifier.semantics { heading() } else Modifier,
                     style = HbTypography.Body.copy(
-                        color = Tokens.Ink, fontSize = Tokens.BodySize, lineHeight = Tokens.BodyLineHeight,
+                        color = authoringInk.Ink, fontSize = Tokens.BodySize, lineHeight = Tokens.BodyLineHeight,
                         fontWeight = if (header || block.heading) FontWeight.SemiBold else FontWeight.Normal,
                     ),
                 )
@@ -186,10 +189,11 @@ internal fun MarkdownContent(
 
 @Composable
 private fun ReportPictures(pictures: List<MarkdownBlock.Picture>, resolver: MarkdownMedia?) {
+    val authoringInk = Tokens.current
     if (pictures.isNotEmpty()) {
         SkillText("Снимки исполнения · ${pictures.size}", bold = true)
         pictures.forEach { picture ->
-            SkillText(picture.label, size = 13, color = Tokens.HeaderMuted)
+            SkillText(picture.label, size = 13, color = authoringInk.HeaderMuted)
             MarkdownPicture(picture.copy(link = null), resolver)
         }
     }
@@ -225,7 +229,8 @@ internal fun ArticleEvidence(result: ExecutionResult, firstFigure: Int) {
     }
     val images = if (result.assessmentReady) result.pendingImages else saved.orEmpty()
     val resolver = remember(result.id, media, images) { media?.forReport(images) }
-    val blocks = remember(result.reportMarkdown) { parseMarkdown(result.reportMarkdown) }
+    val colors = ru.aequicor.uikit.workspace.AuthoringLayout.current
+    val blocks = remember(result.reportMarkdown, colors) { parseMarkdown(result.reportMarkdown, colors) }
     ArticleBlocks(blocks)
     images.filterValues { it.isNotBlank() }.entries.distinctBy { it.value }.forEachIndexed { index, (path, _) ->
         val caption = blocks.filterIsInstance<MarkdownBlock.Picture>().firstOrNull { it.source == path }?.label

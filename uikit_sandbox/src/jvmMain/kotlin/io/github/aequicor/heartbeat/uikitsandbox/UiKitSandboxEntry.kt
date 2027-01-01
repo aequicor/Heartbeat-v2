@@ -6,6 +6,7 @@ import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import io.github.aequicor.heartbeat.uikitsandbox.launch.UiKitInitial
+import ru.aequicor.uikit.workspace.WorkspaceSize
 
 /**
  * Desktop entry point. The launch is the typed [UiKitInitial.launch]; automation can override it
@@ -20,7 +21,7 @@ object UiKitSandboxEntry {
                 onCloseRequest = ::exitApplication,
                 title = "Heartbeat Lab — Aurora UI kit",
                 state = rememberWindowState(
-                    size = DpSize(UiKitInitial.launch.width.dp, 960.dp),
+                    size = DpSize(UiKitInitial.launch.width.dp, WorkspaceSize.InspectorHeight),
                 ),
             ) {
                 UiKitSandboxApp(initial = UiKitInitial.launch)

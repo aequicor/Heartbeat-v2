@@ -60,15 +60,15 @@ import io.github.aequicor.heartbeat.designsystem.components.HbTable
 import io.github.aequicor.heartbeat.designsystem.components.HbTabs
 import io.github.aequicor.heartbeat.designsystem.components.HbTextField
 import io.github.aequicor.heartbeat.designsystem.components.HbTreeItem
-import io.github.aequicor.heartbeat.designsystem.foundation.HbDensity
 import io.github.aequicor.heartbeat.designsystem.foundation.HbAppearance
+import io.github.aequicor.heartbeat.designsystem.foundation.HbDensity
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
+import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
-import kotlin.math.abs
 
 /**
  * Contract checks of the kit that a static review can only describe (HB-DS-012, HB-DS-015,
@@ -437,39 +437,48 @@ class KitContractTest {
     }
 
     @Test
-    fun focusRingIsDrawnOutsideTheInvalidField() = runComposeUiTest {
-        var focusColor = Color.Unspecified
+    fun invalidFieldKeepsErrorAndBorderOnPointerAndKeyboardFocus() = runComposeUiTest {
+        val error = "Проверьте адрес"
+        var errorColor = Color.Unspecified
         setContent {
             HbTheme {
-                focusColor = HbTheme.colors.focus
-                HbTextField(
-                    value = "",
-                    onValueChange = {},
-                    errorMessage = "Проверьте адрес",
-                    modifier = Modifier.padding(24.dp),
-                )
+                errorColor = HbTheme.colors.status.error.foreground
+                Column {
+                    HbTextField(
+                        value = "",
+                        onValueChange = {},
+                        errorMessage = error,
+                        modifier = Modifier.padding(24.dp),
+                    )
+                    HbButton("Дальше", {}, Modifier.testTag("next-control"))
+                }
             }
         }
-
         val field = onNode(hasSetTextAction())
-        field.requestFocus()
-        waitForIdle()
-
-        val node = field.fetchSemanticsNode()
-        val bounds = node.boundsInRoot
-        val pixels = onRoot().captureToImage().toPixelMap()
-        val centerY = ((bounds.top + bounds.bottom) / 2).toInt()
+        val bounds = field.fetchSemanticsNode().boundsInRoot
+        val y = bounds.center.y.toInt()
         val left = bounds.left.toInt()
-        // The semantics node describes the text area; the outline sits outside the control edge,
-        // so the band starts at the text area and covers the control padding and the ring.
-        val ringVisible = (1..RingSearch).any { offset ->
-            colorDistance(pixels[left - offset, centerY], focusColor) < RingColorTolerance
+        fun edge(): List<Color> {
+            waitForIdle()
+            field.assert(SemanticsMatcher.expectValue(SemanticsProperties.Error, error))
+            val pixels = onRoot().captureToImage().toPixelMap()
+            // bounds.left starts the editable area. The caret is allowed to change that column.
+            return ((left - RingSearch).coerceAtLeast(0) until left).map { x -> pixels[x, y] }
         }
-
-        assertTrue(
-            ringVisible,
-            "The focus ring must be painted outside the field bounds, over the error border",
-        )
+        val idle = edge()
+        assertTrue(idle.any { colorDistance(it, errorColor) < RingColorTolerance })
+        field.performClick().assertIsFocused()
+        assertEquals(idle, edge(), "A pointer must preserve the original error edge")
+        field.performKeyInput { pressKey(Key.Tab) }
+        val next = onNodeWithTag("next-control").assertIsFocused()
+        next.performKeyInput {
+            keyDown(Key.ShiftLeft)
+            pressKey(Key.Tab)
+            keyUp(Key.ShiftLeft)
+        }
+        field.assertIsFocused()
+        assertEquals(bounds, field.fetchSemanticsNode().boundsInRoot)
+        assertEquals(idle, edge(), "Shift+Tab restores the caret without an extra focus ring")
     }
 
     @Test

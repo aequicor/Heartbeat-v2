@@ -7,11 +7,11 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as AuroraLayout
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioAction
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.auroraMessageColumnWidth
+import ru.aequicor.uikit.workspace.WorkspaceLayout as AuroraLayout
 
 @Composable
 internal fun BindHtmlWidgetDisplay(width: Dp, readingWidth: Dp, touch: Boolean, onAction: (AiStudioAction) -> Unit) {

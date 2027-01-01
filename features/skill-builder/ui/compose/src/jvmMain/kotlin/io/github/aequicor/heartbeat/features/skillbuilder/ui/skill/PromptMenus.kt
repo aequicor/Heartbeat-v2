@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -44,10 +43,11 @@ import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import io.github.aequicor.heartbeat.designsystem.components.HbTooltip
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
-import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as Tokens
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptStage
+import ru.aequicor.uikit.workspace.AuthoringLayout as Tokens
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
+import ru.aequicor.uikit.workspace.WorkspaceShapes
 
 @Composable
 internal fun PromptTemplatesMenu(
@@ -96,7 +96,9 @@ internal fun PromptVariableMenu(
     onClose: () -> Unit,
     onPick: (String) -> Unit,
 ) {
-    val shape = RoundedCornerShape(Tokens.InputsTextInset)
+    val workspaceShapes = WorkspaceShapes.current
+    val authoringInk = Tokens.current
+    val shape = workspaceShapes.rounded(Tokens.InputsTextInset)
     val title = if (replacing) "Заменить переменную" else "Вставить переменную"
     Popup(
         popupPositionProvider = rememberVariablePosition(anchor),
@@ -106,7 +108,7 @@ internal fun PromptVariableMenu(
         Column(
             Modifier.width(Tokens.PromptMenuWidth).heightIn(max = Tokens.PromptMenuHeight)
                 .padding(Layout.ChromeInset).shadow(Tokens.RequestsShadow, shape)
-                .background(Tokens.Canvas, shape).border(Layout.Stroke, Tokens.InputsBorder, shape)
+                .background(authoringInk.Canvas, shape).border(Layout.Stroke, authoringInk.InputsBorder, shape)
                 .semantics { paneTitle = title }
                 .onPreviewKeyEvent { event ->
                     if (event.key == Key.Escape && event.type == KeyEventType.KeyDown) {
@@ -129,6 +131,7 @@ private fun VariableSearch(
     onPick: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val authoringInk = Tokens.current
     var query by remember(stage) { mutableStateOf("") }
     var current by remember(query) { mutableIntStateOf(-1) }
     val focus = remember { FocusRequester() }
@@ -156,7 +159,8 @@ private fun VariableSearch(
         SideEffect { focus.requestFocus() }
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
             if (matches.isEmpty()) {
-                SkillText("Переменных не найдено", Modifier.padding(Layout.ChromeInset), color = Tokens.InputsMuted)
+                SkillText("Переменных не найдено", Modifier.padding(Layout.ChromeInset),
+                    color = authoringInk.InputsMuted)
             }
             matches.forEachIndexed { index, (name, label) ->
                 VariableOption(input, stage, name, label, current == index) { onPick("\${$name}") }
@@ -174,6 +178,7 @@ private fun VariableOption(
     selected: Boolean,
     onClick: () -> Unit,
 ) {
+    val authoringInk = Tokens.current
     val source = remember { MutableInteractionSource() }
     val hovered by source.collectIsHoveredAsState()
     val focused by source.collectIsFocusedAsState()
@@ -187,13 +192,14 @@ private fun VariableOption(
     HbTooltip(hint, enabled = hovered || focused) {
         Column(
             Modifier.fillMaxWidth().bringIntoViewRequester(requester).clip(SkillUi.shape)
-                .background(if (active) Tokens.PromptTabFill else Tokens.Canvas)
-                .then(if (focused) Modifier.border(Layout.Stroke, Tokens.InputsFocus, SkillUi.shape) else Modifier)
+                .background(if (active) authoringInk.PromptTabFill else authoringInk.Canvas)
+                .then(if (focused) Modifier.border(Layout.Stroke, authoringInk.InputsFocus,
+                    SkillUi.shape) else Modifier)
                 .clickable(source, null, role = Role.Button, onClick = onClick)
                 .padding(horizontal = Layout.ChromeInset, vertical = Layout.ControlGap),
         ) {
-            SkillText(label, bold = true, size = 13, color = Tokens.InputsInk)
-            SkillText(token, size = 12, color = Tokens.PromptMutedText)
+            SkillText(label, bold = true, size = 13, color = authoringInk.InputsInk)
+            SkillText(token, size = 12, color = authoringInk.PromptMutedText)
         }
     }
 }

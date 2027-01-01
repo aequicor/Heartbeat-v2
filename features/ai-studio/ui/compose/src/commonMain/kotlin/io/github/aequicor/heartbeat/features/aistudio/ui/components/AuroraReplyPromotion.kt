@@ -1,9 +1,6 @@
 package io.github.aequicor.heartbeat.features.aistudio.ui.components
 
 import androidx.compose.foundation.text.selection.SelectionState
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.movableContentOf
@@ -17,12 +14,12 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
+import io.github.aequicor.heartbeat.designsystem.foundation.HbMotions
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.Reply
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ReplyHistoryContent
-import io.github.aequicor.heartbeat.designsystem.foundation.HbMotions
 import kotlin.math.roundToInt
+import ru.aequicor.uikit.motion.ControlMotion
 
-internal val LocalAuroraReplyPromotion = staticCompositionLocalOf<AuroraReplyPromotion?> { null }
 internal val LocalAuroraPromotedReplyHeights = staticCompositionLocalOf<AuroraReplyPromotion.Heights?> { null }
 
 internal class AuroraReplyPromotion {
@@ -131,11 +128,7 @@ internal class AuroraReplyPromotion {
 
         suspend fun settleStandalone() {
             val duration = HbMotions.Default.deliberateTransitionMs
-            Animatable(remaining).animateTo(
-                0f, tween(duration, easing = CubicBezierEasing(0.42f, 0f, 0.58f, 1f)),
-            ) {
-                remaining = value
-            }
+            ControlMotion.settle(remaining, duration) { remaining = it }
         }
 
         // Keep outgoing rows measured at their original width until the collapse finishes.

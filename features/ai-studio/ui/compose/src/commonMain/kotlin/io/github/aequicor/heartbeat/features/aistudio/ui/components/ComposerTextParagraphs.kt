@@ -2,8 +2,8 @@ package io.github.aequicor.heartbeat.features.aistudio.ui.components
 
 import androidx.compose.ui.text.ParagraphStyle
 import androidx.compose.ui.unit.Dp
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ReplyBlock
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
 
 internal fun String.afterLine(start: Int): Int = indexOf('\n', start).let { if (it < 0) length else it + 1 }
 

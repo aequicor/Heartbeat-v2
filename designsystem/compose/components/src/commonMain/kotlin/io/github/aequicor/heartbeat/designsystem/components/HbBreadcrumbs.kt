@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -25,6 +24,7 @@ import io.github.aequicor.heartbeat.designsystem.theme.HbSizes
 import io.github.aequicor.heartbeat.designsystem.theme.HbSpacing
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
+import ru.aequicor.uikit.components.AuroraText
 
 /**
  * Path of the current location (HB-DS-019). Ancestors are actions that navigate, the last item is
@@ -48,14 +48,14 @@ fun HbBreadcrumbs(
     ) {
         items.forEachIndexed { index, item ->
             if (index > 0) {
-                BasicText(
+                AuroraText(
                     text = separator,
                     style = HbTypography.Caption,
                     color = { colors.text.secondary },
                 )
             }
             if (index == items.lastIndex) {
-                BasicText(
+                AuroraText(
                     text = item,
                     style = HbTypography.Label,
                     color = { colors.text.primary },
@@ -88,7 +88,7 @@ private fun BreadcrumbLink(
             .clickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        BasicText(
+        AuroraText(
             text = label,
             style = HbTypography.Label,
             color = { colors.accent.foreground },

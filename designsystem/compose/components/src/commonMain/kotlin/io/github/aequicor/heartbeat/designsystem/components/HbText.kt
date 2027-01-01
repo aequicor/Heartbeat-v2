@@ -1,11 +1,11 @@
 package io.github.aequicor.heartbeat.designsystem.components
 
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.TextStyle
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
+import ru.aequicor.uikit.components.AuroraText
 
 /** Text in the primary color role; [style] defaults to reading text. */
 @Composable
@@ -16,7 +16,7 @@ fun HbText(
 ) {
     val colors = HbTheme.colors
 
-    BasicText(
+    AuroraText(
         text = text,
         modifier = modifier,
         color = { colors.text.primary },

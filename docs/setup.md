@@ -2,11 +2,13 @@
 
 Пошаговая настройка машины: от чистой системы до запущенного приложения на каждой платформе.
 
-## Шаг 1. Установи инструменты
+<a id="1"></a>
+
+## Шаг 1. Установи инструменты {#step-1}
 
 Установи актуальную стабильную версию [Android Studio](https://developer.android.com/studio). IDE
-включает JetBrains Runtime 25, эмулятор и инструменты Android SDK. Jewel требует именно JetBrains
-Runtime, поэтому сборка desktop-модуля выбирает JDK с vendor `JETBRAINS`.
+включает JetBrains Runtime 25, эмулятор и инструменты Android SDK. Сборка desktop-модуля выбирает
+JDK с vendor `JETBRAINS`. Для упаковки desktop-приложения нужен JBR 25 с JCEF.
 
 На macOS установи также Xcode: он нужен для сборки iOS из `platform/ios`. Запусти Xcode один раз,
 чтобы принять лицензию.
@@ -14,19 +16,36 @@ Runtime, поэтому сборка desktop-модуля выбирает JDK �
 Поддерживаемые хосты desktop: Windows 10 или новее на x64, Linux x64, macOS на Apple Silicon.
 Android требует устройства или эмулятора с API 23 или новее. iOS собирается только на macOS.
 
-## Шаг 2. Открой проект
+<a id="2"></a>
+
+## Шаг 2. Открой проект {#step-2}
+
+Перед первой синхронизацией получи закреплённый код Aurora. Из корня проекта выполни
+
+```shell
+git submodule update --init -- vendor/aurora_compose
+git submodule status -- vendor/aurora_compose
+```
+
+Git должен получить тот же коммит, что записан в Heartbeat. Если у версии пока есть только локальная
+копия, запроси её у владельца сборки. При переключении веток повтори обновление подмодуля после
+проверки его локальных изменений. Макеты в `design/` подключаются отдельно.
 
 Открой в Android Studio корень репозитория — каталог с `settings.gradle.kts`. Выбери **Trust
 Project** и дождись окончания Gradle sync. IDE создаст `local.properties` с путём к Android SDK.
 
-## Шаг 3. Проверь SDK и Gradle JDK
+<a id="3-sdk-gradle-jdk"></a>
+
+## Шаг 3. Проверь SDK и Gradle JDK {#step-3}
 
 - **Tools → SDK Manager**: установлены SDK Platform 37 и Platform-Tools.
 - **Settings → Build, Execution, Deployment → Build Tools → Gradle**: Gradle JDK — `Embedded JDK
   (JetBrains Runtime 25)`, дистрибутив — из `gradle-wrapper.properties`. Обёртка скачает
   Gradle 9.8.2.
 
-## Шаг 4. Запусти desktop-приложение
+<a id="4-desktop-"></a>
+
+## Шаг 4. Запусти desktop-приложение {#step-4}
 
 1. В окне **Gradle** открой **Heartbeat → Tasks → dev**.
 2. Дважды щёлкни `runDev`.
@@ -54,14 +73,18 @@ Desktop-приложение работает на JVM и использует C
 Gradle JDK на полный OpenJDK 26 с `bin/jpackage.exe`: упаковщик использует Gradle JDK, а JBR 25 с JCEF нужен
 отдельно для `jlink` и runtime image.
 
-## Шаг 5. Запусти приложение на Android
+<a id="5-android"></a>
+
+## Шаг 5. Запусти приложение на Android {#step-5}
 
 1. Создай устройство в **Device Manager** или подключи телефон с Android 6.0 и новее.
 2. В списке конфигураций запуска выбери приложение и нажми **Run**. Для сборки APK без запуска
    подойдёт задача `:platform:android:assembleDebug`.
 3. В **Logcat** по тегу `Heartbeat` появится запись `Heartbeat started`.
 
-## Шаг 6. Запусти приложение на iOS
+<a id="6-ios"></a>
+
+## Шаг 6. Запусти приложение на iOS {#step-6}
 
 1. На Mac открой `platform/ios/Heartbeat.xcodeproj` в Xcode.
 2. Выбери схему `Heartbeat` и симулятор iPhone, нажми **Run**.
@@ -71,6 +94,31 @@ Gradle JDK на полный OpenJDK 26 с `bin/jpackage.exe`: упаковщи�
 iOS собирается из проекта Xcode, а не через Gradle.
 
 <a id="design"></a>
+
+## Интерфейс Aurora
+
+Рабочая сборка подключает `vendor/aurora_compose/uikit` через `includeBuild`. Набор зависимостей
+определяют модули приложения. В `vendor/aurora.versions.properties` согласованы версии Compose,
+Android Gradle Plugin и SDK для Android API 23. Галерея Aurora остаётся за пределами приложения.
+
+В режиме `full` каждый новый экран использует тему и компоненты Aurora. Код приложения собирает
+экраны, читает состояние и отправляет действия. Отправка запроса, доступ к файлам и проверка версий
+остаются в Heartbeat. AI Studio и мастер скилов используют `AuroraAgentChat`. Для подключения
+собственного экрана смотри [инструкцию Aurora](https://github.com/aequicor/aurora_compose/blob/master/integration/README.md)
+и сверяй её с файлом `integration/README.md` в закреплённом подмодуле.
+
+После обновления UI Kit проверь связь с каталогом и правила проекта из корня Heartbeat.
+
+```shell
+python3 vendor/aurora_compose/integration/aurora.py modules
+python3 vendor/aurora_compose/integration/aurora.py connect --mode full
+./gradlew checkAuroraUi architectureCheck
+```
+
+Первая команда выводит карту компонентов. Вторая обновляет ссылки на скиллы и управляемые разделы
+инструкций. Третья проверяет использование Aurora, архитектуру модулей и импорты. Режим полной
+миграции исключает список разрешений для старого UI. При передаче сборки проверь доступность
+коммита Aurora в указанном источнике командой `python3 vendor/aurora_compose/integration/aurora.py availability`.
 
 ## Работа с дизайном
 

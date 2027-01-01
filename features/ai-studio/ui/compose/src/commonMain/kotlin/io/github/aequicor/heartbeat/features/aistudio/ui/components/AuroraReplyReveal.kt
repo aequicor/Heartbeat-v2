@@ -1,7 +1,5 @@
 package io.github.aequicor.heartbeat.features.aistudio.ui.components
 
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -11,10 +9,9 @@ import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -22,10 +19,8 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.ClipOp
@@ -35,7 +30,6 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.withSave
 import androidx.compose.ui.graphics.withSaveLayer
@@ -47,70 +41,26 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.isSpecified
 import io.github.aequicor.heartbeat.designsystem.foundation.HbMotionPreference
 import io.github.aequicor.heartbeat.designsystem.foundation.HbMotions
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as AuroraLayout
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.Res
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.prompt_reference_link
-import kotlinx.coroutines.flow.first
-import org.jetbrains.compose.resources.painterResource
 import kotlin.math.ceil
 import kotlin.math.floor
+import kotlinx.coroutines.flow.first
+import org.jetbrains.compose.resources.painterResource
+import ru.aequicor.uikit.components.AuroraText as KitText
+import ru.aequicor.uikit.motion.ControlMotion
+import ru.aequicor.uikit.workspace.WorkspaceColors
 
 @Suppress("CompositionLocalAllowlist", "NoNonPrivateGlobalVariables")
 internal val LocalReplyRevealBlock = staticCompositionLocalOf { 0 }
 
 @Suppress("CompositionLocalAllowlist", "NoNonPrivateGlobalVariables")
 internal val LocalAuroraReplyArrival = staticCompositionLocalOf<ReplyArrivalPaint?> { null }
-
-@Composable
-internal fun Modifier.auroraReplySurfaceArrival(touch: Boolean): Modifier {
-    val arrival = LocalAuroraReplyArrival.current ?: return this
-    val origin = remember { mutableStateOf(Offset.Unspecified) }
-    return onGloballyPositioned { origin.value = it.positionInRoot() }.drawWithCache {
-        val mask = Path()
-        val radius = AuroraLayout.MessageRadius.toPx()
-        val side = (if (touch) AuroraLayout.ContentInset else AuroraLayout.DesktopMessageHorizontalInset).toPx()
-        val bottom = (if (touch) AuroraLayout.ContentInset else AuroraLayout.DesktopMessageVerticalInset).toPx()
-        val stroke = AuroraLayout.Stroke.toPx()
-        onDrawWithContent {
-            val front = arrival.front()
-            if (!front.isFinite()) {
-                drawContent()
-                return@onDrawWithContent
-            }
-            val position = origin.value
-            if (position == Offset.Unspecified) return@onDrawWithContent
-            val extent = arrival.visibleExtent(front) ?: return@onDrawWithContent
-            val left = if (layoutDirection == LayoutDirection.Rtl) {
-                (extent.left - position.x - side).coerceIn(0f, (size.width - 2 * radius).coerceAtLeast(0f))
-            } else 0f
-            val right = if (layoutDirection == LayoutDirection.Ltr) {
-                (extent.right - position.x + side).coerceAtLeast(2 * radius).coerceAtMost(size.width)
-            } else size.width
-            val height = (extent.bottom - position.y + bottom).coerceAtLeast(2 * radius).coerceAtMost(size.height)
-            val width = right - left
-            if (height == size.height && width == size.width) drawContent()
-            else if (width > stroke && height > stroke) {
-                // Keep the reverse list's anchor while drawing only the area occupied by the reveal.
-                mask.reset()
-                mask.addRoundRect(RoundRect(Rect(left, 0f, right, height), CornerRadius(radius)))
-                clipPath(mask) {
-                    this@onDrawWithContent.drawContent()
-                    drawRoundRect(
-                        HbAuroraColors.MessageOutline, Offset(left + stroke / 2, stroke / 2),
-                        Size(width - stroke, height - stroke), CornerRadius(radius - stroke / 2), style = Stroke(stroke),
-                    )
-                }
-            }
-        }
-    }
-}
 
 internal class ReplyArrivalPaint(val isActive: () -> Boolean = { true }, val front: () -> Float) {
     private val edges = mutableStateListOf<(Float) -> Rect?>()
@@ -175,10 +125,6 @@ private class ReplyRevealContext(
 
 @Composable
 @ReadOnlyComposable
-internal fun workTextRevealEnabled(): Boolean = LocalReplyReveal.current?.work == true
-
-@Composable
-@ReadOnlyComposable
 internal fun replyTextRevealProvided(): Boolean = LocalReplyReveal.current != null
 
 @Composable
@@ -234,11 +180,15 @@ private fun AuroraRevealClock(reveal: ReplyReveal, active: Boolean) {
 }
 
 private const val NanosPerMillisecond = 1_000_000L
+
 private const val InitialTextOpacity = .15f
 
 private data class RevealKey(val block: Int, val part: Any, val cascade: Boolean = true)
+
 private class RevealRange(val start: Int, val end: Int, var time: Long, val continuesAt: Long? = null)
+
 private class RevealMask(val range: RevealRange, val path: Path)
+
 private class RevealRevision(
     val text: String,
     val ranges: List<RevealRange>,
@@ -269,7 +219,7 @@ private class ReplyReveal(private val answerWords: Boolean) {
         if (elapsed < 0) return 0f
         val progress = elapsed.toFloat() / duration
         return if (answerWords) {
-            AnswerWordInitialOpacity + (1f - AnswerWordInitialOpacity) * FastOutSlowInEasing.transform(progress)
+            AnswerWordInitialOpacity + (1f - AnswerWordInitialOpacity) * ControlMotion.revealFraction(progress)
         } else InitialTextOpacity + (1f - InitialTextOpacity) * progress
     }
 
@@ -399,11 +349,17 @@ private class RevealTimeline(private val duration: Int, private val answerWords:
 }
 
 private const val CascadeOverlapDivisor = 4
+
 private const val MaximumAnimatedCharacters = 80
+
 private const val MaximumCascadeDelayMs = 32L
+
 private const val AnswerWordFadeMillis = 112
+
 private const val AnswerWordStaggerMillis = 28L
+
 private const val AnswerWordMaximumDelayMillis = 90L
+
 private const val AnswerWordInitialOpacity = .08f
 
 private fun revealWords(text: String, appendedStart: Int, now: Long): List<RevealRange> {
@@ -460,8 +416,7 @@ internal fun AuroraReplyText(
         Modifier.onGloballyPositioned { origin.value = it.positionInRoot() }
             .drawArrivalGlyphs(layout, paint.front) { origin.value.y }
     }
-    val fade = if (revision == null || revision.ranges.isEmpty()) Modifier
-    else Modifier.drawReplyReveal(reveal, revision, layout, revealOffset, text.length)
+    val fade = replyRevealFade(reveal, revision, { layout.value }, revealOffset, text.length)
     val code = if (text.hasStringAnnotations(InlineCodeAnnotation, 0, text.length)) {
         val ranges = remember(text) {
             text.getStringAnnotations(InlineCodeAnnotation, 0, text.length).map { TextRange(it.start, it.end) }
@@ -469,7 +424,7 @@ internal fun AuroraReplyText(
         Modifier.drawInlineCode(
             layoutProvider = { layout.value?.takeIf { it.layoutInput.text.text == text.text } },
             ranges = ranges,
-            background = LocalAuroraRichInk.current.codeBackground,
+            background = currentAuroraRichInk().codeBackground,
         )
     } else Modifier
     val promptLinks = if (text.hasStringAnnotations(PromptLinkAnnotation, 0, text.length)) {
@@ -493,7 +448,7 @@ internal fun AuroraReplyText(
     val source = modifier.then(arrival).then(fade).then(code).then(links)
         .auroraReferenceText(text, LocalReplyRevealBlock.current + revealOffset) { layout.value }
     val (selectable, linkGesture) = selectableMessageLinks(rendered) { layout.value }
-    BasicText(
+    KitText(
         selectable, source.then(linkGesture), style,
         softWrap = softWrap, maxLines = maxLines, overflow = overflow, onTextLayout = {
             layout.value = it
@@ -583,14 +538,21 @@ private fun TextLayoutResult.revealedExtent(front: Float): Rect? {
     return if (right > left) Rect(left, getLineTop(0), right, bottom) else null
 }
 
+@Composable
+private fun replyRevealFade(
+    reveal: ReplyReveal?, revision: RevealRevision?, layout: () -> TextLayoutResult?, offset: Int, length: Int,
+): Modifier = if (reveal == null || revision == null || revision.ranges.isEmpty()) Modifier
+else Modifier.drawReplyReveal(reveal, revision, layout, offset, length, WorkspaceColors.current.ContentMask)
+
 private fun Modifier.drawReplyReveal(
     reveal: ReplyReveal,
     revision: RevealRevision,
-    layout: State<TextLayoutResult?>,
+    layout: () -> TextLayoutResult?,
     offset: Int,
     length: Int,
+    maskColor: Color,
 ): Modifier = drawWithCache {
-    val measured = layout.value
+    val measured = layout()
     val masks = if (measured == null) emptyList() else revision.ranges.mapNotNull { range ->
         val start = (range.start - offset).coerceIn(0, length)
         val end = (range.end - offset).coerceIn(0, length)
@@ -602,7 +564,7 @@ private fun Modifier.drawReplyReveal(
     }
     val layer = Paint()
     val eraser = Paint().apply {
-        color = HbAuroraColors.ContentMask
+        color = maskColor
         blendMode = BlendMode.DstOut
         isAntiAlias = false
     }
@@ -660,3 +622,7 @@ internal fun AuroraReplyText(
         revealKey, revealSource, revealOffset, maxLines, overflow, cascade, animateReveal,
     )
 }
+
+@Composable
+@ReadOnlyComposable
+internal fun workTextRevealEnabled(): Boolean = LocalReplyReveal.current?.work == true

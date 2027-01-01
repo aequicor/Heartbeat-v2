@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -17,13 +18,15 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalInputModeManager
 
-/** Focus visibility for controls rendered in a shared Desktop window, including custom controls. */
+/** Desktop tracks actual navigation. Independent Android windows use their own input mode. */
 object HbFocusIndication {
     val keyboardNavigation: Boolean
         @Composable
         @ReadOnlyComposable
-        get() = LocalKeyboardNavigation.current?.value ?: true
+        get() = LocalKeyboardNavigation.current?.value
+            ?: (LocalInputModeManager.current.inputMode == InputMode.Keyboard)
 }
 
 /** Records the input used to navigate the window without taking or clearing keyboard focus. */

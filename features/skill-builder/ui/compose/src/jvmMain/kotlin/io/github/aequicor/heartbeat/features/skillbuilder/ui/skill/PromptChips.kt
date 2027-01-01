@@ -1,6 +1,7 @@
 package io.github.aequicor.heartbeat.features.skillbuilder.ui.skill
 
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
@@ -11,13 +12,17 @@ import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.withStyle
-import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as Tokens
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptStage
+import ru.aequicor.uikit.workspace.AuthoringLayout as Tokens
 
 private val TokenPattern = Regex("""(?<!\$)\$\{([A-Za-z_][A-Za-z0-9_.]*)\}""")
 
 /** Offsets in the editable value always refer to the literal template, including on copy/paste. */
-internal class PromptChips(private val stage: PromptStage, private val raw: String) : VisualTransformation {
+internal class PromptChips(
+    private val stage: PromptStage,
+    private val raw: String,
+    private val variableInk: Color = Tokens.VariableInk,
+) : VisualTransformation {
 
     data class Chip(val source: TextRange, val shown: TextRange, val name: String)
 
@@ -31,7 +36,7 @@ internal class PromptChips(private val stage: PromptStage, private val raw: Stri
             val label = stage.variableLabel(name) ?: return@forEach
             append(raw.substring(next, token.range.first))
             val start = length
-            withStyle(SpanStyle(color = Tokens.VariableInk, fontSize = Tokens.HeaderTitleSize,
+            withStyle(SpanStyle(color = variableInk, fontSize = Tokens.HeaderTitleSize,
                 fontWeight = FontWeight.Medium)) {
                 append("\u00a0" + label.replace(' ', '\u00a0') + "\u00a0")
             }
@@ -49,7 +54,7 @@ internal class PromptChips(private val stage: PromptStage, private val raw: Stri
 
     override fun filter(text: AnnotatedString): TransformedText =
         if (text.text == raw) TransformedText(display, offsets)
-        else PromptChips(stage, text.text).filter(text)
+        else PromptChips(stage, text.text, variableInk).filter(text)
 
     fun expand(selection: TextRange): TextRange {
         val first = chips.firstOrNull { selection.min > it.source.start && selection.min < it.source.end }

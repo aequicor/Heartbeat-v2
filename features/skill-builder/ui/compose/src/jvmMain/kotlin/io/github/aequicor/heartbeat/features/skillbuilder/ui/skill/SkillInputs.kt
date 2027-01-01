@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -21,8 +20,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
-import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as Tokens
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptAttachment
@@ -30,6 +27,9 @@ import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptSta
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillAction
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState.Continuation
 import kotlin.math.roundToInt
+import ru.aequicor.uikit.components.AuroraText
+import ru.aequicor.uikit.workspace.AuthoringLayout as Tokens
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
 
 @Composable
 internal fun SkillInputs(
@@ -237,8 +237,9 @@ private fun Experiment.Details.remove(name: String): Experiment.Details =
 
 @Composable
 internal fun InputLabel(title: String) {
-    BasicText(title, style = HbTypography.Label.copy(
+    val authoringInk = Tokens.current
+    AuroraText(title, style = HbTypography.Label.copy(
         fontSize = Tokens.HeaderTitleSize, fontWeight = FontWeight.SemiBold,
-        lineHeight = Tokens.ComparisonDetailLine, color = Tokens.InputsLabel,
+        lineHeight = Tokens.ComparisonDetailLine, color = authoringInk.InputsLabel,
     ))
 }

@@ -35,8 +35,8 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.LayoutDirection
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as AuroraColors
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as AuroraLayout
+import ru.aequicor.uikit.workspace.WorkspaceColors as AuroraColors
+import ru.aequicor.uikit.workspace.WorkspaceLayout as AuroraLayout
 
 @Composable
 internal fun AuroraLocalHorizontalScrollbar(
@@ -44,6 +44,7 @@ internal fun AuroraLocalHorizontalScrollbar(
     touch: Boolean,
     modifier: Modifier = Modifier,
 ) {
+    val workspaceInk = AuroraColors.current
     if (scroll.viewportSize <= 0 || (!scroll.canScrollForward && !scroll.canScrollBackward)) return
 
     val interaction = remember { MutableInteractionSource() }
@@ -80,7 +81,7 @@ internal fun AuroraLocalHorizontalScrollbar(
         val alpha = scrollbarAlpha(dragged, active, touch && scroll.isScrollInProgress)
         val orientedProgress = if (direction > 0f) progress else 1f - progress
         drawRoundRect(
-            color = AuroraColors.Ink.copy(alpha = alpha),
+            color = workspaceInk.Ink.copy(alpha = alpha),
             topLeft = Offset((size.width - width) * orientedProgress, (size.height - thickness) / 2),
             size = Size(width, thickness),
             cornerRadius = CornerRadius(thickness / 2),

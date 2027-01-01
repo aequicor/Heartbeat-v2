@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -21,11 +20,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
-import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as Tokens
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptMessage
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptStage
+import ru.aequicor.uikit.components.AuroraText
+import ru.aequicor.uikit.workspace.AuthoringLayout as Tokens
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
 
 @Composable
 internal fun PromptPreview(
@@ -34,38 +34,41 @@ internal fun PromptPreview(
     wide: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val formatted = remember(message) { message.highlightedBody() }
+    val authoringInk = Tokens.current
+    val formatted = remember(message, authoringInk) { message.highlightedBody(authoringInk) }
     val container = if (wide) modifier.verticalScroll(rememberScrollState()) else modifier
     val content = if (wide) Modifier else Modifier
         .heightIn(min = Tokens.PreviewMinHeight, max = Tokens.PreviewMaxHeight)
         .verticalScroll(rememberScrollState())
     Column(container.fillMaxWidth()) {
         SelectionContainer {
-            BasicText(
+            AuroraText(
                 formatted,
                 content.fillMaxWidth().padding(Tokens.PromptPreviewInset),
                 style = HbTypography.Body.copy(
                     fontSize = if (wide) Tokens.RequestTitle else Tokens.BodySize,
-                    color = Tokens.InputsInk, lineHeight = Tokens.PreviewTextLine,
+                    color = authoringInk.InputsInk, lineHeight = Tokens.PreviewTextLine,
                 ),
             )
         }
         if (stage != PromptStage.Execution) {
-            Spacer(Modifier.fillMaxWidth().height(Layout.Stroke).background(Tokens.InputsDivider))
+            Spacer(Modifier.fillMaxWidth().height(Layout.Stroke).background(authoringInk.InputsDivider))
             ResponseExample(stage, message.contract)
         }
     }
 }
 
-private fun PromptMessage.highlightedBody(): AnnotatedString = buildAnnotatedString {
+private fun PromptMessage.highlightedBody(
+    colors: ru.aequicor.uikit.workspace.AuthoringLayoutRoles,
+): AnnotatedString = buildAnnotatedString {
     append(body.ifBlank { "Сообщение пустое" })
     for (range in substitutions) {
         val style = when (range.kind) {
-            PromptMessage.Kind.Value -> SpanStyle(color = Tokens.PreviewInk, background = Tokens.PreviewFill)
+            PromptMessage.Kind.Value -> SpanStyle(color = colors.PreviewInk, background = colors.PreviewFill)
             PromptMessage.Kind.Unknown ->
-                SpanStyle(color = Tokens.PreviewUnknownInk, background = Tokens.PreviewUnknownFill)
+                SpanStyle(color = colors.PreviewUnknownInk, background = colors.PreviewUnknownFill)
             PromptMessage.Kind.Pending, PromptMessage.Kind.Empty ->
-                SpanStyle(color = Tokens.PreviewWaitInk, background = Tokens.PreviewWaitFill)
+                SpanStyle(color = colors.PreviewWaitInk, background = colors.PreviewWaitFill)
         }
         addStyle(style, range.start, range.end)
     }
@@ -73,6 +76,7 @@ private fun PromptMessage.highlightedBody(): AnnotatedString = buildAnnotatedStr
 
 @Composable
 private fun ResponseExample(stage: PromptStage, contract: String) {
+    val authoringInk = Tokens.current
     var expanded by remember(stage) { mutableStateOf(false) }
     Column(
         Modifier.fillMaxWidth().padding(horizontal = Tokens.PromptPreviewInset, vertical = Layout.Space),
@@ -83,7 +87,8 @@ private fun ResponseExample(stage: PromptStage, contract: String) {
             Column(verticalArrangement = Arrangement.spacedBy(Layout.Space)) {
                 SkillText(contract.ifEmpty { "Формат ответа не задан. Дополнительных инструкций нет." }, size = 13)
                 SkillText("Пример · агенту не отправляется", bold = true, size = 13)
-                SkillText(stage.example(), Modifier.fillMaxWidth().background(Tokens.ControlSurface, SkillUi.shape)
+                SkillText(stage.example(), Modifier.fillMaxWidth().background(authoringInk.ControlSurface,
+                    SkillUi.shape)
                     .padding(Layout.ChromeInset), size = 13)
             }
         }

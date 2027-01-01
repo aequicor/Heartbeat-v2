@@ -10,17 +10,17 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
-import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as SkillTokens
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesis
+import ru.aequicor.uikit.workspace.AuthoringLayout as SkillTokens
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
+import ru.aequicor.uikit.workspace.WorkspaceShapes
 
 @Composable
 internal fun SkillApplyPreview(
@@ -31,11 +31,13 @@ internal fun SkillApplyPreview(
     onConfirm: () -> Unit,
     before: Map<String, String?> = result?.artifacts?.configurationBefore.orEmpty(),
 ) {
+    val workspaceShapes = WorkspaceShapes.current
+    val authoringInk = SkillTokens.current
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(
             Modifier.widthIn(max = SkillTokens.ApplyMaxWidth).fillMaxWidth().heightIn(max = SkillTokens.ApplyMaxHeight)
-                .background(SkillTokens.Canvas, RoundedCornerShape(Layout.Space))
-                .border(Layout.Stroke, SkillTokens.MatrixOutline, RoundedCornerShape(Layout.Space)).padding(Layout
+                .background(authoringInk.Canvas, workspaceShapes.rounded(Layout.Space))
+                .border(Layout.Stroke, authoringInk.MatrixOutline, workspaceShapes.rounded(Layout.Space)).padding(Layout
                     .DocumentListIndent),
             verticalArrangement = Arrangement.spacedBy(Layout.PaneGap),
         ) {
@@ -51,7 +53,7 @@ internal fun SkillApplyPreview(
                 )
                 if (result != null && result.regressions.isNotEmpty()) {
                     Column(
-                        Modifier.fillMaxWidth().background(SkillTokens.NoticeSurface, RoundedCornerShape(Layout
+                        Modifier.fillMaxWidth().background(authoringInk.NoticeSurface, workspaceShapes.rounded(Layout
                             .ControlGap)).padding(Layout.PaneGap),
                         verticalArrangement = Arrangement.spacedBy(Layout.ControlGap),
                     ) {

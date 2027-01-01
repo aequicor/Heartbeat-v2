@@ -4,7 +4,11 @@ plugins {
 }
 
 kotlin {
+    sourceSets.androidMain.dependencies {
+        implementation(libs.androidx.activity.compose)
+    }
     sourceSets.commonMain.dependencies {
+        implementation("ru.aequicor.aurora:templates")
         implementation(compose.components.resources)
         implementation(project(":features:settings:api"))
         implementation(project(":features:settings:presentation:decompose"))
@@ -12,6 +16,10 @@ kotlin {
         implementation(project(":designsystem:compose:components"))
         implementation(project(":di:api"))
         implementation(libs.kotlinx.coroutines.core)
+    }
+    sourceSets.jvmTest.dependencies {
+        implementation(libs.compose.ui.test)
+        implementation(compose.desktop.currentOs)
     }
 }
 

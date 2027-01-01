@@ -2,10 +2,9 @@
 
 package io.github.aequicor.heartbeat.features.aistudio.ui.components
 
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.foundation.border
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,9 +24,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.text.selection.rememberSelectionState
 import androidx.compose.foundation.verticalScroll
@@ -60,6 +56,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
@@ -71,10 +68,6 @@ import io.github.aequicor.heartbeat.designsystem.components.HbDesktopFocusIndica
 import io.github.aequicor.heartbeat.designsystem.components.HbIcon
 import io.github.aequicor.heartbeat.designsystem.components.HbTabs
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraAttachments as FileStyle
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as AuroraColors
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraImageEditor as Editor
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as AuroraLayout
 import io.github.aequicor.heartbeat.designsystem.theme.HbSpacing
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.designsystem.theme.HbWindowCaption
@@ -97,12 +90,19 @@ import io.github.aequicor.heartbeat.features.aistudio.ui.resources.new_session
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.return_to_session
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.search_sessions
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.settings
-import org.jetbrains.compose.resources.decodeToImageBitmap
-import org.jetbrains.compose.resources.stringResource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.jetbrains.compose.resources.decodeToImageBitmap
+import org.jetbrains.compose.resources.stringResource
+import ru.aequicor.uikit.components.AuroraText as KitText
+import ru.aequicor.uikit.primitives.AuroraEditor
+import ru.aequicor.uikit.workspace.AttachmentLayout as FileStyle
+import ru.aequicor.uikit.workspace.ImageEditorLayout as Editor
+import ru.aequicor.uikit.workspace.WorkspaceColors as AuroraColors
+import ru.aequicor.uikit.workspace.WorkspaceLayout as AuroraLayout
+import ru.aequicor.uikit.workspace.WorkspaceShapes
 
 @Composable
 internal fun AuroraChats(
@@ -115,6 +115,7 @@ internal fun AuroraChats(
     modifier: Modifier = Modifier,
     close: Boolean = false,
 ) {
+    val workspaceInk = AuroraColors.current
     Column(
         modifier.fillMaxHeight().padding(end = AuroraLayout.ContentInset),
         verticalArrangement = Arrangement.spacedBy(AuroraLayout.ControlGap),
@@ -126,7 +127,7 @@ internal fun AuroraChats(
                     label = stringResource(Res.string.return_to_session),
                     touch = touch, background = Color.Transparent,
                 ) {
-                    HbIcon(HbIconGlyph.Close, tint = AuroraColors.Muted, size = AuroraLayout.Glyph)
+                    HbIcon(HbIconGlyph.Close, tint = workspaceInk.Muted, size = AuroraLayout.Glyph)
                 }
             }
             HbBrandLogo(Modifier.padding(start = AuroraLayout.ControlGap))
@@ -137,14 +138,14 @@ internal fun AuroraChats(
                 touch = touch,
                 background = Color.Transparent,
             ) {
-                AiStudioIcon(AiStudioGlyph.Settings, Modifier.size(AuroraLayout.Glyph), AuroraColors.Muted)
+                AiStudioIcon(AiStudioGlyph.Settings, Modifier.size(AuroraLayout.Glyph), workspaceInk.Muted)
             }
         }
         AuroraControl(
             { onAction(AiStudioAction.CreateSessionWithoutProject) },
             Modifier.fillMaxWidth(), touch = touch, round = false,
         ) {
-            HbIcon(HbIconGlyph.Plus, tint = AuroraColors.Muted, size = AuroraLayout.Glyph)
+            HbIcon(HbIconGlyph.Plus, tint = workspaceInk.Muted, size = AuroraLayout.Glyph)
             AuroraText(stringResource(Res.string.new_session), Modifier.padding(start = AuroraLayout.Space))
         }
         AuroraSearch(
@@ -161,7 +162,7 @@ internal fun AuroraChats(
                 touch = touch,
                 background = Color.Transparent,
             ) {
-                AiStudioIcon(AiStudioGlyph.User, Modifier.size(AuroraLayout.Glyph), AuroraColors.Muted)
+                AiStudioIcon(AiStudioGlyph.User, Modifier.size(AuroraLayout.Glyph), workspaceInk.Muted)
             }
         }
     }
@@ -174,6 +175,7 @@ internal fun AuroraFiles(
     onAction: (AiStudioAction) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val workspaceInk = AuroraColors.current
     var category by remember(state.chat?.id) { mutableStateOf(FileCategory.All) }
     val groups = remember(state.fileGroups, category) {
         if (category == FileCategory.All) state.fileGroups else state.fileGroups.mapNotNull { group ->
@@ -183,7 +185,7 @@ internal fun AuroraFiles(
     }
     val sessionId = state.chat?.id
     val pendingEdits = state.editedImageCopyDrafts[sessionId].orEmpty()
-    val canvas = if (touch) AuroraColors.DesktopCanvas else AuroraColors.ViewerSurface
+    val canvas = if (touch) workspaceInk.DesktopCanvas else workspaceInk.ViewerSurface
     Column(modifier.fillMaxHeight().background(canvas)) {
         val projectCatalog = state.chat?.isUngrouped == false
         AuroraFilesHeader(projectCatalog, state.fileSearchVisible, touch, onAction)
@@ -200,11 +202,12 @@ internal fun AuroraFiles(
         if (!touch) {
             HbTabs(
                 FileCategory.entries, category, { category = it },
-                modifier = Modifier.fillMaxWidth().fileHeaderDivider().padding(horizontal = AuroraLayout.Space),
+                modifier = Modifier.fillMaxWidth().fileHeaderDivider(workspaceInk.ViewerDivider)
+                    .padding(horizontal = AuroraLayout.Space),
                 tabLabel = FileCategory::label,
-                selectedContentColor = AuroraColors.DesktopInk,
-                unselectedContentColor = AuroraColors.Muted,
-                indicatorColor = AuroraColors.DesktopPrimaryAction,
+                selectedContentColor = workspaceInk.DesktopInk,
+                unselectedContentColor = workspaceInk.Muted,
+                indicatorColor = workspaceInk.DesktopPrimaryAction,
             )
         }
         if (groups.isEmpty() && pendingEdits.isEmpty()) {
@@ -213,7 +216,7 @@ internal fun AuroraFiles(
                 AuroraText(
                     if (empty) "В каталоге пока нет файлов" else "Файлы не найдены",
                     Modifier.padding(horizontal = AuroraLayout.PaneGap, vertical = AuroraLayout.Space),
-                    color = AuroraColors.Muted,
+                    color = workspaceInk.Muted,
                 )
             }
         } else {
@@ -232,7 +235,8 @@ private fun AuroraFileList(
     onAction: (AiStudioAction) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val groupStyle = HbTypography.Label.copy(color = AuroraColors.DesktopInk)
+    val workspaceInk = AuroraColors.current
+    val groupStyle = HbTypography.Label.copy(color = workspaceInk.DesktopInk)
     LazyColumn(modifier.fillMaxWidth(), contentPadding = PaddingValues(AuroraLayout.Space)) {
         if (sessionId != null) {
             items(pendingEdits, key = { "edited-image-copy:${it.file.id}" }) { draft ->
@@ -245,7 +249,7 @@ private fun AuroraFileList(
         }
         groups.forEach { group ->
             item(key = "file-group:${group.key}") {
-                BasicText(
+                KitText(
                     group.title,
                     Modifier.padding(top = AuroraLayout.Space, bottom = AuroraLayout.SmallGap).semantics { heading() },
                     groupStyle,
@@ -283,7 +287,7 @@ private fun AuroraFileList(
                                 "Действия файла ${file.name}", openMenu, Modifier.width(AuroraLayout.DesktopTarget),
                                 contentPadding = PaddingValues(horizontal = FileStyle.MenuInset),
                             ) {
-                                HbIcon(HbIconGlyph.More, tint = AuroraColors.Muted, size = AuroraLayout.LargeGlyph)
+                                HbIcon(HbIconGlyph.More, tint = workspaceInk.Muted, size = AuroraLayout.LargeGlyph)
                             }
                         }
                     }
@@ -295,7 +299,9 @@ private fun AuroraFileList(
 
 @Composable
 private fun AuroraFileListRow(file: FileRow, touch: Boolean, onOpen: () -> Unit, modifier: Modifier = Modifier) {
-    val metadata = HbTypography.Metadata.copy(color = AuroraColors.DesktopWorkMuted)
+    val workspaceShapes = WorkspaceShapes.current
+    val workspaceInk = AuroraColors.current
+    val metadata = HbTypography.Metadata.copy(color = workspaceInk.DesktopWorkMuted)
     val tile = if (!touch && file.image != null) FileStyle.ImageTile else AuroraLayout.FileTile
     val height = if (touch) AuroraLayout.FileRow else if (file.image != null) FileStyle.ImageRow else FileStyle.TextRow
     AuroraHeaderButton(
@@ -306,17 +312,17 @@ private fun AuroraFileListRow(file: FileRow, touch: Boolean, onOpen: () -> Unit,
         Box(
             Modifier.size(tile)
                 .background(
-                    if (touch) AuroraColors.FileTypeSurface else AuroraColors.FilePaneTile,
-                    RoundedCornerShape(AuroraLayout.ControlGap),
+                    if (touch) workspaceInk.FileTypeSurface else workspaceInk.FilePaneTile,
+                    workspaceShapes.rounded(AuroraLayout.ControlGap),
                 ),
             contentAlignment = Alignment.Center,
         ) {
             val extension = file.extension
             AuroraAttachmentThumbnail(file.image, Modifier.fillMaxSize()) {
                 if (!touch || extension == null) {
-                    HbIcon(HbIconGlyph.Document, tint = AuroraColors.DesktopWorkMuted, size = AuroraLayout.Glyph)
+                    HbIcon(HbIconGlyph.Document, tint = workspaceInk.DesktopWorkMuted, size = AuroraLayout.Glyph)
                 } else {
-                    BasicText(extension, style = metadata, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    KitText(extension, style = metadata, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -328,25 +334,26 @@ private fun AuroraFileListRow(file: FileRow, touch: Boolean, onOpen: () -> Unit,
             ),
             verticalArrangement = Arrangement.spacedBy(AuroraLayout.Stroke * 2),
         ) {
-            BasicText(
-                file.name, style = auroraLabelStyle(AuroraColors.DesktopInk),
+            KitText(
+                file.name, style = auroraLabelStyle(workspaceInk.DesktopInk),
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
-            BasicText(file.size, style = metadata)
-            if (touch) file.date?.let { BasicText(it, style = metadata) }
+            KitText(file.size, style = metadata)
+            if (touch) file.date?.let { KitText(it, style = metadata) }
         }
     }
 }
 
 @Composable
 private fun AuroraFilesHeader(projectCatalog: Boolean, searchVisible: Boolean, touch: Boolean, onAction: (AiStudioAction) -> Unit) {
+    val workspaceInk = AuroraColors.current
     val height = if (touch) AuroraLayout.FileViewerHeader else FileStyle.HeaderHeight
     val target = if (touch) AuroraLayout.TouchTarget else AuroraLayout.DesktopTarget
     val glyph = if (touch) AuroraLayout.RequestGlyph else AuroraLayout.Glyph
-    val titleStyle = HbTypography.PaneTitle.copy(color = AuroraColors.DesktopInk)
+    val titleStyle = HbTypography.PaneTitle.copy(color = workspaceInk.DesktopInk)
     Row(
         Modifier.fillMaxWidth().heightIn(min = height)
-            .fileHeaderDivider()
+            .fileHeaderDivider(AuroraColors.current.ViewerDivider)
             .padding(start = if (touch) AuroraLayout.Space else FileStyle.HeaderInset, end = AuroraLayout.Space),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(AuroraLayout.SmallGap),
@@ -356,10 +363,10 @@ private fun AuroraFilesHeader(projectCatalog: Boolean, searchVisible: Boolean, t
                 "Вернуться к диалогу", { onAction(AiStudioAction.ToggleFiles(false)) },
                 height = target, contentPadding = PaddingValues(horizontal = (target - glyph) / 2),
             ) {
-                AiStudioIcon(AiStudioGlyph.Back, Modifier.size(glyph), AuroraColors.FileBackInk)
+                AiStudioIcon(AiStudioGlyph.Back, Modifier.size(glyph), workspaceInk.FileBackInk)
             }
         }
-        BasicText(
+        KitText(
             if (projectCatalog) "Вложения проекта" else "Вложения сессии",
             Modifier.weight(1f), titleStyle, maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
@@ -369,14 +376,14 @@ private fun AuroraFilesHeader(projectCatalog: Boolean, searchVisible: Boolean, t
             height = target, contentPadding = PaddingValues(horizontal = (target - glyph) / 2),
         ) {
             HbIcon(if (searchVisible) HbIconGlyph.Close else HbIconGlyph.Search,
-                tint = AuroraColors.DesktopWorkMuted, size = glyph)
+                tint = workspaceInk.DesktopWorkMuted, size = glyph)
         }
         if (!touch) {
             AuroraHeaderButton(
                 "Свернуть панель файлов", { onAction(AiStudioAction.ToggleFiles(false)) },
                 height = target, contentPadding = PaddingValues(horizontal = (target - glyph) / 2),
             ) {
-                HbIcon(HbIconGlyph.Close, tint = AuroraColors.DesktopWorkMuted, size = glyph)
+                HbIcon(HbIconGlyph.Close, tint = workspaceInk.DesktopWorkMuted, size = glyph)
             }
         }
     }
@@ -384,9 +391,11 @@ private fun AuroraFilesHeader(projectCatalog: Boolean, searchVisible: Boolean, t
 
 @Composable
 internal fun AuroraFileLabel(file: File, modifier: Modifier = Modifier, attachmentTile: Boolean = false) {
+    val workspaceShapes = WorkspaceShapes.current
+    val workspaceInk = AuroraColors.current
     val tileSize = if (file.image == null && !attachmentTile) AuroraLayout.FileTile else AuroraLayout.TouchTarget
     val tile = if (file.image == null) Modifier.background(
-        AuroraColors.Canvas, RoundedCornerShape(AuroraLayout.SmallRadius),
+        workspaceInk.Canvas, workspaceShapes.rounded(AuroraLayout.SmallRadius),
     ) else Modifier
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         Box(
@@ -394,18 +403,19 @@ internal fun AuroraFileLabel(file: File, modifier: Modifier = Modifier, attachme
             contentAlignment = Alignment.Center,
         ) {
             AuroraAttachmentThumbnail(file.image, Modifier.fillMaxSize()) {
-                AiStudioIcon(AiStudioGlyph.Prompts, Modifier.size(AuroraLayout.LargeGlyph), AuroraColors.Muted)
+                AiStudioIcon(AiStudioGlyph.Prompts, Modifier.size(AuroraLayout.LargeGlyph), workspaceInk.Muted)
             }
         }
         Column(Modifier.padding(start = AuroraLayout.Space)) {
             AuroraText(file.name)
-            AuroraText(file.kind, small = true, color = AuroraColors.Muted)
+            AuroraText(file.kind, small = true, color = workspaceInk.Muted)
         }
     }
 }
 
 @Composable
 internal fun AuroraAttachmentThumbnail(image: ImageAttachment?, modifier: Modifier, fallback: @Composable () -> Unit) {
+    val workspaceShapes = WorkspaceShapes.current
     val preview = remember(image) {
         runCatching { image?.thumbnailBytes()?.decodeToImageBitmap() }
             .onFailure { failure ->
@@ -416,7 +426,7 @@ internal fun AuroraAttachmentThumbnail(image: ImageAttachment?, modifier: Modifi
     if (preview == null) fallback() else {
         Image(preview, contentDescription = null, contentScale = ContentScale.Fit,
             filterQuality = FilterQuality.Medium,
-            modifier = modifier.clip(RoundedCornerShape(AuroraLayout.SmallGap)))
+            modifier = modifier.clip(workspaceShapes.rounded(AuroraLayout.SmallGap)))
     }
 }
 
@@ -429,6 +439,7 @@ internal fun AuroraViewer(
     copyError: Boolean = false,
     onClose: () -> Unit,
 ) {
+    val workspaceInk = AuroraColors.current
     AuroraAttachmentLayer(onClose) {
         key(file.openId) {
             if (file.image != null) {
@@ -440,7 +451,7 @@ internal fun AuroraViewer(
                 )
             } else CompositionLocalProvider(LocalDiagramPreviews provides previews) {
                 Column(
-                    Modifier.fillMaxSize().background(AuroraColors.ViewerSurface),
+                    Modifier.fillMaxSize().background(workspaceInk.ViewerSurface),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     AuroraViewerHeader("${file.kind} · ${file.name}", touch, onClose)
@@ -453,20 +464,23 @@ internal fun AuroraViewer(
 
 @Composable
 internal fun AuroraImageDescription(file: File) {
+    val workspaceShapes = WorkspaceShapes.current
+    val workspaceInk = AuroraColors.current
+    val screenImageEditorRoles = Editor.current
     val description = remember(file.description) { ImageEditor.fromDescription(file.description) }
     if (description.text.isNotBlank()) {
-        BasicText(
+        KitText(
             description.text,
             Modifier.fillMaxWidth().heightIn(max = Editor.ViewerDescriptionMaxHeight).verticalScroll(rememberScrollState())
                 .padding(horizontal = AuroraLayout.PaneGap, vertical = AuroraLayout.ControlGap),
-            HbTypography.Caption.copy(color = AuroraColors.DesktopInk),
+            HbTypography.Caption.copy(color = workspaceInk.DesktopInk),
         )
     }
     if (description.marks.isEmpty()) return
     var open by remember(file.openId) { mutableStateOf(false) }
     AuroraControl(
-        { open = true }, label = "Описание вложения", background = AuroraColors.ViewerSurface,
-        hoverBackground = AuroraColors.WorkHover, round = false,
+        { open = true }, label = "Описание вложения", background = workspaceInk.ViewerSurface,
+        hoverBackground = workspaceInk.WorkHover, round = false,
     ) {
         AuroraText("Описание вложения", small = true)
     }
@@ -474,40 +488,43 @@ internal fun AuroraImageDescription(file: File) {
         Dialog(onDismissRequest = { open = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
             Column(
                 Modifier.padding(AuroraLayout.PaneGap).widthIn(max = Editor.MobileViewerDescriptionMaxWidth)
-                    .fillMaxWidth().background(AuroraColors.ViewerSurface, RoundedCornerShape(Editor.FormRadius))
+                    .fillMaxWidth().background(workspaceInk.ViewerSurface, workspaceShapes.rounded(Editor.FormRadius))
                     .padding(horizontal = HbSpacing.L).padding(top = HbSpacing.L, bottom = Editor.FormInset),
             ) {
-                BasicText("Описание вложения", style = HbTypography.Label.copy(
-                    color = AuroraColors.DesktopInk, fontSize = Editor.FormTitle, fontWeight = FontWeight.SemiBold,
+                KitText("Описание вложения", style = HbTypography.Label.copy(
+                    color = workspaceInk.DesktopInk, fontSize = Editor.FormTitle, fontWeight = FontWeight.SemiBold,
                 ))
                 Spacer(Modifier.height(HbSpacing.Xs))
-                BasicText(file.name, style = HbTypography.Label.copy(
-                    color = AuroraColors.DesktopInk, fontSize = Editor.ToolSettingText,
+                KitText(file.name, style = HbTypography.Label.copy(
+                    color = workspaceInk.DesktopInk, fontSize = Editor.ToolSettingText,
                 ), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.height(AuroraLayout.ContentInset))
                 Column(
                     Modifier.fillMaxWidth().height(Editor.MobileViewerDescriptionHeight)
-                        .background(Editor.ViewerDescriptionSurface, RoundedCornerShape(AuroraLayout.SmallRadius))
+                        .background(screenImageEditorRoles.ViewerDescriptionSurface, workspaceShapes
+                        .rounded(AuroraLayout.SmallRadius))
                         .verticalScroll(rememberScrollState()).padding(HbSpacing.M),
                 ) {
                     if (description.text.isNotBlank()) AuroraText(description.text)
                     ImageEditorFooterDescription(
                         description.footer(), showDivider = description.text.isNotBlank(),
-                        textColor = AuroraColors.DesktopInk, textSize = Editor.ToolSettingText,
+                        textColor = workspaceInk.DesktopInk, textSize = Editor.ToolSettingText,
                     )
                 }
                 Spacer(Modifier.height(HbSpacing.Xxs))
                 AuroraControl(
                     { open = false },
                     Modifier.align(Alignment.End).height(Editor.ToolSize).width(Editor.FormActionWidth).border(
-                        AuroraLayout.Stroke, Editor.ToolMenuOutline, RoundedCornerShape(Editor.FormFieldRadius),
+                        AuroraLayout.Stroke, screenImageEditorRoles.ToolMenuOutline, workspaceShapes
+                            .rounded(Editor.FormFieldRadius),
                     ),
-                    label = "Закрыть", background = AuroraColors.ViewerSurface, hoverBackground = AuroraColors.WorkHover,
+                    label = "Закрыть", background = workspaceInk.ViewerSurface, hoverBackground = workspaceInk.WorkHover,
                     round = false,
                 ) {
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        BasicText("Закрыть", style = HbTypography.Label.copy(
-                            color = AuroraColors.DesktopInk, fontSize = Editor.FormText, fontWeight = FontWeight.SemiBold,
+                        KitText("Закрыть", style = HbTypography.Label.copy(
+                            color = workspaceInk.DesktopInk, fontSize = Editor.FormText,
+                            fontWeight = FontWeight.SemiBold,
                         ))
                     }
                 }
@@ -518,10 +535,11 @@ internal fun AuroraImageDescription(file: File) {
 
 @Composable
 private fun AuroraTextPreview(file: File, touch: Boolean, modifier: Modifier) {
+    val workspaceInk = AuroraColors.current
     val text = remember(file) { file.previewText() }
     val markdown = file.markdownContent
     val monospaced = markdown == null && (file.isPatch || file.kind == "Код" || file.kind == "Таблица")
-    val style = (if (monospaced) HbTypography.Code else HbTypography.Body).copy(color = AuroraColors.DesktopInk)
+    val style = (if (monospaced) HbTypography.Code else HbTypography.Body).copy(color = workspaceInk.DesktopInk)
     val selection = rememberSelectionState()
     val inset = Modifier.padding(AuroraLayout.PaneGap)
     SelectionContainer(
@@ -530,7 +548,7 @@ private fun AuroraTextPreview(file: File, touch: Boolean, modifier: Modifier) {
     ) {
         when {
             text == null -> AuroraText("Предпросмотр недоступен", inset)
-            markdown == null -> BasicText(text, inset, style)
+            markdown == null -> KitText(text, inset, style)
             else -> AuroraMarkdownContent(text, markdown, selection, style, touch, inset)
         }
     }
@@ -606,6 +624,7 @@ internal expect fun decodeAttachmentPreview(bytes: ByteArray, image: ImageAttach
 
 @Composable
 private fun AuroraViewerHeader(title: String, touch: Boolean, onClose: () -> Unit) {
+    val workspaceInk = AuroraColors.current
     val caption = HbWindowCaption.current
     val inset = if (touch) AuroraLayout.ContentInset else AuroraLayout.PaneGap
     val closeTarget = if (touch) AuroraLayout.TouchTarget else AuroraLayout.DesktopTarget
@@ -613,15 +632,15 @@ private fun AuroraViewerHeader(title: String, touch: Boolean, onClose: () -> Uni
     Column(Modifier.fillMaxWidth()) {
         Row(
             Modifier.fillMaxWidth().height(AuroraLayout.FileViewerHeader)
-                .fileHeaderDivider()
+                .fileHeaderDivider(AuroraColors.current.ViewerDivider)
                 .absolutePadding(left = titleLeft, right = inset),
             horizontalArrangement = Arrangement.spacedBy(AuroraLayout.Space),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            BasicText(
+            KitText(
                 title,
                 Modifier.weight(1f),
-                style = HbTypography.PaneTitle.copy(color = AuroraColors.DesktopInk),
+                style = HbTypography.PaneTitle.copy(color = workspaceInk.DesktopInk),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -631,7 +650,7 @@ private fun AuroraViewerHeader(title: String, touch: Boolean, onClose: () -> Uni
                     background = Color.Transparent, horizontalPadding = Dp.Hairline,
                 ) {
                     Box(Modifier.size(closeTarget), contentAlignment = Alignment.Center) {
-                        HbIcon(HbIconGlyph.Close, tint = AuroraColors.ViewerCloseInk, size = AuroraLayout.Glyph)
+                        HbIcon(HbIconGlyph.Close, tint = workspaceInk.ViewerCloseInk, size = AuroraLayout.Glyph)
                     }
                 }
             }
@@ -639,9 +658,9 @@ private fun AuroraViewerHeader(title: String, touch: Boolean, onClose: () -> Uni
     }
 }
 
-private fun Modifier.fileHeaderDivider() = drawBehind {
+private fun Modifier.fileHeaderDivider(ink: Color) = drawBehind {
     drawLine(
-        AuroraColors.ViewerDivider,
+        ink,
         Offset(0f, size.height),
         Offset(size.width, size.height),
         strokeWidth = AuroraLayout.Stroke.toPx(),
@@ -650,18 +669,19 @@ private fun Modifier.fileHeaderDivider() = drawBehind {
 
 @Composable
 internal fun AuroraPanelDialog(onClose: () -> Unit, content: @Composable () -> Unit) {
+    val workspaceInk = AuroraColors.current
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         HbDesktopFocusIndication(Modifier.fillMaxSize()) {
             val caption = HbWindowCaption.current
-            Column(Modifier.fillMaxSize().background(AuroraColors.Canvas)) {
+            Column(Modifier.fillMaxSize().background(workspaceInk.Canvas)) {
                 if (caption.rightInset > Dp.Hairline) {
                     Box(
                         Modifier.fillMaxWidth().height(caption.height).padding(horizontal = AuroraLayout.PaneGap),
                         contentAlignment = Alignment.CenterStart,
                     ) {
-                        BasicText(
+                        KitText(
                             HbAppName,
-                            style = HbTypography.Metadata.copy(color = AuroraColors.DesktopWorkMuted),
+                            style = HbTypography.Metadata.copy(color = workspaceInk.DesktopWorkMuted),
                         )
                     }
                 }
@@ -681,21 +701,23 @@ internal fun AuroraSearch(
     touch: Boolean,
     inputFocus: FocusRequester? = null,
 ) {
+    val workspaceShapes = WorkspaceShapes.current
+    val workspaceInk = AuroraColors.current
     val focusModifier = if (inputFocus == null) Modifier else Modifier.focusRequester(inputFocus)
     Row(
         Modifier.fillMaxWidth().heightIn(min = if (touch) AuroraLayout.TouchTarget else AuroraLayout.DesktopTarget)
-            .background(AuroraColors.Pearl, RoundedCornerShape(AuroraLayout.SmallRadius))
+            .background(workspaceInk.Pearl, workspaceShapes.rounded(AuroraLayout.SmallRadius))
             .padding(horizontal = AuroraLayout.Space),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        HbIcon(HbIconGlyph.Search, tint = AuroraColors.Muted, size = AuroraLayout.Glyph)
-        BasicTextField(
+        HbIcon(HbIconGlyph.Search, tint = workspaceInk.Muted, size = AuroraLayout.Glyph)
+        AuroraEditor(
             value, onChange,
             Modifier.weight(1f).padding(start = AuroraLayout.Space)
                 .then(focusModifier).semantics { contentDescription = queryLabel },
-            singleLine = true, textStyle = auroraTextStyle(), cursorBrush = SolidColor(AuroraColors.Primary),
+            singleLine = true, textStyle = auroraTextStyle(), cursorBrush = SolidColor(workspaceInk.Primary),
             decorationBox = { field ->
-                if (value.isEmpty()) AuroraText(queryLabel, small = true, color = AuroraColors.Muted)
+                if (value.isEmpty()) AuroraText(queryLabel, small = true, color = workspaceInk.Muted)
                 field()
             },
         )

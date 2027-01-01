@@ -1,9 +1,9 @@
 package io.github.aequicor.heartbeat.designsystem.theme
 
 import androidx.compose.runtime.staticCompositionLocalOf
-import io.github.aequicor.heartbeat.designsystem.foundation.HbColorPalettes
 import io.github.aequicor.heartbeat.designsystem.foundation.HbGeometries
 import io.github.aequicor.heartbeat.designsystem.foundation.HbMotionPreference
+import ru.aequicor.uikit.tokens.auroraLightColors
 
 /**
  * Composition locals of the Design System theme. They are internal to the theme module: components
@@ -12,7 +12,7 @@ import io.github.aequicor.heartbeat.designsystem.foundation.HbMotionPreference
  */
 internal object HbThemeDefaults {
 
-    internal val LocalColors = staticCompositionLocalOf { HbColorPalettes.Light.toHbColors() }
+    internal val LocalColors = staticCompositionLocalOf { auroraLightColors().asApplicationColors() }
 
     internal val LocalMotion = staticCompositionLocalOf { HbMotionPreference.Full }
 

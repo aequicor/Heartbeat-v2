@@ -1,29 +1,24 @@
 package io.github.aequicor.heartbeat.designsystem.theme
 
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.unit.dp
+import ru.aequicor.uikit.theme.Aurora
 
-/**
- * Corner shapes of the application, resolved from the density geometry: control, field and
- * floating-surface radii. Components round by role, not by a per-component measurement, so a touch
- * host gets the larger radii without changing a call site.
- */
+/** Semantic aliases for the shape roles supplied by AuroraTheme. */
 object HbShapes {
     val Small: Shape
         @Composable
         @ReadOnlyComposable
-        get() = RoundedCornerShape(HbThemeDefaults.LocalGeometry.current.controlRadius.dp)
+        get() = Aurora.shapes.small
 
     val Medium: Shape
         @Composable
         @ReadOnlyComposable
-        get() = RoundedCornerShape(HbThemeDefaults.LocalGeometry.current.fieldRadius.dp)
+        get() = Aurora.shapes.medium
 
     val Large: Shape
         @Composable
         @ReadOnlyComposable
-        get() = RoundedCornerShape(HbThemeDefaults.LocalGeometry.current.floatingSurfaceRadius.dp)
+        get() = Aurora.shapes.large
 }

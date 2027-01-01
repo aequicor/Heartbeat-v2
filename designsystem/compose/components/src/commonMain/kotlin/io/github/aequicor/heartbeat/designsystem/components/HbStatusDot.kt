@@ -7,8 +7,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.unit.dp
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
+import ru.aequicor.uikit.workspace.WorkspaceSize
 
 /**
  * Compact tone indicator of a status (HB-DS-006). The dot never carries the only meaning: a status
@@ -29,4 +29,4 @@ fun HbStatusDot(
     )
 }
 
-private val DOT_SIZE = 8.dp
+private val DOT_SIZE = WorkspaceSize.DotSize

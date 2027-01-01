@@ -31,8 +31,9 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.TextRange
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
 import kotlin.math.roundToInt
+import ru.aequicor.uikit.workspace.WorkspaceColors
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
 
 /** The track is a sibling of the input so a thumb drag cannot also start a text selection. */
 @Composable
@@ -98,6 +99,7 @@ private fun ComposerScrollTrack(
     val hovered by interaction.collectIsHoveredAsState()
     var dragging by remember(scroll) { mutableStateOf(false) }
     val height = with(LocalDensity.current) { scroll.viewportSize.toDp() }
+    val ink = WorkspaceColors.current.Ink
     Canvas(
         modifier.width(Layout.NavigationTrack).height(height)
             .semantics {
@@ -138,7 +140,7 @@ private fun ComposerScrollTrack(
             },
     ) {
         val thumb = currentViewport().thumb(size.height, Layout.ScrollbarMinThumb.toPx())
-        drawAuroraThumb(thumb, dragging, hovered, touch && scroll.isScrollInProgress)
+        drawAuroraThumb(thumb, dragging, hovered, touch && scroll.isScrollInProgress, ink)
     }
 }
 

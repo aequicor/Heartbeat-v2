@@ -39,9 +39,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
-import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as Tokens
 import java.net.URI
+import ru.aequicor.uikit.workspace.AuthoringLayout as Tokens
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
 
 @Composable
 internal fun MarkdownPicture(picture: MarkdownBlock.Picture, media: MarkdownMedia?) {
@@ -52,6 +52,7 @@ internal fun MarkdownPicture(picture: MarkdownBlock.Picture, media: MarkdownMedi
 
 @Composable
 private fun PictureContent(picture: MarkdownBlock.Picture, media: MarkdownMedia?) {
+    val authoringInk = Tokens.current
     val host = remember(media, picture.source) {
         if (media?.isSaved(picture.source) == true) null else MarkdownMedia.web(picture.source)?.let { URI(it).host }
     }
@@ -71,15 +72,15 @@ private fun PictureContent(picture: MarkdownBlock.Picture, media: MarkdownMedia?
         PictureThumbnail(picture, bitmap, saved = media?.isSaved(picture.source) == true)
     } else {
         Column(
-            Modifier.fillMaxWidth().background(Tokens.ControlSurface, SkillUi.shape).padding(Layout.ChromeInset),
+            Modifier.fillMaxWidth().background(authoringInk.ControlSurface, SkillUi.shape).padding(Layout.ChromeInset),
             verticalArrangement = Arrangement.spacedBy(Layout.ControlGap),
         ) {
             SkillText(picture.label, size = 13)
             when {
                 blocked -> SkillButton("Загрузить с $host", { attempt++ })
-                !loaded -> SkillText("Загрузка…", size = 13, color = Tokens.FieldMuted)
+                !loaded -> SkillText("Загрузка…", size = 13, color = authoringInk.FieldMuted)
                 else -> {
-                    SkillText("Изображение недоступно", size = 13, color = Tokens.FieldMuted)
+                    SkillText("Изображение недоступно", size = 13, color = authoringInk.FieldMuted)
                     SkillButton("Повторить", { attempt++ })
                 }
             }
@@ -89,10 +90,11 @@ private fun PictureContent(picture: MarkdownBlock.Picture, media: MarkdownMedia?
 
 @Composable
 private fun PictureThumbnail(picture: MarkdownBlock.Picture, image: ImageBitmap, saved: Boolean) {
+    val authoringInk = Tokens.current
     val interactions = remember { MutableInteractionSource() }
     val focused by interactions.collectIsFocusedAsState()
     val hovered by interactions.collectIsHoveredAsState()
-    val border = if (focused || hovered) Tokens.FieldMuted else Tokens.Outline
+    val border = if (focused || hovered) authoringInk.FieldMuted else authoringInk.Outline
     val action = if (picture.link == null) "Увеличить" else "Открыть ссылку"
     val links = LocalUriHandler.current
     val ratio = image.width.toFloat() / image.height
@@ -104,7 +106,7 @@ private fun PictureThumbnail(picture: MarkdownBlock.Picture, image: ImageBitmap,
         contentDescription = picture.label,
         modifier = Modifier.skillFocus().widthIn(max = maxWidth).heightIn(max = Tokens.DialogMaxHeight)
             .fillMaxWidth().aspectRatio(ratio)
-            .clip(SkillUi.shape).background(Tokens.Canvas)
+            .clip(SkillUi.shape).background(authoringInk.Canvas)
             .border(if (focused) Layout.FrameStroke else Layout.Stroke, border, SkillUi.shape)
             .pointerHoverIcon(PointerIcon.Hand)
             .clickable(interactions, null, role = Role.Button, onClickLabel = action) {
@@ -116,8 +118,9 @@ private fun PictureThumbnail(picture: MarkdownBlock.Picture, image: ImageBitmap,
 
 @Composable
 internal fun PictureViewer(label: String, image: ImageBitmap, onClose: () -> Unit) {
+    val authoringInk = Tokens.current
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(Modifier.fillMaxSize().background(Tokens.Canvas)) {
+        Column(Modifier.fillMaxSize().background(authoringInk.Canvas)) {
             Row(
                 Modifier.fillMaxWidth().padding(Layout.ChromeInset),
                 verticalAlignment = Alignment.CenterVertically,
@@ -126,7 +129,8 @@ internal fun PictureViewer(label: String, image: ImageBitmap, onClose: () -> Uni
                 SkillIcon(HbIconGlyph.Close, "Закрыть", onClose)
             }
             SkillComparisonDivider()
-            Box(Modifier.weight(1f).fillMaxWidth().background(Tokens.ControlSurface).padding(Layout.ContentInset)) {
+            Box(Modifier.weight(1f).fillMaxWidth().background(authoringInk.ControlSurface)
+                .padding(Layout.ContentInset)) {
                 Image(image, label, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
             }
         }

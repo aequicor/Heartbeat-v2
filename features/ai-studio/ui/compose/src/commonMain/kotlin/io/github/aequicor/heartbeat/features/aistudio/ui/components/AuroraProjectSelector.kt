@@ -19,8 +19,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -55,14 +53,12 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.window.Popup
-import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
 import io.github.aequicor.heartbeat.designsystem.components.HbIcon
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as AuroraColors
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as AuroraLayout
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioAction
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.SessionBootstrapState
@@ -83,8 +79,12 @@ import io.github.aequicor.heartbeat.features.aistudio.ui.resources.retry_project
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.search_projects
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.select_project
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.ungrouped_sessions
-import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.resources.painterResource
+import org.jetbrains.compose.resources.stringResource
+import ru.aequicor.uikit.components.AuroraText as KitText
+import ru.aequicor.uikit.workspace.WorkspaceColors as AuroraColors
+import ru.aequicor.uikit.workspace.WorkspaceLayout as AuroraLayout
+import ru.aequicor.uikit.workspace.WorkspaceShapes
 
 @Composable
 internal fun AuroraProjectSelector(
@@ -92,6 +92,7 @@ internal fun AuroraProjectSelector(
     touch: Boolean,
     onAction: (AiStudioAction) -> Unit,
     modifier: Modifier = Modifier,
+    compact: Boolean = false,
 ) {
     val title = bootstrap.projectTitle ?: stringResource(Res.string.ungrouped_sessions)
     val triggerFocus = remember { FocusRequester() }
@@ -123,7 +124,7 @@ internal fun AuroraProjectSelector(
     val triggerHeight = if (touch) AuroraLayout.TouchTarget else AuroraLayout.DesktopTarget
     Box(modifier) {
         ProjectSelectorButton(
-            title, touch, busy, triggerFocus,
+            title, touch, busy, triggerFocus, compact,
             tooltipEnabled = !open && bootstrap.pendingProject == null,
         ) {
             open = true
@@ -171,23 +172,26 @@ private fun ProjectSelectorButton(
     touch: Boolean,
     busy: Boolean,
     triggerFocus: FocusRequester,
+    compact: Boolean,
     tooltipEnabled: Boolean,
     onOpen: () -> Unit,
 ) {
+    val workspaceInk = AuroraColors.current
     val button: @Composable (((TextLayoutResult) -> Unit)?) -> Unit = { onTextLayout ->
         AuroraHeaderButton(
             stringResource(Res.string.select_project, title),
             onOpen,
             Modifier.focusRequester(triggerFocus).then(
                 if (touch) Modifier.fillMaxWidth()
-                else Modifier.auroraFloatingHeaderSurface(AuroraColors.FloatingHeaderSurface),
+                else Modifier.auroraFloatingHeaderSurface(workspaceInk.FloatingHeaderSurface),
             ),
             height = if (touch) AuroraLayout.TouchTarget else AuroraLayout.DesktopTarget,
             enabled = !busy,
-            contentPadding = PaddingValues(horizontal = AuroraLayout.Space),
+            contentPadding = PaddingValues(horizontal = if (compact) AuroraLayout.SmallGap else AuroraLayout.Space),
+            verticalInset = if (compact) AuroraLayout.SmallGap else AuroraLayout.HeaderControlVerticalInset,
         ) {
-            ProjectLabel(title, Modifier.weight(1f, fill = false), onTextLayout)
-            HbIcon(HbIconGlyph.ChevronDown, tint = AuroraColors.NavigationIcon, size = AuroraLayout.ContentInset)
+            ProjectLabel(title, Modifier.weight(1f, fill = compact), onTextLayout, compact)
+            HbIcon(HbIconGlyph.ChevronDown, tint = workspaceInk.NavigationIcon, size = AuroraLayout.ContentInset)
         }
     }
     if (touch) button(null) else {
@@ -202,10 +206,11 @@ private fun ProjectChoicesOverlay(
     onDismiss: () -> Unit,
     content: @Composable () -> Unit,
 ) {
+    val workspaceInk = AuroraColors.current
     if (touch) Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
             Box(
-                Modifier.fillMaxSize().background(AuroraColors.NavigationInk.copy(alpha = 0.32f))
+                Modifier.fillMaxSize().background(workspaceInk.NavigationInk.copy(alpha = 0.32f))
                     .pointerInput(onDismiss) { detectTapGestures { onDismiss() } },
             )
             content()
@@ -227,9 +232,10 @@ internal fun AuroraStaticProject(
     title: String,
     modifier: Modifier = Modifier,
     onTextLayout: ((TextLayoutResult) -> Unit)? = null,
+    compact: Boolean = false,
 ) {
     val description = stringResource(Res.string.project_label, title)
-    ProjectLabel(title, modifier.clearAndSetSemantics { contentDescription = description }, onTextLayout)
+    ProjectLabel(title, modifier.clearAndSetSemantics { contentDescription = description }, onTextLayout, compact)
 }
 
 @Composable
@@ -237,23 +243,25 @@ private fun ProjectLabel(
     title: String,
     modifier: Modifier = Modifier,
     onTextLayout: ((TextLayoutResult) -> Unit)? = null,
+    compact: Boolean = false,
 ) {
+    val workspaceInk = AuroraColors.current
     Row(
         modifier,
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(AuroraLayout.SmallGap),
     ) {
-        Image(
+        if (!compact) Image(
             painterResource(Res.drawable.aurora_project_closed_icon),
             contentDescription = null,
             modifier = Modifier.size(AuroraLayout.Glyph),
-            colorFilter = ColorFilter.tint(AuroraColors.NavigationIcon),
+            colorFilter = ColorFilter.tint(workspaceInk.NavigationIcon),
         )
-        BasicText(
+        KitText(
             title,
-            Modifier.weight(1f, fill = false),
-            style = HbTypography.Label.copy(color = AuroraColors.DesktopInk),
-            maxLines = 1, overflow = TextOverflow.Ellipsis,
+            Modifier.weight(1f, fill = compact),
+            style = HbTypography.Label.copy(color = workspaceInk.DesktopInk),
+            maxLines = if (compact) 2 else 1, overflow = TextOverflow.Ellipsis,
             onTextLayout = onTextLayout,
         )
     }
@@ -269,6 +277,8 @@ private fun ProjectChoices(
     onRetry: () -> Unit,
     onSelect: (ProjectChoice?) -> Unit,
 ) {
+    val workspaceShapes = WorkspaceShapes.current
+    val workspaceInk = AuroraColors.current
     val choices = (bootstrap.projects as? ProjectList.Ready)?.choices.orEmpty()
     var query by remember { mutableStateOf("") }
     val focus = remember { FocusRequester() }
@@ -279,15 +289,16 @@ private fun ProjectChoices(
             focus.requestFocus()
         }
     }
-    val shape = if (touch) RoundedCornerShape(topStart = AuroraLayout.ContentInset, topEnd = AuroraLayout.ContentInset)
-    else RoundedCornerShape(AuroraLayout.SmallRadius)
+    val shape = if (touch) workspaceShapes.joined(topStart = AuroraLayout.ContentInset,
+        topEnd = AuroraLayout.ContentInset)
+    else workspaceShapes.rounded(AuroraLayout.SmallRadius)
     val width = if (touch) Modifier.fillMaxWidth() else Modifier.widthIn(
         min = AuroraLayout.ProjectPickerWidth, max = AuroraLayout.ProjectPickerWidth,
     )
     Column(
         width
             .clip(shape)
-            .auroraMenuBackground(shape, AuroraColors.NavigationSearchSurface)
+            .auroraMenuBackground(shape, workspaceInk.NavigationSearchSurface)
             .onPreviewKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown) false
                 else when (event.key) {
@@ -299,7 +310,7 @@ private fun ProjectChoices(
     ) {
         if (touch) TouchProjectListHeading()
         ProjectChoiceSearch(touch, query, { query = it }, busy, choices.isNotEmpty(), onOpenFolder)
-        Box(Modifier.fillMaxWidth().height(AuroraLayout.FrameStroke).background(AuroraColors.NavigationSearchOutline))
+        Box(Modifier.fillMaxWidth().height(AuroraLayout.FrameStroke).background(workspaceInk.NavigationSearchOutline))
         if (folderError) {
             AuroraText(stringResource(Res.string.project_folder_inaccessible), Modifier.padding(AuroraLayout.Space))
             AuroraChip(
@@ -318,10 +329,12 @@ private fun ProjectChoices(
 
 @Composable
 private fun ColumnScope.TouchProjectListHeading() {
+    val workspaceShapes = WorkspaceShapes.current
+    val workspaceInk = AuroraColors.current
     Box(
         Modifier.align(Alignment.CenterHorizontally).padding(top = AuroraLayout.SmallGap)
             .size(AuroraLayout.TouchTarget, AuroraLayout.SmallGap)
-            .clip(RoundedCornerShape(AuroraLayout.SmallGap)).background(AuroraColors.NavigationSearchOutline),
+            .clip(workspaceShapes.rounded(AuroraLayout.SmallGap)).background(workspaceInk.NavigationSearchOutline),
     )
     AuroraHeaderText(
         stringResource(Res.string.project_heading),
@@ -339,6 +352,7 @@ private fun ProjectChoiceSearch(
     searchEnabled: Boolean,
     onOpenFolder: () -> Unit,
 ) {
+    val workspaceInk = AuroraColors.current
     var searching by remember { mutableStateOf(false) }
     AuroraActionSearchRow(
         actionLabel = stringResource(Res.string.open_project_folder),
@@ -356,11 +370,11 @@ private fun ProjectChoiceSearch(
         actionEnabled = !busy,
         searchEnabled = searchEnabled,
         target = if (touch) AuroraLayout.TouchTarget else AuroraLayout.NavigationRow,
-        actionBackground = AuroraColors.NavigationSearchSurface,
-        actionInk = AuroraColors.DesktopInk,
-        actionHoverBackground = AuroraColors.NavigationHover,
+        actionBackground = workspaceInk.NavigationSearchSurface,
+        actionInk = workspaceInk.DesktopInk,
+        actionHoverBackground = workspaceInk.NavigationHover,
     ) {
-        HbIcon(HbIconGlyph.FolderOpen, tint = AuroraColors.NavigationIcon, size = AuroraLayout.Glyph)
+        HbIcon(HbIconGlyph.FolderOpen, tint = workspaceInk.NavigationIcon, size = AuroraLayout.Glyph)
     }
 }
 
@@ -410,16 +424,17 @@ private fun ProjectOption(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val workspaceInk = AuroraColors.current
     Row(
         modifier.fillMaxWidth()
             .heightIn(min = if (touch) AuroraLayout.TouchTarget else AuroraLayout.ProjectOptionHeight)
-            .background(if (active) AuroraColors.NavigationSelected else Color.Transparent)
+            .background(if (active) workspaceInk.NavigationSelected else Color.Transparent)
             .semantics { selected = active }
             .clickable(enabled = enabled, role = Role.RadioButton, onClick = onClick)
             .padding(horizontal = AuroraLayout.ContentInset),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         ProjectLabel(title, Modifier.weight(1f))
-        if (active) HbIcon(HbIconGlyph.Check, tint = AuroraColors.Primary, size = AuroraLayout.Glyph)
+        if (active) HbIcon(HbIconGlyph.Check, tint = workspaceInk.Primary, size = AuroraLayout.Glyph)
     }
 }

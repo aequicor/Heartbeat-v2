@@ -4,8 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,11 +31,8 @@ import io.github.aequicor.heartbeat.designsystem.components.HbMenuAction
 import io.github.aequicor.heartbeat.designsystem.components.HbMenuEntry
 import io.github.aequicor.heartbeat.designsystem.components.HbMenuMotion
 import io.github.aequicor.heartbeat.designsystem.components.HbMenuSeparator
-import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
 import io.github.aequicor.heartbeat.designsystem.components.HbTooltip
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as Colors
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
-import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as Tokens
+import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ConflictPolicy
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
@@ -46,6 +43,9 @@ import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.Ski
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.continuation
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.reassessment
 import io.github.aequicor.heartbeat.features.skillbuilder.ui.skill.SkillUi.shape
+import ru.aequicor.uikit.workspace.AuthoringLayout as Tokens
+import ru.aequicor.uikit.workspace.WorkspaceColors as Colors
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
 
 internal fun Experiment.hasBreakpoint(environment: String, number: Int, period: Int = repeats): Boolean =
     (number - 1) % period + 1 in breakpoints[environment].orEmpty()
@@ -59,6 +59,8 @@ internal fun Breakpoint(
     repeats: Int,
     onAction: (SkillAction) -> Unit,
 ) {
+    val workspaceInk = Colors.current
+    val authoringInk = Tokens.current
     val position = (number - 1) % repeats + 1
     val active = input.hasBreakpoint(environment, number, repeats)
     val source = remember { MutableInteractionSource() }
@@ -68,7 +70,7 @@ internal fun Breakpoint(
     HbTooltip("$label · $name · Повтор $number") {
         Box(
             Modifier.skillFocus().size(Tokens.QueueMarkerTarget)
-                .then(if (focused) Modifier.border(Layout.Stroke, Colors.Muted, shape) else Modifier)
+                .then(if (focused) Modifier.border(Layout.Stroke, workspaceInk.Muted, shape) else Modifier)
                 .semantics {
                     contentDescription = "Брейкпоинт · $name · Повтор $number"
                     stateDescription = if (active) "Установлен" else "Снят"
@@ -80,10 +82,10 @@ internal fun Breakpoint(
         ) {
             if (active || hovered) {
                 val size = if (hovered) Tokens.QueueMarkerHover else Tokens.QueueMarkerHalo
-                Box(Modifier.size(size).background(Tokens.BreakpointSurface, CircleShape))
+                Box(Modifier.size(size).background(authoringInk.BreakpointSurface, CircleShape))
             }
-            val dot = if (active) Modifier.background(Tokens.BreakpointDot, CircleShape)
-                else Modifier.border(Layout.Stroke, Tokens.FieldMuted, CircleShape)
+            val dot = if (active) Modifier.background(authoringInk.BreakpointDot, CircleShape)
+                else Modifier.border(Layout.Stroke, authoringInk.FieldMuted, CircleShape)
             Box(Modifier.size(Tokens.QueueMarker).then(dot))
         }
     }
@@ -152,12 +154,13 @@ internal fun ReviewFiles(changes: Map<String, String>, files: Set<String>, onCha
 
 @Composable
 internal fun QueuePolicy(policy: ConflictPolicy) {
+    val authoringInk = Tokens.current
     val text = when (policy) {
         ConflictPolicy.Stop -> "При изменениях в папке серия приостановится и предложит выбор."
         ConflictPolicy.ContinueAndRestore -> "После серии папка вернётся к исходному состоянию."
         ConflictPolicy.ContinueAndKeep -> "Изменения останутся и станут новым исходным состоянием."
     }
-    SkillText(text, size = 13, color = Tokens.FieldMuted)
+    SkillText(text, size = 13, color = authoringInk.FieldMuted)
 }
 
 @Composable
@@ -171,6 +174,7 @@ internal fun RepeatMenu(
     onAction: (SkillAction) -> Unit,
     onDecision: (Decision) -> Unit,
 ) {
+    val authoringInk = Tokens.current
     var expanded by remember { mutableStateOf(false) }
     val input = state.current ?: plan
     val ids = plan.executionVariants.map { it?.id ?: "baseline" }
@@ -211,7 +215,7 @@ internal fun RepeatMenu(
                     .headerButton(true) { expanded = !expanded },
                 contentAlignment = Alignment.Center,
             ) {
-                HbIcon(HbIconGlyph.More, tint = Tokens.QueueSubtle, size = Tokens.HeaderIcon)
+                HbIcon(HbIconGlyph.More, tint = authoringInk.QueueSubtle, size = Tokens.HeaderIcon)
             }
         }
     }

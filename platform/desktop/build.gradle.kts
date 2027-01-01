@@ -19,8 +19,6 @@ plugins {
 val jcefJdk = extensions.getByType(JcefJdkInfo::class.java)
 
 kotlin {
-    // Jewel 0.42.0 is built for the IntelliJ Platform 2026.3 runtime and ships
-    // class files for Java 25, so the application must run on JBR 25.
     jvmToolchain {
         languageVersion = JavaLanguageVersion.of(25)
         vendor = JvmVendorSpec.JETBRAINS
@@ -29,11 +27,9 @@ kotlin {
 
 dependencies {
     implementation(compose.desktop.currentOs) {
-        // Jewel provides the Int UI controls; keep Material off the desktop classpath.
+        // The Aurora kit supplies controls and manages its own Compose dependencies.
         exclude(group = "org.jetbrains.compose.material")
     }
-    implementation(libs.jewel.int.ui.standalone)
-    implementation(libs.jewel.decorated.window)
     implementation(libs.jetbrains.runtime.api)
     implementation(project(":designsystem:compose:theme"))
     implementation(project(":designsystem:compose:components"))
@@ -89,6 +85,7 @@ dependencies {
     testImplementation(project(":shell:presentation:decompose"))
     testImplementation(project(":navigation:decompose"))
     testImplementation(project(":navigation:decompose-compose"))
+    testImplementation(libs.compose.ui.test)
     testImplementation(libs.junit)
     testImplementation(kotlin("test"))
 }
@@ -97,7 +94,7 @@ compose.desktop {
     application {
         mainClass = "io.github.aequicor.heartbeat.MainKt"
 
-        // DecoratedWindow needs JBR; jlink and runtime checks override this with the JCEF SDK.
+        // The window decoration adapter uses JBR. Packaging supplies the JCEF runtime.
         javaHome = jcefJdk.runJavaHome.absolutePath
         if (System.getProperty("os.name").startsWith("Mac")) {
             jvmArgs("--add-exports=java.desktop/com.apple.eawt.event=ALL-UNNAMED")

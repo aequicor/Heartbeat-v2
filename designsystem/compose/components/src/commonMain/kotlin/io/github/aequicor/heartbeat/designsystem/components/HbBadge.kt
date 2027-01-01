@@ -3,7 +3,6 @@ package io.github.aequicor.heartbeat.designsystem.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -12,6 +11,7 @@ import io.github.aequicor.heartbeat.designsystem.theme.HbShapes
 import io.github.aequicor.heartbeat.designsystem.theme.HbSpacing
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
+import ru.aequicor.uikit.components.AuroraText
 
 /**
  * Compact status or count badge (HB-DS-006). The tone is the meaning and the label is always
@@ -33,7 +33,7 @@ fun HbBadge(
             .padding(horizontal = HbSpacing.S, vertical = HbSpacing.Xxs),
         contentAlignment = Alignment.Center,
     ) {
-        BasicText(
+        AuroraText(
             text = label,
             style = HbTypography.Metadata,
             color = { if (tone == HbStatusTone.Neutral) colors.text.muted else tone.foreground(colors) },

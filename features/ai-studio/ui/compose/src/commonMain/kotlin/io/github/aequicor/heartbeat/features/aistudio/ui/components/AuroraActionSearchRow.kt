@@ -1,9 +1,5 @@
 package io.github.aequicor.heartbeat.features.aistudio.ui.components
 
-import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -17,9 +13,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
@@ -50,15 +43,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import io.github.aequicor.heartbeat.designsystem.components.HbIcon
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
-import io.github.aequicor.heartbeat.designsystem.foundation.HbMotionPreference
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as AuroraColors
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as AuroraLayout
-import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.Res
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.close_navigation_search
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.submit_navigation_search
 import org.jetbrains.compose.resources.stringResource
+import ru.aequicor.uikit.components.AuroraText as KitText
+import ru.aequicor.uikit.motion.ControlMotion
+import ru.aequicor.uikit.primitives.AuroraEditor
+import ru.aequicor.uikit.workspace.WorkspaceColors as AuroraColors
+import ru.aequicor.uikit.workspace.WorkspaceLayout as AuroraLayout
+import ru.aequicor.uikit.workspace.WorkspaceShapes
 
 @Composable
 internal fun AuroraActionSearchRow(
@@ -76,8 +71,8 @@ internal fun AuroraActionSearchRow(
     target: Dp = AuroraLayout.NavigationRow,
     collapsedSearchTarget: Dp = target,
     centerActionContent: Boolean = false,
-    actionBackground: Color = AuroraColors.NavigationPrimaryAction,
-    actionInk: Color = AuroraColors.NavigationOnPrimaryAction,
+    actionBackground: Color = AuroraColors.current.NavigationPrimaryAction,
+    actionInk: Color = AuroraColors.current.NavigationOnPrimaryAction,
     searchPlaceholder: String = searchLabel,
     actionHoverBackground: Color? = null,
     actionInteractionSource: MutableInteractionSource? = null,
@@ -178,7 +173,7 @@ private fun AuroraSearchAction(
         ) {
             icon()
             if (progress < 1f) {
-                BasicText(
+                KitText(
                     label,
                     Modifier.padding(start = AuroraLayout.ControlGap).alpha(1f - progress),
                     style = HbTypography.Label.copy(color = colors.ink),
@@ -204,13 +199,15 @@ private fun AuroraSearchControls(
     modifier: Modifier = Modifier,
     input: @Composable RowScope.() -> Unit,
 ) {
-    val shape = RoundedCornerShape(AuroraLayout.SmallRadius)
+    val workspaceShapes = WorkspaceShapes.current
+    val workspaceInk = AuroraColors.current
+    val shape = workspaceShapes.rounded(AuroraLayout.SmallRadius)
     Row(
         modifier.height(target)
-            .background(AuroraColors.NavigationSearchSurface, shape)
+            .background(workspaceInk.NavigationSearchSurface, shape)
             .border(
                 AuroraLayout.Stroke,
-                if (expanded) AuroraColors.Primary else AuroraColors.NavigationSearchOutline,
+                if (expanded) workspaceInk.Primary else workspaceInk.NavigationSearchOutline,
                 shape,
             ),
         verticalAlignment = Alignment.CenterVertically,
@@ -225,13 +222,13 @@ private fun AuroraSearchControls(
             round = false,
             horizontalPadding = (target - AuroraLayout.Glyph) / 2,
             minimumTarget = target,
-            hoverBackground = AuroraColors.NavigationHover,
+            hoverBackground = workspaceInk.NavigationHover,
             interactionSource = interactionSource,
         ) {
             HbIcon(
                 HbIconGlyph.Search,
                 modifier = Modifier.size(AuroraLayout.Glyph),
-                tint = if (enabled) AuroraColors.NavigationIcon else AuroraColors.Muted,
+                tint = if (enabled) workspaceInk.NavigationIcon else workspaceInk.Muted,
                 size = AuroraLayout.Glyph,
             )
         }
@@ -248,7 +245,8 @@ private fun AuroraSearchInput(
     onSubmit: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    BasicTextField(
+    val workspaceInk = AuroraColors.current
+    AuroraEditor(
         query,
         onQueryChange,
         modifier.then(
@@ -265,15 +263,15 @@ private fun AuroraSearchInput(
         },
         enabled = expanded,
         singleLine = true,
-        textStyle = HbTypography.Label.copy(color = AuroraColors.DesktopInk),
-        cursorBrush = SolidColor(AuroraColors.Primary),
+        textStyle = HbTypography.Label.copy(color = workspaceInk.DesktopInk),
+        cursorBrush = SolidColor(workspaceInk.Primary),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         keyboardActions = KeyboardActions(onSearch = { onSubmit() }),
         decorationBox = { field ->
             Box {
-                if (query.isEmpty()) BasicText(
+                if (query.isEmpty()) KitText(
                     placeholder,
-                    style = HbTypography.Label.copy(color = AuroraColors.Muted),
+                    style = HbTypography.Label.copy(color = workspaceInk.Muted),
                     maxLines = 1,
                     overflow = TextOverflow.Clip,
                 )
@@ -284,14 +282,6 @@ private fun AuroraSearchInput(
 }
 
 @Composable
-private fun animateSearchExpansion(expanded: Boolean) = animateFloatAsState(
-    targetValue = if (expanded) 1f else 0f,
-    animationSpec = if (HbTheme.motion == HbMotionPreference.Reduced) snap()
-    else tween(SearchTransitionMillis, easing = SearchEasing),
-    label = "Navigation search",
-)
+private fun animateSearchExpansion(expanded: Boolean) = ControlMotion.search(expanded)
 
 private data class SearchActionColors(val background: Color, val ink: Color, val hover: Color?)
-
-private const val SearchTransitionMillis = 220
-private val SearchEasing = CubicBezierEasing(0.42f, 0f, 0.58f, 1f)

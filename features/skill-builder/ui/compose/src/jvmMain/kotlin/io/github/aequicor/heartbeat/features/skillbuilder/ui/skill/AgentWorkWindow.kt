@@ -19,8 +19,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -64,9 +62,6 @@ import androidx.compose.ui.window.rememberDialogState
 import io.github.aequicor.heartbeat.designsystem.components.HbAppName
 import io.github.aequicor.heartbeat.designsystem.components.HbTabs
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as Colors
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
-import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as Tokens
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.designsystem.theme.HbWindowCaption
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState
@@ -74,6 +69,11 @@ import io.github.aequicor.heartbeat.navigation.compose.ComposeWindowOverlay
 import java.awt.Cursor
 import java.awt.GraphicsEnvironment
 import kotlinx.coroutines.delay
+import ru.aequicor.uikit.components.AuroraText
+import ru.aequicor.uikit.workspace.AuthoringLayout as Tokens
+import ru.aequicor.uikit.workspace.WorkspaceColors as Colors
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
+import ru.aequicor.uikit.workspace.WorkspaceShapes
 
 private val WidthHandleWidth = Layout.ChromeInset
 private const val LayoutSaveDelayMillis = 200L
@@ -179,10 +179,11 @@ private fun AgentWorkModalLayer(
     onStageSelect: (WorkStage) -> Unit,
     content: @Composable (Boolean, AgentWorkLayoutState, WorkStage?) -> Unit,
 ) {
+    val authoringInk = Tokens.current
     val focus = remember { FocusRequester() }
     ComposeWindowOverlay {
         Column(
-            Modifier.fillMaxSize().background(Tokens.Canvas).blockPointerPassThrough()
+            Modifier.fillMaxSize().background(authoringInk.Canvas).blockPointerPassThrough()
                 .onPreviewKeyEvent { event ->
                     if (event.key == Key.Escape && event.type == KeyEventType.KeyDown) {
                         onClose()
@@ -251,10 +252,11 @@ private fun AgentWorkFullscreenView(
     onStageSelect: (WorkStage) -> Unit,
     content: @Composable (Boolean, AgentWorkLayoutState, WorkStage?) -> Unit,
 ) {
+    val authoringInk = Tokens.current
     val focus = remember { FocusRequester() }
     val dismiss = rememberUpdatedState(onDismiss)
     BoxWithConstraints(
-        Modifier.fillMaxSize().background(Tokens.AgentDialogScrim).blockPointerPassThrough()
+        Modifier.fillMaxSize().background(authoringInk.AgentDialogScrim).blockPointerPassThrough()
             .onPreviewKeyEvent { event ->
                 if (event.key == Key.Escape && event.type == KeyEventType.KeyDown) {
                     dismiss.value()
@@ -350,9 +352,12 @@ private fun AgentWorkExpandedPanel(
     onStageSelect: (WorkStage) -> Unit,
     content: @Composable (Boolean, AgentWorkLayoutState, WorkStage?) -> Unit,
 ) {
-    val shape = RoundedCornerShape(Tokens.DialogRadius)
+    val workspaceShapes = WorkspaceShapes.current
+    val authoringInk = Tokens.current
+    val shape = workspaceShapes.rounded(Tokens.DialogRadius)
     Column(
-        Modifier.fillMaxSize().clip(shape).background(Tokens.Canvas).border(Layout.Stroke, Tokens.Outline, shape),
+        Modifier.fillMaxSize().clip(shape).background(authoringInk.Canvas).border(Layout.Stroke,
+            authoringInk.Outline, shape),
     ) {
         AgentWorkHeader(title, true, onCollapse, onClose, headerTabs, selectedStage, onStageSelect)
         SkillComparisonDivider()
@@ -362,13 +367,14 @@ private fun AgentWorkExpandedPanel(
 
 @Composable
 private fun AgentWorkTitleBar() {
+    val workspaceInk = Colors.current
     val caption = HbWindowCaption.current
     if (caption.height <= Dp.Hairline) return
     Box(
-        Modifier.fillMaxWidth().height(caption.height).background(Colors.ViewerToolbar),
+        Modifier.fillMaxWidth().height(caption.height).background(workspaceInk.ViewerToolbar),
         contentAlignment = Alignment.Center,
     ) {
-        BasicText(HbAppName, style = HbTypography.Metadata.copy(color = Colors.DesktopWorkMuted))
+        AuroraText(HbAppName, style = HbTypography.Metadata.copy(color = workspaceInk.DesktopWorkMuted))
     }
 }
 
@@ -382,6 +388,7 @@ private fun AgentWorkHeader(
     selectedStage: WorkStage?,
     onStageSelect: (WorkStage) -> Unit,
 ) {
+    val authoringInk = Tokens.current
     Row(
         Modifier.fillMaxWidth().heightIn(min = Tokens.FloatingActionHeight)
             .padding(horizontal = Layout.ContentInset),
@@ -399,9 +406,9 @@ private fun AgentWorkHeader(
                     selected = selectedStage,
                     onSelect = onStageSelect,
                     tabLabel = { it.label },
-                    selectedContentColor = Tokens.Ink,
-                    unselectedContentColor = Tokens.QueueStatusInk,
-                    indicatorColor = Tokens.MatrixMarker,
+                    selectedContentColor = authoringInk.Ink,
+                    unselectedContentColor = authoringInk.QueueStatusInk,
+                    indicatorColor = authoringInk.MatrixMarker,
                 )
             }
         }

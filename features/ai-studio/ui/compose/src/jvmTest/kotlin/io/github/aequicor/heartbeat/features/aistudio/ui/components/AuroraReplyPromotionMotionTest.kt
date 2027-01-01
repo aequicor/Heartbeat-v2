@@ -25,6 +25,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
+import io.github.aequicor.heartbeat.designsystem.foundation.HbAppearance
 import io.github.aequicor.heartbeat.designsystem.foundation.HbMotionPreference
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState
@@ -34,16 +35,17 @@ import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudio
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ReplyStatus
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.Step
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.StepStatus
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.serialization.json.Json
 import kotlin.math.roundToInt
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.serialization.json.Json
 
 @OptIn(ExperimentalTestApi::class)
-internal class AuroraReplyPromotionMotionTest {
+internal // Pixel thresholds in this reference are calibrated for the light palette.
+class AuroraReplyPromotionMotionTest {
 
     @Test
     fun movesVisibleMarkdownWithoutARestart() = verify(emptyList())
@@ -72,7 +74,7 @@ internal class AuroraReplyPromotionMotionTest {
         val live = MutableStateFlow(LiveText("reply"))
         val reflow = AuroraHistoryReflow(LazyListState())
         setContent {
-            HbTheme(motion = HbMotionPreference.Full) {
+            HbTheme(appearance = HbAppearance.Light, motion = HbMotionPreference.Full) {
                 Box(Modifier.width(780.dp)) {
                     if (reopened.value) {
                         AuroraHistory(
@@ -154,7 +156,7 @@ internal class AuroraReplyPromotionMotionTest {
         val live = MutableStateFlow(LiveText())
         lateinit var tail: AuroraTailFollow
         setContent {
-            HbTheme(motion = HbMotionPreference.Full) {
+            HbTheme(appearance = HbAppearance.Light, motion = HbMotionPreference.Full) {
                 key(tab.intValue) {
                     val list = rememberLazyListState()
                     val follow = remember(list) { AuroraTailFollow(list, messages.value.firstOrNull()?.id) }
@@ -200,7 +202,7 @@ internal class AuroraReplyPromotionMotionTest {
         val source = "Result\n\n```kotlin\n$code\n```\n\n"
         val reply = Reply("reply", "12:59", text = source, status = ReplyStatus.Completed)
         setContent {
-            HbTheme(motion = HbMotionPreference.Reduced) {
+            HbTheme(appearance = HbAppearance.Light, motion = HbMotionPreference.Reduced) {
                 AuroraAgentMessage(
                     reply, expanded = false, expandedSteps = emptySet(), expandedEvents = emptySet(),
                     touch = false, onAction = {},
@@ -244,7 +246,7 @@ internal class AuroraReplyPromotionMotionTest {
         val live = MutableStateFlow(LiveText("reply"))
         val reflow = AuroraHistoryReflow(LazyListState())
         setContent {
-            HbTheme(motion = HbMotionPreference.Full) {
+            HbTheme(appearance = HbAppearance.Light, motion = HbMotionPreference.Full) {
                 Box(Modifier.width(780.dp)) {
                     AuroraAgentMessage(
                         reply.value, expanded = expanded.value, expandedSteps = emptySet(), expandedEvents = emptySet(),

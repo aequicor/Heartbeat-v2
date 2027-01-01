@@ -15,7 +15,7 @@ extra_javascript:
   - assets/smart-auto-preview/guide.js
 plugins:
   - search:
-      lang: [ru]
+      lang: [ru, en]
 nav:
   - Главная: index.md
   - Окружение и запуск: setup.md

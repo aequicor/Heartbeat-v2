@@ -2,3 +2,6 @@
 	path = design
 	url = https://github.com/aequicor/Heartbeat-design.git
 	ignore = all
+[submodule "aurora"]
+	path = vendor/aurora_compose
+	url = https://github.com/aequicor/aurora_compose.git

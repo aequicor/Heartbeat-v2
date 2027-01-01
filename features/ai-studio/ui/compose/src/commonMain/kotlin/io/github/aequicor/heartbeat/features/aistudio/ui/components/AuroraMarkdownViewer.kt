@@ -18,9 +18,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -37,14 +34,15 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -64,23 +62,26 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.drawText
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as Colors
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraMarkdown as Doc
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.MarkdownViewerAction as Action
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.MarkdownViewerState
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.MarkdownViewerState.Mode
 import io.github.aequicor.heartbeat.navigation.compose.ComposeWindowOverlay
-import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
+import ru.aequicor.uikit.components.AuroraText as KitText
+import ru.aequicor.uikit.primitives.AuroraEditor
+import ru.aequicor.uikit.workspace.MarkdownLayout as Doc
+import ru.aequicor.uikit.workspace.WorkspaceColors as Colors
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
+import ru.aequicor.uikit.workspace.WorkspaceShapes
 
 @Composable
 internal fun AuroraMarkdownViewer(
@@ -136,6 +137,7 @@ private fun MarkdownDocumentWindow(
     onRestored: () -> Unit,
     onAction: (Action) -> Unit,
 ) {
+    val workspaceInk = Colors.current
     val focus = remember { FocusRequester() }
     val close = { onAction(Action.CloseTop(level.id)) }
     LaunchedEffect(level.id) { focus.requestFocus() }
@@ -143,12 +145,12 @@ private fun MarkdownDocumentWindow(
         Modifier.fillMaxSize().focusRequester(focus).onPreviewKeyEvent {
             if (it.type != KeyEventType.KeyDown || it.key != Key.Escape) false
             else { close(); true }
-        }.focusable().background(Colors.ViewerSurface),
+        }.focusable().background(workspaceInk.ViewerSurface),
     ) {
         MarkdownViewerToolbar(level, onAction)
         if (document == null) {
-            BasicText("Не удалось прочитать исходник Markdown", Modifier.padding(Doc.PageInset),
-                style = HbTypography.Label.copy(color = Colors.Error))
+            KitText("Не удалось прочитать исходник Markdown", Modifier.padding(Doc.PageInset),
+                style = HbTypography.Label.copy(color = workspaceInk.Error))
         } else {
             val splitFocus = remember { FocusRequester() }
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
@@ -210,6 +212,8 @@ private fun MarkdownSplitHandle(
     onResize: (Float) -> Unit,
     modifier: Modifier,
 ) {
+    val workspaceShapes = WorkspaceShapes.current
+    val workspaceInk = Colors.current
     val density = LocalDensity.current
     val currentFraction by rememberUpdatedState(fraction)
     val resize by rememberUpdatedState(onResize)
@@ -247,8 +251,8 @@ private fun MarkdownSplitHandle(
     ) {
         Box(
             Modifier.width(Layout.ResizeMarkWidth).height(Layout.ResizeMarkHeight).background(
-                if (focused) HbTheme.colors.focus else Colors.ViewerCloseInk.copy(alpha = .65f),
-                RoundedCornerShape(Doc.HandleRadius),
+                if (focused) HbTheme.colors.focus else workspaceInk.ViewerCloseInk.copy(alpha = .65f),
+                workspaceShapes.rounded(Doc.HandleRadius),
             ),
         )
     }
@@ -264,11 +268,12 @@ private fun MarkdownSourcePane(
     splitFocus: FocusRequester?,
     onEdit: (String) -> Unit,
 ) {
+    val workspaceInk = Colors.current
     val focusManager = LocalFocusManager.current
-    Box(Modifier.fillMaxSize().background(Colors.ViewerLineNumbers)) {
+    Box(Modifier.fillMaxSize().background(workspaceInk.ViewerLineNumbers)) {
         Box(Modifier.fillMaxWidth().verticalScroll(scroll), contentAlignment = Alignment.TopCenter) {
             val style = HbTypography.Code.copy(fontSize = Doc.SourceSize,
-                lineHeight = Doc.SourceLine, color = Colors.DesktopInk)
+                lineHeight = Doc.SourceLine, color = workspaceInk.DesktopInk)
             var measuredLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
             val starts = remember(text) { buildList {
                 add(0)
@@ -276,13 +281,14 @@ private fun MarkdownSourcePane(
             } }
             val sourceFocus = remember { FocusRequester() }
             val measureNumber = rememberTextMeasurer()
-            val numberStyle = style.copy(color = Colors.DesktopWorkMuted.copy(alpha = .65f), fontSize = Doc.NumberSize)
+            val numberStyle = style.copy(color = workspaceInk.DesktopWorkMuted.copy(alpha = .65f),
+                fontSize = Doc.NumberSize)
             LaunchedEffect(sourceFocus) {
                 if (autoFocus) sourceFocus.requestFocus()
             }
             Box(Modifier.width(columnWidth).padding(start = Doc.SourceInset,
                 top = Doc.SourceTop, end = Layout.ControlGap, bottom = Doc.PageInset)) {
-                BasicTextField(
+                AuroraEditor(
                     value = text,
                     onValueChange = onEdit,
                     modifier = Modifier.fillMaxWidth().padding(start = Doc.GutterWidth).focusRequester(sourceFocus)
@@ -296,8 +302,10 @@ private fun MarkdownSourcePane(
                             }
                         },
                     textStyle = style,
-                    visualTransformation = MarkdownSourceColors,
-                    cursorBrush = SolidColor(Colors.DesktopInk),
+                    visualTransformation = remember(workspaceInk.Primary) {
+                        markdownSourceColors(workspaceInk.Primary)
+                    },
+                    cursorBrush = SolidColor(workspaceInk.DesktopInk),
                     onTextLayout = { measuredLayout = it },
                 )
                 Canvas(Modifier.matchParentSize()) {
@@ -321,13 +329,13 @@ private fun MarkdownSourcePane(
 
 private val MarkdownBlockMarker = Regex("^ {0,3}(?:#{1,6}(?=[ \\t]|$)|```|~~~)")
 
-private val MarkdownSourceColors = VisualTransformation { text ->
+private fun markdownSourceColors(color: Color) = VisualTransformation { text ->
     val styled = buildAnnotatedString {
         append(text)
         var start = 0
         text.text.splitToSequence('\n').forEach { line ->
             if (MarkdownBlockMarker.containsMatchIn(line)) {
-                addStyle(SpanStyle(color = Colors.Primary), start, start + line.length)
+                addStyle(SpanStyle(color = color), start, start + line.length)
             }
             start += line.length + 1
         }
@@ -337,8 +345,9 @@ private val MarkdownSourceColors = VisualTransformation { text ->
 
 @Composable
 internal fun MarkdownViewerScrollbar(scroll: ScrollState, modifier: Modifier = Modifier) {
+    val workspaceInk = Colors.current
     val scope = rememberCoroutineScope()
-    val color = Colors.ViewerCloseInk.copy(alpha = .42f)
+    val color = workspaceInk.ViewerCloseInk.copy(alpha = .42f)
     var target by remember { mutableFloatStateOf(0f) }
     Canvas(modifier.width(Doc.ScrollTarget).fillMaxHeight().padding(vertical = Layout.Stroke).draggable(
         state = rememberDraggableState { delta ->

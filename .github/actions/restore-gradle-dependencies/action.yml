@@ -16,6 +16,9 @@ outputs:
 runs:
   using: composite
   steps:
+    - name: Check out the pinned Aurora UI Kit
+      shell: bash
+      run: git submodule update --init -- vendor/aurora_compose
     - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
       id: cache
       with:
@@ -24,7 +27,7 @@ runs:
           .gradle/ci-dependency-cache/caches/modules-2/metadata-*
           .gradle/ci-dependency-cache/caches/modules-2/resources-*
         key: >-
-          gradle-dependencies-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties') }}-${{ hashFiles('**/*.gradle.kts', '**/gradle.properties', 'gradle/libs.versions.toml', 'gradle/verification-metadata.xml', '.github/workflows/gradle-dependency-cache.yml') }}
+          gradle-dependencies-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties') }}-${{ hashFiles('**/*.gradle.kts', '**/gradle.properties', 'gradle/libs.versions.toml', 'vendor/aurora_compose/gradle/libs.versions.toml', 'vendor/aurora_compose/uikit/*/module.properties', 'vendor/aurora.versions.properties', 'gradle/verification-metadata.xml', '.github/workflows/gradle-dependency-cache.yml') }}
         restore-keys: |
           gradle-dependencies-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties') }}-
     - name: Use the shared dependency cache read-only

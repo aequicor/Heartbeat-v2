@@ -3,7 +3,6 @@ package io.github.aequicor.heartbeat.designsystem.components
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.sizeIn
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -20,6 +19,7 @@ import io.github.aequicor.heartbeat.designsystem.theme.HbShapes
 import io.github.aequicor.heartbeat.designsystem.theme.HbSizes
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
+import ru.aequicor.uikit.components.AuroraText
 
 /**
  * Text link that opens a resource (HB-DS-015). Links navigate or open; buttons perform actions. The
@@ -51,7 +51,7 @@ fun HbLink(
             ),
         contentAlignment = Alignment.Center,
     ) {
-        BasicText(
+        AuroraText(
             text = text,
             style = HbTypography.Label.copy(textDecoration = TextDecoration.Underline),
             color = {

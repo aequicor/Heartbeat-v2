@@ -18,8 +18,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -44,9 +42,6 @@ import io.github.aequicor.heartbeat.designsystem.components.HbMenuAction
 import io.github.aequicor.heartbeat.designsystem.components.HbMenuPresentation
 import io.github.aequicor.heartbeat.designsystem.components.HbTooltip
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as Colors
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraImageEditor as Editor
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
 import io.github.aequicor.heartbeat.designsystem.theme.HbSpacing as Spacing
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.File
@@ -56,22 +51,27 @@ import io.github.aequicor.heartbeat.features.aistudio.ui.resources.Res
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.attachment_viewer_center
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.attachment_viewer_zoom_in
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.attachment_viewer_zoom_out
+import io.github.aequicor.heartbeat.features.aistudio.ui.resources.image_editor_arrow
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.image_editor_brush
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.image_editor_close
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.image_editor_crop
+import io.github.aequicor.heartbeat.features.aistudio.ui.resources.image_editor_ellipse
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.image_editor_mark
+import io.github.aequicor.heartbeat.features.aistudio.ui.resources.image_editor_ratio
+import io.github.aequicor.heartbeat.features.aistudio.ui.resources.image_editor_rectangle
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.image_editor_redo
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.image_editor_rotate
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.image_editor_save
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.image_editor_shapes
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.image_editor_text
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.image_editor_undo
-import io.github.aequicor.heartbeat.features.aistudio.ui.resources.image_editor_rectangle
-import io.github.aequicor.heartbeat.features.aistudio.ui.resources.image_editor_ellipse
-import io.github.aequicor.heartbeat.features.aistudio.ui.resources.image_editor_arrow
-import io.github.aequicor.heartbeat.features.aistudio.ui.resources.image_editor_ratio
 import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.painterResource
+import ru.aequicor.uikit.components.AuroraText as KitText
+import ru.aequicor.uikit.workspace.ImageEditorLayout as Editor
+import ru.aequicor.uikit.workspace.WorkspaceColors as Colors
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
+import ru.aequicor.uikit.workspace.WorkspaceShapes
 
 @Composable
 internal fun ImageEditorHeader(
@@ -87,18 +87,19 @@ internal fun ImageEditorHeader(
     editable: Boolean = size != null,
     actions: @Composable () -> Unit = {},
 ) {
+    val workspaceInk = Colors.current
     BoxWithConstraints(modifier.fillMaxWidth().padding(horizontal = Spacing.L)) {
         val compact = maxWidth < Editor.HeaderBreakpoint
         Column(Modifier.fillMaxWidth()) {
             Row(Modifier.fillMaxWidth().heightIn(min = if (compact) Editor.CompactHeaderHeight else Editor.HeaderHeight), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Layout.SmallGap)) {
-                    BasicText(
-                        file.name, style = HbTypography.Label.copy(color = Colors.DesktopInk, fontSize = Editor.HeaderTitle,
+                    KitText(
+                        file.name, style = HbTypography.Label.copy(color = workspaceInk.DesktopInk, fontSize = Editor.HeaderTitle,
                             fontWeight = FontWeight.SemiBold),
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                     if (size != null) AuroraText("${size.width} × ${size.height} px · ${file.sizeLabel}",
-                        color = Colors.DesktopWorkMuted, small = true, lines = 1)
+                        color = workspaceInk.DesktopWorkMuted, small = true, lines = 1)
                 }
                 if (!compact) ImageEditorTools(tool, editable, onTool, onRotate)
                 Row(
@@ -127,6 +128,7 @@ private fun ImageEditorTools(
     onTool: (ImageEditorTool) -> Unit,
     onRotate: () -> Unit,
 ) {
+    val workspaceInk = Colors.current
     Row(horizontalArrangement = Arrangement.spacedBy(Layout.Space), verticalAlignment = Alignment.CenterVertically) {
         ImageEditorTool.entries.forEach { tool ->
             val icon = when (tool) {
@@ -141,7 +143,7 @@ private fun ImageEditorTools(
         HbTooltip("Повернуть на 90° по часовой стрелке") {
             AuroraControl(
                 onRotate, Modifier.width(Editor.RotateWidth), label = "Повернуть на 90° по часовой стрелке", enabled = enabled,
-                round = false, horizontalPadding = Layout.DraftAttachmentFileInset, background = Colors.ViewerSurface, hoverBackground = Colors.WorkHover,
+                round = false, horizontalPadding = Layout.DraftAttachmentFileInset, background = workspaceInk.ViewerSurface, hoverBackground = workspaceInk.WorkHover,
             ) {
                 ImageEditorIcon(Res.drawable.image_editor_rotate)
                 Spacer(Modifier.width(Layout.TimerThickness))
@@ -165,6 +167,7 @@ internal fun ImageEditorFooter(
     onRedo: () -> Unit,
     onApplyCrop: () -> Unit,
 ) {
+    val workspaceInk = Colors.current
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val availableWidth = maxWidth
         val navigationWidth = Editor.ToolSize * 5 + Editor.ZoomLabelWidth + Layout.SmallGap * 5
@@ -200,7 +203,8 @@ internal fun ImageEditorFooter(
                             iconOnly = true, showSelection = true, leading = { ImageEditorRatioIcon(it) },
                         )
                         ImageEditorPrimary(
-                            "Применить", onApplyCrop, enabled = canApplyCrop, surface = Colors.DesktopPrimaryAction,
+                            "Применить", onApplyCrop, enabled = canApplyCrop, surface =
+                                workspaceInk.DesktopPrimaryAction,
                             modifier = Modifier.width(Editor.CropApplyWidth),
                         )
                     }
@@ -254,12 +258,13 @@ internal fun ImageEditorFooter(
 internal fun ImageEditorColorSelect(
     title: String, color: ImageEditorColor?, onChange: (ImageEditorColor?) -> Unit, nullable: Boolean = false,
 ) {
+    val workspaceInk = Colors.current
     ImageEditorSelect(title, color, (if (nullable) listOf(null) else emptyList()) + ImageEditorColor.entries,
         { it?.label ?: "Без заливки" }, onChange,
         if (nullable) Editor.ToolSettingFillWidth else Editor.ToolSettingColorWidth,
     ) { item ->
         Box(Modifier.size(Editor.Swatch).background(item?.color ?: Editor.NoFill, CircleShape)
-            .border(Layout.Stroke, Colors.Line, CircleShape))
+            .border(Layout.Stroke, workspaceInk.Line, CircleShape))
     }
 }
 
@@ -279,11 +284,15 @@ internal fun <T> ImageEditorSelect(
     optionLeading: (@Composable (T) -> Unit)? = null,
     leading: @Composable (T) -> Unit = {},
 ) {
+    val workspaceShapes = WorkspaceShapes.current
+    val workspaceInk = Colors.current
+    val screenImageEditorRoles = Editor.current
     var open by remember { mutableStateOf(false) }
     Column(Modifier.width(width)) {
-        if (menuTitle == null) BasicText(
+        if (menuTitle == null) KitText(
             title, Modifier.height(Editor.ToolSettingLabelHeight),
-            HbTypography.Label.copy(color = Colors.DesktopWorkMuted, fontSize = Editor.FormLabel, lineHeight = Editor.FormText),
+            HbTypography.Label.copy(color = workspaceInk.DesktopWorkMuted, fontSize = Editor.FormLabel,
+                lineHeight = Editor.FormText),
         )
         HbMenu(
             expanded = open,
@@ -306,19 +315,20 @@ internal fun <T> ImageEditorSelect(
             AuroraControl(
                 { open = !open },
                 modifier.fillMaxWidth().height(Layout.DesktopTarget).border(
-                    Layout.Stroke, Editor.ToolMenuOutline, RoundedCornerShape(Editor.FormFieldRadius),
+                    Layout.Stroke, screenImageEditorRoles.ToolMenuOutline, workspaceShapes
+                        .rounded(Editor.FormFieldRadius),
                 ),
                 label = "$title · ${label(value)}",
                 minimumTarget = Layout.DesktopTarget, round = false,
-                background = Colors.ViewerSurface, hoverBackground = Colors.WorkHover,
+                background = workspaceInk.ViewerSurface, hoverBackground = workspaceInk.WorkHover,
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(Layout.Space), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.then(if (iconOnly) Modifier.weight(1f) else Modifier), contentAlignment = Alignment.Center) {
                         leading(value)
                     }
-                    if (!iconOnly) BasicText(
+                    if (!iconOnly) KitText(
                         label(value), Modifier.weight(1f),
-                        HbTypography.Label.copy(color = Colors.DesktopInk, fontSize = Editor.ToolSettingText),
+                        HbTypography.Label.copy(color = workspaceInk.DesktopInk, fontSize = Editor.ToolSettingText),
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                     HbIcon(HbIconGlyph.ChevronDown, size = Layout.SmallGlyph)
@@ -330,11 +340,14 @@ internal fun <T> ImageEditorSelect(
 
 @Composable
 private fun ImageEditorStrokeSample(thickness: Int) {
-    Box(Modifier.size(Spacing.Xl, thickness.dp).background(Colors.DesktopInk, CircleShape))
+    val workspaceInk = Colors.current
+    Box(Modifier.size(Spacing.Xl, thickness.dp).background(workspaceInk.DesktopInk, CircleShape))
 }
 
 @Composable
 private fun ImageEditorRatioIcon(aspect: ImageCropAspect) {
+    val workspaceShapes = WorkspaceShapes.current
+    val screenImageEditorRoles = Editor.current
     val outlineSize = when (aspect) {
         ImageCropAspect.Free -> null
         ImageCropAspect.Square -> Editor.SquareRatioSize
@@ -348,7 +361,7 @@ private fun ImageEditorRatioIcon(aspect: ImageCropAspect) {
             ImageEditorIcon(Res.drawable.image_editor_ratio)
         } else {
             Box(Modifier.size(outlineSize.first, outlineSize.second).border(
-                Editor.RatioOutline, Editor.FormFieldLine, RoundedCornerShape(Layout.FrameStroke),
+                Editor.RatioOutline, screenImageEditorRoles.FormFieldLine, workspaceShapes.rounded(Layout.FrameStroke),
             ))
         }
     }
@@ -363,16 +376,20 @@ internal fun ImageEditorPrimary(
     surface: Color = Editor.ActionSurface,
     modifier: Modifier = Modifier,
 ) {
+    val workspaceInk = Colors.current
     AuroraControl(
         onClick, modifier.height(Editor.ToolSize), enabled = enabled, label = label,
-        background = if (enabled) surface else Colors.WorkHover, round = false,
+        background = if (enabled) surface else workspaceInk.WorkHover, round = false,
     ) {
         if (icon != null) {
-            ImageEditorIcon(icon, ColorFilter.tint(if (enabled) Colors.DesktopOnPrimaryAction else Colors.DesktopWorkMuted))
+            ImageEditorIcon(icon, ColorFilter
+                .tint(if (enabled) workspaceInk.DesktopOnPrimaryAction else workspaceInk.DesktopWorkMuted))
             Spacer(Modifier.width(Layout.Space))
         }
         Box(if (icon == null) Modifier.fillMaxWidth() else Modifier, contentAlignment = Alignment.Center) {
-            AuroraText(label, color = if (enabled) Colors.DesktopOnPrimaryAction else Colors.DesktopWorkMuted, small = true)
+            AuroraText(label,
+                color = if (enabled) workspaceInk.DesktopOnPrimaryAction else workspaceInk.DesktopWorkMuted,
+                small = true)
         }
     }
 }
@@ -385,17 +402,20 @@ internal fun ImageEditorIconButton(
     active: Boolean = false,
     tooltip: String = label,
 ) {
+    val workspaceInk = Colors.current
+    val screenImageEditorRoles = Editor.current
     HbTooltip(tooltip, modifier) {
         AuroraControl(
             onClick, Modifier.size(Editor.ToolSize).semantics { selected = active },
             label = label, enabled = enabled, round = false, horizontalPadding = Spacing.None,
-            background = if (active) Editor.ToolMenuSelection else Colors.ViewerSurface,
-            hoverBackground = if (active) null else Colors.WorkHover,
+            background = if (active) screenImageEditorRoles.ToolMenuSelection else workspaceInk.ViewerSurface,
+            hoverBackground = if (active) null else workspaceInk.WorkHover,
         ) {
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 ImageEditorIcon(icon, modifier = Modifier.alpha(if (enabled) 1f else 0.35f))
                 if (active) Box(Modifier.align(Alignment.BottomCenter).padding(top = Editor.SelectedToolTop)
-                    .width(Editor.SelectedToolWidth).height(Layout.FrameStroke).background(Colors.DesktopPrimaryAction))
+                    .width(Editor.SelectedToolWidth).height(Layout.FrameStroke)
+                    .background(workspaceInk.DesktopPrimaryAction))
             }
         }
     }

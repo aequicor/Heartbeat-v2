@@ -20,12 +20,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,14 +47,17 @@ import io.github.aequicor.heartbeat.designsystem.components.HbFocusIndication
 import io.github.aequicor.heartbeat.designsystem.components.HbIcon
 import io.github.aequicor.heartbeat.designsystem.components.HbTooltip
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as Colors
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
-import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as SkillTokens
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.features.skillbuilder.ui.skill.SkillUi.ink
 import io.github.aequicor.heartbeat.features.skillbuilder.ui.skill.SkillUi.line
 import io.github.aequicor.heartbeat.features.skillbuilder.ui.skill.SkillUi.shape
 import io.github.aequicor.heartbeat.features.skillbuilder.ui.skill.SkillUi.surface
+import ru.aequicor.uikit.components.AuroraText
+import ru.aequicor.uikit.primitives.AuroraEditor
+import ru.aequicor.uikit.workspace.AuthoringLayout as SkillTokens
+import ru.aequicor.uikit.workspace.WorkspaceColors as Colors
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
+import ru.aequicor.uikit.workspace.WorkspaceShapes
 
 private val EmptyFieldTools: @Composable () -> Unit = {}
 private const val FieldContentInset = 20
@@ -72,7 +73,7 @@ internal fun SkillText(
     size: Int = 14,
     color: Color = ink,
 ) {
-    BasicText(text, modifier, style = HbTypography.Label.copy(
+    AuroraText(text, modifier, style = HbTypography.Label.copy(
         color = color, fontSize = size.sp, lineHeight = (size + 5).sp,
         fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Normal,
     ))
@@ -86,37 +87,49 @@ internal fun SkillButton(
     primary: Boolean = false,
     enabled: Boolean = true,
 ) {
+    val workspaceInk = Colors.current
+    val authoringInk = SkillTokens.current
     val source = remember { MutableInteractionSource() }
     val hovered by source.collectIsHoveredAsState()
     val focused = source.collectIsFocusedAsState().value && HbFocusIndication.keyboardNavigation
     val color = when {
-        !enabled && primary -> SkillTokens.DisabledAction
-        primary && hovered -> SkillTokens.ActionHover
-        primary -> ink
+        !enabled && primary -> authoringInk.DisabledAction
+        primary && hovered -> authoringInk.ActionHover
+        primary -> authoringInk.Action
         enabled && hovered -> line
         else -> surface
     }
     Box(
         modifier.skillFocus().heightIn(min = SkillTokens.ActionHeight).clip(shape).background(color)
-            .then(if (focused) Modifier.border(Layout.FrameStroke, Colors.Muted, shape) else Modifier)
+            .then(if (focused) Modifier.border(Layout.FrameStroke, workspaceInk.Muted, shape) else Modifier)
             .clickable(source, null, enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = SkillTokens.ActionHorizontalInset, vertical = Layout.ControlGap),
         contentAlignment = Alignment.Center,
     ) {
-        SkillText(text, size = 13, color = if (primary) SkillTokens.OnAction else if (enabled) ink else Colors.Muted)
+        SkillText(text, size = 13, color = skillButtonTextColor(primary, enabled))
     }
 }
 
 @Composable
+@ReadOnlyComposable
+private fun skillButtonTextColor(primary: Boolean, enabled: Boolean): Color = when {
+    primary && !enabled -> SkillTokens.current.OnDisabledAction
+    primary -> SkillTokens.current.OnAction
+    enabled -> ink
+    else -> Colors.current.Muted
+}
+
+@Composable
 internal fun SkillIcon(icon: HbIconGlyph, label: String, onClick: () -> Unit) {
+    val authoringInk = SkillTokens.current
     val source = remember { MutableInteractionSource() }
     val hover by source.collectIsHoveredAsState()
     val focus = source.collectIsFocusedAsState().value && HbFocusIndication.keyboardNavigation
     HbTooltip(label) {
         Box(
             Modifier.skillFocus().size(SkillTokens.IconTarget).clip(shape)
-                .background(if (hover) SkillTokens.SelectionSurface else Color.Transparent)
-                .then(if (focus) Modifier.border(Layout.Stroke, SkillTokens.FieldMuted, shape) else Modifier)
+                .background(if (hover) authoringInk.SelectionSurface else Color.Transparent)
+                .then(if (focus) Modifier.border(Layout.Stroke, authoringInk.FieldMuted, shape) else Modifier)
                 .semantics { contentDescription = label }
                 .clickable(source, null, role = Role.Button, onClick = onClick),
             contentAlignment = Alignment.Center,
@@ -136,13 +149,15 @@ internal fun SkillField(
     enabled: Boolean = true,
     tools: (@Composable () -> Unit)? = EmptyFieldTools,
 ) {
+    val workspaceInk = Colors.current
+    val authoringInk = SkillTokens.current
     val source = remember { MutableInteractionSource() }
     val focused = source.collectIsFocusedAsState().value && HbFocusIndication.keyboardNavigation
     Column(
-        modifier.fillMaxWidth().border(Layout.Stroke, if (focused) ink else SkillTokens.FieldOutline, shape)
+        modifier.fillMaxWidth().border(Layout.Stroke, if (focused) ink else authoringInk.FieldOutline, shape)
             .padding(Layout.ChromeInset),
     ) {
-        BasicTextField(
+        AuroraEditor(
             value, onValueChange,
             Modifier.skillFocus().fillMaxWidth().heightIn(
                 min = (height - if (tools == null || tools === EmptyFieldTools) FieldContentInset else FieldToolsInset)
@@ -155,7 +170,7 @@ internal fun SkillField(
             ),
             decorationBox = { field ->
                 Box {
-                    if (value.isEmpty()) SkillText(hint, color = Colors.Muted)
+                    if (value.isEmpty()) SkillText(hint, color = workspaceInk.Muted)
                     field()
                 }
             },
@@ -166,11 +181,13 @@ internal fun SkillField(
 
 @Composable
 internal fun SkillDialog(title: String, onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    val workspaceShapes = WorkspaceShapes.current
+    val authoringInk = SkillTokens.current
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(
             Modifier.widthIn(max = SkillTokens.DialogMaxWidth).fillMaxWidth(DialogWidthFraction)
                 .heightIn(max = SkillTokens.DialogMaxHeight)
-                .background(SkillTokens.Canvas, RoundedCornerShape(SkillTokens.DialogRadius))
+                .background(authoringInk.Canvas, workspaceShapes.rounded(SkillTokens.DialogRadius))
                 .padding(SkillTokens.DialogInset)
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(Layout.MessageGap),
@@ -237,31 +254,34 @@ internal fun SkillFloatingButton(
     enabled: Boolean = true,
     primary: Boolean = true,
 ) {
-    val pill = RoundedCornerShape(SkillTokens.FloatingActionRadius)
+    val workspaceShapes = WorkspaceShapes.current
+    val authoringInk = SkillTokens.current
+    val pill = workspaceShapes.rounded(SkillTokens.FloatingActionRadius)
     val source = remember { MutableInteractionSource() }
     val hovered by source.collectIsHoveredAsState()
     val focused = source.collectIsFocusedAsState().value && HbFocusIndication.keyboardNavigation
     val color = when {
-        !primary && hovered -> SkillTokens.Outline
-        !primary -> SkillTokens.ControlSurface
-        !enabled -> SkillTokens.DisabledAction
-        hovered -> SkillTokens.ActionHover
-        else -> SkillTokens.MatrixMarker
+        !primary && hovered -> authoringInk.Outline
+        !primary -> authoringInk.ControlSurface
+        !enabled -> authoringInk.DisabledAction
+        hovered -> authoringInk.ActionHover
+        else -> authoringInk.Action
     }
     Box(
         modifier.height(SkillTokens.FloatingActionHeight)
             .widthIn(min = SkillTokens.FloatingActionMinWidth)
             .shadow(SkillTokens.FloatingActionShadow, pill)
             .clip(pill).background(color, pill)
-            .then(if (focused) Modifier.border(Layout.FrameStroke, SkillTokens.FieldMuted, pill) else Modifier)
+            .then(if (focused) Modifier.border(Layout.FrameStroke, authoringInk.FieldMuted, pill) else Modifier)
             .clickable(source, null, enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = Layout.ChromeInset),
         contentAlignment = Alignment.Center,
     ) {
-        BasicText(
+        AuroraText(
             label,
             style = HbTypography.Label.copy(
-                color = if (primary) SkillTokens.OnAction else SkillTokens.MatrixInk,
+                color = if (primary && !enabled) authoringInk.OnDisabledAction else if (primary) authoringInk.OnAction
+                    else authoringInk.MatrixInk,
                 fontSize = SkillTokens.HeaderTitleSize,
                 fontWeight = FontWeight.SemiBold,
             ),

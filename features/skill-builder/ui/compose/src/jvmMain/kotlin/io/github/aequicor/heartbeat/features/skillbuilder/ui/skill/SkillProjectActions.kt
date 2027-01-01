@@ -28,12 +28,12 @@ import io.github.aequicor.heartbeat.designsystem.components.HbMenuAction
 import io.github.aequicor.heartbeat.designsystem.components.HbMenuSeparator
 import io.github.aequicor.heartbeat.designsystem.components.HbTooltip
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
-import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as Tokens
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillAction
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillAction.Folder
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState.Project
+import ru.aequicor.uikit.workspace.AuthoringLayout as Tokens
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
 
 private const val ProjectNameLimit = 120
 
@@ -44,6 +44,7 @@ internal fun ProjectActions(
     archived: Boolean,
     onAction: (SkillAction) -> Unit,
 ) {
+    val authoringInk = Tokens.current
     var expanded by remember(project.id) { mutableStateOf(false) }
     var pending by remember(project.id) { mutableStateOf<Folder?>(null) }
     val enabled = state.busy == null && state.configuring == null
@@ -70,10 +71,11 @@ internal fun ProjectActions(
         HbTooltip(label) {
             Box(
                 modifier.size(Tokens.IconTarget).semantics { contentDescription = label }
-                    .sidebarAction(Tokens.SidebarCanvas, Tokens.HeaderHover, enabled) { expanded = !expanded },
+                    .sidebarAction(authoringInk.SidebarCanvas, authoringInk.HeaderHover,
+                        enabled) { expanded = !expanded },
                 contentAlignment = Alignment.Center,
             ) {
-                HbIcon(HbIconGlyph.More, tint = Tokens.HeaderMuted, size = Tokens.HeaderIcon)
+                HbIcon(HbIconGlyph.More, tint = authoringInk.HeaderMuted, size = Tokens.HeaderIcon)
             }
         }
     }
@@ -98,6 +100,7 @@ private fun RenameProject(
     onClose: () -> Unit,
     onSave: (String) -> Unit,
 ) {
+    val authoringInk = Tokens.current
     var name by remember(project.id) { mutableStateOf(project.name) }
     val focus = remember { FocusRequester() }
     val trimmed = name.trim()
@@ -105,7 +108,7 @@ private fun RenameProject(
     val valid = error == null && trimmed != project.name
     SkillDialog("Переименовать проект", onClose) {
         SideEffect(focus) { focus.requestFocus() }
-        SkillText(project.path, size = 13, color = Tokens.FieldMuted)
+        SkillText(project.path, size = 13, color = authoringInk.FieldMuted)
         SkillField(name, "Название проекта", { name = it }, Modifier.focusRequester(focus).onPreviewKeyEvent {
             val enter = it.key == Key.Enter || it.key == Key.NumPadEnter
             if (enter && it.type == KeyEventType.KeyDown && valid) onSave(trimmed)
@@ -133,10 +136,11 @@ private fun nameError(name: String, id: String, state: SkillState): String? {
 
 @Composable
 private fun DeleteProject(project: Project, onClose: () -> Unit, onDelete: () -> Unit) {
+    val authoringInk = Tokens.current
     val focus = remember { FocusRequester() }
     SkillDialog("Удалить проект «${project.name}»?", onClose) {
         SideEffect(focus) { focus.requestFocus() }
-        SkillText(project.path, size = 13, color = Tokens.FieldMuted)
+        SkillText(project.path, size = 13, color = authoringInk.FieldMuted)
         SkillText("Мастер удалит проект, его эксперименты и результаты. Папка на диске, файлы и чаты сохранятся.")
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Layout.Space, Alignment.End)) {
             SkillButton("Отмена", onClose, Modifier.focusRequester(focus))

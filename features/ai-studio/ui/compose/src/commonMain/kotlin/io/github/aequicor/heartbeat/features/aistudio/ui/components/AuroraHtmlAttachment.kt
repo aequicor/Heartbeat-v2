@@ -13,14 +13,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,15 +42,16 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import io.github.aequicor.heartbeat.designsystem.components.HbMenu
 import io.github.aequicor.heartbeat.designsystem.components.HbMenuAction
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as AuroraColors
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraHtmlViewer as Html
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as AuroraLayout
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioAction
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.File
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.FileRow
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.HtmlPreviewState
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
+import ru.aequicor.uikit.workspace.HtmlViewerLayout as Html
+import ru.aequicor.uikit.workspace.WorkspaceColors as AuroraColors
+import ru.aequicor.uikit.workspace.WorkspaceLayout as AuroraLayout
+import ru.aequicor.uikit.workspace.WorkspaceShapes
 
 internal val LocalHtmlPreviews = compositionLocalOf<Map<String, HtmlPreviewState>> { mapOf() }
 
@@ -63,6 +63,8 @@ internal fun AuroraInlineHtml(
     preparing: Boolean,
     onAction: (AiStudioAction) -> Unit,
 ) {
+    val workspaceShapes = WorkspaceShapes.current
+    val workspaceInk = AuroraColors.current
     val request = "reply:$replyId:${file.openId}"
     var hasBeenVisible by remember(request) { mutableStateOf(false) }
     val reflow = LocalAuroraHistoryReflow.current
@@ -84,12 +86,12 @@ internal fun AuroraInlineHtml(
     val cardHeight = contentHeight?.takeUnless { state == HtmlPreviewState.Failed || state == HtmlPreviewState.Evicted }
         ?.let { headerHeight + it.dp }
         ?: placeholderHeight
-    val shape = RoundedCornerShape(AuroraLayout.ChatSurfaceRadius)
+    val shape = workspaceShapes.rounded(AuroraLayout.ChatSurfaceRadius)
     Column(
         Modifier.fillMaxWidth().height(cardHeight).trackReplyArrivalBlock()
             .onGloballyPositioned { if (!it.boundsInRoot().isEmpty) hasBeenVisible = true }
-            .clip(shape).border(AuroraLayout.Stroke, AuroraColors.MessageDivider, shape)
-            .background(AuroraColors.ViewerSurface),
+            .clip(shape).border(AuroraLayout.Stroke, workspaceInk.MessageDivider, shape)
+            .background(workspaceInk.ViewerSurface),
     ) {
         HtmlAttachmentHeader(file, state, touch) {
             AttachmentRevealButton(reveal)
@@ -99,12 +101,13 @@ internal fun AuroraInlineHtml(
                         sharedPage?.value = page
                         onAction(AiStudioAction.OpenArtifact(replyId, file.id))
                     },
-                    touch = touch, background = AuroraColors.Canvas, round = false,
+                    touch = touch, background = workspaceInk.Canvas, round = false,
                 ) { AuroraText("Развернуть", small = true) }
             }
         }
         reveal?.error?.let {
-            AuroraText(it, Modifier.padding(horizontal = AuroraLayout.ContentInset), small = true, color = AuroraColors.Error)
+            AuroraText(it, Modifier.padding(horizontal = AuroraLayout.ContentInset), small = true,
+                color = workspaceInk.Error)
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (!inViewer) {
@@ -130,6 +133,7 @@ internal fun AuroraHtmlViewer(
     expandedPage: HtmlLivePage?,
     onAction: (AiStudioAction) -> Unit,
 ) {
+    val workspaceInk = AuroraColors.current
     val initialHeight = htmlInlinePlaceholderHeight(touch).value.toInt()
     val page = expandedPage ?: remember(file.openId, initialHeight) {
         HtmlLivePage(file, "viewer:${file.openId}", initialHeight)
@@ -152,7 +156,7 @@ internal fun AuroraHtmlViewer(
         var history by remember(file.htmlArtifactId) { mutableStateOf(false) }
         val request = page.request
         Column(
-            Modifier.fillMaxSize().background(AuroraColors.ViewerSurface).onKeyEvent { event ->
+            Modifier.fillMaxSize().background(workspaceInk.ViewerSurface).onKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown || event.key != Key.Escape) return@onKeyEvent false
                 close()
                 true
@@ -194,7 +198,7 @@ internal fun AuroraHtmlViewer(
                             ) { anchor ->
                                 AuroraControl(
                                     { history = !history }, anchor, touch = touch,
-                                    background = AuroraColors.Canvas, round = false,
+                                    background = workspaceInk.Canvas, round = false,
                                 ) {
                                     AuroraText("Версии", small = true)
                                 }
@@ -203,7 +207,7 @@ internal fun AuroraHtmlViewer(
                         AttachmentRevealButton(reveal)
                         AuroraControl(
                             close, Modifier.focusRequester(closeFocus), touch = touch, enabled = !markup.saving,
-                            background = AuroraColors.Canvas, round = false,
+                            background = workspaceInk.Canvas, round = false,
                         ) {
                             AuroraText("Закрыть", small = true)
                         }
@@ -233,9 +237,10 @@ internal fun AuroraHtmlViewer(
                 }
             }
             reveal?.error?.let {
-                AuroraText(it, Modifier.padding(horizontal = AuroraLayout.ContentInset), small = true, color = AuroraColors.Error)
+                AuroraText(it, Modifier.padding(horizontal = AuroraLayout.ContentInset), small = true,
+                    color = workspaceInk.Error)
             }
-            Box(Modifier.fillMaxWidth().height(AuroraLayout.Stroke).background(AuroraColors.MessageDivider))
+            Box(Modifier.fillMaxWidth().height(AuroraLayout.Stroke).background(workspaceInk.MessageDivider))
             BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
                 val available = IntSize(
                     maxWidth.value.roundToInt().coerceAtLeast(1),
@@ -285,6 +290,7 @@ private fun HtmlAttachmentHeader(
     center: @Composable () -> Unit = {},
     tools: @Composable () -> Unit,
 ) {
+    val workspaceInk = AuroraColors.current
     val number = (preview as? HtmlPreviewState.Ready)?.number ?: file.htmlVersion
     Row(
         Modifier.fillMaxWidth().height(if (touch) AuroraLayout.HtmlTouchToolbarHeight else AuroraLayout.HtmlDesktopToolbarHeight).padding(horizontal = AuroraLayout.ContentInset),
@@ -292,7 +298,7 @@ private fun HtmlAttachmentHeader(
     ) {
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(AuroraLayout.Space), verticalAlignment = Alignment.CenterVertically) {
             AuroraText(file.name, Modifier.weight(1f, fill = false), small = touch, lines = 1)
-            number?.let { AuroraText("v$it", small = true, color = AuroraColors.Muted) }
+            number?.let { AuroraText("v$it", small = true, color = workspaceInk.Muted) }
         }
         center()
         tools()
@@ -310,6 +316,7 @@ internal fun AuroraHtmlContent(
     onContentHeight: ((Int) -> Unit)?,
     page: HtmlLivePage,
 ) {
+    val workspaceInk = AuroraColors.current
     val expired = file.htmlVersionEvicted ||
         (file.htmlVersion != null && file.openId in LocalRemovedAttachmentLinks.current)
     val state = when {
@@ -319,7 +326,7 @@ internal fun AuroraHtmlContent(
     }
     if (state is HtmlPreviewState.Ready) SideEffect { page.loaded = state }
     val retryLoad = { page.retry(onAction) }
-    Box(Modifier.fillMaxSize().background(AuroraColors.Canvas)) {
+    Box(Modifier.fillMaxSize().background(workspaceInk.Canvas)) {
         when (state) {
             HtmlPreviewState.Loading -> HtmlAttachmentStatus("Подготавливаем HTML…")
             HtmlPreviewState.Evicted -> HtmlAttachmentStatus("Версия больше не хранится")
@@ -346,6 +353,7 @@ private fun HtmlExecution(
     page: HtmlLivePage,
     onRetry: () -> Unit,
 ) {
+    val workspaceInk = AuroraColors.current
     val heightAtMount = remember { restoredHeight }
     val runtime = page.runtime
     var failed by remember { mutableStateOf(false) }
@@ -373,7 +381,7 @@ private fun HtmlExecution(
             restoredHeight = heightAtMount,
         )
         if (!ready) {
-            Box(Modifier.fillMaxSize().background(AuroraColors.Canvas)) {
+            Box(Modifier.fillMaxSize().background(workspaceInk.Canvas)) {
                 HtmlAttachmentStatus("Загружаем HTML…")
             }
         }
@@ -382,13 +390,14 @@ private fun HtmlExecution(
 
 @Composable
 private fun HtmlAttachmentStatus(label: String, canRetry: Boolean = false, onRetry: () -> Unit = {}) {
+    val workspaceInk = AuroraColors.current
     Column(
         Modifier.fillMaxSize().padding(horizontal = AuroraLayout.Glyph),
         verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.Start,
     ) {
         AuroraText(label)
         if (canRetry) {
-            AuroraControl(onRetry, Modifier.padding(top = AuroraLayout.Space), background = AuroraColors.ViewerSurface, round = false) {
+            AuroraControl(onRetry, Modifier.padding(top = AuroraLayout.Space), background = workspaceInk.ViewerSurface, round = false) {
                 AuroraText("Повторить", small = true)
             }
         }

@@ -38,11 +38,15 @@ private fun String.maskPathSpaces(): String {
 }
 
 /** Keep generated prose, table cells and image labels on the same GFM parsing path. */
-internal class MarkdownReader(private val source: String) {
+internal class MarkdownReader(
+    private val source: String,
+    colors: ru.aequicor.uikit.workspace.AuthoringLayoutRoles =
+        ru.aequicor.uikit.workspace.AuthoringLayout,
+) {
 
     private val root = MarkdownParser(GFMFlavourDescriptor(), false, CancellationToken.NonCancellable)
         .buildMarkdownTreeFromString(source.maskPathSpaces() as CharSequence)
-    private val inline = MarkdownInline(source, LinkMap.buildLinkMap(root, source))
+    private val inline = MarkdownInline(source, LinkMap.buildLinkMap(root, source), colors)
 
     fun read(): List<MarkdownBlock> = buildList { blocks(root, 0) }
 
@@ -101,8 +105,11 @@ internal class MarkdownReader(private val source: String) {
 }
 
 @Suppress("TooGenericExceptionCaught")
-internal fun parseMarkdown(value: String): List<MarkdownBlock> = try {
-    MarkdownReader(value.replace("\r\n", "\n").replace('\r', '\n')).read()
+internal fun parseMarkdown(
+    value: String,
+    colors: ru.aequicor.uikit.workspace.AuthoringLayoutRoles = ru.aequicor.uikit.workspace.AuthoringLayout,
+): List<MarkdownBlock> = try {
+    MarkdownReader(value.replace("\r\n", "\n").replace('\r', '\n'), colors).read()
 } catch (cancelled: CancellationException) {
     throw cancelled
 } catch (_: Exception) {

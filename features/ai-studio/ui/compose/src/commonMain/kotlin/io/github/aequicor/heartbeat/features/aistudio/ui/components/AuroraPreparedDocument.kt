@@ -42,7 +42,7 @@ internal fun rememberPreparedDocument(
     monospace: FontFamily,
     requireCurrent: Boolean = false,
 ): PreparedDocument? {
-    val ink = LocalAuroraRichInk.current
+    val ink = currentAuroraRichInk()
     val revision = DocumentRevision(document)
     var ready by remember(ink) { mutableStateOf<Pair<DocumentRevision, PreparedDocument>?>(null) }
     LaunchedEffect(revision, monospace, ink) {
@@ -196,7 +196,7 @@ private suspend fun prepareBlocks(
                 val shown = userMarkdown?.let(block::withOpeningLineCode) ?: block
                 PreparedBlock(
                     shown,
-                    code = prepareAuroraCode(shown.source, shown.lines, prior?.code),
+                    code = prepareAuroraCode(shown.source, shown.lines, prior?.code, ink.syntax),
                     codeHeading = userMarkdown?.let(shown::openingFenceInfo),
                 )
             }

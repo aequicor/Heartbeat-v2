@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -27,9 +26,10 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
-import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as Tokens
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
+import ru.aequicor.uikit.primitives.AuroraEditor
+import ru.aequicor.uikit.workspace.AuthoringLayout as Tokens
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
 
 private const val InputHint = "Что ещё изменить?"
 private const val SuggestionCount = 4
@@ -58,6 +58,7 @@ internal fun RevisionInput(
     onText: (String) -> Unit,
     onSend: () -> Unit,
 ) {
+    val authoringInk = Tokens.current
     var field by remember(active) { mutableStateOf(TextFieldValue(text, TextRange(text.length))) }
     val value = field.copy(text = text)
     val cursor = value.selection.start
@@ -80,14 +81,14 @@ internal fun RevisionInput(
     }
 
     options.forEachIndexed { index, item ->
-        val color = if (index == selected) Tokens.SelectionSurface else Color.Transparent
+        val color = if (index == selected) authoringInk.SelectionSurface else Color.Transparent
         SkillText(item, Modifier.fillMaxWidth().background(color, SkillUi.shape).clickable { choose(item) }
             .padding(Layout.Space), size = 13)
     }
-    BasicTextField(
+    AuroraEditor(
         value = value, onValueChange = ::update,
         enabled = !active, interactionSource = source, maxLines = ComposerLines,
-        textStyle = HbTypography.Body.copy(color = Tokens.InputsInk, fontSize = Tokens.BodySize),
+        textStyle = HbTypography.Body.copy(color = authoringInk.InputsInk, fontSize = Tokens.BodySize),
         modifier = Modifier.fillMaxWidth().heightIn(min = Tokens.InputsCountHeight)
             .padding(Layout.SmallGap).skillFocus().semantics { contentDescription = InputHint }
             .onPreviewKeyEvent { event ->
@@ -97,7 +98,8 @@ internal fun RevisionInput(
             },
         decorationBox = { inner ->
             Box {
-                if (text.isEmpty()) SkillText(if (active) "Ждём ответа…" else InputHint, color = Tokens.FieldMuted)
+                if (text.isEmpty()) SkillText(if (active) "Ждём ответа…" else InputHint,
+                    color = authoringInk.FieldMuted)
                 inner()
             }
         },

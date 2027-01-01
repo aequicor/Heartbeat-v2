@@ -4,12 +4,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import io.github.aequicor.heartbeat.designsystem.theme.HbSpacing
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
+import ru.aequicor.uikit.components.AuroraText
 
 /**
  * Group of navigation rows under one label (HB-DS-019). The label is product copy and is not
@@ -27,7 +27,7 @@ fun HbNavigationGroup(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(HbSpacing.Xxs),
     ) {
-        BasicText(
+        AuroraText(
             text = title,
             style = HbTypography.Label,
             color = { colors.text.secondary },

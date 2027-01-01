@@ -8,12 +8,12 @@ import io.github.aequicor.heartbeat.designsystem.components.HbIcon
 import io.github.aequicor.heartbeat.designsystem.components.HbMenuAction
 import io.github.aequicor.heartbeat.designsystem.components.HbProgress
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as Colors
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
+import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionSettings.Value
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AgentSettings
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioAction
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState
-import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AgentSettings
-import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionSettings.Value
+import ru.aequicor.uikit.workspace.WorkspaceColors as Colors
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
 
 @Composable
 internal fun AuroraSecurityMode(
@@ -22,6 +22,7 @@ internal fun AuroraSecurityMode(
     onAction: (AiStudioAction) -> Unit,
     touch: Boolean,
 ) {
+    val workspaceInk = Colors.current
     val bootstrap = state.sessionBootstrap?.takeIf { it.id == chat.id }?.picker
     val snapshot = state.agentSettingsFor(chat.id)
     val actual = snapshot?.settings?.firstOrNull { it.placement == AgentSettings.Placement.Mode }
@@ -69,17 +70,17 @@ internal fun AuroraSecurityMode(
     val modeTitle = "Режим агента · $label"
     AuroraHeaderMenu(actions, touch = touch, tooltipLabel = modeTitle) { trigger, open, onTextLayout ->
         val surface = if (touch) trigger.auroraHeaderSurface(radius)
-        else trigger.auroraFloatingHeaderSurface(Colors.FloatingHeaderSurface)
+        else trigger.auroraFloatingHeaderSurface(workspaceInk.FloatingHeaderSurface)
         AuroraHeaderButton(
             "Режим агента", { if (required) history = false else open() }, surface,
             height = target, radius = radius, enabled = idle && !state.agentControlsBusy(chat.id) && !readonly,
             contentPadding = PaddingValues(horizontal = Layout.ContentInset),
         ) {
             if (busy) HbProgress(Modifier.size(Layout.Glyph), label = "Применение режима")
-            else HbIcon(HbIconGlyph.Shield, tint = Colors.Ink, size = Layout.Glyph)
+            else HbIcon(HbIconGlyph.Shield, tint = workspaceInk.Ink, size = Layout.Glyph)
             Spacer(Modifier.width(Layout.Space))
             AuroraHeaderText(modeTitle, Modifier.widthIn(max = Layout.ParameterMaxWidth * 2), onTextLayout = onTextLayout)
-            HbIcon(HbIconGlyph.ChevronDown, tint = Colors.Muted, size = Layout.SmallGlyph)
+            HbIcon(HbIconGlyph.ChevronDown, tint = workspaceInk.Muted, size = Layout.SmallGlyph)
         }
     }
     if (required && idle && !history && bootstrap?.step == null && !state.isChangingAgentSetting(chat.id)) {
@@ -92,7 +93,7 @@ internal fun AuroraSecurityMode(
                 AuroraHeaderButton("К истории", { history = true }) { AuroraHeaderText("К истории") }
             },
         ) {
-            if (error != null) AuroraHeaderText(error, color = Colors.Error)
+            if (error != null) AuroraHeaderText(error, color = workspaceInk.Error)
             if (securityMode.options.isEmpty()) AuroraHeaderText("Агент не предоставил доступные режимы")
             var group: String? = null
             for (option in securityMode.options) {
@@ -104,7 +105,7 @@ internal fun AuroraSecurityMode(
                     enabled = !state.agentControlsBusy(chat.id)) {
                     Column {
                         AuroraHeaderText(option.label)
-                        option.description?.let { AuroraHeaderText(it, color = Colors.Muted) }
+                        option.description?.let { AuroraHeaderText(it, color = workspaceInk.Muted) }
                     }
                 }
             }

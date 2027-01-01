@@ -1,13 +1,12 @@
 package io.github.aequicor.heartbeat.features.aistudio.ui.components
 
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.height
-import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -19,11 +18,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.unit.Dp
 import io.github.aequicor.heartbeat.designsystem.components.HbIcon
 import io.github.aequicor.heartbeat.designsystem.components.HbMenuAction
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as AuroraColors
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as AuroraLayout
 import io.github.aequicor.heartbeat.features.aistudio.component.ProjectsSessionsComponent
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioAction
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState
@@ -39,6 +37,8 @@ import io.github.aequicor.heartbeat.features.aistudio.ui.resources.session_actio
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.session_in_project
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
+import ru.aequicor.uikit.workspace.WorkspaceColors as AuroraColors
+import ru.aequicor.uikit.workspace.WorkspaceLayout as AuroraLayout
 
 @Composable
 internal fun AuroraSessionList(
@@ -48,6 +48,7 @@ internal fun AuroraSessionList(
     projectsSessions: ProjectsSessionsComponent,
     modifier: Modifier = Modifier,
 ) {
+    val workspaceInk = AuroraColors.current
     val chats = state.chats
     val byId = if (state.usesPagedNavigation) chats.associateBy(Chat::id) else mapOf()
     val projectTitles = state.navigation
@@ -78,7 +79,7 @@ internal fun AuroraSessionList(
                             label = stringResource(Res.string.new_project_session, title),
                             touch = touch, background = Color.Transparent,
                         ) {
-                            HbIcon(HbIconGlyph.Edit, tint = AuroraColors.NavigationIcon, size = AuroraLayout.Glyph)
+                            HbIcon(HbIconGlyph.Edit, tint = workspaceInk.NavigationIcon, size = AuroraLayout.Glyph)
                         }
                     }
                 }
@@ -102,6 +103,7 @@ internal fun NavigationRow.loadNextPage(projectsSessions: ProjectsSessionsCompon
 
 @Composable
 private fun AuroraChatRow(chat: Chat, selected: Boolean, touch: Boolean, onAction: (AiStudioAction) -> Unit) {
+    val workspaceInk = AuroraColors.current
     val title = chat.displayTitle()
     val project = chat.displayProject()
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -110,10 +112,10 @@ private fun AuroraChatRow(chat: Chat, selected: Boolean, touch: Boolean, onActio
             Modifier.weight(1f),
             stringResource(Res.string.session_in_project, title, project),
             touch,
-            background = if (selected) AuroraColors.Lavender else Color.Transparent,
+            background = if (selected) workspaceInk.Lavender else Color.Transparent,
             round = false,
         ) {
-            AiStudioIcon(AiStudioGlyph.Chat, Modifier.size(AuroraLayout.Glyph), AuroraColors.Muted)
+            AiStudioIcon(AiStudioGlyph.Chat, Modifier.size(AuroraLayout.Glyph), workspaceInk.Muted)
             Column(
                 Modifier.padding(
                     start = AuroraLayout.Space,
@@ -122,7 +124,7 @@ private fun AuroraChatRow(chat: Chat, selected: Boolean, touch: Boolean, onActio
                 ),
             ) {
                 AuroraText(title, lines = 1)
-                AuroraText(project, small = true, color = AuroraColors.Muted, lines = 1)
+                AuroraText(project, small = true, color = workspaceInk.Muted, lines = 1)
             }
         }
         AuroraSessionMenu(chat, touch, onAction)
@@ -136,6 +138,7 @@ internal fun AuroraSessionActions(
     onAction: (AiStudioAction) -> Unit,
     rowHeight: Dp,
 ) {
+    val workspaceInk = AuroraColors.current
     if (row.kind != NavigationKind.Chat) return
     Box(
         Modifier.width(AuroraLayout.NavigationSearchTarget).height(rowHeight),
@@ -150,7 +153,7 @@ internal fun AuroraSessionActions(
             ) {
                 Image(
                     painterResource(Res.drawable.aurora_archive_chat_icon), null, Modifier.size(AuroraLayout.Glyph),
-                    colorFilter = ColorFilter.tint(AuroraColors.NavigationIcon),
+                    colorFilter = ColorFilter.tint(workspaceInk.NavigationIcon),
                 )
             }
         } else {
@@ -161,6 +164,7 @@ internal fun AuroraSessionActions(
 
 @Composable
 private fun AuroraSessionMenu(chat: Chat, touch: Boolean, onAction: (AiStudioAction) -> Unit) {
+    val workspaceInk = AuroraColors.current
     val target = if (touch) AuroraLayout.TouchTarget else AuroraLayout.DesktopTarget
     val actions = listOf(
         HbMenuAction(stringResource(Res.string.archive_session), { onAction(AiStudioAction.ArchiveChat(chat.id)) }),
@@ -174,7 +178,7 @@ private fun AuroraSessionMenu(chat: Chat, touch: Boolean, onAction: (AiStudioAct
             background = Color.Transparent,
             horizontalPadding = (target - AuroraLayout.Glyph) / 2,
         ) {
-            HbIcon(HbIconGlyph.More, tint = AuroraColors.Muted, size = AuroraLayout.Glyph)
+            HbIcon(HbIconGlyph.More, tint = workspaceInk.Muted, size = AuroraLayout.Glyph)
         }
     }
 }

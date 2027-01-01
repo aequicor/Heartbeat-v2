@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -26,6 +25,7 @@ import io.github.aequicor.heartbeat.designsystem.theme.HbSizes
 import io.github.aequicor.heartbeat.designsystem.theme.HbSpacing
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
+import ru.aequicor.uikit.components.AuroraText
 
 /**
  * Brief confirmation or reversible action (HB-DS-026).
@@ -54,7 +54,7 @@ fun HbSnackbar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(HbSpacing.S),
     ) {
-        BasicText(
+        AuroraText(
             text = message,
             style = HbTypography.Label,
             color = { colors.action.primaryForeground },
@@ -84,7 +84,7 @@ private fun SnackbarAction(
             .padding(horizontal = HbSpacing.Xs),
         contentAlignment = Alignment.Center,
     ) {
-        BasicText(
+        AuroraText(
             text = label,
             style = HbTypography.Label,
             color = { colors.action.primaryForeground },

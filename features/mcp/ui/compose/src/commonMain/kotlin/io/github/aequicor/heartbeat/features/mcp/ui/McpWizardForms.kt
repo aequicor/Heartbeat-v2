@@ -2,18 +2,20 @@ package io.github.aequicor.heartbeat.features.mcp.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -24,22 +26,25 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import io.github.aequicor.heartbeat.designsystem.components.HbButton
 import io.github.aequicor.heartbeat.designsystem.components.HbButtonVariant
 import io.github.aequicor.heartbeat.designsystem.components.HbCheckbox
 import io.github.aequicor.heartbeat.designsystem.components.HbMenu
 import io.github.aequicor.heartbeat.designsystem.components.HbMenuAction
 import io.github.aequicor.heartbeat.designsystem.components.HbTextField
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout
-import io.github.aequicor.heartbeat.designsystem.theme.HbMcpForm as Form
-import io.github.aequicor.heartbeat.designsystem.theme.HbMcpLayout
 import io.github.aequicor.heartbeat.designsystem.theme.HbShapes
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
+import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.features.mcp.api.McpConnectionSettings.Duration
 import io.github.aequicor.heartbeat.features.mcp.api.McpConnectionSettings.Mode
 import io.github.aequicor.heartbeat.features.mcp.api.McpConnectionSettings.Transport
 import io.github.aequicor.heartbeat.features.mcp.presentation.wizard.McpWizardAction as Action
 import io.github.aequicor.heartbeat.features.mcp.presentation.wizard.McpWizardState
+import ru.aequicor.uikit.components.AuroraText
+import ru.aequicor.uikit.workspace.ConnectionForm as Form
+import ru.aequicor.uikit.workspace.ConnectionLayout
+import ru.aequicor.uikit.workspace.WorkspaceLayout
 
 @Composable
 internal fun McpConnectionForm(editor: McpWizardState.Editor, dispatch: (Action) -> Unit) {
@@ -48,35 +53,17 @@ internal fun McpConnectionForm(editor: McpWizardState.Editor, dispatch: (Action)
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
         McpLineField(editor.name, { dispatch(Action.Name(it)) }, label = "Название",
             placeholder = if (editor.transport == Transport.Agent) "Например, Инструменты проекта" else "Например, GitHub",
-            modifier = Modifier.widthIn(max = HbMcpLayout.NameWidth).fillMaxWidth(), enabled = enabled)
+            modifier = Modifier.widthIn(max = ConnectionLayout.NameWidth).fillMaxWidth(), enabled = enabled)
     }
     McpFieldLabel("Тип подключения")
-    Row(Modifier.fillMaxWidth().clip(HbShapes.Medium).background(Form.TransportFill)) {
-        listOf(
-            Transport.Http to "Streamable HTTP",
-            Transport.Stdio to "Локально в песочнице",
-            Transport.Agent to "Через агента",
-        ).forEach { (transport, label) ->
-            val available = enabled && (transport != Transport.Stdio || editor.localSandboxAvailable)
-            Box(
-                Modifier.weight(1f).height(HbMcpLayout.TransportChoiceHeight)
-                    .background(if (editor.transport == transport) Form.TransportSelected else Form.TransportFill)
-                    .selectable(selected = editor.transport == transport, enabled = available, role = Role.RadioButton) {
-                        dispatch(Action.Transport(transport))
-                    },
-                contentAlignment = Alignment.Center,
-            ) {
-                McpText(label, color = if (available) colors.text.primary else colors.text.muted)
-            }
-        }
-    }
+    TransportChoices(editor, enabled) { dispatch(Action.Transport(it)) }
     if (editor.transport == Transport.Agent) {
         McpAgentForm(editor.agent, dispatch, enabled)
         return
     }
     if (editor.transport == Transport.Stdio) {
         McpText("Локальный запуск доступен только на Windows после проверки средств изоляции", color = colors.text.muted)
-        Column(Modifier.width(HbMcpLayout.DurationWidth)) {
+        Column(Modifier.width(ConnectionLayout.DurationWidth)) {
             McpText("Срок подключения", color = colors.text.muted)
             McpChoice(
                 editor.duration,
@@ -89,19 +76,30 @@ internal fun McpConnectionForm(editor: McpWizardState.Editor, dispatch: (Action)
         }
         return
     }
-    HbTextField(editor.endpoint, { dispatch(Action.Endpoint(it)) }, Modifier.fillMaxWidth(), label = "Адрес сервера",
-        placeholder = "https://server.example/mcp", enabled = enabled)
+    McpLineField(
+        editor.endpoint,
+        { dispatch(Action.Endpoint(it)) },
+        label = "Адрес сервера",
+        placeholder = "https://server.example/mcp",
+        modifier = Modifier.fillMaxWidth(),
+        enabled = enabled,
+    )
+    val message = editor.message
+    if (message != null) McpText(message, color = colors.status.error.foreground)
     HbCheckbox("Разрешить локальный адрес сервера", editor.allowLocalAddresses, { dispatch(Action.LocalAddresses(it)) }, enabled = enabled)
     McpText("HTTP-заголовки", color = colors.text.muted)
-    Column(Modifier.fillMaxWidth().border(HbAuroraLayout.Stroke, colors.border.subtle, HbShapes.Medium)) {
-        Row(Modifier.fillMaxWidth().background(colors.surface.subtle).padding(HbAuroraLayout.ChromeInset)) {
+    Column(
+        Modifier.fillMaxWidth().clip(HbShapes.Medium)
+            .border(WorkspaceLayout.Stroke, colors.border.subtle, HbShapes.Medium),
+    ) {
+        Row(Modifier.fillMaxWidth().background(colors.surface.subtle).padding(WorkspaceLayout.ChromeInset)) {
             McpText("Заголовок", Modifier.weight(1f), colors.text.muted)
             McpText("Значение", Modifier.weight(1f), colors.text.muted)
         }
         editor.headers.forEachIndexed { index, row ->
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = HbAuroraLayout.Space),
-                horizontalArrangement = Arrangement.spacedBy(HbAuroraLayout.Space),
+                Modifier.fillMaxWidth().padding(horizontal = WorkspaceLayout.Space),
+                horizontalArrangement = Arrangement.spacedBy(WorkspaceLayout.Space),
                 verticalAlignment = Alignment.Bottom,
             ) {
                 HbTextField(row.name, { dispatch(Action.HeaderName(index, it)) }, Modifier.weight(1f),
@@ -112,8 +110,52 @@ internal fun McpConnectionForm(editor: McpWizardState.Editor, dispatch: (Action)
                 HbButton("Удалить", { dispatch(Action.DeleteHeader(index)) }, enabled = enabled, variant = HbButtonVariant.Secondary)
             }
         }
-        HbButton("+ Добавить заголовок", { dispatch(Action.AddHeader) }, Modifier.fillMaxWidth(),
-            enabled = enabled, variant = HbButtonVariant.Secondary)
+        HbButton(
+            "+ Добавить заголовок", { dispatch(Action.AddHeader) }, Modifier.fillMaxWidth(),
+            enabled = enabled, variant = HbButtonVariant.Ghost,
+        )
+    }
+}
+
+@Composable
+private fun TransportChoices(editor: McpWizardState.Editor, enabled: Boolean, onSelect: (Transport) -> Unit) {
+    val roles = Form.current
+    val colors = HbTheme.colors
+    val transports = listOf(
+        Transport.Http to "Streamable HTTP",
+        Transport.Stdio to "Локально в песочнице",
+        Transport.Agent to "Через агента",
+    )
+    val style = HbTypography.Body.copy(
+        fontSize = Form.TextSize * HbTheme.textScale,
+        lineHeight = Form.TextLine * HbTheme.textScale,
+        textAlign = TextAlign.Center,
+    )
+    val minimumWidth = minimumChoiceWidth(transports.map { it.second }, style)
+    BoxWithConstraints(Modifier.fillMaxWidth().clip(HbShapes.Medium).background(roles.TransportFill)) {
+        FlowRow(
+            Modifier.fillMaxWidth(),
+            maxItemsInEachRow = if (maxWidth < minimumWidth * transports.size) 1 else transports.size,
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            for ((transport, label) in transports) {
+                val available = enabled && (transport != Transport.Stdio || editor.localSandboxAvailable)
+                val selected = editor.transport == transport
+                Box(
+                    Modifier.weight(1f).heightIn(min = ConnectionLayout.TransportChoiceHeight)
+                        .background(if (selected) roles.TransportSelected else roles.TransportFill)
+                        .selectable(selected, enabled = available, role = Role.RadioButton) { onSelect(transport) }
+                        .padding(WorkspaceLayout.SmallGap),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    AuroraText(
+                        label,
+                        style = style,
+                        color = { if (available) colors.text.primary else colors.text.muted },
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -133,9 +175,9 @@ internal fun McpProjectsForm(editor: McpWizardState.Editor, projects: List<McpWi
             project.title,
             project.id in editor.selectedProjects,
             { dispatch(Action.SetProject(project.id, it)) },
-            Modifier.fillMaxWidth().padding(vertical = HbAuroraLayout.SmallGap),
+            Modifier.fillMaxWidth().padding(vertical = WorkspaceLayout.SmallGap),
         )
-        Spacer(Modifier.fillMaxWidth().height(HbAuroraLayout.Stroke).background(colors.border.subtle))
+        Spacer(Modifier.fillMaxWidth().height(WorkspaceLayout.Stroke).background(colors.border.subtle))
     }
 }
 
@@ -147,43 +189,53 @@ internal fun McpToolsForm(editor: McpWizardState.Editor, projects: List<McpWizar
         McpText("Проекты не выбраны", color = colors.text.muted)
         return
     }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(HbAuroraLayout.PaneGap)) {
-        Column(
-            Modifier.width(HbMcpLayout.ToolProjectsWidth),
-            verticalArrangement = Arrangement.spacedBy(HbAuroraLayout.SmallGap),
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val stacked = maxWidth < ConnectionLayout.NameWidth * HbTheme.textScale
+        val permissionWidth = ConnectionLayout.ToolPermissionWidth + WorkspaceLayout.PaneGap
+        FlowRow(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(WorkspaceLayout.PaneGap),
+            verticalArrangement = Arrangement.spacedBy(WorkspaceLayout.ContentInset),
         ) {
-            McpText("Проекты")
-            for (project in selected) {
-                val current = project.id == editor.toolProject
-                val count = editor.tools[project.id].orEmpty().count { it.mode != Mode.Denied }
-                Column(
-                    Modifier.fillMaxWidth()
-                        .background(if (current) colors.selection.background else colors.surface.canvas)
-                        .clickable(enabled = !editor.saving) { dispatch(Action.SelectToolProject(project.id)) }
-                        .padding(HbAuroraLayout.Space),
-                ) {
-                    McpText(project.title)
-                    McpText("Инструментов · $count", color = colors.text.muted)
+            Column(
+                if (stacked) Modifier.fillMaxWidth() else Modifier.width(ConnectionLayout.ToolProjectsWidth),
+                verticalArrangement = Arrangement.spacedBy(WorkspaceLayout.SmallGap),
+            ) {
+                McpText("Проекты")
+                for (project in selected) {
+                    val current = project.id == editor.toolProject
+                    val count = editor.tools[project.id].orEmpty().count { it.mode != Mode.Denied }
+                    Column(
+                        Modifier.fillMaxWidth()
+                            .background(if (current) colors.selection.background else colors.surface.canvas)
+                            .selectable(current, enabled = !editor.saving) {
+                                dispatch(Action.SelectToolProject(project.id))
+                            }
+                            .padding(WorkspaceLayout.Space),
+                    ) {
+                        McpText(project.title)
+                        McpText("Инструментов · $count", color = colors.text.muted)
+                    }
                 }
             }
-        }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(HbAuroraLayout.ControlGap)) {
-            McpText("Настройки инструментов")
-            val tools = editor.tools[editor.toolProject].orEmpty()
-            if (tools.isEmpty()) McpText("Сервер не предоставил инструменты", color = colors.text.muted)
-            else Row(Modifier.fillMaxWidth().background(colors.surface.subtle).padding(HbAuroraLayout.Space)) {
-                McpText("Инструмент", Modifier.weight(1f), colors.text.muted)
-                McpText("Разрешение", Modifier.width(HbMcpLayout.ToolPermissionWidth), colors.text.muted)
-            }
-            for (tool in tools) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(HbAuroraLayout.Space),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    McpText(tool.name, Modifier.weight(1f))
-                    McpChoice(tool.mode, Mode.entries, Mode::label, { dispatch(Action.ToolMode(tool.name, it)) },
-                        Modifier.width(HbMcpLayout.ToolPermissionWidth), enabled = !editor.saving)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(WorkspaceLayout.ControlGap)) {
+                McpText("Настройки инструментов")
+                val tools = editor.tools[editor.toolProject].orEmpty()
+                if (tools.isEmpty()) McpText("Сервер не предоставил инструменты", color = colors.text.muted)
+                else Row(Modifier.fillMaxWidth().background(colors.surface.subtle).padding(WorkspaceLayout.Space)) {
+                    McpText("Инструмент", Modifier.weight(1f), colors.text.muted)
+                    McpText("Разрешение", Modifier.width(permissionWidth), colors.text.muted)
+                }
+                for (tool in tools) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(WorkspaceLayout.Space),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        McpText(tool.name, Modifier.weight(1f))
+                        McpChoice(tool.mode, Mode.entries, Mode::label, { dispatch(Action.ToolMode(tool.name, it)) },
+                            Modifier.width(permissionWidth), enabled = !editor.saving)
+                    }
                 }
             }
         }

@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -24,8 +23,6 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.Dp
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as AuroraColors
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as AuroraLayout
 import io.github.aequicor.heartbeat.features.aistudio.component.ProjectsSessionsComponent
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.NavigationKind
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.NavigationLoadError
@@ -36,12 +33,15 @@ import io.github.aequicor.heartbeat.features.aistudio.ui.resources.navigation_co
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.navigation_logs_copied
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.navigation_page_failed
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.navigation_projects_failed
-import io.github.aequicor.heartbeat.features.aistudio.ui.resources.navigation_sessions_failed
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.navigation_retry_page
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.navigation_retrying_page
+import io.github.aequicor.heartbeat.features.aistudio.ui.resources.navigation_sessions_failed
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import org.jetbrains.compose.resources.stringResource
+import ru.aequicor.uikit.workspace.WorkspaceColors as AuroraColors
+import ru.aequicor.uikit.workspace.WorkspaceLayout as AuroraLayout
+import ru.aequicor.uikit.workspace.WorkspaceShapes
 
 @Composable
 internal fun AuroraNavigationPage(
@@ -96,6 +96,8 @@ private fun AuroraNavigationPageError(
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val workspaceShapes = WorkspaceShapes.current
+    val workspaceInk = AuroraColors.current
     val clipboard = LocalClipboardManager.current
     var copyStatus by remember(error.diagnostic) { mutableStateOf(CopyStatus.Ready) }
     LaunchedEffect(copyStatus) {
@@ -105,24 +107,24 @@ private fun AuroraNavigationPageError(
         }
     }
     Column(
-        modifier.fillMaxWidth().background(AuroraColors.WorkHover, RoundedCornerShape(AuroraLayout.SmallRadius))
+        modifier.fillMaxWidth().background(workspaceInk.WorkHover, workspaceShapes.rounded(AuroraLayout.SmallRadius))
             .padding(horizontal = AuroraLayout.ContentInset, vertical = AuroraLayout.Space),
         verticalArrangement = Arrangement.spacedBy(AuroraLayout.SmallGap),
     ) {
-        AuroraText(title, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = AuroraColors.DesktopInk)
+        AuroraText(title, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = workspaceInk.DesktopInk)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(AuroraLayout.SmallGap)) {
             AuroraControl(
                 onRetry,
                 Modifier.border(
-                    AuroraLayout.Stroke, AuroraColors.NavigationSearchOutline,
-                    RoundedCornerShape(AuroraLayout.SmallRadius),
+                    AuroraLayout.Stroke, workspaceInk.NavigationSearchOutline,
+                    workspaceShapes.rounded(AuroraLayout.SmallRadius),
                 ),
-                touch = touch, enabled = !error.retrying, background = AuroraColors.NavigationSearchSurface,
+                touch = touch, enabled = !error.retrying, background = workspaceInk.NavigationSearchSurface,
                 round = false, horizontalPadding = AuroraLayout.ChromeInset,
             ) {
                 val label = if (error.retrying) Res.string.navigation_retrying_page
                 else Res.string.navigation_retry_page
-                val color = if (error.retrying) AuroraColors.Muted else AuroraColors.DesktopInk
+                val color = if (error.retrying) workspaceInk.Muted else workspaceInk.DesktopInk
                 AuroraText(stringResource(label), color = color)
             }
             AuroraControl(
@@ -139,7 +141,7 @@ private fun AuroraNavigationPageError(
             ) {
                 val label = if (copyStatus == CopyStatus.Copied) Res.string.navigation_logs_copied
                 else Res.string.navigation_copy_logs
-                AuroraText(stringResource(label), color = AuroraColors.Primary)
+                AuroraText(stringResource(label), color = workspaceInk.Primary)
             }
         }
         if (copyStatus == CopyStatus.Failed) {

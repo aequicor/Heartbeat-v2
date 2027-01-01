@@ -1,5 +1,3 @@
-@file:OptIn(org.jetbrains.compose.ExperimentalComposeLibrary::class)
-
 plugins {
     id("heartbeat-compose-designsystem")
 }
@@ -12,7 +10,7 @@ kotlin {
         implementation(compose.desktop.currentOs)
     }
     sourceSets.jvmTest.dependencies {
-        implementation(compose.uiTest)
+        implementation(libs.compose.ui.test)
         implementation(project(":designsystem:foundation"))
         implementation(project(":designsystem:compose:theme"))
         implementation(project(":designsystem:compose:components"))

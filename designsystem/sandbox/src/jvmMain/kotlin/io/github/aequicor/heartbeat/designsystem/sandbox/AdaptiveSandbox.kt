@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -16,6 +15,7 @@ import io.github.aequicor.heartbeat.designsystem.components.HbAdaptive
 import io.github.aequicor.heartbeat.designsystem.theme.HbSpacing
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
+import ru.aequicor.uikit.components.AuroraText
 
 /** Rendered adaptive classes at the documented widths (HB-DS-031, HB-DS-032). */
 @Composable
@@ -50,12 +50,12 @@ private fun AdaptiveSample(
                 .padding(HbSpacing.Xs),
             verticalArrangement = Arrangement.spacedBy(HbSpacing.Xxs),
         ) {
-            BasicText(
+            AuroraText(
                 text = "$width · ${windowWidth.name}",
                 style = HbTypography.Label,
                 color = { colors.text.primary },
             )
-            BasicText(
+            AuroraText(
                 text = "навигация ${fit.navigation.name} · боковая ${fit.sidebar} · " +
                     "инспектор ${fit.inspector} · вторая панель ${fit.secondPane} · " +
                     "высота ${windowHeight.name}",

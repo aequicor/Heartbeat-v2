@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -25,7 +24,6 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.github.aequicor.heartbeat.designsystem.foundation.HbEffects
@@ -33,6 +31,9 @@ import io.github.aequicor.heartbeat.designsystem.theme.HbShapes
 import io.github.aequicor.heartbeat.designsystem.theme.HbSpacing
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
+import ru.aequicor.uikit.components.AuroraText
+import ru.aequicor.uikit.workspace.WorkspaceColors
+import ru.aequicor.uikit.workspace.WorkspaceSize
 
 /**
  * Bounded blocking decision (HB-DS-028).
@@ -73,7 +74,7 @@ fun HbDialog(
         Box(
             modifier = modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = scrim))
+                .background(WorkspaceColors.current.Scrim.copy(alpha = scrim))
                 .pointerInput(dismissOnClickOutside) {
                     detectTapGestures {
                         if (dismissOnClickOutside) onDismissRequest()
@@ -92,7 +93,7 @@ fun HbDialog(
                     .padding(HbSpacing.M),
                 verticalArrangement = Arrangement.spacedBy(HbSpacing.S),
             ) {
-                BasicText(
+                AuroraText(
                     text = title,
                     style = HbTypography.Title,
                     color = { colors.text.primary },
@@ -115,10 +116,10 @@ fun HbDialog(
     }
 }
 
-private val DIALOG_MAX_WIDTH = 560.dp
+private val DIALOG_MAX_WIDTH = WorkspaceSize.DialogMaxWidth
 
-private val DIALOG_MAX_HEIGHT = 560.dp
+private val DIALOG_MAX_HEIGHT = WorkspaceSize.DialogMaxHeight
 
-private val DIALOG_BORDER = 1.dp
+private val DIALOG_BORDER = WorkspaceSize.Stroke
 
 private const val DarkCanvasLuminance = 0.5f

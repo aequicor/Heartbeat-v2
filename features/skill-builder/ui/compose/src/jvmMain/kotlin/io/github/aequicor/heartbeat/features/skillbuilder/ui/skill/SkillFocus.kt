@@ -15,11 +15,11 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntSize
-import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder
+import ru.aequicor.uikit.workspace.AuthoringLayout
 
 // Nested fields need the measured overlay inset, including zero while the editor owns the actions.
 @Suppress("CompositionLocalAllowlist", "NoNonPrivateGlobalVariables")
-internal val LocalSkillFooterHeight = compositionLocalOf { HbSkillBuilder.FooterHeight }
+internal val LocalSkillFooterHeight = compositionLocalOf { AuthoringLayout.FooterHeight }
 
 /** Reserve the floating actions' footprint when the keyboard moves focus inside a scrollable page. */
 @Composable

@@ -2,7 +2,6 @@ package io.github.aequicor.heartbeat.designsystem.components
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -13,6 +12,7 @@ import androidx.compose.ui.semantics.semantics
 import io.github.aequicor.heartbeat.designsystem.theme.HbSpacing
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
+import ru.aequicor.uikit.components.AuroraText
 
 /**
  * Form field structure: persistent label, control and help or error text (HB-DS-016).
@@ -38,7 +38,7 @@ fun HbFormField(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(HbSpacing.Xs),
     ) {
-        BasicText(
+        AuroraText(
             text = label,
             style = HbTypography.Label,
             color = { colors.text.secondary },
@@ -49,7 +49,7 @@ fun HbFormField(
             content = content,
         )
         if (supportText != null) {
-            BasicText(
+            AuroraText(
                 text = supportText,
                 style = if (errorMessage == null) HbTypography.Caption else HbTypography.Detail,
                 color = {

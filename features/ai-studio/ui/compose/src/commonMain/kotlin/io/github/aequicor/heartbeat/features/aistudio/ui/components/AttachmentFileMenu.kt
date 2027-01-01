@@ -24,13 +24,13 @@ import androidx.compose.ui.unit.IntOffset
 import io.github.aequicor.heartbeat.designsystem.components.HbMenu
 import io.github.aequicor.heartbeat.designsystem.components.HbMenuAction
 import io.github.aequicor.heartbeat.designsystem.components.HbMenuPresentation
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioAction
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.Res
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.attachment_viewer_copy
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.attachment_viewer_save
-import org.jetbrains.compose.resources.painterResource
 import kotlin.math.roundToInt
+import org.jetbrains.compose.resources.painterResource
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
 
 internal val LocalAttachmentContextMenuOpened = compositionLocalOf<() -> Unit> { {} }
 

@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -22,8 +21,8 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -44,26 +43,27 @@ import io.github.aequicor.heartbeat.designsystem.components.HbMenu
 import io.github.aequicor.heartbeat.designsystem.components.HbMenuAction
 import io.github.aequicor.heartbeat.designsystem.components.HbMenuPresentation
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as Colors
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraDiagram as Diagram
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraViewer as Viewer
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioAction.SaveViewedDiagram
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.File
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ReplyDiagramKind
-import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.canWriteDiagramSource
-import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.diagramKind
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.DiagramEditorOutline
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.PlantUmlNavigation
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.canWriteDiagramSource
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.diagramKind
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.imageeditor.ImageEditorViewport
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlin.math.roundToInt
+import kotlinx.coroutines.withContext
+import ru.aequicor.uikit.workspace.DiagramLayout as Diagram
+import ru.aequicor.uikit.workspace.ViewerLayout as Viewer
+import ru.aequicor.uikit.workspace.WorkspaceColors as Colors
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
+import ru.aequicor.uikit.workspace.WorkspaceShapes
 
 private val NarrowEditorWidth = Diagram.NarrowWidth
 private const val HistoryLimit = 100
@@ -77,6 +77,7 @@ internal fun AuroraDiagramEditor(
     onAction: (SaveViewedDiagram) -> Unit,
     onClose: () -> Unit,
 ) {
+    val workspaceInk = Colors.current
     val mermaid = file.diagramKind == ReplyDiagramKind.Mermaid
     val sourceFormat = if (mermaid) "mermaid" else "plantuml"
     val sourceExtension = if (mermaid) ".mmd" else ".puml"
@@ -292,7 +293,7 @@ internal fun AuroraDiagramEditor(
     }
 
     AuroraAttachmentLayer(::requestClose) {
-        BoxWithConstraints(Modifier.fillMaxSize().background(Colors.ViewerSurface)) {
+        BoxWithConstraints(Modifier.fillMaxSize().background(workspaceInk.ViewerSurface)) {
             val windowWidth = maxWidth
             val narrow = windowWidth < NarrowEditorWidth
             val hasTree = navigation != null || !sourceMode
@@ -479,13 +480,15 @@ private fun PlantUmlFooter(
     undo: () -> Unit, redo: () -> Unit, canSave: Boolean, canExport: Boolean, canWrite: Boolean, save: () -> Unit,
     export: (PlantUmlExport) -> Unit, allowExportWithoutEdits: Boolean,
 ) {
+    val workspaceShapes = WorkspaceShapes.current
+    val workspaceInk = Colors.current
     Column {
         PlantUmlHorizontalLine()
         Row(Modifier.fillMaxWidth().height(Diagram.FooterHeight).padding(horizontal = Diagram.ToolbarInset),
             verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Layout.SmallGap)) {
             Row(Modifier.width(Diagram.ZoomWidth).height(Viewer.ActionHeight)
-                .background(Colors.ViewerToolbar, RoundedCornerShape(Diagram.ZoomRadius))
+                .background(workspaceInk.ViewerToolbar, workspaceShapes.rounded(Diagram.ZoomRadius))
                 .padding(horizontal = Layout.SmallGap), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween) {
                 PlantUmlTool("Уменьшить", glyph = HbIconGlyph.Minus) { onZoom(1f / 1.25f) }
@@ -508,6 +511,9 @@ internal fun PlantUmlSaveButton(
     enabled: Boolean, canExport: Boolean, save: () -> Unit, export: (PlantUmlExport) -> Unit, canWrite: Boolean = true,
     allowExportWithoutEdits: Boolean = false,
 ) {
+    val workspaceInk = Colors.current
+    val screenDiagramRoles = Diagram.current
+    val screenViewerRoles = Viewer.current
     val available = enabled || (allowExportWithoutEdits && canExport)
     var expanded by remember(available) { mutableStateOf(false) }
     HbMenu(
@@ -522,11 +528,12 @@ internal fun PlantUmlSaveButton(
         alignEnd = true,
         popupWidth = Diagram.SaveMenuWidth,
     ) { modifier ->
-        val ink = if (available) Colors.DesktopOnPrimaryAction else Diagram.DisabledInk
+        val ink = if (available) workspaceInk.DesktopOnPrimaryAction else screenDiagramRoles.DisabledInk
         AuroraHeaderButton(
             "Сохранить", { expanded = !expanded }, modifier.width(Diagram.SaveWidth),
             height = Viewer.ActionHeight, radius = Viewer.FieldRadius, verticalInset = Dp.Hairline, enabled = available,
-            fill = if (available) Viewer.Primary else Diagram.DisabledFill, hoverFill = Diagram.HoverFill,
+            fill = if (available) screenViewerRoles.Primary else screenDiagramRoles.DisabledFill,
+            hoverFill = screenDiagramRoles.HoverFill,
             contentPadding = PaddingValues(start = Diagram.SaveInset),
         ) {
             AuroraHeaderText("Сохранить", color = ink, style = HbTypography.Label.copy(fontSize = Viewer.ActionSize))
@@ -538,17 +545,20 @@ internal fun PlantUmlSaveButton(
 
 @Composable
 internal fun PlantUmlHorizontalLine() {
-    Spacer(Modifier.fillMaxWidth().height(Layout.Stroke).background(Colors.HeaderOutline))
+    val workspaceInk = Colors.current
+    Spacer(Modifier.fillMaxWidth().height(Layout.Stroke).background(workspaceInk.HeaderOutline))
 }
 
 @Composable
 internal fun PlantUmlVerticalLine() {
-    Spacer(Modifier.fillMaxHeight().width(Layout.Stroke).background(Colors.HeaderOutline))
+    val workspaceInk = Colors.current
+    Spacer(Modifier.fillMaxHeight().width(Layout.Stroke).background(workspaceInk.HeaderOutline))
 }
 
 @Composable
 internal fun PlantUmlMessage(message: String, error: Boolean, modifier: Modifier = Modifier) {
-    AuroraText(message, modifier.background(Colors.ViewerSurface)
+    val workspaceInk = Colors.current
+    AuroraText(message, modifier.background(workspaceInk.ViewerSurface)
         .padding(horizontal = Layout.ContentInset, vertical = Layout.ControlGap),
-        color = if (error) Colors.Error else Colors.DesktopWorkMuted)
+        color = if (error) workspaceInk.Error else workspaceInk.DesktopWorkMuted)
 }

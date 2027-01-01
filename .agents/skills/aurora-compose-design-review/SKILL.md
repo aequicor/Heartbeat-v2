@@ -1,0 +1,8 @@
+---
+name: aurora-compose-design-review
+description: "Проверка дизайна и доступности интерфейсов Compose."
+---
+<!-- aurora:skill-link -->
+
+Открой `vendor/aurora_compose/skills/compose-design-review/SKILL.md` от корня приложения. Применяй его вместе с `vendor/aurora_compose/AGENTS.md`.
+Относительные пути скилла считай от закреплённого репозитория Aurora. Не копируй реализации в приложение.

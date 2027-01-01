@@ -3,12 +3,12 @@ package io.github.aequicor.heartbeat.features.aienginefacade.ui.settings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -24,8 +24,6 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import io.github.aequicor.heartbeat.designsystem.components.HbAuroraFieldSelect
 import io.github.aequicor.heartbeat.designsystem.components.HbButtonVariant
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Aurora
-import io.github.aequicor.heartbeat.designsystem.theme.HbEngineSettingsLayout as Layout
 import io.github.aequicor.heartbeat.designsystem.theme.HbSpacing
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
@@ -35,9 +33,11 @@ import io.github.aequicor.heartbeat.features.aienginefacade.presentation.engines
 import io.github.aequicor.heartbeat.features.aienginefacade.presentation.engines.EngineSettingField
 import io.github.aequicor.heartbeat.features.aienginefacade.presentation.engines.EngineSettingsScreenAction as Action
 import io.github.aequicor.heartbeat.features.aienginefacade.presentation.engines.EngineSettingsScreenState as State
+import io.github.aequicor.heartbeat.features.aienginefacade.ui.resources.Res
 import io.github.aequicor.heartbeat.features.aienginefacade.ui.resources.ic_settings_folder
 import io.github.aequicor.heartbeat.features.aienginefacade.ui.resources.ic_settings_plug
-import io.github.aequicor.heartbeat.features.aienginefacade.ui.resources.Res
+import ru.aequicor.uikit.workspace.EngineSettingsLayout as Layout
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Aurora
 
 @Composable
 internal fun AcpConnectionEditor(editor: State.Editor.Connection, state: State.Loaded, localHost: Boolean,
@@ -98,40 +98,50 @@ private fun ConnectionActions(editor: State.Editor.Connection, state: State.Load
     val failure = (check as? AcpCheckState.Failed)?.failure
     BoxWithConstraints(Modifier.fillMaxWidth().padding(top = Aurora.ChromeInset)) {
         val narrow = maxWidth < Layout.checkWidth + Layout.saveWidth + HbSpacing.S
-        Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(HbSpacing.S),
-        ) {
-            if (failure != null) {
-                EngineErrorActions(failure) { onAction(Action.Check) }
-            } else {
-                val text = when (check) {
-                    AcpCheckState.Checking -> "Проверяем связь…"
-                    AcpCheckState.Retry -> "Повторить"
-                    else -> "Проверить связь"
-                }
-                SettingsButton(
-                    text,
-                    { onAction(Action.Check) },
-                    if (narrow) Modifier.weight(1f) else Modifier.width(Layout.checkWidth),
-                    enabled = form.canCheck && check != AcpCheckState.Checking,
-                    height = Layout.actionHeight,
-                    startAligned = true,
-                ) {
-                    SettingsIcon(Res.drawable.ic_settings_plug, it)
-                }
-            }
-            if (!narrow || failure != null) Spacer(Modifier.weight(1f))
-            SettingsButton(
-                "Сохранить",
-                { onAction(Action.Save) },
-                if (narrow) Modifier else Modifier.width(Layout.saveWidth),
-                variant = HbButtonVariant.Primary,
-                enabled = form.canSave && editor.changed && !state.saving,
-                height = Layout.actionHeight,
+        val checkAction: @Composable () -> Unit = {
+            if (failure != null) EngineErrorActions(failure) { onAction(Action.Check) }
+            else ConnectionCheckButton(
+                check, form.canCheck, { onAction(Action.Check) },
+                if (narrow) Modifier.fillMaxWidth() else Modifier.width(Layout.checkWidth),
             )
         }
+        val saveAction: @Composable () -> Unit = {
+            SettingsButton("Сохранить", { onAction(Action.Save) },
+                if (narrow) Modifier.fillMaxWidth() else Modifier.width(Layout.saveWidth),
+                variant = HbButtonVariant.Primary, enabled = form.canSave && editor.changed && !state.saving,
+                height = Layout.actionHeight)
+        }
+        if (narrow) {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(HbSpacing.S)) {
+                checkAction()
+                saveAction()
+            }
+        } else {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(HbSpacing.S)) {
+                checkAction()
+                Spacer(Modifier.weight(1f))
+                saveAction()
+            }
+        }
+    }
+}
+
+@Composable
+private fun ConnectionCheckButton(
+    check: AcpCheckState,
+    canCheck: Boolean,
+    onCheck: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val text = when (check) {
+        AcpCheckState.Checking -> "Проверяем связь…"
+        AcpCheckState.Retry -> "Повторить"
+        else -> "Проверить связь"
+    }
+    SettingsButton(text, onCheck, modifier,
+        enabled = canCheck && check != AcpCheckState.Checking, height = Layout.actionHeight, startAligned = true) {
+        SettingsIcon(Res.drawable.ic_settings_plug, it)
     }
 }
 

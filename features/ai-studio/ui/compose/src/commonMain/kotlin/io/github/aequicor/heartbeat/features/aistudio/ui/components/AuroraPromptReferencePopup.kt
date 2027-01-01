@@ -1,6 +1,7 @@
 package io.github.aequicor.heartbeat.features.aistudio.ui.components
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -20,8 +21,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -41,12 +40,10 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as Colors
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.PromptReferences.Category
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.PromptReferences.Entry
@@ -55,6 +52,10 @@ import io.github.aequicor.heartbeat.features.aistudio.ui.resources.prompt_refere
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.prompt_reference_markdown
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.prompt_reference_skill
 import org.jetbrains.compose.resources.painterResource
+import ru.aequicor.uikit.components.AuroraText as KitText
+import ru.aequicor.uikit.workspace.WorkspaceColors as Colors
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
+import ru.aequicor.uikit.workspace.WorkspaceShapes
 
 @Composable
 internal fun AuroraPromptReferencePopup(
@@ -65,10 +66,12 @@ internal fun AuroraPromptReferencePopup(
     onSelect: (Entry) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val workspaceShapes = WorkspaceShapes.current
+    val workspaceInk = Colors.current
     val gap = with(LocalDensity.current) { Layout.ControlGap.roundToPx() }
     val position = remember(caret, gap) { PromptReferencePopupPosition(caret, gap) }
     Popup(position, onDismissRequest = onDismiss, properties = PopupProperties(focusable = false)) {
-        val shape = RoundedCornerShape(Layout.ContentInset)
+        val shape = workspaceShapes.rounded(Layout.ContentInset)
         val list = rememberLazyListState()
         val sections = remember(choices) { choices.groupBy(Entry::category) }
         LaunchedEffect(current, sections) {
@@ -82,31 +85,31 @@ internal fun AuroraPromptReferencePopup(
             Modifier.width(Layout.PromptReferenceWidth).heightIn(max = Layout.PromptReferenceMaxHeight)
                 .dropShadow(shape, Shadow(
                     radius = Layout.PromptReferenceShadowRadius,
-                    color = Colors.PromptReferenceShadow,
+                    color = workspaceInk.PromptReferenceShadow,
                     offset = DpOffset(Dp.Hairline, Layout.Space),
                 ))
-                .background(Colors.DesktopCanvas, shape)
-                .border(Layout.Stroke, Colors.PromptReferenceOutline, shape)
+                .background(workspaceInk.DesktopCanvas, shape)
+                .border(Layout.Stroke, workspaceInk.PromptReferenceOutline, shape)
                 .clip(shape)
                 .padding(horizontal = Layout.Space, vertical = Layout.Space + Layout.Stroke),
             state = list,
         ) {
             if (sections.isEmpty()) {
                 item {
-                    BasicText(
+                    KitText(
                         "Совпадений нет",
                         Modifier.padding(Layout.SmallGap),
-                        HbTypography.Label.copy(color = Colors.Muted),
+                        HbTypography.Label.copy(color = workspaceInk.Muted),
                     )
                 }
             }
             for ((category, entries) in sections) {
                 item(key = category) {
-                    BasicText(
+                    KitText(
                         category.title(),
                         Modifier.padding(start = Layout.SmallGap, top = Layout.FrameStroke, bottom = Layout.SmallGap)
                             .semantics { heading() },
-                        HbTypography.WorkspaceLabel.copy(color = Colors.Muted, fontWeight = FontWeight.Medium),
+                        HbTypography.WorkspaceLabel.copy(color = workspaceInk.Muted, fontWeight = FontWeight.Medium),
                     )
                 }
                 items(entries, key = { "${it.category}:${it.snapshotId ?: it.uri}" }) { entry ->
@@ -119,28 +122,31 @@ internal fun AuroraPromptReferencePopup(
 
 @Composable
 private fun PromptReferenceRow(entry: Entry, active: Boolean, onHover: () -> Unit, onSelect: () -> Unit) {
+    val workspaceShapes = WorkspaceShapes.current
+    val workspaceInk = Colors.current
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     LaunchedEffect(hovered) { if (hovered) onHover() }
-    val shape = RoundedCornerShape(Layout.PromptReferenceRowRadius)
-    val muted = HbTypography.CompactFileMetadata.copy(color = Colors.Muted)
+    val shape = workspaceShapes.rounded(Layout.PromptReferenceRowRadius)
+    val muted = HbTypography.CompactFileMetadata.copy(color = workspaceInk.Muted)
     Row(
         Modifier.fillMaxWidth().heightIn(min = Layout.TouchTarget)
             .clip(shape)
-            .then(if (active) Modifier.background(Colors.PromptReferenceSelected) else Modifier)
+            .then(if (active) Modifier.background(workspaceInk.PromptReferenceSelected) else Modifier)
             .focusProperties { canFocus = false }
             .hoverable(interaction)
             .semantics { selected = active }
-            .clickable(role = Role.Button, interactionSource = interaction, indication = null, onClick = onSelect)
+            .clickable(role = Role.Button, interactionSource = interaction, indication = LocalIndication.current,
+                onClick = onSelect)
             .padding(horizontal = Layout.Space),
         horizontalArrangement = Arrangement.spacedBy(Layout.ContentInset),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(Layout.PromptReferenceTile), contentAlignment = Alignment.Center) {
             if (entry.category == Category.Snippet) {
-                BasicText(entry.name.substringBefore(' '), style = muted)
+                KitText(entry.name.substringBefore(' '), style = muted)
             } else AuroraAttachmentThumbnail(
-                entry.image, Modifier.fillMaxSize().clip(RoundedCornerShape(Layout.ControlGap)),
+                entry.image, Modifier.fillMaxSize().clip(workspaceShapes.rounded(Layout.ControlGap)),
             ) {
                 val icon = when {
                     entry.category == Category.Skill -> Res.drawable.prompt_reference_skill
@@ -151,20 +157,20 @@ private fun PromptReferenceRow(entry: Entry, active: Boolean, onHover: () -> Uni
             }
         }
         Column(Modifier.weight(1f)) {
-            BasicText(
+            KitText(
                 if (entry.category == Category.Snippet) entry.name.substringAfter(" · ") else entry.name,
-                style = HbTypography.Label.copy(color = Colors.DesktopInk, fontWeight = FontWeight.Medium),
+                style = HbTypography.Label.copy(color = workspaceInk.DesktopInk, fontWeight = FontWeight.Medium),
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             val detail = if (entry.category == Category.Skill) {
                 listOfNotNull("Скил", entry.detail).joinToString(" · ")
             } else entry.detail
-            detail?.let { BasicText(it, style = muted, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            detail?.let { KitText(it, style = muted, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
         if (active) {
-            BasicText(
+            KitText(
                 "↵", Modifier.padding(end = Layout.Space).clearAndSetSemantics {},
-                HbTypography.Detail.copy(color = Colors.Muted),
+                HbTypography.Detail.copy(color = workspaceInk.Muted),
             )
         }
     }

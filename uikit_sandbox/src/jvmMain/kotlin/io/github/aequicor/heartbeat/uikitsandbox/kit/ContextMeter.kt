@@ -1,5 +1,6 @@
 package io.github.aequicor.heartbeat.uikitsandbox.kit
 
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -11,19 +12,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -36,6 +33,7 @@ import io.github.aequicor.heartbeat.designsystem.theme.HbSpacing
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import kotlin.math.roundToInt
+import ru.aequicor.uikit.components.AuroraText
 
 /**
  * Context and token meter of a run (candidate for promotion to Aurora).
@@ -66,9 +64,7 @@ fun ContextMeter(
     val colors = HbTheme.colors
     val hovered by interactionSource.collectIsHoveredAsState()
     val pressed by interactionSource.collectIsPressedAsState()
-    var focused by remember { mutableStateOf(false) }
     val container = kitContainerColor(selected, enabled, hovered, pressed)
-    val border = kitBorderColor(focused, selected, enabled)
     val shape = HbShapes.Medium
     val hasWindow = limitTokens > 0
     val fraction = if (hasWindow) (usedTokens.toFloat() / limitTokens.toFloat()).coerceIn(0f, 1f) else 0f
@@ -84,12 +80,11 @@ fun ContextMeter(
         modifier = modifier
             .clip(shape)
             .background(container)
-            .border(if (focused) KitMetrics.FocusBorder else KitMetrics.Border, border, shape)
+            .border(KitMetrics.Border, colors.border.subtle, shape)
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
-            .onFocusChanged { focused = it.isFocused }
             .clickable(
                 interactionSource = interactionSource,
-                indication = null,
+                indication = LocalIndication.current,
                 enabled = interactive,
                 role = Role.Button,
                 onClick = { onClick?.invoke() },
@@ -109,7 +104,7 @@ fun ContextMeter(
             horizontalArrangement = Arrangement.spacedBy(HbSpacing.S),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            BasicText(
+            AuroraText(
                 text = label,
                 style = HbTypography.Label,
                 color = { colors.text.primary },
@@ -124,13 +119,13 @@ fun ContextMeter(
         }
         when {
             loading -> HbProgress(label = "Считаем контекст…")
-            errorMessage != null -> BasicText(
+            errorMessage != null -> AuroraText(
                 text = errorMessage,
                 style = HbTypography.Detail,
                 color = { colors.status.error.foreground },
             )
 
-            !hasWindow || emptyMessage != null && usedTokens == 0 -> BasicText(
+            !hasWindow || emptyMessage != null && usedTokens == 0 -> AuroraText(
                 text = emptyMessage ?: "Контекст ещё не создан",
                 style = HbTypography.Detail,
                 color = { colors.text.muted },
@@ -142,7 +137,7 @@ fun ContextMeter(
                     label = "$usedTokens из $limitTokens токенов",
                 )
                 if (caption != null) {
-                    BasicText(
+                    AuroraText(
                         text = caption,
                         style = HbTypography.Metadata,
                         color = { colors.text.muted },

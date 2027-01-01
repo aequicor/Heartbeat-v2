@@ -10,8 +10,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -23,14 +21,16 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as Colors
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraImageEditor as ImageEditor
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraPlantUmlEditor as Editor
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.AuroraText
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.imageeditor.ImageEditorPrimary
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.imageeditor.ImageEditorSelect
+import ru.aequicor.uikit.primitives.AuroraEditor
+import ru.aequicor.uikit.workspace.DiagramEditorLayout as Editor
+import ru.aequicor.uikit.workspace.ImageEditorLayout as ImageEditor
+import ru.aequicor.uikit.workspace.WorkspaceColors as Colors
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
+import ru.aequicor.uikit.workspace.WorkspaceShapes
 
 @Composable
 internal fun PlantUmlToolForm(
@@ -39,10 +39,11 @@ internal fun PlantUmlToolForm(
     selection: String,
     onInsert: (PlantUmlSnippet) -> Unit,
 ) {
+    val workspaceInk = Colors.current
     val fields = remember(tool) { ToolFields(tool, participants) }
     val snippet = fields.snippet(selection)
     FlowRow(
-        Modifier.fillMaxWidth().background(Colors.WorkHover)
+        Modifier.fillMaxWidth().background(workspaceInk.WorkHover)
             .heightIn(min = Editor.ToolSettingsHeight)
             .padding(horizontal = Layout.ContentInset, vertical = Layout.Space),
         horizontalArrangement = Arrangement.spacedBy(Layout.ContentInset),
@@ -180,20 +181,22 @@ private fun PlantUmlReferenceField(
 
 @Composable
 private fun PlantUmlField(title: String, value: String, onChange: (String) -> Unit, width: Dp = Editor.ToolFieldWidth) {
-    val shape = RoundedCornerShape(ImageEditor.FormFieldRadius)
+    val workspaceShapes = WorkspaceShapes.current
+    val workspaceInk = Colors.current
+    val shape = workspaceShapes.rounded(ImageEditor.FormFieldRadius)
     Column(Modifier.width(width)) {
-        AuroraText(title, color = Colors.DesktopWorkMuted, small = true)
-        BasicTextField(
+        AuroraText(title, color = workspaceInk.DesktopWorkMuted, small = true)
+        AuroraEditor(
             value = value,
             onValueChange = { onChange(it.replace('\r', ' ').replace('\n', ' ')) },
             modifier = Modifier.fillMaxWidth().semantics { contentDescription = title },
             singleLine = true,
-            textStyle = HbTypography.Label.copy(color = Colors.DesktopInk),
-            cursorBrush = SolidColor(Colors.DesktopInk),
+            textStyle = HbTypography.Label.copy(color = workspaceInk.DesktopInk),
+            cursorBrush = SolidColor(workspaceInk.DesktopInk),
             decorationBox = { inner ->
                 Box(
                     Modifier.fillMaxWidth().heightIn(min = ImageEditor.ToolSize)
-                        .background(Colors.ViewerSurface, shape).border(Layout.Stroke, Colors.Line, shape)
+                        .background(workspaceInk.ViewerSurface, shape).border(Layout.Stroke, workspaceInk.Line, shape)
                         .padding(horizontal = Layout.Space),
                     contentAlignment = Alignment.CenterStart,
                 ) { inner() }

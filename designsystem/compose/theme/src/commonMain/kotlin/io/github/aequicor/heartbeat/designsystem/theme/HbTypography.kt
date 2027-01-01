@@ -15,6 +15,7 @@ import io.github.aequicor.heartbeat.designsystem.foundation.HbTypeScale
 import io.github.aequicor.heartbeat.designsystem.foundation.HbTypeScales
 import io.github.aequicor.heartbeat.designsystem.foundation.HbTypeStyle
 import io.github.aequicor.heartbeat.designsystem.foundation.HbTypeWeights
+import ru.aequicor.uikit.workspace.WorkspaceSize
 
 /** Resolved type styles of the active scale and text scale. */
 @Immutable
@@ -64,13 +65,19 @@ object HbTypography {
         get() = HbThemeDefaults.LocalTypography.current.uiLabel
 
     val WorkspaceFooterLabel: TextStyle
-        @Composable get() = Detail.copy(fontSize = 8.sp, lineHeight = 10.sp)
+        @Composable
+        @ReadOnlyComposable
+        get() = Detail.copy(fontSize = WorkspaceSize.FooterType, lineHeight = WorkspaceSize.SmallType)
 
     val WorkspaceLabel: TextStyle
-        @Composable get() = Detail.copy(fontSize = 10.sp, lineHeight = 12.sp)
+        @Composable
+        @ReadOnlyComposable
+        get() = Detail.copy(fontSize = WorkspaceSize.SmallType, lineHeight = WorkspaceSize.CaptionType)
 
     val CompactFileMetadata: TextStyle
-        @Composable get() = Metadata.copy(fontSize = 11.sp, lineHeight = 14.sp)
+        @Composable
+        @ReadOnlyComposable
+        get() = Metadata.copy(fontSize = WorkspaceSize.MetadataType, lineHeight = WorkspaceSize.MenuType)
 
     val Detail: TextStyle
         @Composable
@@ -115,13 +122,13 @@ internal fun HbTypeStyle.scaled(
     textScale: Float,
     fontFamily: FontFamily?,
     platformStyle: PlatformTextStyle?,
-): TextStyle = TextStyle(
+): TextStyle = TextStyle.Default.copy(
     fontFamily = fontFamily,
     fontSize = (size * textScale).sp,
     lineHeight = (lineHeight * textScale).sp,
     fontWeight = weight.toFontWeight(),
     fontSynthesis = FontSynthesis.None,
-    letterSpacing = 0.sp,
+    letterSpacing = WorkspaceSize.NormalTracking,
     lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
     shadow = Shadow.None,
     platformStyle = platformStyle,

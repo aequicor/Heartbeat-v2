@@ -3,25 +3,20 @@ package io.github.aequicor.heartbeat.shell.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.arkivanov.decompose.extensions.compose.stack.Children
 import com.arkivanov.decompose.extensions.compose.subscribeAsState
-import io.github.aequicor.heartbeat.designsystem.components.HbText
 import io.github.aequicor.heartbeat.designsystem.components.HbAppName
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors
+import io.github.aequicor.heartbeat.designsystem.components.HbText
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.designsystem.theme.HbWindowCaption
 import io.github.aequicor.heartbeat.navigation.compose.ComposeFeatureRenderer
@@ -29,6 +24,9 @@ import io.github.aequicor.heartbeat.navigation.compose.ComposeWindowOverlayHost
 import io.github.aequicor.heartbeat.shell.ShellComponent
 import io.github.aequicor.heartbeat.shell.ui.links.ExternalOpenHost
 import kotlinx.coroutines.launch
+import ru.aequicor.uikit.components.AuroraText
+import ru.aequicor.uikit.workspace.WorkspaceColors
+import ru.aequicor.uikit.workspace.WorkspaceSize
 
 /**
  * Renders the shell navigation: the active route is resolved to a feature renderer by `featureId`.
@@ -49,26 +47,31 @@ private fun ShellContent(
     renderers: Set<ComposeFeatureRenderer>,
     modifier: Modifier = Modifier,
 ) {
+    val workspaceInk = WorkspaceColors.current
     val registry = remember(renderers) { RendererRegistry(renderers) }
 
     val stack = component.childStack.subscribeAsState()
     val scope = rememberCoroutineScope()
     val caption = HbWindowCaption.current
-    val reserveCaption = caption.height > 0.dp &&
+    val reserveCaption = caption.height > WorkspaceSize.None &&
         registry.find(stack.value.active.configuration.featureId)?.usesWindowTitleBar == true
     ComposeWindowOverlayHost(modifier) {
         Box(Modifier.fillMaxSize()) {
             if (reserveCaption) {
                 Box(
-                    Modifier.fillMaxWidth().height(caption.height).background(HbAuroraColors.WorkspaceRail),
+                    Modifier.fillMaxWidth().height(caption.height).background(workspaceInk.WorkspaceRail),
                     contentAlignment = Alignment.Center,
                 ) {
-                    BasicText(HbAppName, style = HbTypography.Label.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium),
-                        color = { HbAuroraColors.Muted })
+                    AuroraText(HbAppName, style = HbTypography.Label.copy(fontSize = WorkspaceSize.CaptionType,
+                        fontWeight = FontWeight.Medium),
+                        color = { workspaceInk.Muted })
                 }
             }
-            Row(Modifier.fillMaxSize()) {
-                WorkspaceRail(component.workspaces, stack.value.active.configuration.featureId, showPanelShadow = !reserveCaption) { route ->
+            WorkspaceLayout(
+                workspaces = component.workspaces,
+                activeFeature = stack.value.active.configuration.featureId,
+                showPanelShadow = !reserveCaption,
+                onOpen = { route ->
                     val current = stack.value.active
                     if (current.configuration.featureId != route.featureId) {
                         val renderer = registry.find(current.configuration.featureId)
@@ -79,8 +82,9 @@ private fun ShellContent(
                             }
                         }
                     }
-                }
-                Column(Modifier.weight(1f)) {
+                },
+            ) {
+                Column(Modifier.fillMaxSize()) {
                     if (reserveCaption) Spacer(Modifier.height(caption.height))
                     Children(
                         stack = component.childStack,

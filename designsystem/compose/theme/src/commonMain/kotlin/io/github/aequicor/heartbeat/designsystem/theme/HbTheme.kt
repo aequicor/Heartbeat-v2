@@ -9,13 +9,16 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.font.FontFamily
 import io.github.aequicor.heartbeat.designsystem.foundation.HbAppearance
-import io.github.aequicor.heartbeat.designsystem.foundation.HbColorPalettes
 import io.github.aequicor.heartbeat.designsystem.foundation.HbContrastPreference
-import io.github.aequicor.heartbeat.designsystem.foundation.HbContrastSchemes
 import io.github.aequicor.heartbeat.designsystem.foundation.HbDensity
 import io.github.aequicor.heartbeat.designsystem.foundation.HbGeometries
 import io.github.aequicor.heartbeat.designsystem.foundation.HbMotionPreference
-import io.github.aequicor.heartbeat.designsystem.foundation.HbTypeScales
+import ru.aequicor.uikit.theme.Aurora
+import ru.aequicor.uikit.theme.AuroraPreferences
+import ru.aequicor.uikit.theme.ThemeMode
+import ru.aequicor.uikit.tokens.AuroraColors
+import ru.aequicor.uikit.tokens.AuroraTypography
+import ru.aequicor.uikit.workspace.AuroraWorkspaceTheme
 
 @Suppress("CompositionLocalAllowlist")
 private val LocalPlatformTextStyle = staticCompositionLocalOf<PlatformTextStyle?> { null }
@@ -94,32 +97,59 @@ fun HbTheme(
         HbAppearance.Light -> false
         HbAppearance.Dark -> true
     }
-    val basePalette = if (isDark) HbColorPalettes.Dark else HbColorPalettes.Light
-    val resolvedContrast = contrast.resolve(systemContrast)
-    val palette = if (resolvedContrast == HbContrastPreference.High) {
-        HbContrastSchemes.highContrast(basePalette)
-    } else {
-        basePalette
-    }
-    val colors = remember(palette) { palette.toHbColors() }
     val resolvedMotion = motion.resolve(systemMotion)
-    val geometry = HbGeometries.forDensity(density)
-    val typeScale = if (density == HbDensity.Touch) HbTypeScales.Touch else HbTypeScales.Desktop
     val resolvedTextScale = textScale.coerceIn(MinTextScale, MaxTextScale)
-    val platformTextStyle = LocalPlatformTextStyle.current
-    val typeStyles = remember(density, resolvedTextScale, fontFamily, codeFontFamily, platformTextStyle) {
-        typeScale.toStyles(resolvedTextScale, fontFamily, platformTextStyle, codeFontFamily)
-    }
-
-    CompositionLocalProvider(
-        HbThemeDefaults.LocalColors provides colors,
-        HbThemeDefaults.LocalMotion provides resolvedMotion,
-        HbThemeDefaults.LocalTypography provides typeStyles,
-        HbThemeDefaults.LocalGeometry provides geometry,
-        HbThemeDefaults.LocalTextScale provides resolvedTextScale,
-        content = content,
+    val preferences = AuroraPreferences(
+        textScale = resolvedTextScale,
+        highContrast = contrast.resolve(systemContrast) == HbContrastPreference.High,
+        reduceMotion = resolvedMotion == HbMotionPreference.Reduced,
+        touchLayout = density == HbDensity.Touch,
+        contentFont = fontFamily,
+        codeFont = codeFontFamily,
+        platformTextStyle = LocalPlatformTextStyle.current,
     )
+    AuroraWorkspaceTheme(if (isDark) ThemeMode.AuroraDark else ThemeMode.AuroraLight, preferences) {
+        val colors = Aurora.colors
+        val type = Aurora.typography
+        CompositionLocalProvider(
+            HbThemeDefaults.LocalColors provides remember(colors) { colors.asApplicationColors() },
+            HbThemeDefaults.LocalMotion provides resolvedMotion,
+            HbThemeDefaults.LocalTypography provides remember(type) { type.asApplicationStyles() },
+            HbThemeDefaults.LocalGeometry provides HbGeometries.forDensity(density),
+            HbThemeDefaults.LocalTextScale provides resolvedTextScale,
+            content = content,
+        )
+    }
 }
+
+/** Keep host-facing roles for existing feature contracts. Aurora owns their visual values. */
+internal fun AuroraColors.asApplicationColors() = HbColors(
+    surface = HbSurfaceColors(background, surface, surfaceInset, surfaceContainer, fieldFill),
+    text = HbTextColors(textPrimary, textSecondary, textTertiary, textTertiary.copy(alpha = 0.64f)),
+    border = HbBorderColors(border, borderStrong),
+    accent = HbAccentColors(primary, primary, primaryContainer),
+    action = HbActionColors(primary, onPrimary, primary.copy(alpha = 0.90f), primary.copy(alpha = 0.78f)),
+    selection = HbSelectionColors(navigationSelected, onPrimaryContainer, primary),
+    status = HbStatusPalette(
+        success = HbStatusColors(success, success.copy(alpha = 0.12f)),
+        warning = HbStatusColors(warning, warning.copy(alpha = 0.12f)),
+        error = HbStatusColors(danger, danger.copy(alpha = 0.12f)),
+        information = HbStatusColors(info, info.copy(alpha = 0.12f)),
+    ),
+    focus = primary,
+)
+
+internal fun AuroraTypography.asApplicationStyles() = HbTypeStyles(
+    pageTitle = display,
+    sectionTitle = titleLarge,
+    paneTitle = titleMedium,
+    readingBody = body,
+    detail = detail,
+    uiLabel = label,
+    caption = bodySmall,
+    code = code,
+    metadata = caption,
+)
 
 private const val MinTextScale = 0.5f
 

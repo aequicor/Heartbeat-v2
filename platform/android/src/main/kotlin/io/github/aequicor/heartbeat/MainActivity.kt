@@ -6,6 +6,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.ui.Modifier
 import com.arkivanov.decompose.retainedComponent
@@ -43,7 +44,7 @@ class MainActivity : ComponentActivity() {
                 ShellScreen(
                     component = shell,
                     renderers = renderers,
-                    modifier = Modifier.systemBarsPadding(),
+                    modifier = Modifier.background(HbTheme.colors.surface.canvas).systemBarsPadding(),
                 )
             }
         }

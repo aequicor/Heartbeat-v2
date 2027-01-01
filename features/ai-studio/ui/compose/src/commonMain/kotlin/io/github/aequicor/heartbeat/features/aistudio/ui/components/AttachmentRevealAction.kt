@@ -15,10 +15,10 @@ import io.github.aequicor.heartbeat.designsystem.components.HbIcon
 import io.github.aequicor.heartbeat.designsystem.components.HbMenuAction
 import io.github.aequicor.heartbeat.designsystem.components.HbTooltip
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.File
 import kotlinx.coroutines.launch
+import ru.aequicor.uikit.workspace.WorkspaceColors
+import ru.aequicor.uikit.workspace.WorkspaceLayout
 
 internal data class AttachmentRevealAction(val menuItem: HbMenuAction, val error: String?)
 
@@ -47,18 +47,19 @@ internal fun rememberAttachmentRevealAction(file: File): AttachmentRevealAction?
                 }
             }
         },
-        leadingIcon = { tint -> HbIcon(HbIconGlyph.FolderOpen, size = HbAuroraLayout.Glyph, tint = tint) },
+        leadingIcon = { tint -> HbIcon(HbIconGlyph.FolderOpen, size = WorkspaceLayout.Glyph, tint = tint) },
     )
     return AttachmentRevealAction(action, "Не удалось показать файл в папке".takeIf { failed })
 }
 
 @Composable
 internal fun AttachmentRevealButton(reveal: AttachmentRevealAction?, modifier: Modifier = Modifier) {
+    val workspaceInk = WorkspaceColors.current
     val action = reveal?.menuItem ?: return
     HbTooltip(action.label, modifier, enabled = action.enabled) {
         AuroraHeaderButton(action.label, action.onClick, verticalInset = Dp.Hairline, enabled = action.enabled) {
-            Box(Modifier.size(HbAuroraLayout.DesktopTarget), contentAlignment = Alignment.Center) {
-                HbIcon(HbIconGlyph.FolderOpen, size = HbAuroraLayout.Glyph, tint = HbAuroraColors.DesktopInk)
+            Box(Modifier.size(WorkspaceLayout.DesktopTarget), contentAlignment = Alignment.Center) {
+                HbIcon(HbIconGlyph.FolderOpen, size = WorkspaceLayout.Glyph, tint = workspaceInk.DesktopInk)
             }
         }
     }

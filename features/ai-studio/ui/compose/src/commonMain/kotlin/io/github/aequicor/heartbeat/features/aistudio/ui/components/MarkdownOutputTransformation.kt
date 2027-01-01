@@ -9,16 +9,16 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as AuroraColors
-import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.LocalPromptLink
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ReplyBlock
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ReplyDocument
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ReplyInline
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.LocalPromptLink
+import ru.aequicor.uikit.workspace.WorkspaceColors as AuroraColors
 
 internal fun ReplyDocument.markdownDecorations(
     source: String,
     headingStyle: (Int) -> SpanStyle = { SpanStyle(fontWeight = FontWeight.SemiBold) },
-    codeStyle: TextStyle = TextStyle(fontFamily = FontFamily.Monospace),
+    codeStyle: TextStyle = TextStyle.Default.copy(fontFamily = FontFamily.Monospace),
     chipStyle: SpanStyle = SpanStyle(fontWeight = FontWeight.Medium, color = AuroraColors.DesktopPrimaryAction),
     ink: AuroraRichInk = MessageRichInk,
     geometry: ComposerMarkdownGeometry? = null,
@@ -46,7 +46,7 @@ internal fun ReplyDocument.markdownDecorations(
     collectBlockDecorations(blocks, source, headingStyle, geometry, blockDecorations) { block ->
         // An unfinished nested fence has no reliable end outside its list or quote.
         if (block.closingFence != null || blocks.any { it === block }) {
-            codeDecorations(block, source, codeStyle, geometry, blockDecorations)
+            codeDecorations(block, source, codeStyle, geometry, blockDecorations, ink.syntax)
         }
     }
     geometry?.addTextParagraphs(source, blocks, blockDecorations)

@@ -1,10 +1,5 @@
 package io.github.aequicor.heartbeat.features.skillbuilder.ui.skill
 
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -34,13 +29,15 @@ import io.github.aequicor.heartbeat.designsystem.components.HbIcon
 import io.github.aequicor.heartbeat.designsystem.components.HbTooltip
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
 import io.github.aequicor.heartbeat.designsystem.foundation.HbMotionPreference
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
-import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as Tokens
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState.DraftChat
+import ru.aequicor.uikit.motion.ControlMotion
+import ru.aequicor.uikit.workspace.AuthoringLayout as Tokens
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
 
 @Composable
 internal fun DraftEditButton(hasDraft: Boolean, hasProposal: Boolean, chat: DraftChat?, onEdit: () -> Unit) {
+    val authoringInk = Tokens.current
     val status = when {
         !chat?.requests.isNullOrEmpty() -> "Агент ждёт ответа"
         chat?.running == true -> "Агент работает"
@@ -54,7 +51,7 @@ internal fun DraftEditButton(hasDraft: Boolean, hasProposal: Boolean, chat: Draf
     HbTooltip(status) {
         Box(
             Modifier.size(Tokens.IconTarget).skillFocus()
-                .background(if (hover || focus) Tokens.SelectionSurface else Tokens.Canvas, SkillUi.shape)
+                .background(if (hover || focus) authoringInk.SelectionSurface else authoringInk.Canvas, SkillUi.shape)
                 .semantics {
                     contentDescription = "Доработать гипотезу"
                     stateDescription = status
@@ -63,10 +60,10 @@ internal fun DraftEditButton(hasDraft: Boolean, hasProposal: Boolean, chat: Draf
             contentAlignment = Alignment.Center,
         ) {
             if (chat?.running == true) WorkingRobot()
-            else WorkingRobot(active = false, ink = Tokens.Ink)
+            else WorkingRobot(active = false, ink = authoringInk.Ink)
             if (hasDraft || hasProposal) {
-                val tint = if (chat?.requests.isNullOrEmpty() && !hasProposal) Tokens.HeaderGeneration
-                else Tokens.HeaderAssessment
+                val tint = if (chat?.requests.isNullOrEmpty() && !hasProposal) authoringInk.HeaderGeneration
+                else authoringInk.HeaderAssessment
                 Box(Modifier.align(Alignment.TopEnd).size(Layout.Space).background(tint, CircleShape))
             }
         }
@@ -74,12 +71,9 @@ internal fun DraftEditButton(hasDraft: Boolean, hasProposal: Boolean, chat: Draf
 }
 
 @Composable
-internal fun WorkingRobot(active: Boolean = true, ink: Color = Tokens.HeaderGeneration) {
+internal fun WorkingRobot(active: Boolean = true, ink: Color = Tokens.current.HeaderGeneration) {
     val signal = if (!active || HbTheme.motion == HbMotionPreference.Reduced) 1f else {
-        rememberInfiniteTransition(label = "Агент работает").animateFloat(
-            initialValue = 0.35f, targetValue = 1f,
-            animationSpec = infiniteRepeatable(tween(650), RepeatMode.Reverse), label = "Индикатор антенны",
-        ).value
+        ControlMotion.signal().value
     }
     Canvas(Modifier.size(Layout.Glyph)) {
         val u = size.minDimension / 24f

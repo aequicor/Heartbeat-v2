@@ -20,10 +20,10 @@ import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as AuroraColors
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as AuroraLayout
 import kotlin.math.ceil
 import kotlin.math.floor
+import ru.aequicor.uikit.workspace.WorkspaceColors as AuroraColors
+import ru.aequicor.uikit.workspace.WorkspaceLayout as AuroraLayout
 
 /** The wallpaper stays sharp while history passes behind the floating controls. */
 @Composable
@@ -33,6 +33,7 @@ internal fun Modifier.auroraHistoryEdges(
     readingWidth: Dp,
 ): Modifier {
     val backdrop = LocalAuroraFloatingBackdrop.current
+    val mask = AuroraColors.current.ContentMask
     val history = rememberGraphicsLayer()
     DisposableEffect(backdrop, history) {
         backdrop?.history = history
@@ -44,7 +45,7 @@ internal fun Modifier.auroraHistoryEdges(
     val bottomLayer = if (bottomHeightPx > 0) rememberGraphicsLayer() else null
     return drawWithCache {
         val radius = AuroraLayout.HeaderBlur.toPx()
-        val transition = AuroraLayout.HeaderBlurTransition.toPx()
+        val transition = EdgeFade(AuroraLayout.HeaderBlurTransition.toPx(), mask)
         val historyWidth = readingWidth.toPx()
         val recordingWidth = ceil((historyWidth + radius * 6).coerceAtMost(size.width)).toInt()
         val left = ((size.width - recordingWidth) / 2f).toInt()
@@ -73,10 +74,12 @@ internal fun Modifier.auroraHistoryEdges(
     }
 }
 
+private class EdgeFade(val height: Float, val mask: Color)
+
 private class AuroraHistoryBand(
     private val layer: GraphicsLayer,
     private val bounds: Rect,
-    transitionHeight: Float,
+    transition: EdgeFade,
     topEdge: Boolean,
     radius: Float,
     viewportHeight: Float,
@@ -85,14 +88,14 @@ private class AuroraHistoryBand(
     private val sampleTop = floor((bounds.top - radius * 3).coerceAtLeast(0f)).toInt()
     private val sampleBottom = ceil((bounds.bottom + radius * 3).coerceAtMost(viewportHeight)).toInt()
     private val recordingSize = IntSize(bounds.width.toInt(), sampleBottom - sampleTop)
-    private val fadeStart = if (topEdge) (bounds.bottom - transitionHeight).coerceAtLeast(bounds.top) else bounds.top
-    private val fadeEnd = if (topEdge) bounds.bottom else (bounds.top + transitionHeight).coerceAtMost(bounds.bottom)
+    private val fadeStart = if (topEdge) (bounds.bottom - transition.height).coerceAtLeast(bounds.top) else bounds.top
+    private val fadeEnd = if (topEdge) bounds.bottom else (bounds.top + transition.height).coerceAtMost(bounds.bottom)
     private val fadeBounds = Rect(bounds.left, fadeStart, bounds.right, fadeEnd)
     private val fadeIn = Brush.verticalGradient(
-        listOf(Color.Transparent, AuroraColors.ContentMask), startY = fadeStart, endY = fadeEnd,
+        listOf(Color.Transparent, transition.mask), startY = fadeStart, endY = fadeEnd,
     )
     private val fadeOut = Brush.verticalGradient(
-        listOf(AuroraColors.ContentMask, Color.Transparent), startY = fadeStart, endY = fadeEnd,
+        listOf(transition.mask, Color.Transparent), startY = fadeStart, endY = fadeEnd,
     )
     private val blurredMask = if (topEdge) fadeOut else fadeIn
     private val sharpMask = if (topEdge) fadeIn else fadeOut

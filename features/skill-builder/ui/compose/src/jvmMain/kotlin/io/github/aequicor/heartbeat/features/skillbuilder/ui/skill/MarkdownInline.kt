@@ -10,7 +10,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
-import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as Tokens
 import io.github.aequicor.heartbeat.features.skillbuilder.ui.skill.MarkdownBlock.Picture
 import io.github.aequicor.heartbeat.features.skillbuilder.ui.skill.MarkdownBlock.Text
 import org.intellij.markdown.MarkdownElementTypes as Element
@@ -20,20 +19,25 @@ import org.intellij.markdown.flavours.gfm.GFMElementTypes as Gfm
 import org.intellij.markdown.flavours.gfm.GFMTokenTypes as GfmToken
 import org.intellij.markdown.html.entities.EntityConverter
 import org.intellij.markdown.parser.LinkMap
+import ru.aequicor.uikit.workspace.AuthoringLayout as Tokens
 
 private val LinkTypes = setOf(Element.INLINE_LINK, Element.SHORT_REFERENCE_LINK, Element.FULL_REFERENCE_LINK)
-private val LinkStyles = TextLinkStyles(
-    style = SpanStyle(color = Tokens.HeaderGeneration, textDecoration = TextDecoration.Underline),
-    focusedStyle = SpanStyle(background = Tokens.SelectionSurface),
-    hoveredStyle = SpanStyle(color = Tokens.Ink, background = Tokens.HeaderHover),
-)
 private const val InlineDepth = 48
 
 // EntityConverter prepares HTML. Compose displays plain text, so undo its last escaping pass once.
 private fun String.inlineText(): String = EntityConverter.replaceEntities(this, true, true)
     .replace("&quot;", "\"").replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
 
-internal class MarkdownInline(private val source: String, private val links: LinkMap) {
+internal class MarkdownInline(
+    private val source: String,
+    private val links: LinkMap,
+    private val colors: ru.aequicor.uikit.workspace.AuthoringLayoutRoles = Tokens,
+) {
+    private val linkStyles = TextLinkStyles(
+        style = SpanStyle(color = colors.HeaderGeneration, textDecoration = TextDecoration.Underline),
+        focusedStyle = SpanStyle(background = colors.SelectionSurface),
+        hoveredStyle = SpanStyle(color = colors.Ink, background = colors.HeaderHover),
+    )
 
     fun read(node: ASTNode, heading: Boolean = false): List<MarkdownBlock> {
         val line = Line(heading)
@@ -79,7 +83,7 @@ internal class MarkdownInline(private val source: String, private val links: Lin
                 Element.STRONG -> format(node, style.copy(fontWeight = FontWeight.SemiBold), depth)
                 Gfm.STRIKETHROUGH -> format(node, style.copy(textDecoration = TextDecoration.LineThrough), depth)
                 Element.CODE_SPAN -> text.withStyle(style.copy(
-                    fontFamily = FontFamily.Monospace, background = Tokens.CodeSurface, fontSize = Tokens.CodeSize,
+                    fontFamily = FontFamily.Monospace, background = colors.CodeSurface, fontSize = Tokens.CodeSize,
                 )) { append(node.raw().trim('`').replace('\n', ' ')) }
                 Element.IMAGE -> picture(node)
                 in LinkTypes -> link(node, style, depth)
@@ -123,7 +127,7 @@ internal class MarkdownInline(private val source: String, private val links: Lin
         private fun addLink(target: String, label: AnnotatedString) {
             val embedded = target.startsWith("attachment:") || target.startsWith("artifact:")
             if (embedded || MarkdownMedia.web(target) != null || MarkdownMedia.isLocal(target)) {
-                text.withLink(LinkAnnotation.Url(target, LinkStyles)) { append(label) }
+                text.withLink(LinkAnnotation.Url(target, linkStyles)) { append(label) }
             } else {
                 text.append(label)
             }

@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -40,12 +39,13 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.github.aequicor.heartbeat.designsystem.components.HbIcon
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
-import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as Tokens
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.HypothesisPromptPart
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptStage
 import kotlin.math.roundToInt
+import ru.aequicor.uikit.workspace.AuthoringLayout as Tokens
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
+import ru.aequicor.uikit.workspace.WorkspaceShapes
 
 private const val CharsPerToken = 3
 private const val DialogFraction = 0.9f
@@ -75,6 +75,7 @@ internal fun SkillRoleComposer(
     onTogglePreview: () -> Unit,
     onEdit: (Experiment) -> Unit,
 ) {
+    val variableInk = ru.aequicor.uikit.workspace.AuthoringLayout.current.VariableInk
     val template = composerTarget(input, stage, part)
     val uiStage = template.stage
     val value = template.value
@@ -97,7 +98,7 @@ internal fun SkillRoleComposer(
     PromptSurface(wide, template.label, { wide = false }) {
         PromptFrame(
             preview, wide, message?.text?.length ?: value.length, editor,
-            { target = PromptChips(uiStage, value).expand(field.selection) to it },
+            { target = PromptChips(uiStage, value, variableInk).expand(field.selection) to it },
             onTogglePreview, { wide = !wide },
             attachments = {
                 InstructionFiles(input, uiStage, editor, dispatchers, { source = it }, onEdit)
@@ -169,11 +170,12 @@ private fun InstructionFiles(
 
 @Composable
 private fun PromptSurface(wide: Boolean, label: String, onClose: () -> Unit, content: @Composable () -> Unit) {
+    val authoringInk = Tokens.current
     val latest by rememberUpdatedState(content)
     val surface = remember { movableContentOf { latest() } }
     if (wide) {
         Dialog(onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-            Column(Modifier.fillMaxSize(DialogFraction).background(Tokens.Canvas, SkillUi.shape)
+            Column(Modifier.fillMaxSize(DialogFraction).background(authoringInk.Canvas, SkillUi.shape)
                 .padding(Layout.PaneGap), verticalArrangement = Arrangement.spacedBy(Layout.Space)) {
                 SkillText("Инструкции агентам · $label", bold = true)
                 surface()
@@ -196,12 +198,14 @@ private fun PromptFrame(
     attachments: @Composable () -> Unit,
     content: @Composable (Modifier) -> Unit,
 ) {
-    val shape = RoundedCornerShape(Tokens.InputsTextInset)
-    val frame = rememberAttachmentTransfer(editor).fillMaxWidth().clip(shape).background(Tokens.Canvas)
-        .border(Layout.Stroke, Tokens.InputsBorder, shape)
+    val workspaceShapes = WorkspaceShapes.current
+    val authoringInk = Tokens.current
+    val shape = workspaceShapes.rounded(Tokens.InputsTextInset)
+    val frame = rememberAttachmentTransfer(editor).fillMaxWidth().clip(shape).background(authoringInk.Canvas)
+        .border(Layout.Stroke, authoringInk.InputsBorder, shape)
     Column(frame) {
         PromptBar(preview, wide, onInsert, onToggle, onExpand)
-        Spacer(Modifier.fillMaxWidth().height(Layout.Stroke).background(Tokens.InputsDivider))
+        Spacer(Modifier.fillMaxWidth().height(Layout.Stroke).background(authoringInk.InputsDivider))
         val bounds = when {
             wide -> Modifier.weight(1f)
             preview -> Modifier
@@ -209,7 +213,7 @@ private fun PromptFrame(
         }
         content(bounds)
         attachments()
-        Spacer(Modifier.fillMaxWidth().height(Layout.Stroke).background(Tokens.InputsDivider))
+        Spacer(Modifier.fillMaxWidth().height(Layout.Stroke).background(authoringInk.InputsDivider))
         Row(Modifier.fillMaxWidth().heightIn(min = Tokens.PromptBarHeight)
             .padding(start = Layout.Space, end = Layout.ChromeInset),
             verticalAlignment = Alignment.CenterVertically,
@@ -217,7 +221,7 @@ private fun PromptFrame(
             PromptTool("Прикрепить", { editor.select() }) { AttachmentGlyph(it) }
             Spacer(Modifier.weight(1f))
             val estimate = (length + CharsPerToken - 1) / CharsPerToken
-            SkillText("≈ $estimate ток.", size = 12, color = Tokens.PromptMutedText)
+            SkillText("≈ $estimate ток.", size = 12, color = authoringInk.PromptMutedText)
         }
     }
 }
@@ -250,6 +254,7 @@ private fun PromptBar(
 
 @Composable
 private fun InsertVariable(onInsert: (IntRect) -> Unit) {
+    val authoringInk = Tokens.current
     var anchor by remember { mutableStateOf(IntRect.Zero) }
     val position = Modifier.onGloballyPositioned {
         val rect = it.boundsInWindow()
@@ -258,7 +263,7 @@ private fun InsertVariable(onInsert: (IntRect) -> Unit) {
         )
     }
     PromptTool("Вставить переменную", { onInsert(anchor) }, position, trailing = true) {
-        SkillText("{  }", bold = true, size = 13, color = Tokens.VariableInk)
+        SkillText("{  }", bold = true, size = 13, color = authoringInk.VariableInk)
     }
 }
 

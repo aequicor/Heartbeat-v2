@@ -6,16 +6,16 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.unit.dp
 import io.github.aequicor.heartbeat.designsystem.theme.HbShapes
 import io.github.aequicor.heartbeat.designsystem.theme.HbSpacing
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
+import ru.aequicor.uikit.components.AuroraText
+import ru.aequicor.uikit.workspace.WorkspaceSize
 
 /**
  * Shortcut hint for supplementary information (HB-DS-001). The hint renders the key names it is
@@ -43,7 +43,7 @@ fun HbKeyHint(
                     .padding(horizontal = HbSpacing.S, vertical = HbSpacing.Xxs),
                 contentAlignment = Alignment.Center,
             ) {
-                BasicText(
+                AuroraText(
                     text = key,
                     style = HbTypography.Metadata,
                     color = { colors.text.muted },
@@ -53,4 +53,4 @@ fun HbKeyHint(
     }
 }
 
-private val KEY_BORDER = 1.dp
+private val KEY_BORDER = WorkspaceSize.Stroke

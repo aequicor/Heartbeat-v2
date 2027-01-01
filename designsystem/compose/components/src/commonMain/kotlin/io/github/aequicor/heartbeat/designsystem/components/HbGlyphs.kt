@@ -2,21 +2,17 @@
 
 package io.github.aequicor.heartbeat.designsystem.components
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
-
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
 import io.github.aequicor.heartbeat.designsystem.foundation.HbMotionPreference
-import io.github.aequicor.heartbeat.designsystem.foundation.HbMotions
 import io.github.aequicor.heartbeat.designsystem.theme.HbSizes
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
+import ru.aequicor.uikit.motion.ControlMotion
 
 /** Close glyph of a dismissible surface; the accessible name comes from the action, not the glyph. */
 @Composable
@@ -44,15 +40,7 @@ internal fun HbChevronGlyph(
     modifier: Modifier = Modifier,
 ) {
     val reducedMotion = HbTheme.motion == HbMotionPreference.Reduced
-    val rotation by animateFloatAsState(
-        targetValue = if (expanded) ChevronExpandedDegrees else 0f,
-        animationSpec = if (reducedMotion) {
-            snap()
-        } else {
-            tween(durationMillis = HbMotions.Default.ordinaryTransitionMs)
-        },
-        label = "chevronRotation",
-    )
+    val rotation by ControlMotion.chevron(if (expanded) ChevronExpandedDegrees else 0f, reducedMotion)
 
     HbIcon(
         glyph = HbIconGlyph.ChevronDown,

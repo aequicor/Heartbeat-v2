@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -16,12 +15,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
-import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as SkillTokens
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.SharedPreparation
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState
+import ru.aequicor.uikit.components.AuroraText
+import ru.aequicor.uikit.workspace.AuthoringLayout as SkillTokens
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
 
 private const val LabelSize = 13
 
@@ -45,26 +45,28 @@ internal fun QueuePreparation(state: SkillState, input: Experiment, onLog: () ->
 /** Shared preparation is running: no repeat has started, so the row offers the research agent's feed. */
 @Composable
 private fun SeriesResearch(onLog: () -> Unit) {
+    val authoringInk = SkillTokens.current
     SharedPreparationLine(
-        mark = "●", markColor = SkillTokens.MatrixMarker, title = "Исследование проекта", status = "В работе",
+        mark = "●", markColor = authoringInk.MatrixMarker, title = "Исследование проекта", status = "В работе",
         action = "Работа агента", onAction = onLog,
     ) {
         SkillText(
             "Один раз для всех исполнителей серии: заметки получит каждый повтор.",
-            size = LabelSize, color = SkillTokens.FieldMuted,
+            size = LabelSize, color = authoringInk.FieldMuted,
         )
     }
 }
 
 @Composable
 private fun SharedPreparationRow(preparation: SharedPreparation, onNotes: () -> Unit) {
+    val authoringInk = SkillTokens.current
     SharedPreparationLine(
-        mark = "✓", markColor = SkillTokens.Ink, title = "Общая подготовка серии", status = null,
+        mark = "✓", markColor = authoringInk.Ink, title = "Общая подготовка серии", status = null,
         action = "Заметки", onAction = onNotes,
     ) {
         SkillText(
             "${preparation.durationLabel} · один раз для всех исполнителей серии",
-            size = LabelSize, color = SkillTokens.FieldMuted,
+            size = LabelSize, color = authoringInk.FieldMuted,
         )
     }
 }
@@ -80,6 +82,7 @@ private fun SharedPreparationLine(
     onAction: () -> Unit,
     subtitle: @Composable () -> Unit,
 ) {
+    val authoringInk = SkillTokens.current
     Row(
         Modifier.fillMaxWidth().heightIn(min = SkillTokens.QueueTitleHeight)
             .padding(horizontal = Layout.ContentInset),
@@ -91,17 +94,18 @@ private fun SharedPreparationLine(
             SkillText(title, bold = true, size = LabelSize)
             subtitle()
         }
-        if (status != null) SkillText(status, size = LabelSize, color = SkillTokens.QueueStatusInk)
+        if (status != null) SkillText(status, size = LabelSize, color = authoringInk.QueueStatusInk)
         SkillButton(action, onAction)
     }
 }
 
 @Composable
 private fun ResearchNotes(preparation: SharedPreparation, onClose: () -> Unit) {
+    val authoringInk = SkillTokens.current
     SkillDialog("Исследование проекта", onClose) {
         SkillText(
             "Выполнено один раз за ${preparation.durationLabel}. Эти заметки получил каждый исполнитель серии.",
-            size = LabelSize, color = SkillTokens.FieldMuted,
+            size = LabelSize, color = authoringInk.FieldMuted,
         )
         // The guidance is short and applies to every call, so it precedes the long notes.
         val guidance = preparation.tooling
@@ -116,12 +120,13 @@ private fun ResearchNotes(preparation: SharedPreparation, onClose: () -> Unit) {
 
 @Composable
 private fun NotesText(text: String) {
+    val authoringInk = SkillTokens.current
     SelectionContainer {
-        BasicText(
+        AuroraText(
             text,
             Modifier.fillMaxWidth(),
             style = HbTypography.Body.copy(
-                fontSize = SkillTokens.RequestTitle, color = SkillTokens.InputsInk,
+                fontSize = SkillTokens.RequestTitle, color = authoringInk.InputsInk,
                 lineHeight = SkillTokens.PreviewTextLine,
             ),
         )

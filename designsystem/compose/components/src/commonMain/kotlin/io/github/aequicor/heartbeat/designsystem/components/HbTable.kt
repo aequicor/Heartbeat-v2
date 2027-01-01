@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -36,13 +35,14 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 import io.github.aequicor.heartbeat.designsystem.theme.HbColors
 import io.github.aequicor.heartbeat.designsystem.theme.HbShapes
 import io.github.aequicor.heartbeat.designsystem.theme.HbSizes
 import io.github.aequicor.heartbeat.designsystem.theme.HbSpacing
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
+import ru.aequicor.uikit.components.AuroraText
+import ru.aequicor.uikit.workspace.WorkspaceSize
 
 /**
  * Compact two-dimensional table (HB-DS-019).
@@ -104,7 +104,7 @@ private fun TableHeader(columns: List<String>, colors: HbColors) {
             .padding(vertical = HbSpacing.Xs),
     ) {
         columns.forEachIndexed { index, column ->
-            BasicText(
+            AuroraText(
                 text = column,
                 style = HbTypography.Label,
                 color = { colors.text.secondary },
@@ -146,7 +146,7 @@ private fun TableRow(
             .padding(vertical = HbSpacing.Xs),
     ) {
         cells.forEachIndexed { index, cell ->
-            BasicText(
+            AuroraText(
                 text = cell,
                 style = HbTypography.Label,
                 color = { colors.text.primary },
@@ -195,4 +195,4 @@ private fun Modifier.tableRowAction(onClick: (() -> Unit)?, minTarget: Dp): Modi
         }
 }
 
-private val COLUMN_WIDTH = 200.dp
+private val COLUMN_WIDTH = WorkspaceSize.ColumnWidth

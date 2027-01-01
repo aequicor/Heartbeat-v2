@@ -28,11 +28,11 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
 import io.github.aequicor.heartbeat.designsystem.theme.HbShapes
 import io.github.aequicor.heartbeat.designsystem.theme.HbSizes
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 import kotlin.math.roundToInt
+import ru.aequicor.uikit.workspace.WorkspaceSize
 
 /**
  * Resizable separator between panes (HB-DS-035).
@@ -180,7 +180,6 @@ private fun Modifier.splitterActions(
     }
 }
 
+private val LINE_THICKNESS = WorkspaceSize.Stroke
 
-private val LINE_THICKNESS = 1.dp
-
-private val STEP = 16.dp
+private val STEP = WorkspaceSize.STEP

@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -30,20 +29,21 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import io.github.aequicor.heartbeat.designsystem.components.HbIcon
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as Colors
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
-import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as Tokens
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillAction
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState.Step
 import kotlinx.coroutines.delay
+import ru.aequicor.uikit.workspace.AuthoringLayout as Tokens
+import ru.aequicor.uikit.workspace.WorkspaceColors as Colors
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
+import ru.aequicor.uikit.workspace.WorkspaceShapes
 
 private const val BodySize = 13
 private const val CaptionSize = 12
 private const val CopyFeedbackMillis = 1_800L
 private const val StageSize = 11
-private val FailureShape = RoundedCornerShape(Tokens.ControlRadius)
+private val FailureShape = WorkspaceShapes.rounded(Tokens.ControlRadius)
 
 internal enum class SkillStatusTone { Neutral, Info, Success, Warning, Error }
 
@@ -119,14 +119,16 @@ internal fun SkillFailurePanel(
     onDetails: (() -> Unit)? = null,
     onUnlock: (() -> Unit)? = null,
 ) {
+    val workspaceInk = Colors.current
+    val authoringInk = Tokens.current
     val cancelled = failure.kind == ExecutionResult.Failure.Kind.Cancelled
     val interrupted = failure.kind == ExecutionResult.Failure.Kind.Interrupted
-    val ink = if (cancelled || interrupted) Colors.Warning else Colors.Error
+    val ink = if (cancelled || interrupted) workspaceInk.Warning else workspaceInk.Error
     val shape = FailureShape
     var technical by remember(failure) { mutableStateOf(false) }
     Column(
-        modifier.fillMaxWidth().clip(shape).background(Tokens.NoticeSurface)
-            .border(Layout.Stroke, Tokens.Outline, shape).padding(Layout.ContentInset),
+        modifier.fillMaxWidth().clip(shape).background(authoringInk.NoticeSurface)
+            .border(Layout.Stroke, authoringInk.Outline, shape).padding(Layout.ContentInset),
         verticalArrangement = Arrangement.spacedBy(Layout.Space),
     ) {
         Row(
@@ -146,11 +148,11 @@ internal fun SkillFailurePanel(
                 size = BodySize,
                 color = ink,
             )
-            if (failure.at.isNotBlank()) SkillText(failure.at, size = StageSize, color = Tokens.FieldMuted)
+            if (failure.at.isNotBlank()) SkillText(failure.at, size = StageSize, color = authoringInk.FieldMuted)
         }
         SkillText(failure.message, size = BodySize)
         failure.hint?.let {
-            SkillText("Что делать: $it", size = CaptionSize, color = Tokens.HeaderMuted)
+            SkillText("Что делать: $it", size = CaptionSize, color = authoringInk.HeaderMuted)
         }
         if (failure.technical.isNotBlank()) {
             DisableSelectionRule("Технические детали", technical) { technical = !technical }
@@ -176,6 +178,8 @@ internal fun SkillUnlockDialog(
     onRelease: () -> Unit,
     onClose: () -> Unit,
 ) {
+    val workspaceInk = Colors.current
+    val authoringInk = Tokens.current
     SkillDialog("Разблокировать папку", onClose) {
         SkillText(
             "Перед разблокировкой убедитесь, что прежний агент больше не меняет файлы проекта. " +
@@ -183,7 +187,7 @@ internal fun SkillUnlockDialog(
             size = BodySize,
         )
         failure?.message?.let {
-            SkillText("Изменения, которые мешают восстановлению:", size = CaptionSize, color = Tokens.HeaderMuted)
+            SkillText("Изменения, которые мешают восстановлению:", size = CaptionSize, color = authoringInk.HeaderMuted)
             SkillCode(it)
         }
         if (canResume) {
@@ -192,7 +196,7 @@ internal fun SkillUnlockDialog(
                 SkillText(
                     "Оценить текущие файлы, затем вернуть папку к baseline. Правки агента сохранятся в результате.",
                     size = CaptionSize,
-                    color = Tokens.HeaderMuted,
+                    color = authoringInk.HeaderMuted,
                 )
                 SkillButton("Продолжить оценку", onResume, primary = true, enabled = !busy)
             }
@@ -202,7 +206,7 @@ internal fun SkillUnlockDialog(
             SkillText(
                 "Файлы вернутся к baseline, изменения после него будут удалены. Действие нельзя отменить.",
                 size = CaptionSize,
-                color = Colors.Warning,
+                color = workspaceInk.Warning,
             )
             SkillButton("Восстановить исходное состояние", onRestore, primary = true, enabled = !busy)
         }
@@ -211,7 +215,7 @@ internal fun SkillUnlockDialog(
             SkillText(
                 "Блокировка снимается без отката, текущее состояние станет новым baseline для следующих запусков.",
                 size = CaptionSize,
-                color = Tokens.HeaderMuted,
+                color = authoringInk.HeaderMuted,
             )
             SkillButton("Оставить файлы и разблокировать", onRelease, enabled = !busy)
         }
@@ -234,6 +238,8 @@ internal fun SkillFailureDialog(
     onAction: (SkillAction) -> Unit,
     onClose: () -> Unit,
 ) {
+    val workspaceInk = Colors.current
+    val authoringInk = Tokens.current
     val clipboard = LocalClipboardManager.current
     var copied by remember { mutableIntStateOf(0) }
     var copyFailed by remember { mutableStateOf(false) }
@@ -260,8 +266,8 @@ internal fun SkillFailureDialog(
             horizontalArrangement = Arrangement.spacedBy(Layout.Space),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (copyFailed) SkillText("Не удалось скопировать", size = CaptionSize, color = Colors.Error)
-            else if (copied > 0) SkillText("Скопировано", size = CaptionSize, color = Tokens.HeaderMuted)
+            if (copyFailed) SkillText("Не удалось скопировать", size = CaptionSize, color = workspaceInk.Error)
+            else if (copied > 0) SkillText("Скопировано", size = CaptionSize, color = authoringInk.HeaderMuted)
             Box(Modifier.weight(1f))
             SkillButton(if (copied > 0) "Скопировано" else "Скопировать журнал", {
                 val failed = runCatching { clipboard.setText(AnnotatedString(text)) }.isFailure

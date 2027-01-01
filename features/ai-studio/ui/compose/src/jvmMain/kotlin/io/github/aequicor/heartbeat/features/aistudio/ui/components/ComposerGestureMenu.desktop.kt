@@ -16,7 +16,7 @@ import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout
+import ru.aequicor.uikit.workspace.WorkspaceLayout
 
 @Composable
 internal actual fun composerGestureMenu(
@@ -29,7 +29,7 @@ internal actual fun composerGestureMenu(
         popup = {
             val active = menu
             if (active != null) {
-                val gap = with(LocalDensity.current) { HbAuroraLayout.Space.roundToPx() }
+                val gap = with(LocalDensity.current) { WorkspaceLayout.Space.roundToPx() }
                 val position = remember(active, gap) {
                     PromptReferencePopupPosition(Rect(active.second, Size.Zero), gap)
                 }

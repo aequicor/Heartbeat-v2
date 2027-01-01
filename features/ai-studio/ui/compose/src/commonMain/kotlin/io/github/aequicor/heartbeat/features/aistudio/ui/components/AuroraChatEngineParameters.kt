@@ -1,13 +1,11 @@
 package io.github.aequicor.heartbeat.features.aistudio.ui.components
 
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -15,8 +13,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.layout.Layout as ComposeLayout
 import androidx.compose.ui.layout.boundsInWindow
@@ -24,6 +24,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -38,19 +39,21 @@ import androidx.compose.ui.window.PopupProperties
 import io.github.aequicor.heartbeat.designsystem.components.HbIcon
 import io.github.aequicor.heartbeat.designsystem.components.HbProgress
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as Colors
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
-import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioAction
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AgentSettings
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioAction
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioAction.EnginePicker
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ChatEnginePickerState
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ChatEnginePickerState.Choice
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ChatEnginePickerState.Failure
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ChatEnginePickerState.Selection
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ChatEnginePickerState.Step
-import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
+import ru.aequicor.uikit.components.AuroraText as KitText
+import ru.aequicor.uikit.workspace.WorkspaceColors as Colors
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
+import ru.aequicor.uikit.workspace.WorkspaceShapes
 
 @Composable
 internal fun AuroraChatEngineParameters(
@@ -63,6 +66,8 @@ internal fun AuroraChatEngineParameters(
     settingsBusy: Boolean = false,
     viewportWidth: Dp = Dp.Unspecified,
 ) {
+    val workspaceShapes = WorkspaceShapes.current
+    val workspaceInk = Colors.current
     val current = picker?.confirmed ?: configuration
     val step = picker?.step
     if (picker?.loading == true && current == null && step == null) {
@@ -99,7 +104,7 @@ internal fun AuroraChatEngineParameters(
     val controls = if (touch) {
         Modifier.padding(horizontal = Layout.Space)
     } else {
-        Modifier.clip(RoundedCornerShape(Layout.FloatingHeaderRadius)).horizontalScroll(rememberScrollState())
+        Modifier.clip(workspaceShapes.rounded(Layout.FloatingHeaderRadius)).horizontalScroll(rememberScrollState())
     }
     val edgeInset = if (touch) Dp.Hairline else Layout.Space
     Box(
@@ -110,7 +115,8 @@ internal fun AuroraChatEngineParameters(
         propagateMinConstraints = true,
     ) {
         EngineControls(
-            viewportWidth, Modifier.auroraFloatingHeaderSurface(Colors.FloatingHeaderSurface).then(controls),
+            viewportWidth, touch,
+            Modifier.auroraFloatingHeaderSurface(workspaceInk.FloatingHeaderSurface).then(controls),
         ) {
             for ((parameter, live) in parameterSettings) {
                 key(parameter) {
@@ -125,8 +131,10 @@ internal fun AuroraChatEngineParameters(
                         } else name
                     }
                     val label = value ?: parameter.label
+                    val glyph = compactGlyph(touch, viewportWidth, parameter, value)
                     if (parameter != Step.Engine && !touch) {
-                        Box(Modifier.size(Layout.Stroke, Layout.HeaderRuleHeight).background(Colors.HeaderMetricTrack))
+                        Box(Modifier.size(Layout.Stroke, Layout.HeaderRuleHeight)
+                            .background(workspaceInk.HeaderMetricTrack))
                     }
                     if (picker == null && configuration == null) {
                         if (value != null) AuroraHeaderText(value, Modifier.padding(Layout.Space))
@@ -158,19 +166,23 @@ internal fun AuroraChatEngineParameters(
                                     end = Layout.Space + if (parameter == Step.Reasoning) edgeInset else Dp.Hairline,
                                 ),
                             ) {
-                                val labelWidth = if (viewportWidth == Dp.Unspecified) Modifier
-                                else Modifier.weight(1f, fill = false)
-                                AuroraHeaderText(
-                                    label,
-                                    labelWidth.widthIn(max = Layout.ParameterMaxWidth)
-                                        .onGloballyPositioned {
-                                            labelBounds = it.boundsInWindow(clipBounds = false).roundToIntRect()
-                                        },
-                                    color = if (active) Colors.Primary else Colors.Ink,
-                                    onTextLayout = onTextLayout,
-                                )
-                                Spacer(Modifier.width(Layout.ControlGap))
-                                HbIcon(HbIconGlyph.ChevronDown, tint = Colors.Muted, size = Layout.SmallGlyph)
+                                if (glyph == null) {
+                                    val labelWidth = if (viewportWidth == Dp.Unspecified) Modifier
+                                    else Modifier.weight(1f, fill = false)
+                                    AuroraHeaderText(
+                                        label,
+                                        labelWidth.widthIn(max = Layout.ParameterMaxWidth)
+                                            .onGloballyPositioned {
+                                                labelBounds = it.boundsInWindow(clipBounds = false).roundToIntRect()
+                                            },
+                                        color = if (active) workspaceInk.Primary else workspaceInk.Ink,
+                                        onTextLayout = onTextLayout,
+                                    )
+                                } else {
+                                    HbIcon(glyph, tint = workspaceInk.Ink, size = Layout.Glyph)
+                                }
+                                if (glyph == null) Spacer(Modifier.width(Layout.ControlGap))
+                                HbIcon(HbIconGlyph.ChevronDown, tint = workspaceInk.Muted, size = Layout.SmallGlyph)
                             }
                             if (active) LaunchedEffect(Unit) { anchor.bringIntoView() }
                         }
@@ -207,7 +219,12 @@ internal fun AuroraChatEngineParameters(
 }
 
 @Composable
-private fun EngineControls(viewportWidth: Dp, modifier: Modifier, content: @Composable () -> Unit) {
+private fun EngineControls(
+    viewportWidth: Dp,
+    touch: Boolean,
+    modifier: Modifier,
+    content: @Composable () -> Unit,
+) {
     if (viewportWidth == Dp.Unspecified) {
         Row(modifier, verticalAlignment = Alignment.CenterVertically) { content() }
         return
@@ -215,7 +232,8 @@ private fun EngineControls(viewportWidth: Dp, modifier: Modifier, content: @Comp
 
     ComposeLayout(content = content, modifier = modifier) { controls, constraints ->
         val preferred = controls.map { it.maxIntrinsicWidth(constraints.maxHeight) }
-        val minimumSegment = (Layout.DesktopTarget * 3 + Layout.Space).roundToPx()
+        val minimumSegment = if (touch) Layout.TouchTarget.roundToPx()
+        else (Layout.DesktopTarget * 3 + Layout.Space).roundToPx()
         // Keep short controls intact. Only scroll once even the compact controls no longer fit.
         var available = maxOf(viewportWidth.roundToPx(), preferred.sumOf { minOf(it, minimumSegment) })
         val widths = IntArray(preferred.size)
@@ -236,6 +254,18 @@ private fun EngineControls(viewportWidth: Dp, modifier: Modifier, content: @Comp
                 x += child.width
             }
         }
+    }
+}
+
+/** Preserve a direct target for each wizard step when a full label would leave the phone viewport.
+ * The button retains its complete accessible label and the menu displays its selected value. */
+private fun compactGlyph(touch: Boolean, width: Dp, parameter: Step, selected: String?): HbIconGlyph? {
+    if (!touch || width == Dp.Unspecified) return null
+    val compact = width < Layout.TouchTarget * 5
+    return when {
+        parameter == Step.Reasoning && (compact || selected == null) -> HbIconGlyph.Thinking
+        compact && parameter == Step.Model -> HbIconGlyph.Settings
+        else -> null
     }
 }
 
@@ -313,6 +343,8 @@ private fun EngineMenu(
     position: PopupPositionProvider,
     onAction: (EnginePicker) -> Unit,
 ) {
+    val workspaceShapes = WorkspaceShapes.current
+    val workspaceInk = Colors.current
     Popup(
         popupPositionProvider = position,
         onDismissRequest = { onAction(EnginePicker.Dismiss) },
@@ -320,19 +352,24 @@ private fun EngineMenu(
     ) {
         EnginePickerBackHandler { onAction(EnginePicker.Back) }
         val focus = LocalFocusManager.current
+        val input = LocalInputModeManager.current
         val back = remember { FocusRequester() }
-        LaunchedEffect(step) { back.requestFocus() }
+        LaunchedEffect(step, state.loading, state.failure) { back.requestFocus() }
         val target = if (touch) Layout.TouchTarget else Layout.EngineMenuRow
-        val fill = if (LocalAuroraFloatingBackdrop.current == null) Colors.Pearl else Colors.FloatingHeaderSurface
+        val fill =
+            if (LocalAuroraFloatingBackdrop.current == null) workspaceInk.Pearl else workspaceInk.FloatingHeaderSurface
         Column(
             Modifier.width(width).heightIn(max = maxHeight)
                 .auroraFloatingHeaderSurface(fill)
-                .clip(RoundedCornerShape(Layout.FloatingHeaderRadius))
+                .clip(workspaceShapes.rounded(Layout.FloatingHeaderRadius))
                 .onPreviewKeyEvent {
                     if (it.type != KeyEventType.KeyDown) false
                     else when (it.key) {
-                        Key.DirectionDown -> focus.moveFocus(FocusDirection.Next)
-                        Key.DirectionUp -> focus.moveFocus(FocusDirection.Previous)
+                        Key.DirectionDown, Key.DirectionUp -> {
+                            input.requestInputMode(InputMode.Keyboard)
+                            val next = if (it.key == Key.DirectionDown) FocusDirection.Next else FocusDirection.Previous
+                            focus.moveFocus(next)
+                        }
                         Key.Escape -> { onAction(EnginePicker.Dismiss); true }
                         Key.Back -> { onAction(EnginePicker.Back); true }
                         else -> false
@@ -340,8 +377,10 @@ private fun EngineMenu(
                 },
         ) {
             Box(Modifier.fillMaxWidth().heightIn(min = Layout.EngineMenuHeader)) {
+                // Keep a key target even in touch mode, including an empty list of engines.
                 AuroraHeaderButton("Назад", { onAction(EnginePicker.Back) },
-                    Modifier.align(Alignment.CenterStart).focusRequester(back), height = target) {
+                    Modifier.align(Alignment.CenterStart).focusRequester(back)
+                        .focusProperties { canFocus = true }, height = target) {
                     AuroraHeaderText("←", Modifier.padding(horizontal = Layout.Space))
                 }
                 Column(Modifier.align(Alignment.Center).padding(horizontal = Layout.TouchTarget), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -373,7 +412,7 @@ private fun EngineMenu(
                                 Step.Reasoning -> "Не удалось загрузить уровни рассуждения"
                             }
                         }
-                        MenuHint(message, Colors.Error)
+                        MenuHint(message, workspaceInk.Error)
                         MenuAction("Повторить", target) { onAction(EnginePicker.Retry) }
                     }
                     step == Step.Engine -> {
@@ -408,6 +447,7 @@ private fun EngineMenu(
 
 @Composable
 private fun MenuChoices(choices: List<Choice>, selected: Choice?, height: Dp, onSelect: (String) -> Unit) {
+    val workspaceInk = Colors.current
     for ((index, choice) in choices.withIndex()) key(choice.id) {
         val provider = choice.provider
         if (provider != null && choices.getOrNull(index - 1)?.provider != provider) {
@@ -415,28 +455,30 @@ private fun MenuChoices(choices: List<Choice>, selected: Choice?, height: Dp, on
                 provider,
                 Modifier.padding(horizontal = Layout.ContentInset + Layout.SmallGap, vertical = Layout.SmallGap)
                     .semantics { heading() },
-                color = Colors.Muted, style = HbTypography.Caption, maxLines = Int.MAX_VALUE,
+                color = workspaceInk.Muted, style = HbTypography.Caption, maxLines = Int.MAX_VALUE,
             )
         }
         val checked = selected?.id == choice.id
         AuroraHeaderButton(choice.label, { onSelect(choice.id) }, Modifier.fillMaxWidth(), height = height,
             radius = Dp.Hairline,
-            fill = if (checked) Colors.Current else Color.Transparent,
-            hoverFill = if (checked) Colors.Current else Colors.NavigationHover,
+            fill = if (checked) workspaceInk.Current else Color.Transparent,
+            hoverFill = if (checked) workspaceInk.Current else workspaceInk.NavigationHover,
             contentPadding = PaddingValues(horizontal = Layout.ContentInset + Layout.SmallGap)) {
             AuroraHeaderText(choice.name, Modifier.weight(1f), maxLines = Int.MAX_VALUE)
-            if (checked) HbIcon(HbIconGlyph.Check, tint = Colors.Green, size = Layout.SmallGlyph)
+            if (checked) HbIcon(HbIconGlyph.Check, tint = workspaceInk.Green, size = Layout.SmallGlyph)
         }
     }
 }
 
 @Composable
 private fun EngineMenuDivider(inset: Dp) {
-    Spacer(Modifier.fillMaxWidth().padding(horizontal = inset).height(Layout.Stroke).background(Colors.Line))
+    val workspaceInk = Colors.current
+    Spacer(Modifier.fillMaxWidth().padding(horizontal = inset).height(Layout.Stroke).background(workspaceInk.Line))
 }
 
 @Composable
 private fun ApplyEngineConfiguration(touch: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    val workspaceInk = Colors.current
     Box(
         Modifier.fillMaxWidth().padding(horizontal = Layout.Space + Layout.SmallGap, vertical = Layout.ChromeInset),
         contentAlignment = Alignment.CenterEnd,
@@ -447,13 +489,13 @@ private fun ApplyEngineConfiguration(touch: Boolean, enabled: Boolean, onClick: 
             height = if (touch) Layout.TouchTarget else Layout.DesktopTarget,
             contentPadding = PaddingValues(horizontal = Layout.ContentInset),
             enabled = enabled,
-            fill = if (enabled) Colors.DesktopPrimaryAction else Colors.NavigationHover,
-            hoverFill = Colors.Primary,
+            fill = if (enabled) workspaceInk.DesktopPrimaryAction else workspaceInk.NavigationHover,
+            hoverFill = workspaceInk.Primary,
         ) {
             AuroraHeaderText(
                 "Применить",
                 Modifier.weight(1f),
-                color = if (enabled) Colors.DesktopOnPrimaryAction else Colors.Muted,
+                color = if (enabled) workspaceInk.DesktopOnPrimaryAction else workspaceInk.Muted,
                 style = HbTypography.Label.copy(fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center),
             )
         }
@@ -462,16 +504,17 @@ private fun ApplyEngineConfiguration(touch: Boolean, enabled: Boolean, onClick: 
 
 @Composable
 private fun MenuAction(label: String, height: Dp, enabled: Boolean = true, onClick: () -> Unit) {
+    val workspaceInk = Colors.current
     AuroraHeaderButton(
         label, onClick, Modifier.fillMaxWidth().padding(horizontal = Layout.SmallGap), height = height, enabled = enabled,
         contentPadding = PaddingValues(horizontal = Layout.ContentInset)) {
-        AuroraHeaderText(label, color = if (enabled) Colors.Primary else Colors.Muted)
+        AuroraHeaderText(label, color = if (enabled) workspaceInk.Primary else workspaceInk.Muted)
     }
 }
 
 @Composable
-private fun MenuHint(text: String, color: Color = Colors.Muted) {
-    BasicText(
+private fun MenuHint(text: String, color: Color = Colors.current.Muted) {
+    KitText(
         text,
         Modifier.padding(horizontal = Layout.ContentInset + Layout.SmallGap, vertical = Layout.ContentInset),
         style = HbTypography.Label.copy(color = color),

@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -23,7 +22,6 @@ import io.github.aequicor.heartbeat.designsystem.components.HbButton
 import io.github.aequicor.heartbeat.designsystem.components.HbButtonVariant
 import io.github.aequicor.heartbeat.designsystem.components.HbDialog
 import io.github.aequicor.heartbeat.designsystem.components.HbText
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout
 import io.github.aequicor.heartbeat.designsystem.theme.HbShapes
 import io.github.aequicor.heartbeat.designsystem.theme.HbSpacing
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
@@ -31,6 +29,8 @@ import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.navigation.compose.ExternalFile
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import ru.aequicor.uikit.components.AuroraText
+import ru.aequicor.uikit.workspace.WorkspaceLayout
 
 @Composable
 internal fun OpenDialog(platform: OpenPlatform, url: String?, file: ExternalFile?, onDismiss: () -> Unit) {
@@ -101,14 +101,14 @@ private fun ResourcePreview(item: OpenPreview) {
             verticalArrangement = Arrangement.spacedBy(HbSpacing.S),
         ) {
             HbText(item.name, style = HbTypography.Body.copy(fontWeight = FontWeight.SemiBold))
-            BasicText(item.location, style = HbTypography.Detail.copy(color = colors.text.secondary))
-            BasicText(item.detail, style = HbTypography.Detail.copy(color = colors.text.secondary))
+            AuroraText(item.location, style = HbTypography.Detail.copy(color = colors.text.secondary))
+            AuroraText(item.detail, style = HbTypography.Detail.copy(color = colors.text.secondary))
             val bitmap = item.image
             val sample = item.text
             if (bitmap != null) {
-                Image(bitmap, item.name, Modifier.fillMaxWidth().heightIn(max = HbAuroraLayout.FilePreviewHeight))
+                Image(bitmap, item.name, Modifier.fillMaxWidth().heightIn(max = WorkspaceLayout.FilePreviewHeight))
             } else if (sample != null) {
-                BasicText(sample, style = HbTypography.Code.copy(color = colors.text.primary),
+                AuroraText(sample, style = HbTypography.Code.copy(color = colors.text.primary),
                     maxLines = PreviewLines, overflow = TextOverflow.Ellipsis)
             }
         }

@@ -1,5 +1,6 @@
 package io.github.aequicor.heartbeat.features.aistudio.ui.components
 
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -12,8 +13,6 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -39,33 +38,40 @@ import io.github.aequicor.heartbeat.designsystem.components.HbMenu
 import io.github.aequicor.heartbeat.designsystem.components.HbMenuEntry
 import io.github.aequicor.heartbeat.designsystem.components.HbMenuPresentation
 import io.github.aequicor.heartbeat.designsystem.components.HbTooltip
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as AuroraColors
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as AuroraLayout
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
+import ru.aequicor.uikit.components.AuroraText as KitText
+import ru.aequicor.uikit.workspace.WorkspaceColors as AuroraColors
+import ru.aequicor.uikit.workspace.WorkspaceLayout as AuroraLayout
+import ru.aequicor.uikit.workspace.WorkspaceShapes
 
 @Composable
 internal fun Modifier.auroraHeaderSurface(radius: Dp, outline: Boolean = true): Modifier {
-    val shape = RoundedCornerShape(radius)
-    val fill = if (LocalAuroraFloatingBackdrop.current == null) AuroraColors.Pearl else AuroraColors.FloatingHeaderSurface
+    val workspaceShapes = WorkspaceShapes.current
+    val workspaceInk = AuroraColors.current
+    val shape = workspaceShapes.rounded(radius)
+    val fill =
+        if (LocalAuroraFloatingBackdrop.current == null) workspaceInk.Pearl else workspaceInk.FloatingHeaderSurface
     return shadow(AuroraLayout.ControlGap, shape, clip = false)
         .auroraFloatingBlur(shape)
         .background(fill, shape)
-        .then(if (outline && LocalAuroraFloatingBackdrop.current == null) Modifier.border(AuroraLayout.Stroke, AuroraColors.HeaderOutline, shape) else Modifier)
+        .then(if (outline && LocalAuroraFloatingBackdrop.current == null) Modifier.border(AuroraLayout.Stroke, workspaceInk.HeaderOutline, shape) else Modifier)
 }
 
 @Composable
 internal fun Modifier.auroraFloatingHeaderSurface(fill: Color): Modifier {
-    val shape = RoundedCornerShape(AuroraLayout.FloatingHeaderRadius)
+    val workspaceShapes = WorkspaceShapes.current
+    val workspaceInk = AuroraColors.current
+    val shape = workspaceShapes.rounded(AuroraLayout.FloatingHeaderRadius)
     return dropShadow(
         shape,
         Shadow(
-            AuroraLayout.FloatingHeaderShadowRadius, AuroraColors.HeaderShadow,
+            AuroraLayout.FloatingHeaderShadowRadius, workspaceInk.HeaderShadow,
             offset = DpOffset(Dp.Hairline, AuroraLayout.FloatingHeaderShadowOffset),
         ),
     ).dropShadow(
         shape,
         Shadow(
-            AuroraLayout.FloatingHeaderContactRadius, AuroraColors.HeaderContactShadow,
+            AuroraLayout.FloatingHeaderContactRadius, workspaceInk.HeaderContactShadow,
             offset = DpOffset(Dp.Hairline, AuroraLayout.Stroke),
         ),
     ).auroraFloatingBlur(shape).background(fill, shape)
@@ -82,21 +88,23 @@ internal fun AuroraHeaderButton(
     verticalInset: Dp = AuroraLayout.HeaderControlVerticalInset,
     enabled: Boolean = true,
     fill: Color = Color.Transparent,
-    hoverFill: Color = AuroraColors.NavigationHover,
+    hoverFill: Color = AuroraColors.current.NavigationHover,
     content: @Composable RowScope.() -> Unit,
 ) {
+    val workspaceShapes = WorkspaceShapes.current
+    val workspaceInk = AuroraColors.current
     val interactions = remember { MutableInteractionSource() }
     val focused by interactions.collectIsFocusedAsState()
     val hovered by interactions.collectIsHoveredAsState()
     val showFocus = focused && HbFocusIndication.keyboardNavigation
-    val shape = RoundedCornerShape(radius)
+    val shape = workspaceShapes.rounded(radius)
     Row(
         modifier.heightIn(min = height).widthIn(min = AuroraLayout.DesktopTarget)
             .clip(shape)
             .background(if (enabled && hovered) hoverFill else fill)
-            .then(if (showFocus) Modifier.border(AuroraLayout.Stroke, AuroraColors.Primary, shape) else Modifier)
+            .then(if (showFocus) Modifier.border(AuroraLayout.Stroke, workspaceInk.Primary, shape) else Modifier)
             .semantics { contentDescription = label }
-            .clickable(interactions, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
+            .clickable(interactions, indication = LocalIndication.current, enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(contentPadding)
             .padding(vertical = verticalInset),
         verticalAlignment = Alignment.CenterVertically,
@@ -154,12 +162,12 @@ internal fun AuroraOverflowTooltip(
 internal fun AuroraHeaderText(
     text: String,
     modifier: Modifier = Modifier,
-    color: Color = AuroraColors.Ink,
+    color: Color = AuroraColors.current.Ink,
     style: TextStyle = HbTypography.Label,
     maxLines: Int = 1,
     onTextLayout: ((TextLayoutResult) -> Unit)? = null,
 ) {
-    BasicText(
+    KitText(
         text, modifier,
         style.copy(color = color),
         maxLines = maxLines, overflow = TextOverflow.Ellipsis, onTextLayout = onTextLayout,

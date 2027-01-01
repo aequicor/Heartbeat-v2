@@ -8,20 +8,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.contentDescription
@@ -30,7 +23,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 import io.github.aequicor.heartbeat.designsystem.foundation.HbEffects
 import io.github.aequicor.heartbeat.designsystem.theme.HbColors
 import io.github.aequicor.heartbeat.designsystem.theme.HbShapes
@@ -38,6 +30,9 @@ import io.github.aequicor.heartbeat.designsystem.theme.HbSizes
 import io.github.aequicor.heartbeat.designsystem.theme.HbSpacing
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
+import ru.aequicor.uikit.components.AuroraText
+import ru.aequicor.uikit.primitives.AuroraEditor
+import ru.aequicor.uikit.workspace.WorkspaceSize
 
 /**
  * Text input built on foundation, without a Material dependency. Single-line by default.
@@ -80,7 +75,6 @@ fun HbTextField(
     trailing: @Composable (enabled: Boolean) -> Unit = {},
 ) {
     val colors = HbTheme.colors
-    var focused by remember { mutableStateOf(false) }
     val formLabel = HbFormFieldLocals.LocalLabel.current
     val effectiveLabel = label.ifEmpty { formLabel.orEmpty() }
     val effectiveError = errorMessage ?: HbFormFieldLocals.LocalError.current
@@ -93,16 +87,10 @@ fun HbTextField(
         if (formLabel == null) {
             HbFieldLabel(label = label)
         }
-        BasicTextField(
+        AuroraEditor(
             value = value,
             onValueChange = onValueChange,
             modifier = Modifier
-                .onFocusChanged { focused = it.isFocused }
-                .hbFocusRing(
-                    focused = enabled && focused,
-                    shape = HbShapes.Medium,
-                    color = colors.focus,
-                )
                 .fieldSemantics(label = effectiveLabel, error = effectiveError)
                 .clip(HbShapes.Medium)
                 .background(colors.surface.input)
@@ -169,7 +157,7 @@ private fun fieldVisuals(enabled: Boolean, error: String?, colors: HbColors): Fi
 private fun HbFieldLabel(label: String) {
     if (label.isEmpty()) return
     val color = HbTheme.colors.text.secondary
-    BasicText(
+    AuroraText(
         text = label,
         style = HbTypography.Label,
         color = { color },
@@ -181,7 +169,7 @@ private fun Modifier.fieldSemantics(label: String, error: String?): Modifier = s
     if (error != null) this.error(error)
 }
 
-private val FIELD_BORDER_WIDTH = 1.dp
+private val FIELD_BORDER_WIDTH = WorkspaceSize.Stroke
 
 @Composable
 private fun HbFieldDecoration(
@@ -200,7 +188,7 @@ private fun HbFieldDecoration(
     Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
         Box(modifier = Modifier.weight(1f)) {
             if (value.isEmpty()) {
-                BasicText(
+                AuroraText(
                     text = placeholder,
                     color = { placeholderColor },
                     style = textStyle,

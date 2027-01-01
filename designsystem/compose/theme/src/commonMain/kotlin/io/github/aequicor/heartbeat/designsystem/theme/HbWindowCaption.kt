@@ -11,13 +11,13 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
+import ru.aequicor.uikit.workspace.WorkspaceSize
 
 /** The host's caption overlay and its interactive exclusions in Compose root pixels. */
 class HbWindowCaption(
     val rightInset: Dp,
     val height: Dp,
-    val leftInset: Dp = 0.dp,
+    val leftInset: Dp = WorkspaceSize.None,
     internal val clientArea: (key: Any, bounds: Rect?) -> Unit,
 ) {
     companion object {
@@ -30,7 +30,8 @@ class HbWindowCaption(
 
 // Window geometry is shared by the host and independently routed feature content.
 @Suppress("CompositionLocalAllowlist")
-private val LocalWindowCaption = compositionLocalOf { HbWindowCaption(0.dp, 0.dp) { _, _ -> } }
+private val LocalWindowCaption = compositionLocalOf { HbWindowCaption(WorkspaceSize.None,
+    WorkspaceSize.None) { _, _ -> } }
 
 @Composable
 fun HbProvideWindowCaption(caption: HbWindowCaption, content: @Composable () -> Unit) {
@@ -41,7 +42,7 @@ fun HbProvideWindowCaption(caption: HbWindowCaption, content: @Composable () -> 
 @Composable
 fun HbWindowClientArea(content: @Composable (Modifier) -> Unit) {
     val caption = HbWindowCaption.current
-    val modifier = if (caption.height <= 0.dp) {
+    val modifier = if (caption.height <= WorkspaceSize.None) {
         Modifier
     } else {
         val key = remember { Any() }

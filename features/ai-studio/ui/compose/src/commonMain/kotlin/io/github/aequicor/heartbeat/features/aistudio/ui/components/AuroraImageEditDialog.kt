@@ -1,9 +1,9 @@
 package io.github.aequicor.heartbeat.features.aistudio.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -36,7 +35,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Density
@@ -45,13 +43,10 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.sp
 import io.github.aequicor.heartbeat.designsystem.components.HbIcon
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as Colors
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraImageEditor as Editor
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.File
-import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ImageEditor
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ImageAttachment
+import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ImageEditor
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ImageEditor.Mark
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AttachmentImportSource
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.imageeditor.ImageEditAnnotation
@@ -62,20 +57,21 @@ import io.github.aequicor.heartbeat.features.aistudio.ui.components.imageeditor.
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.imageeditor.ImageEditorFooter
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.imageeditor.ImageEditorHeader
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.imageeditor.ImageEditorMarkForm
+import io.github.aequicor.heartbeat.features.aistudio.ui.components.imageeditor.ImageEditorPngQuality
+import io.github.aequicor.heartbeat.features.aistudio.ui.components.imageeditor.ImageEditorPngQuality.Original
+import io.github.aequicor.heartbeat.features.aistudio.ui.components.imageeditor.ImageEditorPreparedCopy
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.imageeditor.ImageEditorSaveForm
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.imageeditor.ImageEditorTextForm
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.imageeditor.ImageEditorTool
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.imageeditor.ImageEditorToolSettings
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.imageeditor.ImageEditorViewport
-import io.github.aequicor.heartbeat.features.aistudio.ui.components.imageeditor.pixelCenter
-import io.github.aequicor.heartbeat.features.aistudio.ui.components.imageeditor.ImageEditorPngQuality
-import io.github.aequicor.heartbeat.features.aistudio.ui.components.imageeditor.ImageEditorPreparedCopy
-import io.github.aequicor.heartbeat.features.aistudio.ui.components.imageeditor.encodeCompactAttachmentPng
-import io.github.aequicor.heartbeat.features.aistudio.ui.components.imageeditor.withLongSide
-import io.github.aequicor.heartbeat.features.aistudio.ui.components.imageeditor.resizeMarks
-import io.github.aequicor.heartbeat.features.aistudio.ui.components.imageeditor.render
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.imageeditor.drawMarkNumbers
-import org.jetbrains.compose.resources.decodeToImageBitmap
+import io.github.aequicor.heartbeat.features.aistudio.ui.components.imageeditor.encodeCompactAttachmentPng
+import io.github.aequicor.heartbeat.features.aistudio.ui.components.imageeditor.pixelCenter
+import io.github.aequicor.heartbeat.features.aistudio.ui.components.imageeditor.render
+import io.github.aequicor.heartbeat.features.aistudio.ui.components.imageeditor.resizeMarks
+import io.github.aequicor.heartbeat.features.aistudio.ui.components.imageeditor.withLongSide
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.io.encoding.Base64
 import kotlin.math.floor
 import kotlin.math.roundToInt
@@ -83,9 +79,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import io.github.aequicor.heartbeat.features.aistudio.ui.components.imageeditor.ImageEditorPngQuality.Original
-import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.withContext
+import org.jetbrains.compose.resources.decodeToImageBitmap
+import ru.aequicor.uikit.theme.Aurora
+import ru.aequicor.uikit.workspace.ImageEditorLayout as Editor
+import ru.aequicor.uikit.workspace.WorkspaceColors as Colors
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
+import ru.aequicor.uikit.workspace.WorkspaceShapes
 
 @Composable
 internal expect fun attachmentImageEditSource(): (ByteArray) -> AttachmentImportSource
@@ -96,6 +96,8 @@ internal fun AuroraEditableImagePreview(
     onApply: (ImageEditResult) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val workspaceShapes = WorkspaceShapes.current
+    val workspaceInk = Colors.current
     var editing by remember(file.openId) { mutableStateOf(false) }
     var restoreFocus by remember(file.openId) { mutableStateOf(false) }
     val focus = remember(file.openId) { FocusRequester() }
@@ -112,13 +114,13 @@ internal fun AuroraEditableImagePreview(
             .clickable(role = Role.Button, onClick = open),
     ) {
         AuroraImagePreview(file, Modifier.fillMaxSize(), onMarkClick = open)
-        val shape = RoundedCornerShape(Layout.SmallRadius)
+        val shape = workspaceShapes.rounded(Layout.SmallRadius)
         Box(
             Modifier.align(Alignment.BottomEnd).padding(Layout.Space).size(Editor.ToolSize)
-                .background(Colors.ViewerSurface, shape).border(Layout.Stroke, Colors.Line, shape),
+                .background(workspaceInk.ViewerSurface, shape).border(Layout.Stroke, workspaceInk.Line, shape),
             contentAlignment = Alignment.Center,
         ) {
-            HbIcon(HbIconGlyph.Pencil, tint = Colors.DesktopInk, size = Layout.Glyph)
+            HbIcon(HbIconGlyph.Pencil, tint = workspaceInk.DesktopInk, size = Layout.Glyph)
         }
     }
     if (editing) {
@@ -157,7 +159,7 @@ internal fun AuroraAttachmentImageEditor(
         }
     }
     val focus = remember { FocusRequester() }
-    val surface = modifier.fillMaxSize().background(Colors.ViewerSurface)
+    val surface = modifier.fillMaxSize().background(Colors.current.ViewerSurface)
     val image = decoded?.getOrNull()
     if (image != null) {
         AuroraImageEditor(file, image, draft, onClose, onApply, actionError, actions, focus, surface)
@@ -170,7 +172,7 @@ internal fun AuroraAttachmentImageEditor(
             } else false
         }.focusRequester(focus).focusable()) {
             ImageEditorHeader(file, null, null, false, {}, {}, {}, onClose, editable = false, actions = actions)
-            Box(Modifier.fillMaxSize().background(Editor.Canvas), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxSize().background(Editor.current.Canvas), contentAlignment = Alignment.Center) {
                 AuroraText(if (decoded == null) "Загрузка изображения…" else "Не удалось открыть изображение")
             }
         }
@@ -189,6 +191,8 @@ private fun AuroraImageEditor(
     focus: FocusRequester,
     modifier: Modifier,
 ) {
+    val workspaceInk = Colors.current
+    val screenImageEditorRoles = Editor.current
     val initial = remember(original, file.description) {
         ImageEditDocument(IntSize(original.width, original.height), ImageEditor.fromDescription(file.description))
     }
@@ -263,10 +267,11 @@ private fun AuroraImageEditor(
             )
             EditorDivider()
             actionError?.let {
-                AuroraText(it, Modifier.fillMaxWidth().padding(Layout.ContentInset), color = Colors.Error)
+                AuroraText(it, Modifier.fillMaxWidth().padding(Layout.ContentInset), color = workspaceInk.Error)
             }
             if (!draft) AuroraImageDescription(file)
-            Box(Modifier.weight(1f).fillMaxWidth().background(Editor.Canvas).padding(Editor.CanvasInset)) {
+            Box(Modifier.weight(1f).fillMaxWidth().background(screenImageEditorRoles.Canvas)
+                .padding(Editor.CanvasInset)) {
                 ImageEditorCanvas(
                     original, document, tool, settings, crop, viewport,
                     onViewport = { viewport = it },
@@ -300,9 +305,10 @@ private fun AuroraImageEditor(
                     val at = textPoint
                     if (at != null) {
                         val fontFamily = settings.font.fontFamily()
+                        val annotationStyle = Aurora.typography.body
                         ImageEditorTextForm(onCancel = { textPoint = null }) { text ->
                             val layout = textMeasurer.measure(
-                                text, style = TextStyle(color = settings.textColor.color, fontSize = settings.textSize.sp, fontFamily = fontFamily),
+                                text, style = annotationStyle.copy(color = settings.textColor.color, fontSize = settings.textSize.sp, fontFamily = fontFamily),
                                 density = Density(1f),
                             )
                             history = history.commit(document.annotate(ImageEditAnnotation.Label(at, layout)))
@@ -418,10 +424,11 @@ private fun rememberImageExport(
     quality: ImageEditorPngQuality,
     baked: List<Mark>,
 ): Result<ImageEditorPreparedCopy>? {
+    val workspaceInk = Colors.current
     val encoder = remember { Mutex() }
     val textMeasurer = rememberTextMeasurer()
     val markStyle = HbTypography.Caption.copy(
-        color = Colors.DesktopOnPrimaryAction,
+        color = workspaceInk.DesktopOnPrimaryAction,
         fontSize = Editor.MarkNumber,
         fontWeight = FontWeight.SemiBold,
     )
@@ -487,5 +494,6 @@ private fun ImageEditDocument.exportSize(input: String, image: ImageAttachment?)
 
 @Composable
 private fun EditorDivider() {
-    Box(Modifier.fillMaxWidth().height(Layout.Stroke).background(Colors.Line))
+    val workspaceInk = Colors.current
+    Box(Modifier.fillMaxWidth().height(Layout.Stroke).background(workspaceInk.Line))
 }

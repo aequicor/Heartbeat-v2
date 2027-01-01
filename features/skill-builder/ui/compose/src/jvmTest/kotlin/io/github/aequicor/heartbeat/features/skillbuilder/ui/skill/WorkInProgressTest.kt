@@ -1,24 +1,23 @@
 package io.github.aequicor.heartbeat.features.skillbuilder.ui.skill
 
 import androidx.compose.runtime.mutableStateOf
-import io.github.aequicor.heartbeat.designsystem.components.HbDesktopFocusIndication
-import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.graphics.asSkiaBitmap
-import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.hasScrollToIndexAction
-import androidx.compose.ui.test.performScrollToIndex
-import kotlin.test.assertTrue
-import androidx.compose.ui.test.assertIsSelected
-import org.jetbrains.skia.Image
-import java.io.File
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
+import io.github.aequicor.heartbeat.designsystem.components.HbDesktopFocusIndication
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Criterion
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.EngineProfile
@@ -32,9 +31,12 @@ import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.Ski
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState.Stage
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState.Step
+import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import org.jetbrains.skia.Image
 
 @OptIn(ExperimentalTestApi::class)
 class WorkInProgressTest {
@@ -380,7 +382,9 @@ class WorkInProgressTest {
         onNodeWithText("Применить к черновику").assertExists()
         onNodeWithText("Отклонить").assertExists()
         onNodeWithText("сделай новее").assertExists()
-        onNodeWithText("Агент гипотез · Размышления").assertExists()
+        onNodeWithTag("message-exchange-0-agent").performMouseInput { moveTo(center) }
+        mainClock.advanceTimeBy(850)
+        onNodeWithTag("toggle-work-exchange-0-agent").performClick()
         onNodeWithText("Сверяю пункты гипотезы").assertExists()
         onNodeWithText("Применить к черновику").performClick()
         waitForIdle()

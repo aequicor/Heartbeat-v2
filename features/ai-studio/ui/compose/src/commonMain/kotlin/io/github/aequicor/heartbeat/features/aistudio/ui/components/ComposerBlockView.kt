@@ -13,8 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
@@ -24,10 +22,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.selected
@@ -35,8 +33,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as Colors
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
+import ru.aequicor.uikit.components.AuroraText as KitText
+import ru.aequicor.uikit.workspace.WorkspaceColors as Colors
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
+import ru.aequicor.uikit.workspace.WorkspaceShapes
 
 @Composable
 internal fun ComposerBlockView(
@@ -50,25 +50,27 @@ internal fun ComposerBlockView(
     onEdit: (Int?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val workspaceShapes = WorkspaceShapes.current
+    val workspaceInk = Colors.current
     val position = modifier.fillMaxWidth().graphicsLayer {
         val y = top()
         alpha = if (y == null) 0f else 1f
         translationY = y ?: 0f
     }.wrapContentHeight(Alignment.Top, unbounded = true)
     if (preview.error != null) {
-        BasicText(
-            preview.error, position, auroraTimestampStyle().copy(color = Colors.Error),
+        KitText(
+            preview.error, position, auroraTimestampStyle().copy(color = workspaceInk.Error),
             overflow = TextOverflow.Ellipsis, maxLines = 1,
         )
         return
     }
-    val shape = RoundedCornerShape(Layout.SmallRadius)
+    val shape = workspaceShapes.rounded(Layout.SmallRadius)
     val focusBorder = if (focused || selected) {
-        Modifier.border(Layout.FrameStroke, Colors.Primary, shape)
-    } else Modifier.border(Layout.Stroke, Colors.MessageOutline, shape)
+        Modifier.border(Layout.FrameStroke, workspaceInk.Primary, shape)
+    } else Modifier.border(Layout.Stroke, workspaceInk.MessageOutline, shape)
     Box(
         position.blockPrefix(block.prefix).onSizeChanged { onMeasure(it.height) }
-            .clip(shape).then(focusBorder).background(Colors.WorkHover)
+            .clip(shape).then(focusBorder).background(workspaceInk.WorkHover)
             .semantics {
                 contentDescription = block.label
                 this.selected = selected
@@ -76,7 +78,7 @@ internal fun ComposerBlockView(
             },
     ) {
         Column {
-            BasicText(
+            KitText(
                 block.label,
                 Modifier.fillMaxWidth().composerBlockClick { onEdit(null) }
                     .padding(horizontal = Layout.ContentInset, vertical = Layout.Space),
@@ -95,7 +97,7 @@ internal fun ComposerBlockView(
                 )
             }
         }
-        if (selected) Box(Modifier.matchParentSize().background(Colors.Primary.copy(alpha = SelectedBlockAlpha)))
+        if (selected) Box(Modifier.matchParentSize().background(workspaceInk.Primary.copy(alpha = SelectedBlockAlpha)))
     }
 }
 
@@ -103,6 +105,7 @@ internal fun ComposerBlockView(
 // Reproduce the container margin beside the collapsed card.
 @Composable
 private fun Modifier.blockPrefix(prefix: String): Modifier {
+    val workspaceInk = Colors.current
     if (prefix.isEmpty()) return this
     val quoteDepth = prefix.count { it == '>' }
     val quoteWidth = Layout.ContentInset * quoteDepth
@@ -118,7 +121,7 @@ private fun Modifier.blockPrefix(prefix: String): Modifier {
     return drawBehind {
         repeat(quoteDepth) {
             val left = Layout.ContentInset.toPx() * it
-            drawRect(Colors.MessageDivider, Offset(left, 0f), Size(Layout.FrameStroke.toPx(), size.height))
+            drawRect(workspaceInk.MessageDivider, Offset(left, 0f), Size(Layout.FrameStroke.toPx(), size.height))
         }
         if (text != null) drawText(text, topLeft = Offset(leftInset.toPx(), Layout.Space.toPx()))
     }.padding(start = margin)

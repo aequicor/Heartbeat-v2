@@ -2,21 +2,18 @@
 
 package io.github.aequicor.heartbeat.features.aistudio.ui
 
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraWorkspace as Chrome
-import io.github.aequicor.heartbeat.features.aistudio.ui.components.imageeditor.ImageEditResult
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import kotlinx.coroutines.CancellationException
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -36,8 +33,6 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import io.github.aequicor.heartbeat.designsystem.foundation.HbPaneGeometry
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as AuroraColors
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as AuroraLayout
 import io.github.aequicor.heartbeat.designsystem.theme.HbSizes
 import io.github.aequicor.heartbeat.designsystem.theme.HbWindowCaption
 import io.github.aequicor.heartbeat.features.aistudio.component.ProjectsSessionsComponent
@@ -47,45 +42,50 @@ import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudio
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.LiveText
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ReplyDiagramKind
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AttachmentViewerState
-import io.github.aequicor.heartbeat.features.aistudio.ui.components.AuroraBackdrop
-import io.github.aequicor.heartbeat.features.aistudio.ui.components.AuroraAttachmentDialog
-import io.github.aequicor.heartbeat.features.aistudio.ui.components.AuroraAttachmentPreviewWindow
-import io.github.aequicor.heartbeat.features.aistudio.ui.components.AuroraMarkdownViewer
-import io.github.aequicor.heartbeat.features.aistudio.ui.components.AuroraAttachmentModal
-import io.github.aequicor.heartbeat.features.aistudio.ui.components.AuroraDiagramPreviews
-import io.github.aequicor.heartbeat.features.aistudio.ui.components.previewFormat
-import io.github.aequicor.heartbeat.features.aistudio.ui.components.DefaultViewerDiagramScale
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.diagramKind
-import io.github.aequicor.heartbeat.features.aistudio.ui.components.BindAuroraDiagramContext
-import io.github.aequicor.heartbeat.features.aistudio.ui.components.LocalDiagramPreviews
-import io.github.aequicor.heartbeat.features.aistudio.ui.components.LocalAttachmentLoadFailures
-import io.github.aequicor.heartbeat.features.aistudio.ui.components.LocalHtmlPreviews
-import io.github.aequicor.heartbeat.features.aistudio.ui.components.HtmlLivePage
-import io.github.aequicor.heartbeat.features.aistudio.ui.components.LocalExpandedHtmlPage
-import io.github.aequicor.heartbeat.features.aistudio.ui.components.LocalHtmlLivePage
-import io.github.aequicor.heartbeat.features.aistudio.ui.components.AuroraHtmlViewer
-import io.github.aequicor.heartbeat.features.aistudio.ui.components.LocalRemovedAttachmentLinks
+import io.github.aequicor.heartbeat.features.aistudio.ui.components.AuroraAttachmentDialog
+import io.github.aequicor.heartbeat.features.aistudio.ui.components.AuroraAttachmentModal
+import io.github.aequicor.heartbeat.features.aistudio.ui.components.AuroraAttachmentPreviewWindow
+import io.github.aequicor.heartbeat.features.aistudio.ui.components.AuroraBackdrop
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.AuroraChats
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.AuroraDesktopSidebar
+import io.github.aequicor.heartbeat.features.aistudio.ui.components.AuroraDiagramPreviews
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.AuroraFiles
+import io.github.aequicor.heartbeat.features.aistudio.ui.components.AuroraHtmlViewer
+import io.github.aequicor.heartbeat.features.aistudio.ui.components.AuroraMarkdownViewer
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.AuroraPaneSplitter
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.AuroraPanelDialog
-import io.github.aequicor.heartbeat.features.aistudio.ui.components.HtmlMarkupDraft
-import io.github.aequicor.heartbeat.features.aistudio.ui.components.attachmentImageEditSource
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.AuroraWorkspace
+import io.github.aequicor.heartbeat.features.aistudio.ui.components.BindAuroraDiagramContext
+import io.github.aequicor.heartbeat.features.aistudio.ui.components.DefaultViewerDiagramScale
+import io.github.aequicor.heartbeat.features.aistudio.ui.components.HtmlLivePage
+import io.github.aequicor.heartbeat.features.aistudio.ui.components.HtmlMarkupDraft
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.LocalAttachmentFolderOpener
-import io.github.aequicor.heartbeat.features.aistudio.ui.components.auroraSidebarSurface
+import io.github.aequicor.heartbeat.features.aistudio.ui.components.LocalAttachmentLoadFailures
+import io.github.aequicor.heartbeat.features.aistudio.ui.components.LocalDiagramPreviews
+import io.github.aequicor.heartbeat.features.aistudio.ui.components.LocalExpandedHtmlPage
+import io.github.aequicor.heartbeat.features.aistudio.ui.components.LocalHtmlLivePage
+import io.github.aequicor.heartbeat.features.aistudio.ui.components.LocalHtmlPreviews
+import io.github.aequicor.heartbeat.features.aistudio.ui.components.LocalRemovedAttachmentLinks
+import io.github.aequicor.heartbeat.features.aistudio.ui.components.attachmentImageEditSource
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.auroraHeldResizeCursor
+import io.github.aequicor.heartbeat.features.aistudio.ui.components.auroraSidebarSurface
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.auroraTouchFilesFrame
+import io.github.aequicor.heartbeat.features.aistudio.ui.components.imageeditor.ImageEditResult
+import io.github.aequicor.heartbeat.features.aistudio.ui.components.plantuml.AuroraPlantUmlAttachmentEditor
+import io.github.aequicor.heartbeat.features.aistudio.ui.components.previewFormat
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.rememberArtifactSaveLauncher
 import io.github.aequicor.heartbeat.features.aistudio.ui.components.rememberAttachmentCopyLauncher
-import io.github.aequicor.heartbeat.features.aistudio.ui.components.plantuml.AuroraPlantUmlAttachmentEditor
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.Res
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.resize_files_pane
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.resize_projects_sessions_pane
 import io.github.aequicor.heartbeat.navigation.compose.LocalExternalFileOpener
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.StateFlow
 import org.jetbrains.compose.resources.stringResource
+import ru.aequicor.uikit.workspace.WorkspaceChrome as Chrome
+import ru.aequicor.uikit.workspace.WorkspaceColors as AuroraColors
+import ru.aequicor.uikit.workspace.WorkspaceLayout as AuroraLayout
 
 /** Displays the prepared Aurora workspace and forwards interactions to its Decompose component. */
 @Composable
@@ -100,6 +100,7 @@ internal fun AiStudioScreen(
     projectsSessions: ProjectsSessionsComponent,
     modifier: Modifier = Modifier,
 ) {
+    val workspaceInk = AuroraColors.current
     BindAuroraDiagramContext()
     val saveArtifact = rememberArtifactSaveLauncher { failed -> onAction(AiStudioAction.ArtifactSaveFinished(failed)) }
     LaunchedEffect(state.artifactToSave) {
@@ -130,7 +131,7 @@ internal fun AiStudioScreen(
     var preferredSidebarWidth by rememberSaveable { mutableFloatStateOf(AuroraLayout.SidebarWithGap.value) }
     var preferredFilesWidth by rememberSaveable { mutableFloatStateOf(AuroraLayout.FilesPane.value) }
     val caption = HbWindowCaption.current
-    val canvas = if (touch) AuroraColors.Canvas else AuroraColors.DesktopCanvas
+    val canvas = if (touch) workspaceInk.Canvas else workspaceInk.DesktopCanvas
     val attachmentViewer = state.attachmentViewer
     val preview = attachmentViewer?.previewFile
     val expandedHtmlPage = preview?.takeIf { it.isHtml }?.let { file ->

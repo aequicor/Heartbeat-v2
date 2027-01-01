@@ -20,12 +20,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import io.github.aequicor.heartbeat.designsystem.components.HbIcon
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as Colors
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
-import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as Tokens
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState
 import io.github.aequicor.heartbeat.features.skillbuilder.presentation.skill.SkillState.Phase
+import ru.aequicor.uikit.workspace.AuthoringLayout as Tokens
+import ru.aequicor.uikit.workspace.WorkspaceColors as Colors
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
 
 private enum class Marker { Done, Current, Pending, Paused, Warning, Failed, Skipped }
 
@@ -92,20 +92,23 @@ private fun PhaseLine(
     first: Boolean = false,
     last: Boolean = false,
 ) {
+    val workspaceInk = Colors.current
+    val authoringInk = Tokens.current
     val highlighted = marker == Marker.Current || marker == Marker.Paused
     val color = when (marker) {
-        Marker.Pending, Marker.Skipped -> Tokens.QueueSecondary
-        Marker.Failed -> Colors.Error
-        Marker.Warning -> Colors.Warning
-        else -> Tokens.QueueText
+        Marker.Pending, Marker.Skipped -> authoringInk.QueueSecondary
+        Marker.Failed -> workspaceInk.Error
+        Marker.Warning -> workspaceInk.Warning
+        else -> authoringInk.QueueText
     }
     Box {
         Canvas(Modifier.matchParentSize()) {
             val x = Tokens.QueueNode.toPx() / 2f
             val y = Tokens.QueuePhaseHeight.toPx() / 2f
             val gap = Tokens.QueueConnectorGap.toPx()
-            if (!first) drawLine(Tokens.QueueEdge, Offset(x, 0f), Offset(x, y - gap), Layout.Stroke.toPx())
-            if (!last) drawLine(Tokens.QueueEdge, Offset(x, y + gap), Offset(x, size.height), Layout.Stroke.toPx())
+            if (!first) drawLine(authoringInk.QueueEdge, Offset(x, 0f), Offset(x, y - gap), Layout.Stroke.toPx())
+            if (!last) drawLine(authoringInk.QueueEdge, Offset(x, y + gap), Offset(x, size.height),
+                Layout.Stroke.toPx())
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Tokens.QueuePhaseTextGap)) {
             Box(Modifier.heightIn(min = Tokens.QueuePhaseHeight), contentAlignment = Alignment.Center) {
@@ -120,12 +123,13 @@ private fun PhaseLine(
 
 @Composable
 private fun PhaseNode(marker: Marker, color: Color) {
+    val authoringInk = Tokens.current
     val live = marker == Marker.Current || marker == Marker.Paused
-    val fill = if (live) Tokens.QueueText else Color.Transparent
+    val fill = if (live) authoringInk.QueueText else Color.Transparent
     Box(Modifier.size(Tokens.QueueNode).background(fill, CircleShape), Alignment.Center) {
         when (marker) {
             Marker.Done -> HbIcon(HbIconGlyph.Check, tint = color, size = Tokens.QueueClockSize)
-            Marker.Paused -> QueuePause(Tokens.OnAction, Tokens.QueueMarker)
+            Marker.Paused -> QueuePause(authoringInk.OnAction, Tokens.QueueMarker)
             Marker.Warning, Marker.Failed -> HbIcon(HbIconGlyph.ShieldAlert, tint = color, size = Layout.Glyph)
             Marker.Skipped -> HbIcon(
                 HbIconGlyph.ChevronDown, Modifier.rotate(Tokens.QueueChevronClosed), tint = color, size = Layout.Glyph,

@@ -2,8 +2,6 @@ package io.github.aequicor.heartbeat.features.aistudio.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -27,10 +25,12 @@ import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.unit.IntSize
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as Colors
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import kotlin.math.ceil
+import ru.aequicor.uikit.components.AuroraText as KitText
+import ru.aequicor.uikit.workspace.WorkspaceColors as Colors
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
+import ru.aequicor.uikit.workspace.WorkspaceShapes
 
 @Suppress("CompositionLocalAllowlist")
 internal val LocalAuroraFloatingBackdrop = staticCompositionLocalOf<AuroraFloatingBackdrop?> { null }
@@ -94,16 +94,18 @@ internal class AuroraFloatingBackdrop(private val wallpaper: GraphicsLayer) {
 internal fun Modifier.auroraFloatingBlur(shape: Shape): Modifier =
     LocalAuroraFloatingBackdrop.current?.let { then(it.blurBehind(shape)) } ?: this
 
-internal val AuroraFloatingTooltipLabel: @Composable (String) -> Unit = { text ->
-    val shape = RoundedCornerShape(Layout.FloatingHeaderRadius)
-    BasicText(
+@Composable
+internal fun AuroraFloatingTooltipLabel(text: String) {
+    val palette = Colors.current
+    val shape = WorkspaceShapes.current.rounded(Layout.FloatingHeaderRadius)
+    KitText(
         text = text,
         modifier = Modifier
-            .background(Colors.Pearl, shape)
-            .auroraFloatingHeaderSurface(Colors.FloatingHeaderSurface)
+            .background(palette.Pearl, shape)
+            .auroraFloatingHeaderSurface(palette.FloatingHeaderSurface)
             .padding(horizontal = Layout.ChromeInset, vertical = Layout.ControlGap),
         style = HbTypography.Caption,
-        color = { Colors.Ink },
+        color = { palette.Ink },
     )
 }
 
@@ -113,6 +115,7 @@ internal fun Modifier.auroraMenuBackground(shape: Shape, fallback: Color): Modif
 
 @Composable
 internal fun auroraBlurredMenuBackground(): (@Composable (Shape) -> Modifier)? {
+    val workspaceInk = Colors.current
     val backdrop = LocalAuroraFloatingBackdrop.current ?: return null
-    return { shape -> backdrop.blurBehind(shape).background(Colors.FloatingHeaderSurface, shape) }
+    return { shape -> backdrop.blurBehind(shape).background(workspaceInk.FloatingHeaderSurface, shape) }
 }

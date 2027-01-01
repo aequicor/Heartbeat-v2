@@ -13,7 +13,7 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.unit.Dp
-import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as Tokens
+import ru.aequicor.uikit.workspace.AuthoringLayout as Tokens
 
 private const val IconViewport = 24f
 private const val PaperWidth = 31f
@@ -35,9 +35,10 @@ private val PauseStroke = Stroke(3f, cap = StrokeCap.Round)
 
 @Composable
 internal fun QueueTimer() {
+    val authoringInk = Tokens.current
     Canvas(Modifier.size(Tokens.QueueClockSize)) {
         scale(size.width / IconViewport, pivot = Offset.Zero) {
-            drawPath(Timer, Tokens.QueueSecondary, style = Symbol)
+            drawPath(Timer, authoringInk.QueueSecondary, style = Symbol)
         }
     }
 }
@@ -53,24 +54,26 @@ internal fun QueuePause(color: Color, diameter: Dp) {
 
 @Composable
 internal fun QueuePlay() {
+    val authoringInk = Tokens.current
     Canvas(Modifier.size(Tokens.QueuePrimaryIcon)) {
-        scale(size.width / IconViewport, pivot = Offset.Zero) { drawPath(Play, Tokens.OnAction) }
+        scale(size.width / IconViewport, pivot = Offset.Zero) { drawPath(Play, authoringInk.OnAction) }
     }
 }
 
 @Composable
 internal fun QueueFilesIcon() {
+    val authoringInk = Tokens.current
     Canvas(Modifier.size(Tokens.QueueFilesIconWidth, Tokens.QueueFilesIconHeight)) {
         scale(size.width / PaperWidth, pivot = Offset.Zero) {
             rotate(BackTilt, PaperCenter) {
-                drawPath(Back, Tokens.ControlSurface)
-                drawPath(Back, Tokens.QueueEdge, style = Outline)
+                drawPath(Back, authoringInk.ControlSurface)
+                drawPath(Back, authoringInk.QueueEdge, style = Outline)
             }
             rotate(PaperTilt, PaperCenter) {
-                drawPath(Paper, Tokens.Canvas)
-                drawPath(Paper, Tokens.QueueEdge, style = Outline)
-                drawPath(Added, Tokens.QueueFileAdded, style = Symbol)
-                drawPath(Removed, Tokens.BreakpointDot, style = Symbol)
+                drawPath(Paper, authoringInk.Canvas)
+                drawPath(Paper, authoringInk.QueueEdge, style = Outline)
+                drawPath(Added, authoringInk.QueueFileAdded, style = Symbol)
+                drawPath(Removed, authoringInk.BreakpointDot, style = Symbol)
             }
         }
     }

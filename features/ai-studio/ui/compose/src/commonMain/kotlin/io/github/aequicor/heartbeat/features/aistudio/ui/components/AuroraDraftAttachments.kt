@@ -15,8 +15,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -36,8 +34,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as Colors
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioAction
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.File
@@ -48,6 +44,10 @@ import io.github.aequicor.heartbeat.features.aistudio.ui.resources.draft_attachm
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.painterResource
+import ru.aequicor.uikit.components.AuroraText as KitText
+import ru.aequicor.uikit.workspace.WorkspaceColors as Colors
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
+import ru.aequicor.uikit.workspace.WorkspaceShapes
 
 @Composable
 internal fun AuroraDraftAttachments(
@@ -95,9 +95,11 @@ private fun DraftAttachment(
     file: File, touch: Boolean, onEdit: () -> Unit, onAction: (AiStudioAction) -> Unit,
     editableCatalog: Boolean, enabled: Boolean,
 ) {
+    val workspaceShapes = WorkspaceShapes.current
+    val workspaceInk = Colors.current
     val image = file.image
     val invalid = file.hasInvalidImageExtension()
-    val shape = RoundedCornerShape(Layout.SmallRadius)
+    val shape = workspaceShapes.rounded(Layout.SmallRadius)
     val sizeLabel = remember(file) { file.sizeLabel }
     val target = if (touch) Layout.TouchTarget else Layout.DesktopTarget
     val width = when {
@@ -105,10 +107,10 @@ private fun DraftAttachment(
         image != null -> Modifier.width(Layout.DraftAttachmentImageWidth)
         else -> Modifier.width(Layout.DraftAttachmentFileWidth)
     }
-    val surface = if (invalid) Colors.FileIssueSurface else Colors.DraftAttachmentSurface
-    val tile = if (invalid) Colors.FileIssueTile else Colors.FilePaneTile
-    val nameColor = if (invalid) Colors.FileIssueInk else Colors.DesktopInk
-    val detailColor = if (invalid) Colors.FileIssueInk else Colors.Muted
+    val surface = if (invalid) workspaceInk.FileIssueSurface else workspaceInk.DraftAttachmentSurface
+    val tile = if (invalid) workspaceInk.FileIssueTile else workspaceInk.FilePaneTile
+    val nameColor = if (invalid) workspaceInk.FileIssueInk else workspaceInk.DesktopInk
+    val detailColor = if (invalid) workspaceInk.FileIssueInk else workspaceInk.Muted
     val edit = if (file.isCatalogSelection && !editableCatalog) Modifier else {
         val cursor = if (enabled) Modifier.pointerHoverIcon(PointerIcon.Hand) else Modifier
         cursor.semantics { contentDescription = "Редактировать ${file.name}" }
@@ -144,10 +146,10 @@ private fun DraftAttachment(
             }
             Column(verticalArrangement = Arrangement.spacedBy(if (image != null) Layout.SmallGap else Layout.FrameStroke)) {
                 val title = if (image != null) HbTypography.Metadata else HbTypography.Caption
-                BasicText(file.name, style = title.copy(color = nameColor, fontWeight = FontWeight.Medium),
+                KitText(file.name, style = title.copy(color = nameColor, fontWeight = FontWeight.Medium),
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val detail = if (invalid) AttachmentFileIssue.LoadFailed.label else sizeLabel
-                BasicText(detail, style = HbTypography.CompactFileMetadata.copy(color = detailColor))
+                KitText(detail, style = HbTypography.CompactFileMetadata.copy(color = detailColor))
             }
         }
         AuroraControl(
@@ -155,7 +157,7 @@ private fun DraftAttachment(
             Modifier.align(Alignment.TopEnd).size(target),
             label = "Убрать ${file.name}", touch = touch, background = Color.Transparent,
             enabled = enabled, round = false, horizontalPadding = Dp.Hairline,
-            hoverBackground = Colors.PromptReferenceSelected,
+            hoverBackground = workspaceInk.PromptReferenceSelected,
         ) {
             Box(Modifier.fillMaxSize().padding(top = Layout.DraftAttachmentRemoveTop, end = Layout.ControlGap),
                 contentAlignment = if (touch) Alignment.Center else Alignment.TopEnd) {

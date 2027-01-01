@@ -8,15 +8,15 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.unit.dp
 import io.github.aequicor.heartbeat.designsystem.theme.HbShapes
 import io.github.aequicor.heartbeat.designsystem.theme.HbSpacing
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
+import ru.aequicor.uikit.components.AuroraText
+import ru.aequicor.uikit.workspace.WorkspaceSize
 
 /**
  * Persistent workspace or connection condition (HB-DS-026).
@@ -44,13 +44,13 @@ fun HbBanner(
             .padding(HbSpacing.S),
         verticalArrangement = Arrangement.spacedBy(HbSpacing.Xs),
     ) {
-        BasicText(
+        AuroraText(
             text = title,
             style = HbTypography.Label,
             color = { tone.foreground(colors) },
         )
         if (message != null) {
-            BasicText(
+            AuroraText(
                 text = message,
                 style = HbTypography.Caption,
                 color = { tone.foreground(colors) },
@@ -63,4 +63,4 @@ fun HbBanner(
     }
 }
 
-private val BANNER_BORDER = 1.dp
+private val BANNER_BORDER = WorkspaceSize.Stroke

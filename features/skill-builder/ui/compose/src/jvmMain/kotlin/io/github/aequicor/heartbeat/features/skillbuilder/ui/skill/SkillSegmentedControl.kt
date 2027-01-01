@@ -1,8 +1,5 @@
 package io.github.aequicor.heartbeat.features.skillbuilder.ui.skill
 
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
@@ -23,7 +20,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -43,10 +39,10 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.semantics.Role
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
-import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as Tokens
-
-private const val ThumbDuration = 160
+import ru.aequicor.uikit.motion.ControlMotion
+import ru.aequicor.uikit.workspace.AuthoringLayout as Tokens
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
+import ru.aequicor.uikit.workspace.WorkspaceShapes
 
 /**
  * Single choice on a muted track. The active segment is a white thumb that slides between positions, so the
@@ -62,13 +58,15 @@ internal fun <T> SkillSegmentedControl(
     optionLabel: (T) -> String,
     modifier: Modifier = Modifier,
 ) {
+    val workspaceShapes = WorkspaceShapes.current
+    val authoringInk = Tokens.current
     val focus = remember(options.size) { List(options.size) { FocusRequester() } }
     var focusedIndex by remember(options.size) { mutableIntStateOf(-1) }
     if (options.isEmpty()) return
     val gap = Tokens.RequestSmallGap
-    val thumb = RoundedCornerShape(Tokens.RequestTabRadius)
+    val thumb = workspaceShapes.rounded(Tokens.RequestTabRadius)
     BoxWithConstraints(
-        modifier.fillMaxWidth().background(Tokens.PromptTabFill, SkillUi.shape).selectableGroup().focusGroup()
+        modifier.fillMaxWidth().background(authoringInk.PromptTabFill, SkillUi.shape).selectableGroup().focusGroup()
             .onPreviewKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 val step = when (event.key) {
@@ -88,15 +86,11 @@ internal fun <T> SkillSegmentedControl(
         val count = options.size
         val thumbWidth = (maxWidth - gap * (count - 1)) / count
         val index = options.indexOf(selected).coerceIn(0, options.lastIndex)
-        val thumbOffset by animateDpAsState(
-            targetValue = (thumbWidth + gap) * index,
-            animationSpec = tween(durationMillis = ThumbDuration, easing = FastOutSlowInEasing),
-            label = "Selected segment",
-        )
+        val thumbOffset by ControlMotion.thumb((thumbWidth + gap) * index)
         Box(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
             Box(
                 Modifier.offset(x = thumbOffset).width(thumbWidth).fillMaxHeight()
-                    .shadow(Layout.FrameStroke, thumb).clip(thumb).background(Tokens.Canvas),
+                    .shadow(Layout.FrameStroke, thumb).clip(thumb).background(authoringInk.Canvas),
             )
             Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
                 options.forEachIndexed { position, option ->
@@ -116,19 +110,22 @@ internal fun <T> SkillSegmentedControl(
 
 @Composable
 private fun Segment(label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val workspaceShapes = WorkspaceShapes.current
+    val authoringInk = Tokens.current
     val source = remember { MutableInteractionSource() }
     val hovered by source.collectIsHoveredAsState()
     val focused by source.collectIsFocusedAsState()
-    val shape = RoundedCornerShape(Tokens.RequestTabRadius)
-    val surface = if (selected || !hovered) Color.Transparent else Tokens.SelectionSurface
+    val shape = workspaceShapes.rounded(Tokens.RequestTabRadius)
+    val surface = if (selected || !hovered) Color.Transparent else authoringInk.SelectionSurface
     Box(
         modifier.skillFocus().clip(shape).background(surface)
-            .then(if (focused) Modifier.border(Layout.Stroke, Tokens.InputsFocus, shape) else Modifier)
+            .then(if (focused) Modifier.border(Layout.Stroke, authoringInk.InputsFocus, shape) else Modifier)
             // The label is the accessible name; a content description would repeat it and clash with the header tabs.
             .selectable(selected, source, null, role = Role.RadioButton, onClick = onClick)
             .heightIn(min = Tokens.ActionHeight).padding(horizontal = Layout.SmallGap),
         contentAlignment = Alignment.Center,
     ) {
-        SkillText(label, bold = selected, size = 13, color = if (selected) Tokens.Ink else Tokens.HeaderMuted)
+        SkillText(label, bold = selected, size = 13,
+            color = if (selected) authoringInk.Ink else authoringInk.HeaderMuted)
     }
 }

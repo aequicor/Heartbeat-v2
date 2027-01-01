@@ -15,19 +15,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as AuroraLayout
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ReplyBlock
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ReplyHistoryContent
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import ru.aequicor.uikit.workspace.WorkspaceLayout as AuroraLayout
 
 /** Uses the selection container of the surrounding detail or file viewer. */
 @Composable
@@ -46,14 +46,15 @@ internal fun AuroraMarkdownContent(
     textInsets: PaddingValues? = null,
 ) {
     val monospace = auroraCodeFontFamily()
+    val ink = currentAuroraRichInk()
     var prepared by remember { mutableStateOf<MarkdownRevision?>(null) }
-    LaunchedEffect(content, monospace) {
-        val previous = prepared?.document?.takeIf { it.monospace == monospace }?.blocks.orEmpty()
+    LaunchedEffect(content, monospace, ink) {
+        val previous = prepared?.document?.takeIf { it.monospace == monospace && it.ink == ink }?.blocks.orEmpty()
         prepared = if (content == null) null else withContext(Dispatchers.Default) {
             val parsed = content.document()
             val plain = parsed.plainText
             if (plain != null) MarkdownRevision(source, plain)
-            else MarkdownRevision(source, null, parsed.prepareRichDocument(monospace, previous))
+            else MarkdownRevision(source, null, parsed.prepareRichDocument(monospace, previous, ink))
         }
     }
     val ready = remember(prepared, source, content) {

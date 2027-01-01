@@ -27,7 +27,6 @@ import io.github.aequicor.heartbeat.designsystem.components.HbButton
 import io.github.aequicor.heartbeat.designsystem.components.HbButtonVariant
 import io.github.aequicor.heartbeat.designsystem.components.HbDialog
 import io.github.aequicor.heartbeat.designsystem.components.HbTextField
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioAction
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.SessionBootstrapState
@@ -39,6 +38,7 @@ import io.github.aequicor.heartbeat.features.aistudio.ui.resources.project_name_
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.project_name_invalid
 import io.github.aequicor.heartbeat.features.aistudio.ui.resources.project_registration_failed
 import org.jetbrains.compose.resources.stringResource
+import ru.aequicor.uikit.workspace.WorkspaceLayout
 
 @Composable
 internal fun AuroraProjectNameDialog(
@@ -82,7 +82,7 @@ internal fun AuroraProjectNameDialog(
         HbTextField(
             name,
             { name = it },
-            Modifier.width(HbAuroraLayout.ProjectNameFieldWidth).focusRequester(focus)
+            Modifier.width(WorkspaceLayout.ProjectNameFieldWidth).focusRequester(focus)
                 .semantics { contentDescription = fieldLabel }
                 .projectNameKeys(busy, submit, cancel),
             placeholder = fieldLabel,

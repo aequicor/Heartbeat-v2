@@ -3,7 +3,6 @@ package io.github.aequicor.heartbeat.designsystem.components
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -24,7 +23,6 @@ import androidx.compose.ui.semantics.collapse
 import androidx.compose.ui.semantics.expand
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import io.github.aequicor.heartbeat.designsystem.resources.Res
@@ -33,6 +31,8 @@ import io.github.aequicor.heartbeat.designsystem.theme.HbSpacing
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import org.jetbrains.compose.resources.stringResource
+import ru.aequicor.uikit.components.AuroraText
+import ru.aequicor.uikit.workspace.WorkspaceSize
 
 /**
  * Searchable selection from a list (HB-DS-018).
@@ -190,7 +190,7 @@ private fun NoResults(
     val colors = HbTheme.colors
 
     HbOptionSurface(modifier = modifier) { _ ->
-        BasicText(
+        AuroraText(
             text = text,
             style = HbTypography.Detail,
             color = { colors.text.secondary },
@@ -338,5 +338,4 @@ private fun <T> comboboxKeyEvent(
     }
 }
 
-
-private val POPUP_OFFSET = 4.dp
+private val POPUP_OFFSET = WorkspaceSize.Inset

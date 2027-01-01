@@ -14,29 +14,31 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
-import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as Tokens
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionSnapshot
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesis
 import kotlinx.coroutines.launch
+import ru.aequicor.uikit.workspace.AuthoringLayout as Tokens
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
 
 @Composable
 internal fun ArticleTitle(text: String, modifier: Modifier = Modifier) {
-    SkillText(text, modifier.fillMaxWidth().background(Tokens.Canvas).semantics { heading() }
+    val authoringInk = Tokens.current
+    SkillText(text, modifier.fillMaxWidth().background(authoringInk.Canvas).semantics { heading() }
         .padding(vertical = Layout.ContentInset), bold = true, size = 24)
 }
 
 @Composable
 private fun ChangesTitle(scroll: LazyListState, start: Int, index: Int, file: String = "") {
+    val authoringInk = Tokens.current
     val scope = rememberCoroutineScope()
     fun center(target: Int) {
         scope.launch { scroll.scrollToItem(target, -scroll.layoutInfo.viewportSize.height / 2) }
     }
-    Column(Modifier.fillMaxWidth().background(Tokens.Canvas)) {
+    Column(Modifier.fillMaxWidth().background(authoringInk.Canvas)) {
         ArticleTitle("Изменения", Modifier.clickable { center(start) })
         if (file.isNotEmpty()) {
-            SkillText(file, Modifier.fillMaxWidth().background(Tokens.ControlSurface)
+            SkillText(file, Modifier.fillMaxWidth().background(authoringInk.ControlSurface)
                 .clickable { center(index) }.padding(Layout.ChromeInset), bold = true)
         }
     }

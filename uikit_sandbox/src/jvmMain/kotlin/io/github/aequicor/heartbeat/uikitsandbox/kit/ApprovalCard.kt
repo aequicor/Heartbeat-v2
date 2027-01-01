@@ -11,19 +11,15 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -38,6 +34,7 @@ import io.github.aequicor.heartbeat.designsystem.theme.HbShapes
 import io.github.aequicor.heartbeat.designsystem.theme.HbSpacing
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
+import ru.aequicor.uikit.components.AuroraText
 
 /**
  * Approval card of an agent run (candidate for promotion to Aurora).
@@ -69,9 +66,7 @@ fun ApprovalCard(
     val colors = HbTheme.colors
     val hovered by interactionSource.collectIsHoveredAsState()
     val pressed by interactionSource.collectIsPressedAsState()
-    var focused by remember { mutableStateOf(false) }
     val container = kitContainerColor(selected, enabled, hovered, pressed)
-    val border = kitBorderColor(focused, selected, enabled)
     val shape = HbShapes.Medium
     val decisionsEnabled = enabled && !loading
 
@@ -79,8 +74,7 @@ fun ApprovalCard(
         modifier = modifier
             .clip(shape)
             .background(container)
-            .border(if (focused) KitMetrics.FocusBorder else KitMetrics.Border, border, shape)
-            .onFocusChanged { focused = it.hasFocus }
+            .border(KitMetrics.Border, colors.border.subtle, shape)
             .semantics {
                 if (selected) this.selected = true
                 if (loading) stateDescription = "Ожидает подтверждения"
@@ -104,12 +98,12 @@ fun ApprovalCard(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(HbSpacing.Xxs),
             ) {
-                BasicText(
+                AuroraText(
                     text = title,
                     style = HbTypography.Label,
                     color = { colors.text.primary },
                 )
-                BasicText(
+                AuroraText(
                     text = request,
                     style = HbTypography.Detail,
                     color = { colors.text.secondary },
@@ -134,7 +128,7 @@ fun ApprovalCard(
             verticalArrangement = Arrangement.spacedBy(HbSpacing.S),
         ) {
             if (summary != null) {
-                BasicText(
+                AuroraText(
                     text = summary,
                     style = HbTypography.Body,
                     color = { colors.text.primary },
@@ -146,13 +140,13 @@ fun ApprovalCard(
                     horizontalArrangement = Arrangement.spacedBy(HbSpacing.M),
                     verticalAlignment = Alignment.Top,
                 ) {
-                    BasicText(
+                    AuroraText(
                         text = name,
                         style = HbTypography.Metadata,
                         color = { colors.text.muted },
                         modifier = Modifier.weight(WeightLabel),
                     )
-                    BasicText(
+                    AuroraText(
                         text = value,
                         style = HbTypography.Code,
                         color = { colors.text.primary },
@@ -164,14 +158,14 @@ fun ApprovalCard(
                 HbProgress(label = "Отправляем решение…")
             }
             if (errorMessage != null) {
-                BasicText(
+                AuroraText(
                     text = errorMessage,
                     style = HbTypography.Detail,
                     color = { colors.status.error.foreground },
                 )
             }
             if (emptyMessage != null && details.isEmpty() && summary == null && errorMessage == null) {
-                BasicText(
+                AuroraText(
                     text = emptyMessage,
                     style = HbTypography.Detail,
                     color = { colors.text.muted },

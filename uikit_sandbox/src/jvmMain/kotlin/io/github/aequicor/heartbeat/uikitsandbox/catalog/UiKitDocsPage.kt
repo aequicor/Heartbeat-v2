@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -36,6 +35,7 @@ import io.github.aequicor.heartbeat.uikitsandbox.registry.UiKitEntry
 import io.github.aequicor.heartbeat.uikitsandbox.registry.UiKitRegistry
 import java.awt.Toolkit
 import java.awt.datatransfer.StringSelection
+import ru.aequicor.uikit.components.AuroraText
 
 /**
  * One docs page per kit element. The page is generated from the registry model, and the same model
@@ -81,7 +81,7 @@ fun UiKitDocsPage(
             horizontalArrangement = Arrangement.spacedBy(HbSpacing.S),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            BasicText(
+            AuroraText(
                 text = entry.title,
                 style = HbTypography.PageTitle,
                 color = { colors.text.primary },
@@ -90,12 +90,12 @@ fun UiKitDocsPage(
             HbChip(label = entry.status.label, tone = entry.status.tone)
             HbChip(label = entry.section.title)
         }
-        BasicText(
+        AuroraText(
             text = "${entry.route} · обновлено ${registry.updatedAt}",
             style = HbTypography.Metadata,
             color = { colors.text.muted },
         )
-        BasicText(
+        AuroraText(
             text = entry.summary,
             style = HbTypography.Body,
             color = { colors.text.primary },
@@ -105,13 +105,13 @@ fun UiKitDocsPage(
         DocsBullets("Когда не использовать", entry.whenNotToUse)
 
         DocsBlock("Анатомия и ключевые метрики") {
-            BasicText(
+            AuroraText(
                 text = "Анатомия",
                 style = HbTypography.Label,
                 color = { colors.text.primary },
             )
             DocsBullets(list = entry.anatomy)
-            BasicText(
+            AuroraText(
                 text = "Метрики",
                 style = HbTypography.Label,
                 color = { colors.text.primary },
@@ -130,7 +130,7 @@ fun UiKitDocsPage(
                 horizontalArrangement = Arrangement.spacedBy(HbSpacing.S),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                BasicText(
+                AuroraText(
                     text = "Состояние: $state",
                     style = HbTypography.Metadata,
                     color = { colors.text.muted },
@@ -173,19 +173,19 @@ fun UiKitDocsPage(
                         .padding(HbSpacing.S),
                     verticalArrangement = Arrangement.spacedBy(HbSpacing.Xxs),
                 ) {
-                    BasicText(
+                    AuroraText(
                         text = item.signature,
                         style = HbTypography.Code,
                         color = { colors.text.primary },
                     )
-                    BasicText(
+                    AuroraText(
                         text = item.description,
                         style = HbTypography.Detail,
                         color = { colors.text.secondary },
                     )
                 }
             }
-            BasicText(
+            AuroraText(
                 text = "Начальные параметры",
                 style = HbTypography.Label,
                 color = { colors.text.primary },
@@ -202,7 +202,7 @@ fun UiKitDocsPage(
                     horizontalArrangement = Arrangement.spacedBy(HbSpacing.S),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    BasicText(
+                    AuroraText(
                         text = example.title,
                         style = HbTypography.Label,
                         color = { colors.text.primary },
@@ -236,13 +236,13 @@ fun UiKitDocsPage(
             KeyValueRow("accessed_at", entry.source.accessedAt)
             KeyValueRow("reference", "uikit_sandbox/references/${entry.id}.md")
             Column(verticalArrangement = Arrangement.spacedBy(HbSpacing.Xxs)) {
-                BasicText(
+                AuroraText(
                     text = "files",
                     style = HbTypography.Metadata,
                     color = { colors.text.muted },
                 )
                 entry.files.forEach { file ->
-                    BasicText(
+                    AuroraText(
                         text = file,
                         style = HbTypography.Code,
                         color = { colors.text.secondary },
@@ -250,13 +250,13 @@ fun UiKitDocsPage(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                BasicText(
+                AuroraText(
                     text = "tests",
                     style = HbTypography.Metadata,
                     color = { colors.text.muted },
                 )
                 entry.tests.forEach { file ->
-                    BasicText(
+                    AuroraText(
                         text = file,
                         style = HbTypography.Code,
                         color = { colors.text.secondary },
@@ -272,13 +272,13 @@ fun UiKitDocsPage(
         DocsBlock("Changelog") {
             entry.changelog.forEach { change ->
                 Row(horizontalArrangement = Arrangement.spacedBy(HbSpacing.M)) {
-                    BasicText(
+                    AuroraText(
                         text = change.date,
                         style = HbTypography.Metadata,
                         color = { colors.text.muted },
                         modifier = Modifier.width(KitMetrics.KeyColumnWidth),
                     )
-                    BasicText(
+                    AuroraText(
                         text = change.note,
                         style = HbTypography.Detail,
                         color = { colors.text.secondary },
@@ -320,12 +320,12 @@ private fun EmptyDocs(
         verticalArrangement = Arrangement.spacedBy(HbSpacing.S),
     ) {
         HbChip(label = "Нет выбранного элемента", tone = HbStatusTone.Warning)
-        BasicText(
+        AuroraText(
             text = title,
             style = HbTypography.Title,
             color = { colors.text.primary },
         )
-        BasicText(
+        AuroraText(
             text = hint,
             style = HbTypography.Detail,
             color = { colors.text.secondary },
@@ -352,7 +352,7 @@ private fun DocsBlock(
             .widthIn(max = KitMetrics.DocsMaxWidth),
         verticalArrangement = Arrangement.spacedBy(HbSpacing.Xs),
     ) {
-        BasicText(
+        AuroraText(
             text = title,
             style = HbTypography.Title,
             color = { colors.text.primary },
@@ -369,7 +369,7 @@ private fun DocsBullets(
     val colors = HbTheme.colors
     Column(verticalArrangement = Arrangement.spacedBy(HbSpacing.Xxs)) {
         if (title != null) {
-            BasicText(
+            AuroraText(
                 text = title,
                 style = HbTypography.Title,
                 color = { colors.text.primary },
@@ -377,12 +377,12 @@ private fun DocsBullets(
         }
         list.forEach { item ->
             Row(horizontalArrangement = Arrangement.spacedBy(HbSpacing.Xs)) {
-                BasicText(
+                AuroraText(
                     text = "•",
                     style = HbTypography.Detail,
                     color = { colors.text.muted },
                 )
-                BasicText(
+                AuroraText(
                     text = item,
                     style = HbTypography.Detail,
                     color = { colors.text.secondary },
@@ -400,13 +400,13 @@ private fun KeyValueRow(label: String, value: String) {
         horizontalArrangement = Arrangement.spacedBy(HbSpacing.M),
         verticalAlignment = Alignment.Top,
     ) {
-        BasicText(
+        AuroraText(
             text = label,
             style = HbTypography.Metadata,
             color = { colors.text.muted },
             modifier = Modifier.width(KitMetrics.DebugLabelWidth),
         )
-        BasicText(
+        AuroraText(
             text = value,
             style = HbTypography.Detail,
             color = { colors.text.primary },
@@ -428,7 +428,7 @@ private fun CodeBlock(code: String) {
             .verticalScroll(rememberScrollState())
             .padding(HbSpacing.S),
     ) {
-        BasicText(
+        AuroraText(
             text = code,
             style = HbTypography.Code,
             color = { colors.text.primary },

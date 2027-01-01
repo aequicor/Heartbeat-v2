@@ -1,11 +1,15 @@
 package io.github.aequicor.heartbeat.features.aistudio.ui.components
 
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionSettings
@@ -20,6 +24,46 @@ import kotlin.test.assertEquals
 
 @OptIn(ExperimentalTestApi::class)
 internal class AuroraChatEngineParametersTest {
+
+    @Test
+    fun emptyTouchMenuAcceptsEscapeWithoutAnExtraTap() = runDesktopComposeUiTest(360, 640) {
+        val actions = mutableListOf<AiStudioAction>()
+        val picker = ChatEnginePickerState(step = ChatEnginePickerState.Step.Engine)
+        setContent {
+            HbTheme {
+                AuroraChatEngineParameters(picker, null, touch = true, onAction = { actions += it })
+            }
+        }
+        onNodeWithText("Нет настроенных движков").assertIsDisplayed()
+        onNodeWithContentDescription("Назад").assertIsFocused().performKeyInput { pressKey(Key.Escape) }
+        runOnIdle { assertEquals(listOf<AiStudioAction>(AiStudioAction.EnginePicker.Dismiss), actions) }
+    }
+
+    @Test
+    fun loadingAReplacementListRestoresNavigationToTheNewItems() = runDesktopComposeUiTest(480, 640) {
+        val engine = Choice("engine", "Engine")
+        val model = Choice("fast", "Быстрая")
+        val actions = mutableListOf<AiStudioAction>()
+        val picker = mutableStateOf(
+            ChatEnginePickerState(engine = engine, step = ChatEnginePickerState.Step.Model, models = listOf(model)),
+        )
+        setContent {
+            HbTheme {
+                AuroraChatEngineParameters(picker.value, null, touch = true, onAction = { actions += it })
+            }
+        }
+        val back = onNodeWithContentDescription("Назад")
+        back.assertIsFocused().performKeyInput { pressKey(Key.DirectionDown) }
+        onNodeWithContentDescription("Быстрая").assertIsFocused()
+        runOnIdle { picker.value = picker.value.copy(loading = true, models = null) }
+        back.assertIsFocused()
+        runOnIdle {
+            picker.value = picker.value.copy(loading = false, models = listOf(Choice("new", "Новая")))
+        }
+        back.assertIsFocused().performKeyInput { pressKey(Key.DirectionDown) }
+        onNodeWithContentDescription("Новая").assertIsFocused().performKeyInput { pressKey(Key.Enter) }
+        runOnIdle { assertEquals(listOf<AiStudioAction>(AiStudioAction.EnginePicker.Model("new")), actions) }
+    }
 
     @Test
     fun groupedModelsSendTheSelectedRouteId() = runDesktopComposeUiTest(800, 600) {

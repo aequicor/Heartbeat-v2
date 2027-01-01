@@ -16,9 +16,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -52,10 +49,13 @@ import androidx.compose.ui.unit.dp
 import io.github.aequicor.heartbeat.designsystem.components.HbIcon
 import io.github.aequicor.heartbeat.designsystem.components.HbTooltip
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
-import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as Tokens
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import java.awt.Cursor
+import ru.aequicor.uikit.components.AuroraText
+import ru.aequicor.uikit.primitives.AuroraEditor
+import ru.aequicor.uikit.workspace.AuthoringLayout as Tokens
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
+import ru.aequicor.uikit.workspace.WorkspaceShapes
 
 private const val ClipViewport = 24f
 private val ClipStroke = Stroke(width = 1.7f, cap = StrokeCap.Round, join = StrokeJoin.Round)
@@ -84,6 +84,8 @@ internal fun SkillComposer(
     onPreview: () -> Unit,
     content: @Composable () -> Unit,
 ) {
+    val workspaceShapes = WorkspaceShapes.current
+    val authoringInk = Tokens.current
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
     val density = LocalDensity.current
@@ -91,10 +93,10 @@ internal fun SkillComposer(
     var manualHeight by remember(initialHeight) { mutableStateOf<Dp?>(null) }
     val minimum = manualHeight ?: initialHeight
     val maximum = manualHeight ?: Tokens.FieldMaxHeight
-    val shape = RoundedCornerShape(Tokens.HeaderProfileRadius)
+    val shape = workspaceShapes.rounded(Tokens.HeaderProfileRadius)
     Column(
-        Modifier.fillMaxWidth().background(Tokens.Canvas, shape)
-            .border(Layout.Stroke, if (focused) Tokens.InputsFocus else Tokens.InputsBorder, shape)
+        Modifier.fillMaxWidth().background(authoringInk.Canvas, shape)
+            .border(Layout.Stroke, if (focused) authoringInk.InputsFocus else authoringInk.InputsBorder, shape)
             .padding(Layout.Stroke),
     ) {
         Box(
@@ -126,13 +128,14 @@ private fun ComposerText(
     onValueChange: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val authoringInk = Tokens.current
     val style = HbTypography.Body.copy(
-        color = Tokens.InputsInk,
+        color = authoringInk.InputsInk,
         fontSize = Tokens.BodySize,
         lineHeight = Tokens.InputsTextLine,
         fontWeight = FontWeight.Normal,
     )
-    BasicTextField(
+    AuroraEditor(
         value, onValueChange,
         modifier.fillMaxWidth()
             .padding(horizontal = Tokens.InputsTextInset)
@@ -142,7 +145,7 @@ private fun ComposerText(
         textStyle = style,
         decorationBox = { field ->
             Box {
-                if (value.isEmpty()) BasicText(hint, style = style.copy(color = Tokens.InputsMuted))
+                if (value.isEmpty()) AuroraText(hint, style = style.copy(color = authoringInk.InputsMuted))
                 field()
             }
         },
@@ -151,20 +154,22 @@ private fun ComposerText(
 
 @Composable
 private fun ComposerAction(label: String, enabled: Boolean, attach: Boolean, onClick: () -> Unit) {
+    val workspaceShapes = WorkspaceShapes.current
+    val authoringInk = Tokens.current
     val source = remember { MutableInteractionSource() }
     val hover by source.collectIsHoveredAsState()
     val focus by source.collectIsFocusedAsState()
-    val shape = RoundedCornerShape(Tokens.ComposerRadius)
+    val shape = workspaceShapes.rounded(Tokens.ComposerRadius)
     val ink = when {
-        !enabled -> Tokens.DisabledAction
-        hover || focus -> Tokens.MatrixInk
-        else -> Tokens.InputsMuted
+        !enabled -> authoringInk.OnDisabledAction
+        hover || focus -> authoringInk.MatrixInk
+        else -> authoringInk.InputsMuted
     }
     HbTooltip(label, enabled = enabled && !attach) {
         Row(
             Modifier.heightIn(min = Tokens.InputsToolHeight).skillFocus().clip(shape)
-                .background(if (hover && enabled) Tokens.ControlSurface else Tokens.Canvas)
-                .then(if (focus) Modifier.border(Layout.Stroke, Tokens.InputsFocus, shape) else Modifier)
+                .background(if (hover && enabled) authoringInk.ControlSurface else authoringInk.Canvas)
+                .then(if (focus) Modifier.border(Layout.Stroke, authoringInk.InputsFocus, shape) else Modifier)
                 .semantics { contentDescription = label }
                 .clickable(source, null, enabled, role = Role.Button, onClick = onClick)
                 .padding(horizontal = Tokens.HeaderGap),
@@ -173,7 +178,7 @@ private fun ComposerAction(label: String, enabled: Boolean, attach: Boolean, onC
         ) {
             if (attach) {
                 AttachmentGlyph(ink)
-                BasicText("Прикрепить", style = HbTypography.Label.copy(
+                AuroraText("Прикрепить", style = HbTypography.Label.copy(
                     fontSize = Tokens.DetailSize, fontWeight = FontWeight.Medium, color = ink,
                 ))
             } else {
@@ -185,6 +190,7 @@ private fun ComposerAction(label: String, enabled: Boolean, attach: Boolean, onC
 
 @Composable
 private fun ResizeHandle(title: String, height: Dp, onResize: (Dp) -> Unit, modifier: Modifier = Modifier) {
+    val authoringInk = Tokens.current
     val cursor = remember { PointerIcon(Cursor.getPredefinedCursor(Cursor.S_RESIZE_CURSOR)) }
     val range = Tokens.InputsEditorMinHeight.value..Tokens.FieldMaxHeight.value
     val currentHeight by rememberUpdatedState(height)
@@ -213,7 +219,7 @@ private fun ResizeHandle(title: String, height: Dp, onResize: (Dp) -> Unit, modi
         Canvas(Modifier.padding(Layout.Stroke).size(Layout.Space)) {
             val corner = Offset(size.width, size.height)
             for (length in listOf(Layout.SmallGap.toPx(), Layout.Space.toPx())) {
-                drawLine(Tokens.InputsMuted, corner - Offset(length, 0f), corner - Offset(0f, length),
+                drawLine(authoringInk.InputsMuted, corner - Offset(length, 0f), corner - Offset(0f, length),
                     strokeWidth = Layout.Stroke.toPx())
             }
         }

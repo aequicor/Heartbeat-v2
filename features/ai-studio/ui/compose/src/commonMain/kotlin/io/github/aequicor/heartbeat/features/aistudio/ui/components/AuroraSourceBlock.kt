@@ -2,8 +2,9 @@
 
 package io.github.aequicor.heartbeat.features.aistudio.ui.components
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.draggable2D
 import androidx.compose.foundation.gestures.rememberDraggable2DState
@@ -28,13 +29,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as AuroraLayout
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -46,22 +43,22 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -69,12 +66,12 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
@@ -86,17 +83,20 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import io.github.aequicor.heartbeat.designsystem.foundation.HbMotions
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as Colors
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ReplyBlock
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ReplyCodeKind
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.ReplyDiagramKind
+import kotlin.math.ceil
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
-import kotlin.math.roundToInt
-import kotlin.math.ceil
+import ru.aequicor.uikit.components.AuroraText as KitText
+import ru.aequicor.uikit.workspace.WorkspaceColors as Colors
+import ru.aequicor.uikit.workspace.WorkspaceLayout as AuroraLayout
+import ru.aequicor.uikit.workspace.WorkspaceShapes
 
 private class BlockView(source: Boolean = false, wrapped: Boolean = false, full: Boolean = false, scale: Float = 1f) {
     var sourceMode by mutableStateOf(source)
@@ -234,12 +234,13 @@ private const val DiagramOverlayPollMs = 150L
 @Composable
 @Suppress("InjectDispatcher") // The visible source block owns this background preparation.
 private fun preparedSource(source: BlockSource, show: Boolean): AuroraPreparedCode? {
-    var prepared by remember { mutableStateOf<AuroraPreparedCode?>(null) }
-    LaunchedEffect(if (show) source.text else null, show) {
+    val colors = Colors.current
+    var prepared by remember(colors) { mutableStateOf<AuroraPreparedCode?>(null) }
+    LaunchedEffect(if (show) source.text else null, show, colors) {
         if (show) {
             val previous = prepared
             prepared = withContext(Dispatchers.Default) {
-                prepareAuroraCode(source.text, source.code?.lines, previous)
+                prepareAuroraCode(source.text, source.code?.lines, previous, colors)
             }
         }
     }
@@ -262,6 +263,7 @@ internal fun AuroraSourceBlock(
     fullWidth: Boolean = false,
     onExpand: (() -> Unit)? = null,
 ) {
+    val workspaceInk = Colors.current
     val source = BlockSource(block as? ReplyBlock.Code, block as? ReplyBlock.Diagram, codeHeading)
     val view = rememberSaveable(saver = BlockView.Saver) { BlockView() }
     val cache = LocalDiagramPreviews.current ?: remember { AuroraDiagramPreviews() }
@@ -285,7 +287,7 @@ internal fun AuroraSourceBlock(
                 preview.unavailable(source, streaming) ->
                     AuroraText(
                         "Не удалось отобразить диаграмму" + (preview.error?.let { ": $it" } ?: ""),
-                        small = true, color = Colors.Error,
+                        small = true, color = workspaceInk.Error,
                     )
                 preview.bitmap != null -> AuroraDiagramImage(
                     preview.bitmap, requireNotNull(preview.size), source.format, view,
@@ -315,6 +317,7 @@ private fun DiagramFillViewport(
     source: BlockSource, preview: Preview, view: BlockView, cache: AuroraDiagramPreviews, touch: Boolean,
     modifier: Modifier,
 ) {
+    val workspaceInk = Colors.current
     var viewport by remember { mutableStateOf(IntSize.Zero) }
     LaunchedEffect(source.text) { view.center() }
     val transform = rememberTransformableState { factor, delta, _ ->
@@ -342,7 +345,7 @@ private fun DiagramFillViewport(
         cache.requestViewerPixelScale(required)
     }
     Box(
-        modifier.fillMaxSize().clipToBounds().background(Colors.ViewerSurface)
+        modifier.fillMaxSize().clipToBounds().background(workspaceInk.ViewerSurface)
             .controlWheelZoom(view::scaleAt).then(gestures).onSizeChanged { viewport = it },
         contentAlignment = Alignment.Center,
     ) {
@@ -368,7 +371,7 @@ private fun DiagramFillViewport(
             preview.unavailable(source, streaming = false) ->
                 AuroraText(
                     "Не удалось отобразить диаграмму" + (preview.error?.let { ": $it" } ?: ""),
-                    small = true, color = Colors.Error,
+                    small = true, color = workspaceInk.Error,
                 )
             else -> AuroraText("Подготавливаю диаграмму…", small = true)
         }
@@ -382,20 +385,22 @@ private fun SourceBlockLayout(
     expandButtonModifier: Modifier, toolbarActions: @Composable () -> Unit,
     onExpand: (() -> Unit)?, fullWidth: Boolean, content: @Composable () -> Unit,
 ) {
+    val workspaceShapes = WorkspaceShapes.current
+    val workspaceInk = Colors.current
     val modal = view.expanded
     val surface = if (modal) {
-        Modifier.fillMaxSize().background(Colors.ViewerSurface).semantics { paneTitle = source.format }
+        Modifier.fillMaxSize().background(workspaceInk.ViewerSurface).semantics { paneTitle = source.format }
             .onKeyEvent {
                 val escape = it.key == Key.Escape && it.type == KeyEventType.KeyDown
                 if (escape) view.close()
                 escape
             }
     } else {
-        val shape = if (fullWidth) RectangleShape else RoundedCornerShape(AuroraLayout.SmallRadius)
-        val outline = LocalAuroraRichInk.current.embeddedBlockOutline
+        val shape = if (fullWidth) RectangleShape else workspaceShapes.rounded(AuroraLayout.SmallRadius)
+        val outline = currentAuroraRichInk().embeddedBlockOutline
         val border = outline?.let { Modifier.auroraEmbeddedBlockBorder(it, shape, fullWidth) } ?: Modifier
         Modifier.fillMaxWidth().onSizeChanged { onInlineHeight(it.height) }
-            .clip(shape).background(Colors.WorkHover).then(border)
+            .clip(shape).background(workspaceInk.WorkHover).then(border)
     }
     Column(modifier.then(surface)) {
         if (showToolbar) {
@@ -403,7 +408,7 @@ private fun SourceBlockLayout(
                 SourceToolbar(source, view, preview, touch, expandButtonModifier, toolbarActions, onExpand)
             }
             if (source.code != null && !modal) {
-                Spacer(Modifier.fillMaxWidth().height(AuroraLayout.Stroke).background(Colors.WorkDivider))
+                Spacer(Modifier.fillMaxWidth().height(AuroraLayout.Stroke).background(workspaceInk.WorkDivider))
             }
         }
         val body = if (modal) Modifier.weight(1f) else Modifier
@@ -420,17 +425,19 @@ private fun SourceToolbar(
     source: BlockSource, view: BlockView, preview: Preview, touch: Boolean,
     expandButtonModifier: Modifier, toolbarActions: @Composable () -> Unit, onExpand: (() -> Unit)?,
 ) {
+    val workspaceInk = Colors.current
     val edge = if (view.expanded) remember { FocusRequester() } else view.opener
     if (view.expanded) SideEffect(edge) { edge.requestFocus() }
     val height = if (view.expanded || touch) AuroraLayout.FileViewerHeader else AuroraLayout.FilePaneHeader
     val inset = if (view.expanded) AuroraLayout.PaneGap else AuroraLayout.ContentInset
     Row(
-        Modifier.fillMaxWidth().background(Colors.WorkHover).heightIn(min = height)
+        Modifier.fillMaxWidth().background(workspaceInk.WorkHover).heightIn(min = height)
             .padding(horizontal = inset, vertical = AuroraLayout.SmallGap),
         horizontalArrangement = Arrangement.spacedBy(AuroraLayout.Space),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        BasicText(source.format, Modifier.weight(1f), style = auroraTimestampStyle().copy(color = Colors.MessageMuted),
+        KitText(source.format, Modifier.weight(1f), style = auroraTimestampStyle().copy(color =
+            workspaceInk.MessageMuted),
             maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (view.expanded && !view.sourceMode && preview.bitmap != null) {
             DiagramControls(view, touch)
@@ -457,7 +464,7 @@ private fun SourceToolbar(
 @Composable
 private fun DiagramControls(view: BlockView, touch: Boolean) {
     SourceAction(AuroraSourceAction.Smaller, touch, { view.scaleBy(1f / 1.25f) }, enabled = view.zoom > .25f)
-    if (!touch) BasicText("${(view.zoom * 100).roundToInt()}%", style = auroraTimestampStyle())
+    if (!touch) KitText("${(view.zoom * 100).roundToInt()}%", style = auroraTimestampStyle())
     SourceAction(AuroraSourceAction.Larger, touch, { view.scaleBy(1.25f) }, enabled = view.zoom < 4f)
     SourceAction(AuroraSourceAction.Center, touch, view::center)
 }
@@ -498,12 +505,13 @@ internal fun AuroraCodeViewport(
     horizontal: ScrollState, vertical: LazyListState, streaming: Boolean,
     decoratedViewportWidth: Dp? = null, separatorBeforeLine: Int? = null,
 ) {
+    val workspaceInk = Colors.current
     // Keep a growing or long source individually addressable by its logical line index.
     // A wrapped row needs one item per logical line, or a folded line drifts from its number.
     val compact = if (streaming || decoratedViewportWidth != null || wrap) null else code.compact
     val rows = compact ?: code.lines
-    val textStyle = HbTypography.Code.copy(color = Colors.MessageInk)
-    val numberStyle = textStyle.copy(color = Colors.MessageMuted, textAlign = TextAlign.End)
+    val textStyle = HbTypography.Code.copy(color = workspaceInk.MessageInk)
+    val numberStyle = textStyle.copy(color = workspaceInk.MessageMuted, textAlign = TextAlign.End)
     val measurer = rememberTextMeasurer()
     val characterWidth = remember(textStyle, measurer) { measurer.measure("0", textStyle).size.width }
     val lineCount = code.lines.size
@@ -516,7 +524,7 @@ internal fun AuroraCodeViewport(
     val gutterDivider = Modifier.drawBehind {
         val stroke = AuroraLayout.Stroke.toPx().roundToInt().coerceAtLeast(1).toFloat()
         val edge = (numberColumn.toPx() - AuroraLayout.SmallGap.toPx() / 2f - stroke / 2f).roundToInt().toFloat()
-        drawRect(Colors.WorkDivider, Offset(edge, 0f), Size(stroke, size.height))
+        drawRect(workspaceInk.WorkDivider, Offset(edge, 0f), Size(stroke, size.height))
     }
     val foldReserve = with(LocalDensity.current) { characterWidth.toDp() * 1.5f }
     Column(Modifier.fillMaxWidth()) {
@@ -535,8 +543,8 @@ internal fun AuroraCodeViewport(
                     val row = if (decoratedViewportWidth != null && separatorBeforeLine == null) {
                         val kind = code.highlights?.get(index)?.highlights?.firstOrNull()?.kind
                         val surface = when (kind) {
-                            ReplyCodeKind.DiffAdd -> Colors.DiffAddedSurface
-                            ReplyCodeKind.DiffDelete -> Colors.DiffDeletedSurface
+                            ReplyCodeKind.DiffAdd -> workspaceInk.DiffAddedSurface
+                            ReplyCodeKind.DiffDelete -> workspaceInk.DiffDeletedSurface
                             else -> Color.Transparent
                         }
                         val width = if (wrap) Modifier.fillMaxWidth() else Modifier.widthIn(
@@ -547,7 +555,7 @@ internal fun AuroraCodeViewport(
                     if (index == separatorBeforeLine && decoratedViewportWidth != null) {
                         Spacer(Modifier.fillMaxWidth()
                             .widthIn(min = maxOf(decoratedViewportWidth - gutter, naturalWidth))
-                            .height(AuroraLayout.Stroke).background(Colors.WorkDivider))
+                            .height(AuroraLayout.Stroke).background(workspaceInk.WorkDivider))
                     }
                     val firstLine = if (compact == null) index else index * CodeRowsPerItem
                     val groupSize = if (compact == null) 1 else minOf(CodeRowsPerItem, lineCount - firstLine)
@@ -555,7 +563,7 @@ internal fun AuroraCodeViewport(
                     val foldLayout = remember(rowText) { mutableStateOf<TextLayoutResult?>(null) }
                     Row(row.then(gutterDivider)) {
                         DisableSelection {
-                            BasicText(
+                            KitText(
                                 codeLineNumbers(firstLine, groupSize),
                                 Modifier.width(numberColumn).padding(end = AuroraLayout.SmallGap),
                                 style = numberStyle,
@@ -563,7 +571,8 @@ internal fun AuroraCodeViewport(
                         }
                         val codeModifier = if (wrap) {
                             Modifier.padding(end = foldReserve)
-                                .codeFoldMarkers(rowText, foldLayout, characterWidth.toFloat(), Colors.MessageMuted)
+                                .codeFoldMarkers(rowText, foldLayout, characterWidth.toFloat(),
+                                    workspaceInk.MessageMuted)
                         } else Modifier
                         AuroraReplyText(
                             rowText, codeModifier, style = textStyle, softWrap = wrap, revealKey = "code/$index",

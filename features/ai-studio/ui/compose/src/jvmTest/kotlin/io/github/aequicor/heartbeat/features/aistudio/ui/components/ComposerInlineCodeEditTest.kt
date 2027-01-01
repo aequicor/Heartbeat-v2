@@ -149,7 +149,7 @@ internal class ComposerInlineCodeEditTest : ComposerListFixture() {
     private fun SemanticsNodeInteraction.shaded(text: String): Boolean {
         val layout = layout()
         val pixel = layout.getBoundingBox(layout.layoutInput.text.text.indexOf(text)).center
-        return captureToImage().toPixelMap()[pixel.x.toInt(), pixel.y.toInt()] == MessageRichInk.codeBackground
+        return captureToImage().toPixelMap()[pixel.x.toInt(), pixel.y.toInt()] == codeSurface
     }
 
     private fun SemanticsNodeInteraction.monospace(text: String): Boolean {

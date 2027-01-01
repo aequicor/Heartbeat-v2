@@ -15,7 +15,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState.User
 import kotlin.test.Test
@@ -68,7 +67,7 @@ internal class ComposerResidualLayoutTest : ComposerListFixture() {
             val first = field.captureToImage().toPixelMap()
             val middle = initial.getCursorRect(source.indexOf(body)).center.y.toInt()
             assertTrue(x > 0)
-            assertEquals(HbAuroraColors.WorkHover, first[first.width - 24, middle])
+            assertEquals(codeSurface, first[first.width - 24, middle])
             state.edit { selection = TextRange(source.lastIndexOf(body) + 4) }
             val updated = field.layout()
             val second = field.captureToImage().toPixelMap()
@@ -83,7 +82,7 @@ internal class ComposerResidualLayoutTest : ComposerListFixture() {
             val gutter = (0 until x - 3).flatMap { col -> yRange.map { y -> second[col, y] } }
             assertTrue(gutter.distinct().size > 2)
             for (col in 0 until x) for (y in yRange) assertEquals(first[col, y], second[col, y])
-            assertEquals(HbAuroraColors.WorkHover, second[second.width - 24, middle])
+            assertEquals(codeSurface, second[second.width - 24, middle])
             assertEquals(source, state.text.toString())
         }
     }

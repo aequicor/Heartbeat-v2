@@ -8,9 +8,9 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as Tokens
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.AgentInstructions
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.InstructionAgent
+import ru.aequicor.uikit.workspace.AuthoringLayout as Tokens
 
 /** Additional instructions, one text per agent. The choice of agent is local to the block. */
 @Composable
@@ -19,6 +19,7 @@ internal fun InstructionsInput(
     instructions: AgentInstructions,
     onEdit: (AgentInstructions) -> Unit,
 ) {
+    val authoringInk = Tokens.current
     var agent by rememberSaveable(experimentId) { mutableStateOf(InstructionAgent.Hypotheses) }
     Column(verticalArrangement = Arrangement.spacedBy(Tokens.HeaderGap)) {
         InputLabel("Дополнительные инструкции · необязательно")
@@ -34,7 +35,7 @@ internal fun InstructionsInput(
         SkillText(
             "Текст получит только агент «${agent.label}». Исполнитель получит промпт своей версии задачи " +
                 "и исходные вложения.",
-            size = 12, color = Tokens.FieldMuted,
+            size = 12, color = authoringInk.FieldMuted,
         )
     }
 }

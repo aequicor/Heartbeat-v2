@@ -6,13 +6,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.unit.IntSize
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout
-import org.cef.browser.CefBrowser
-import org.cef.handler.CefScreenInfo
-import org.jetbrains.skia.ColorAlphaType
-import org.jetbrains.skia.ColorType
-import org.jetbrains.skia.Image
-import org.jetbrains.skia.ImageInfo
 import java.awt.Canvas
 import java.awt.EventQueue
 import java.awt.Point
@@ -30,6 +23,13 @@ import kotlin.math.ceil
 import kotlin.math.roundToInt
 import kotlin.math.sign
 import kotlin.math.sqrt
+import org.cef.browser.CefBrowser
+import org.cef.handler.CefScreenInfo
+import org.jetbrains.skia.ColorAlphaType
+import org.jetbrains.skia.ColorType
+import org.jetbrains.skia.Image
+import org.jetbrains.skia.ImageInfo
+import ru.aequicor.uikit.workspace.WorkspaceLayout
 
 internal class HtmlBrowserSurface(inline: Boolean) : Canvas() {
 
@@ -323,7 +323,7 @@ internal class HtmlBrowserSurface(inline: Boolean) : Canvas() {
     private fun roundBottomCorners(bytes: ByteArray, width: Int, height: Int, stride: Int, pixelScale: Double) {
         // Keep the mask in the bitmap so it also applies when the chat replays a cached frame.
         val maxRadius = minOf(width / 2, height).toDouble()
-        val radius = (HbAuroraLayout.ChatSurfaceRadius.value * pixelScale).coerceAtMost(maxRadius)
+        val radius = (WorkspaceLayout.ChatSurfaceRadius.value * pixelScale).coerceAtMost(maxRadius)
         val cornerSize = ceil(radius).toInt()
         for (y in 0 until cornerSize) {
             val distance = (radius - y - 0.5).coerceAtLeast(0.0)

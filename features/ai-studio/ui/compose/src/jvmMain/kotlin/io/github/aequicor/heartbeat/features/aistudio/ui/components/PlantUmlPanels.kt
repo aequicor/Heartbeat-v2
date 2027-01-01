@@ -5,10 +5,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -29,17 +29,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -80,23 +78,27 @@ import io.github.aequicor.heartbeat.designsystem.components.HbMenuAction
 import io.github.aequicor.heartbeat.designsystem.components.HbMenuPresentation
 import io.github.aequicor.heartbeat.designsystem.components.HbTooltip
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as Colors
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraDiagram as Diagram
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraViewer as Viewer
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.DiagramEditorOutline
-import org.jetbrains.compose.resources.painterResource
 import java.awt.Cursor
+import org.jetbrains.compose.resources.painterResource
+import ru.aequicor.uikit.components.AuroraText as KitText
+import ru.aequicor.uikit.primitives.AuroraEditor
+import ru.aequicor.uikit.workspace.DiagramLayout as Diagram
+import ru.aequicor.uikit.workspace.ViewerLayout as Viewer
+import ru.aequicor.uikit.workspace.WorkspaceColors as Colors
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
+import ru.aequicor.uikit.workspace.WorkspaceShapes
 
-private val SelectionFill = Diagram.Selection
+private val SelectionFill: Color @Composable @ReadOnlyComposable get() = Diagram.current.Selection
 private val OutlineEntryHeight = Diagram.OutlineHeight
 private val SourceLineHeight = Diagram.SourceLineHeight
 private val MermaidSyntaxPattern = Regex(
     """(?m)(^\h*(?:%%[^\r\n]*|flowchart\b|graph\b|sequenceDiagram\b|participant\b|actor\b|note\b|subgraph\b|end\b)|-->>|->>|-->|-\.->|==>)|("[^"\r\n]*"|\|[^|\r\n]*\|)|(#[A-Za-z0-9]+)""",
 )
 private val AliasTypo = Regex("""(^\s*\w+\s+"(?:\\.|[^"])*"\s+)(aass)(\s+\w+)""")
-private val SyntaxErrorFill = Diagram.SyntaxError
+private val SyntaxErrorFill: Color
+    @Composable @ReadOnlyComposable get() = Diagram.current.SyntaxError.copy(alpha = .15f)
 private const val DiagnosticBlankLines = "\n\n\n\n"
 private val SyntaxPattern = Regex("""(?m)(^\h*(?:@\w+|!\w+|title\b|participant\b|actor\b|class\b|state\b|note\b|end note\b|skinparam\b))|("(?:\\.|[^"])*"|(?<=:)\h*[^\r\n]+)|(#[A-Za-z0-9]+)""")
 
@@ -118,10 +120,11 @@ internal fun PlantUmlTool(
     enabled: Boolean = true,
     showText: Boolean = glyph == null && asset == null,
     fill: Color = Color.Transparent,
-    ink: Color = Colors.DesktopInk,
+    ink: Color = Colors.current.DesktopInk,
     onClick: () -> Unit,
 ) {
-    val tint = if (enabled) ink else Colors.DesktopWorkMuted.copy(alpha = .55f)
+    val workspaceInk = Colors.current
+    val tint = if (enabled) ink else workspaceInk.DesktopWorkMuted.copy(alpha = .55f)
     HbTooltip(label, modifier) {
         AuroraHeaderButton(label, onClick, verticalInset = Dp.Hairline, enabled = enabled,
             fill = fill,
@@ -140,7 +143,7 @@ internal fun PlantUmlTool(
 internal fun PlantUmlPanelButton(
     label: String, left: Boolean, active: Boolean = false, onClick: () -> Unit,
 ) = PlantUmlTool(label, asset = if (left) PlantUmlIcon.LeftPanel else PlantUmlIcon.RightPanel,
-    fill = if (active) Colors.ViewerToolbar else Color.Transparent, onClick = onClick)
+    fill = if (active) Colors.current.ViewerToolbar else Color.Transparent, onClick = onClick)
 
 @Composable
 internal fun PlantUmlToolbar(
@@ -148,6 +151,7 @@ internal fun PlantUmlToolbar(
     diagramOnly: Boolean, showTree: (() -> Unit)?, showSource: (() -> Unit)?, sourceMode: Boolean, toggleDiagramMode: () -> Unit,
     onOpenForm: (PlantUmlEditForm) -> Unit, reveal: AttachmentRevealAction?, onClose: () -> Unit,
 ) {
+    val workspaceInk = Colors.current
     val closeFocus = remember { FocusRequester() }
     LaunchedEffect(closeFocus) { closeFocus.requestFocus() }
     val add = outline != null
@@ -167,14 +171,15 @@ internal fun PlantUmlToolbar(
                 .width(if (narrow) Diagram.NarrowNameWidth else Diagram.NameWidth)) {
                 AuroraHeaderText(name,
                     style = HbTypography.Label.copy(fontSize = Diagram.TitleSize, fontWeight = FontWeight.SemiBold))
-                if (dirty) AuroraText("Есть правки", color = Colors.DesktopWorkMuted, small = true, lines = 1)
+                if (dirty) AuroraText("Есть правки", color = workspaceInk.DesktopWorkMuted, small = true, lines = 1)
             }
             if (sourceMode) {
-                AuroraText("Правка через исходник", color = Colors.DesktopWorkMuted, small = true, lines = 1)
+                AuroraText("Правка через исходник", color = workspaceInk.DesktopWorkMuted, small = true, lines = 1)
             } else {
-            Spacer(Modifier.width(Layout.Stroke).height(Diagram.DividerHeight).background(Colors.HeaderOutline))
+            Spacer(Modifier.width(Layout.Stroke).height(Diagram.DividerHeight).background(workspaceInk.HeaderOutline))
             PlantUmlTool("Добавить", glyph = HbIconGlyph.Plus, enabled = add, showText = true,
-                fill = Colors.ViewerToolbar, ink = Colors.DesktopPrimaryAction) { onOpenForm(PlantUmlEditForm.Add) }
+                fill = workspaceInk.ViewerToolbar, ink = workspaceInk.DesktopPrimaryAction) {
+                    onOpenForm(PlantUmlEditForm.Add) }
             if (!narrow) {
                 PlantUmlTool("Переименовать", asset = PlantUmlIcon.Rename, enabled = element != null, showText = true) {
                     onOpenForm(PlantUmlEditForm.Rename)
@@ -186,7 +191,8 @@ internal fun PlantUmlToolbar(
                 PlantUmlTool("Удалить", asset = PlantUmlIcon.Delete, enabled = selected != null, showText = true) {
                     onOpenForm(PlantUmlEditForm.Remove)
                 }
-                Spacer(Modifier.width(Layout.Stroke).height(Diagram.DividerHeight).background(Colors.HeaderOutline))
+                Spacer(Modifier.width(Layout.Stroke).height(Diagram.DividerHeight)
+                    .background(workspaceInk.HeaderOutline))
             }
             PlantUmlTool("Связь", asset = PlantUmlIcon.Link, enabled = links, showText = true) { onOpenForm(PlantUmlEditForm.Relation) }
             PlantUmlTool("Метка", asset = PlantUmlIcon.Bookmark, enabled = notes, showText = true) { onOpenForm(PlantUmlEditForm.Note) }
@@ -220,6 +226,8 @@ internal fun PlantUmlStructure(
     outline: DiagramEditorOutline?, selectedLine: Int?, onSelect: (DiagramEditorOutline.Item) -> Unit,
     onHide: () -> Unit, modifier: Modifier, selectedItem: DiagramEditorOutline.Item? = null,
 ) {
+    val workspaceShapes = WorkspaceShapes.current
+    val workspaceInk = Colors.current
     var elementsOpen by rememberSaveable { mutableStateOf(true) }
     var relationsOpen by rememberSaveable { mutableStateOf(true) }
     var collapsed by rememberSaveable { mutableStateOf(emptyList<Int>()) }
@@ -269,8 +277,8 @@ internal fun PlantUmlStructure(
             }
             if (color != null) {
                 Spacer(Modifier.height(Diagram.DetailGap))
-                Column(Modifier.fillMaxWidth().background(Colors.ViewerToolbar,
-                    RoundedCornerShape(Diagram.DetailRadius)).padding(Layout.ContentInset)) {
+                Column(Modifier.fillMaxWidth().background(workspaceInk.ViewerToolbar,
+                    workspaceShapes.rounded(Diagram.DetailRadius)).padding(Layout.ContentInset)) {
                     PlantUmlProperty("Цвет", color)
                 }
             }
@@ -280,21 +288,23 @@ internal fun PlantUmlStructure(
 
 @Composable
 private fun PlantUmlProperty(label: String, value: String) {
+    val workspaceInk = Colors.current
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        AuroraText(label, color = Colors.DesktopWorkMuted, small = true, lines = 1)
+        AuroraText(label, color = workspaceInk.DesktopWorkMuted, small = true, lines = 1)
         AuroraText(value, Modifier.padding(start = Diagram.NameInset), small = true, lines = 1)
     }
 }
 
 @Composable
 private fun PlantUmlBranch(label: String, count: Int, expanded: Boolean, toggle: () -> Unit) {
+    val workspaceInk = Colors.current
     Row(Modifier.fillMaxWidth().height(OutlineEntryHeight).clickable(role = Role.Button, onClick = toggle)
         .padding(horizontal = Layout.SmallGap), verticalAlignment = Alignment.CenterVertically) {
         HbIcon(HbIconGlyph.ChevronDown, Modifier.rotate(if (expanded) 0f else -90f),
-            tint = Colors.DesktopWorkMuted, size = Layout.SmallGlyph)
+            tint = workspaceInk.DesktopWorkMuted, size = Layout.SmallGlyph)
         AuroraHeaderText(label, Modifier.weight(1f).padding(start = Diagram.NameInset),
             style = HbTypography.Label.copy(fontWeight = FontWeight.SemiBold))
-        AuroraText(count.toString(), color = Colors.DesktopWorkMuted, small = true)
+        AuroraText(count.toString(), color = workspaceInk.DesktopWorkMuted, small = true)
     }
 }
 
@@ -303,7 +313,9 @@ private fun PlantUmlEntry(
     label: String, detail: String, selected: Boolean, indent: Int, icon: PlantUmlIcon?,
     onClick: () -> Unit, onExpand: (() -> Unit)? = null, expanded: Boolean = true,
 ) {
-    Row(Modifier.fillMaxWidth().height(OutlineEntryHeight).clip(RoundedCornerShape(Diagram.NodeRadius))
+    val workspaceShapes = WorkspaceShapes.current
+    val workspaceInk = Colors.current
+    Row(Modifier.fillMaxWidth().height(OutlineEntryHeight).clip(workspaceShapes.rounded(Diagram.NodeRadius))
         .background(if (selected) SelectionFill else Color.Transparent)
         .semantics { this.selected = selected }.clickable(role = Role.Button, onClick = onClick)
         .padding(start = indent.dp, end = Layout.ControlGap), verticalAlignment = Alignment.CenterVertically) {
@@ -312,13 +324,13 @@ private fun PlantUmlEntry(
                 .semantics { contentDescription = if (expanded) "Свернуть ветку" else "Развернуть ветку" },
                 contentAlignment = Alignment.Center) {
                 HbIcon(HbIconGlyph.ChevronDown, Modifier.rotate(if (expanded) 0f else -90f),
-                    tint = Colors.DesktopWorkMuted, size = Layout.SmallGlyph)
+                    tint = workspaceInk.DesktopWorkMuted, size = Layout.SmallGlyph)
             }
         } else Spacer(Modifier.size(Diagram.ExpandTarget))
-        if (icon != null) PlantUmlGlyph(icon, Colors.DesktopWorkMuted)
+        if (icon != null) PlantUmlGlyph(icon, workspaceInk.DesktopWorkMuted)
         AuroraText(label, Modifier.weight(1f).padding(horizontal = Layout.ControlGap), lines = 1)
-        if (detail.isNotEmpty()) BasicText(detail,
-            style = HbTypography.Code.copy(color = Colors.DesktopWorkMuted, fontSize = Diagram.DetailSize))
+        if (detail.isNotEmpty()) KitText(detail,
+            style = HbTypography.Code.copy(color = workspaceInk.DesktopWorkMuted, fontSize = Diagram.DetailSize))
     }
 }
 
@@ -328,10 +340,12 @@ internal fun PlantUmlSource(
     input: TextFieldValue, selectedLine: Int?, diagnostic: String?, diagnosticLine: Int?,
     onEdit: (TextFieldValue) -> Unit, onHide: () -> Unit, modifier: Modifier, revealLine: Int? = null, revealRequest: Int = 0, mermaid: Boolean = false,
 ) {
+    val workspaceShapes = WorkspaceShapes.current
+    val workspaceInk = Colors.current
     val clipboard = LocalClipboardManager.current
     val density = LocalDensity.current
     var wrap by rememberSaveable { mutableStateOf(false) }
-    val codeStyle = HbTypography.Code.copy(color = Colors.DesktopInk,
+    val codeStyle = HbTypography.Code.copy(color = workspaceInk.DesktopInk,
         fontSize = Diagram.CodeSize, lineHeight = Diagram.CodeLine)
     val text = input.text
     val cursor = input.selection.start
@@ -351,8 +365,11 @@ internal fun PlantUmlSource(
         }
     } else null
     val selected = selectedLine ?: line
-    val transformation = remember(selected, errorLine, errorLineEnd, mermaid) {
-        VisualTransformation { raw -> styleDiagramSource(raw, selected, errorLine, errorLineEnd, mermaid) }
+    val diagramInk = Diagram.current
+    val transformation = remember(selected, errorLine, errorLineEnd, mermaid, workspaceInk, diagramInk) {
+        VisualTransformation { raw ->
+            styleDiagramSource(raw, selected, errorLine, errorLineEnd, mermaid, workspaceInk, diagramInk)
+        }
     }
     var layout by remember(text, wrap, diagnosticLine) { mutableStateOf<TextLayoutResult?>(null) }
     fun offsetOf(sourceOffset: Int): Int = if (errorLineEnd != null && sourceOffset > errorLineEnd) {
@@ -370,18 +387,18 @@ internal fun PlantUmlSource(
         })
     }
 
-    Column(modifier.background(Colors.Pearl)) {
+    Column(modifier.background(workspaceInk.Pearl)) {
         PlantUmlPaneHeader("Исходник") {
             Spacer(Modifier.weight(1f))
             PlantUmlTool("Перенос строк", asset = PlantUmlIcon.Wrap,
-                fill = if (wrap) SelectionFill else Colors.ViewerToolbar) { wrap = !wrap }
-            PlantUmlTool("Копировать исходник", asset = PlantUmlIcon.Copy, fill = Colors.ViewerToolbar) {
+                fill = if (wrap) SelectionFill else workspaceInk.ViewerToolbar) { wrap = !wrap }
+            PlantUmlTool("Копировать исходник", asset = PlantUmlIcon.Copy, fill = workspaceInk.ViewerToolbar) {
                 clipboard.setText(AnnotatedString(text))
             }
             PlantUmlPanelButton("Скрыть исходник", left = false, active = true, onClick = onHide)
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            Spacer(Modifier.fillMaxHeight().width(Diagram.GutterWidth).background(Colors.ViewerToolbar))
+            Spacer(Modifier.fillMaxHeight().width(Diagram.GutterWidth).background(workspaceInk.ViewerToolbar))
             Row(Modifier.fillMaxSize().verticalScroll(sourceScroll).padding(top = Layout.Space)) {
                 Column(Modifier.width(Diagram.GutterWidth)) {
                     lineStarts.forEachIndexed { index, offset ->
@@ -394,8 +411,9 @@ internal fun PlantUmlSource(
                             selected -> SelectionFill
                             else -> Color.Transparent
                         }), contentAlignment = Alignment.TopCenter) {
-                            BasicText((index + 1).toString(),
-                                style = codeStyle.copy(color = Colors.DesktopWorkMuted, fontSize = Diagram.NumberSize))
+                            KitText((index + 1).toString(),
+                                style = codeStyle.copy(color = workspaceInk.DesktopWorkMuted,
+                                    fontSize = Diagram.NumberSize))
                         }
                     }
                 }
@@ -404,10 +422,10 @@ internal fun PlantUmlSource(
                     val horizontal = rememberScrollState()
                     val scroller = if (wrap) Modifier else Modifier.horizontalScroll(horizontal)
                     Column(Modifier.fillMaxWidth().then(scroller)) {
-                        BasicTextField(input, onEdit,
+                        AuroraEditor(input, onEdit,
                             Modifier.widthIn(min = sourceWidth).padding(horizontal = Layout.Space)
                             .semantics { contentDescription = if (mermaid) "Исходник Mermaid" else "Исходник PlantUML" }.heightIn(min = SourceLineHeight),
-                            onTextLayout = { layout = it }, textStyle = codeStyle, cursorBrush = SolidColor(Colors.DesktopInk),
+                            onTextLayout = { layout = it }, textStyle = codeStyle, cursorBrush = SolidColor(workspaceInk.DesktopInk),
                             visualTransformation = transformation,
                         )
                         if (diagnostic != null && errorLine == null) PlantUmlMessage(diagnostic, true)
@@ -419,13 +437,13 @@ internal fun PlantUmlSource(
                         if (top != null) {
                             Column(Modifier.offset(y = top + Layout.SmallGap)
                                 .fillMaxWidth().padding(horizontal = Layout.Space)
-                                .background(SyntaxErrorFill, RoundedCornerShape(Diagram.ErrorRadius))
-                                .border(Layout.Stroke, Colors.Error, RoundedCornerShape(Diagram.ErrorRadius))
+                                .background(SyntaxErrorFill, workspaceShapes.rounded(Diagram.ErrorRadius))
+                                .border(Layout.Stroke, workspaceInk.Error, workspaceShapes.rounded(Diagram.ErrorRadius))
                                     .padding(Layout.Space)) {
                                 AuroraText("Строка " + (errorLine + 1) + " · " +
-                                    if (spelling == null) diagnostic else "ожидается as", color = Colors.Error)
+                                    if (spelling == null) diagnostic else "ожидается as", color = workspaceInk.Error)
                                 if (spelling != null) {
-                                    PlantUmlTool("Исправить на as", fill = Colors.Pearl) {
+                                    PlantUmlTool("Исправить на as", fill = workspaceInk.Pearl) {
                                         val updated = text.replaceRange(spelling, "as")
                                         onEdit(input.copy(text = updated, selection = TextRange(spelling.first + 2)))
                                     }
@@ -439,31 +457,38 @@ internal fun PlantUmlSource(
         PlantUmlHorizontalLine()
         Row(Modifier.fillMaxWidth().height(Diagram.StatusHeight).padding(horizontal = Diagram.ToolbarInset),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-            BasicText("Стр. " + (line + 1) + ", ст. " + column,
-                style = codeStyle.copy(color = Colors.DesktopWorkMuted, fontSize = Diagram.StatusSize))
-            BasicText("UTF-8", style = codeStyle.copy(color = Colors.DesktopWorkMuted, fontSize = Diagram.StatusSize))
+            KitText("Стр. " + (line + 1) + ", ст. " + column,
+                style = codeStyle.copy(color = workspaceInk.DesktopWorkMuted, fontSize = Diagram.StatusSize))
+            KitText("UTF-8", style = codeStyle.copy(color = workspaceInk.DesktopWorkMuted,
+                fontSize = Diagram.StatusSize))
         }
     }
 }
 
 private fun styleDiagramSource(
     raw: AnnotatedString, selected: Int, errorLine: Int?, lineEnd: Int?, mermaid: Boolean,
+    colors: ru.aequicor.uikit.workspace.WorkspaceColorsRoles,
+    diagram: ru.aequicor.uikit.workspace.DiagramLayoutRoles,
 ): TransformedText {
     val styled = buildAnnotatedString {
         append(raw)
         for (match in (if (mermaid) MermaidSyntaxPattern else SyntaxPattern).findAll(raw.text)) {
             val color = when {
-                match.groups[1] != null -> Colors.DesktopPrimaryAction
-                match.groups[2] != null -> Diagram.SyntaxString
-                else -> Diagram.SyntaxNumber
+                match.groups[1] != null -> colors.DesktopPrimaryAction
+                match.groups[2] != null -> diagram.SyntaxString
+                else -> diagram.SyntaxNumber
             }
             addStyle(SpanStyle(color = color), match.range.first, match.range.last + 1)
         }
         var start = 0
         raw.text.split('\n').forEachIndexed { index, sourceLine ->
             val end = start + sourceLine.length
-            if (end > start && index == selected) addStyle(SpanStyle(background = SelectionFill), start, end)
-            if (end > start && index == errorLine) addStyle(SpanStyle(background = SyntaxErrorFill, color = Colors.Error), start, end)
+            if (end > start && index == selected) addStyle(SpanStyle(background = diagram.Selection), start, end)
+            if (end > start && index == errorLine) {
+                addStyle(
+                    SpanStyle(background = diagram.SyntaxError.copy(alpha = .15f), color = colors.Error), start, end,
+                )
+            }
             start = end + 1
         }
     }
@@ -486,6 +511,8 @@ private fun styleDiagramSource(
 
 @Composable
 internal fun PlantUmlDivider(onResize: (Dp) -> Unit) {
+    val workspaceShapes = WorkspaceShapes.current
+    val workspaceInk = Colors.current
     val density = LocalDensity.current
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
@@ -494,7 +521,7 @@ internal fun PlantUmlDivider(onResize: (Dp) -> Unit) {
         .onKeyEvent {
             if (it.type != KeyEventType.KeyDown) return@onKeyEvent false
             when (it.key) {
-                Key.DirectionLeft -> onResize((-16).dp)
+                Key.DirectionLeft -> onResize(-Layout.ReadingWidthStep)
                 Key.DirectionRight -> onResize(Layout.ReadingWidthStep)
                 else -> return@onKeyEvent false
             }
@@ -503,9 +530,9 @@ internal fun PlantUmlDivider(onResize: (Dp) -> Unit) {
         .focusable(interactionSource = interaction).draggable(drag, Orientation.Horizontal)
         .pointerHoverIcon(PointerIcon(Cursor.getPredefinedCursor(Cursor.E_RESIZE_CURSOR))),
         contentAlignment = Alignment.Center) {
-        Spacer(Modifier.fillMaxHeight().width(Layout.Stroke).background(Colors.HeaderOutline))
+        Spacer(Modifier.fillMaxHeight().width(Layout.Stroke).background(workspaceInk.HeaderOutline))
         Spacer(Modifier.height(Diagram.HandleHeight).width(Diagram.HandleWidth).background(
-            if (focused) Colors.DesktopPrimaryAction else Colors.DesktopWorkMuted,
-                RoundedCornerShape(Diagram.HandleRadius)))
+            if (focused) workspaceInk.DesktopPrimaryAction else workspaceInk.DesktopWorkMuted,
+                workspaceShapes.rounded(Diagram.HandleRadius)))
     }
 }

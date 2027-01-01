@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -15,15 +14,16 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors as Colors
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
-import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as SkillTokens
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Hypothesis
 import io.github.aequicor.heartbeat.features.skillbuilder.ui.skill.SkillUi.ink
 import io.github.aequicor.heartbeat.features.skillbuilder.ui.skill.SkillUi.line
 import io.github.aequicor.heartbeat.features.skillbuilder.ui.skill.SkillUi.shape
 import io.github.aequicor.heartbeat.features.skillbuilder.ui.skill.SkillUi.surface
+import ru.aequicor.uikit.components.AuroraText
+import ru.aequicor.uikit.workspace.AuthoringLayout as SkillTokens
+import ru.aequicor.uikit.workspace.WorkspaceColors as Colors
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
 
 @Composable
 internal fun HypothesisBadges(h: Hypothesis, changes: HypothesisChanges) {
@@ -39,11 +39,12 @@ internal fun HypothesisBadges(h: Hypothesis, changes: HypothesisChanges) {
 
 @Composable
 private fun HypothesisBadge(value: String) {
+    val workspaceInk = Colors.current
     SkillText(
         value,
         Modifier.background(surface, shape).padding(horizontal = Layout.Space, vertical = Layout.SmallGap),
         size = 12,
-        color = Colors.Muted,
+        color = workspaceInk.Muted,
     )
 }
 
@@ -75,5 +76,5 @@ internal fun HypothesisDescription(value: String) {
             }
         }
     }
-    BasicText(formatted, style = HbTypography.Body.copy(color = ink, fontSize = SkillTokens.BodySize))
+    AuroraText(formatted, style = HbTypography.Body.copy(color = ink, fontSize = SkillTokens.BodySize))
 }

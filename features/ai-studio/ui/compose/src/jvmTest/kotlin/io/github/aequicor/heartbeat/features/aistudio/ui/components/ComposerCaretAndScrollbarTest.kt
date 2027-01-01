@@ -6,6 +6,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.key.Key
@@ -29,23 +30,30 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import io.github.aequicor.heartbeat.designsystem.components.HbAuroraFont
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraColors
+import io.github.aequicor.heartbeat.designsystem.foundation.HbAppearance
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import ru.aequicor.uikit.theme.Aurora
 
 @OptIn(ExperimentalTestApi::class, ExperimentalComposeUiApi::class)
 internal class ComposerCaretAndScrollbarTest {
 
     @Test
-    fun headerCaretFitsTheLabelAndFollowsTheArrowKeys() = runDesktopComposeUiTest(800, 440) {
+    fun headerCaretFitsTheLabelAndFollowsTheArrowKeys() {
+        for (appearance in listOf(HbAppearance.Light, HbAppearance.Dark)) verifyHeader(appearance)
+    }
+
+    private fun verifyHeader(appearance: HbAppearance) = runDesktopComposeUiTest(800, 440) {
         val source = "```авав\nimport kotlin.math.PI\n```"
         val state = TextFieldState(source, TextRange(5))
         var normalHeight = 0f
+        var caretColor = Color.Unspecified
         setContent {
             CompositionLocalProvider(LocalDensity provides Density(2f), LocalCursorBlinkEnabled provides false) {
-                HbTheme(fontFamily = HbAuroraFont()) {
+                HbTheme(appearance = appearance, fontFamily = HbAuroraFont()) {
+                    caretColor = Aurora.colors.primary
                     normalHeight = with(LocalDensity.current) { auroraTimestampStyle().lineHeight.toPx() }
                     AuroraMarkdownField(
                         state, {}, touch = false, canSend = true, maxTextHeight = 180.dp, focused = true,
@@ -59,14 +67,14 @@ internal class ComposerCaretAndScrollbarTest {
         field.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
         val layout = field.layout()
         val firstCode = layout.getBoundingBox(source.indexOf("import"))
-        val rows = field.caretRows()
+        val rows = field.caretRows(caretColor)
         field.performKeyInput { pressKey(Key.DirectionRight) }
         assertEquals(TextRange(6), state.selection)
-        val moved = field.caretRows()
+        val moved = field.caretRows(caretColor)
         field.performKeyInput { pressKey(Key.DirectionDown) }
         assertTrue(state.selection.end in source.indexOf("import") until source.lastIndexOf('\n'))
         assertEquals(firstCode, field.layout().getBoundingBox(source.indexOf("import")))
-        val body = field.caretRows()
+        val body = field.caretRows(caretColor)
         assertTrue(body.first >= firstCode.top - 1)
         assertEquals(normalHeight, (rows.last - rows.first + 1).toFloat(), 2f)
         assertEquals(rows, moved)
@@ -79,11 +87,17 @@ internal class ComposerCaretAndScrollbarTest {
     @Test
     fun scrollbarReachesBothEndsOfAVirtualizedDraft() = verifyScrollbar(180)
 
-    private fun verifyScrollbar(count: Int) = runDesktopComposeUiTest(510, 240) {
+    private fun verifyScrollbar(count: Int) {
+        for (appearance in listOf(HbAppearance.Light, HbAppearance.Dark)) verifyScrollbar(count, appearance)
+    }
+
+    private fun verifyScrollbar(count: Int, appearance: HbAppearance) = runDesktopComposeUiTest(510, 240) {
         val state = TextFieldState("Коротко\n")
+        var caretColor = Color.Unspecified
         setContent {
             CompositionLocalProvider(LocalCursorBlinkEnabled provides false) {
-                HbTheme {
+                HbTheme(appearance = appearance) {
+                    caretColor = Aurora.colors.primary
                     AuroraMarkdownField(
                         state, {}, touch = false, canSend = true, maxTextHeight = 140.dp, focused = true,
                         referenceDraftId = "test", referenceProjectId = null, references = null, onAction = {},
@@ -126,7 +140,7 @@ internal class ComposerCaretAndScrollbarTest {
         assertTrue("Строка $count" in field.layout().layoutInput.text.text)
         assertEquals(before, state.selection)
         assertEquals(text, state.text.toString())
-        field.caretRows()
+        field.caretRows(caretColor)
         state.edit { replace(0, length, "Мало") }
         bar.assertDoesNotExist()
     }
@@ -137,12 +151,12 @@ internal class ComposerCaretAndScrollbarTest {
         return layouts.single()
     }
 
-    private fun SemanticsNodeInteraction.caretRows(): IntRange {
+    private fun SemanticsNodeInteraction.caretRows(caretColor: Color): IntRange {
         val pixels = captureToImage().toPixelMap()
         val rows = (0 until pixels.height).filter { y ->
-            (0 until pixels.width).any { x -> pixels[x, y].toArgb() == HbAuroraColors.Primary.toArgb() }
+            (0 until pixels.width).any { x -> pixels[x, y].toArgb() == caretColor.toArgb() }
         }
-        assertTrue(rows.isNotEmpty(), "Missing caret")
+        assertTrue(rows.isNotEmpty(), "Missing caret in $caretColor")
         return rows.first()..rows.last()
     }
 }

@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -37,12 +36,13 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.dp
 import io.github.aequicor.heartbeat.designsystem.theme.HbColors
 import io.github.aequicor.heartbeat.designsystem.theme.HbShapes
 import io.github.aequicor.heartbeat.designsystem.theme.HbSpacing
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
+import ru.aequicor.uikit.components.AuroraText
+import ru.aequicor.uikit.workspace.WorkspaceSize
 
 /**
  * Scrollable list of options shared by the choice surfaces (HB-DS-019).
@@ -113,7 +113,7 @@ internal fun <T> HbOptionList(
                     // Keep headings outside the set of selectable indices and keyboard targets.
                     val group = optionGroup?.invoke(option)
                     if (group != null && (index == 0 || group != optionGroup(options[index - 1]))) {
-                        BasicText(
+                        AuroraText(
                             text = group,
                             style = HbTypography.Detail,
                             color = { colors.text.secondary },
@@ -138,7 +138,7 @@ internal fun <T> HbOptionList(
 
 @Composable
 private fun OptionListEmpty(emptyText: String, colors: HbColors) {
-    BasicText(
+    AuroraText(
         text = emptyText,
         style = HbTypography.Detail,
         color = { colors.text.secondary },
@@ -284,15 +284,15 @@ internal fun HbOptionSurface(
     }
 }
 
-private val POPUP_MIN_WIDTH = 200.dp
+private val POPUP_MIN_WIDTH = WorkspaceSize.PopupMinWidth
 
-private val POPUP_MAX_WIDTH = 420.dp
+private val POPUP_MAX_WIDTH = WorkspaceSize.PopupMaxWidth
 
-private val POPUP_MAX_HEIGHT = 280.dp
+private val POPUP_MAX_HEIGHT = WorkspaceSize.PopupMaxHeight
 
-private val POPUP_BORDER = 1.dp
+private val POPUP_BORDER = WorkspaceSize.Stroke
 
-private val ACTIVE_INDICATOR = 2.dp
+private val ACTIVE_INDICATOR = WorkspaceSize.Indicator
 
 private const val NullOptionKey = "hb-option-null"
 

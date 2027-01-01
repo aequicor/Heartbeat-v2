@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -26,12 +25,13 @@ import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import io.github.aequicor.heartbeat.designsystem.components.rememberHbMenuPositionProvider
 import io.github.aequicor.heartbeat.designsystem.foundation.HbMotions
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
-import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as Tokens
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.Experiment
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.PromptStage
 import kotlinx.coroutines.delay
+import ru.aequicor.uikit.components.AuroraText
+import ru.aequicor.uikit.workspace.AuthoringLayout as Tokens
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
 
 private const val PreviewLines = 5
 
@@ -64,6 +64,7 @@ internal fun rememberVariablePosition(anchor: IntRect): PopupPositionProvider {
 
 @Composable
 internal fun VariableHover(anchor: IntRect, input: Experiment, stage: PromptStage, name: String) {
+    val authoringInk = Tokens.current
     var visible by remember(name, anchor) { mutableStateOf(false) }
     LaunchedEffect(name, anchor) {
         delay(HbMotions.Default.tooltipHoverDelayMs.toLong())
@@ -78,17 +79,18 @@ internal fun VariableHover(anchor: IntRect, input: Experiment, stage: PromptStag
         Column(
             Modifier.widthIn(max = Tokens.PromptMenuWidth).padding(Layout.SmallGap)
                 .shadow(Tokens.RequestsShadow, SkillUi.shape)
-                .background(Tokens.Canvas, SkillUi.shape)
-                .border(Layout.Stroke, Tokens.InputsBorder, SkillUi.shape)
+                .background(authoringInk.Canvas, SkillUi.shape)
+                .border(Layout.Stroke, authoringInk.InputsBorder, SkillUi.shape)
                 .padding(horizontal = Layout.ContentInset, vertical = Layout.Space),
             verticalArrangement = Arrangement.spacedBy(Layout.SmallGap),
         ) {
-            BasicText("\${$name}", style = HbTypography.Code.copy(
-                fontSize = Tokens.CodeSize, color = Tokens.VariableInk,
+            AuroraText("\${$name}", style = HbTypography.Code.copy(
+                fontSize = Tokens.CodeSize, color = authoringInk.VariableInk,
             ))
-            BasicText(value, maxLines = PreviewLines, overflow = TextOverflow.Ellipsis,
+            AuroraText(value, maxLines = PreviewLines, overflow = TextOverflow.Ellipsis,
                 style = HbTypography.Body.copy(
-                    fontSize = Tokens.HeaderTitleSize, color = Tokens.InputsInk, lineHeight = Tokens.BodyLineHeight,
+                    fontSize = Tokens.HeaderTitleSize, color = authoringInk.InputsInk,
+                    lineHeight = Tokens.BodyLineHeight,
                 ))
         }
     }

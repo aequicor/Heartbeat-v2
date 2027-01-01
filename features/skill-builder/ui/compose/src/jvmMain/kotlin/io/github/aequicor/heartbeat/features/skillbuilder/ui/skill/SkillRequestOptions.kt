@@ -3,7 +3,6 @@ package io.github.aequicor.heartbeat.features.skillbuilder.ui.skill
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.runtime.remember
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,8 +15,8 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -25,10 +24,11 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import io.github.aequicor.heartbeat.designsystem.components.HbIcon
 import io.github.aequicor.heartbeat.designsystem.foundation.HbIconGlyph
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
-import io.github.aequicor.heartbeat.designsystem.theme.HbSkillBuilder as Tokens
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.AgentRequest
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.AgentRequest.Field
+import ru.aequicor.uikit.workspace.AuthoringLayout as Tokens
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
+import ru.aequicor.uikit.workspace.WorkspaceShapes
 
 @Composable
 internal fun RequestFields(
@@ -74,26 +74,29 @@ private fun RequestChoices(field: Field, selected: List<String>, onChange: (List
 
 @Composable
 private fun RequestOption(label: String, selected: Boolean, multiple: Boolean, onSelect: () -> Unit) {
-    val shape = RoundedCornerShape(Tokens.RequestControlRadius)
-    val edge = if (selected) Tokens.RequestSelectedOutline else Tokens.RequestAnswerOutline
+    val workspaceShapes = WorkspaceShapes.current
+    val authoringInk = Tokens.current
+    val shape = workspaceShapes.rounded(Tokens.RequestControlRadius)
+    val edge = if (selected) authoringInk.RequestSelectedOutline else authoringInk.RequestAnswerOutline
     val source = remember { MutableInteractionSource() }
     val hit = if (multiple) Modifier.toggleable(selected, source, null, role = Role.Checkbox) { onSelect() }
     else Modifier.selectable(selected, source, null, role = Role.RadioButton, onClick = onSelect)
     Row(
         Modifier.fillMaxWidth().heightIn(min = Tokens.RequestAnswerHeight).clip(shape)
-            .background(if (selected) Tokens.RequestControlSurface else Tokens.Canvas)
+            .background(if (selected) authoringInk.RequestControlSurface else authoringInk.Canvas)
             .border(Layout.Stroke, edge, shape).then(hit)
             .padding(horizontal = Tokens.RequestOperationInset, vertical = Tokens.RequestSmallGap),
         horizontalArrangement = Arrangement.spacedBy(Tokens.RequestAnswerGap),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val markShape = if (multiple) RoundedCornerShape(Tokens.ChoiceRadius) else CircleShape
-        val markEdge = if (selected) Tokens.RequestPrimary else Tokens.RequestRadioOutline
-        Box(Modifier.size(Tokens.RequestRadioSize).background(Tokens.Canvas, markShape)
+        val markShape = if (multiple) workspaceShapes.rounded(Tokens.ChoiceRadius) else CircleShape
+        val markEdge = if (selected) authoringInk.RequestPrimary else authoringInk.RequestRadioOutline
+        Box(Modifier.size(Tokens.RequestRadioSize).background(authoringInk.Canvas, markShape)
             .border(Layout.Stroke, markEdge, markShape), contentAlignment = Alignment.Center) {
             if (selected) {
-                if (multiple) HbIcon(HbIconGlyph.Check, tint = Tokens.RequestPrimary, size = Tokens.RequestRadioSize)
-                else Box(Modifier.size(Tokens.RequestRadioMark).background(Tokens.RequestPrimary, CircleShape))
+                if (multiple) HbIcon(HbIconGlyph.Check, tint = authoringInk.RequestPrimary,
+                    size = Tokens.RequestRadioSize)
+                else Box(Modifier.size(Tokens.RequestRadioMark).background(authoringInk.RequestPrimary, CircleShape))
             }
         }
         RequestText(label, size = Tokens.RequestBody)

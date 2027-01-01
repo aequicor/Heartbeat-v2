@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -18,11 +17,12 @@ import androidx.compose.ui.focus.focusRequester
 import io.github.aequicor.heartbeat.designsystem.components.HbButton
 import io.github.aequicor.heartbeat.designsystem.components.HbButtonVariant
 import io.github.aequicor.heartbeat.designsystem.components.HbDialog
-import io.github.aequicor.heartbeat.designsystem.theme.HbMcpLayout
 import io.github.aequicor.heartbeat.designsystem.theme.HbTheme
 import io.github.aequicor.heartbeat.designsystem.theme.HbTypography
 import io.github.aequicor.heartbeat.features.mcp.api.McpToolConfirmation
 import io.github.aequicor.heartbeat.features.mcp.api.McpToolConfirmations
+import ru.aequicor.uikit.components.AuroraText
+import ru.aequicor.uikit.workspace.ConnectionLayout
 
 @Composable
 public fun McpToolConfirmationHost(confirmations: McpToolConfirmations) {
@@ -48,13 +48,13 @@ private fun McpToolConfirmationDialog(prompt: McpToolConfirmation, onDecision: (
         },
     ) {
         LaunchedEffect(declineFocus) { declineFocus.requestFocus() }
-        BasicText("Проект · ${prompt.projectId}", style = HbTypography.Body, color = { textColor })
-        BasicText("Подключение · ${prompt.connectionName}", style = HbTypography.Body, color = { textColor })
-        BasicText("Инструмент · ${prompt.toolName}", style = HbTypography.Body, color = { textColor })
-        BasicText("Аргументы запроса", style = HbTypography.Body, color = { textColor })
+        AuroraText("Проект · ${prompt.projectId}", style = HbTypography.Body, color = { textColor })
+        AuroraText("Подключение · ${prompt.connectionName}", style = HbTypography.Body, color = { textColor })
+        AuroraText("Инструмент · ${prompt.toolName}", style = HbTypography.Body, color = { textColor })
+        AuroraText("Аргументы запроса", style = HbTypography.Body, color = { textColor })
         SelectionContainer {
-            LazyColumn(Modifier.fillMaxWidth().height(HbMcpLayout.ConfirmationArgumentsHeight)) {
-                items(arguments) { segment -> BasicText(segment, style = HbTypography.Body, color = { textColor }) }
+            LazyColumn(Modifier.fillMaxWidth().height(ConnectionLayout.ConfirmationArgumentsHeight)) {
+                items(arguments) { segment -> AuroraText(segment, style = HbTypography.Body, color = { textColor }) }
             }
         }
     }

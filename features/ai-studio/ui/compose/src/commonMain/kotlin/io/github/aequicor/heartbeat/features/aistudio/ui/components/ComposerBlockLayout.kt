@@ -6,7 +6,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.unit.Density
-import io.github.aequicor.heartbeat.designsystem.theme.HbAuroraLayout as Layout
+import ru.aequicor.uikit.workspace.WorkspaceLayout as Layout
 
 internal fun ComposerBlock.layoutDecorations(
     text: String,
