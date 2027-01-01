@@ -1,16 +1,20 @@
 # Heartbeat Lab
 
+<!-- <aurora:instructions> -->
+## UI/UX — сначала Aurora
+
+Если запрос хотя бы частично касается UI/UX, начни с [харнесса Aurora](vendor/aurora_compose/AGENTS.md)
+и [правил интеграции](vendor/aurora_compose/skills/aurora-integration/SKILL.md).
+<!-- </aurora:instructions> -->
+
+Для совместной работы и MCP следуй разделам «Несколько сессий Codex в одной папке» и «MCP и команда docktor»
+в харнессе Aurora. У приложения и подмодуля [отдельные очереди и резервы](scripts/README.md).
+
 ## Project Skills
 
 Read the matching skill before starting.
 
 - Development, fixes and verification — [coding-pipeline](.agents/skills/coding-pipeline/SKILL.md)
-- Adding a sandbox component or porting one from a reference —
-  [sandbox-reference-component](.agents/skills/sandbox-reference-component/SKILL.md)
-- Reproducing Compose Desktop UI from a screenshot or browser reference —
-  read [browser-visual-test](.agents/skills/browser-visual-test/SKILL.md) before the first edit.
-- Checking rendered UI and interactions after builds and tests —
-  [visual-self-check](.agents/skills/visual-self-check/SKILL.md)
 - Code review — [code-review](.agents/skills/code-review/SKILL.md)
 - Product terminology — [dictionary](.agents/skills/dictionary/SKILL.md)
 - Stress-testing a plan on request — [grilling](.agents/skills/grilling/SKILL.md)
@@ -25,10 +29,10 @@ Edit agent instructions or skills only on explicit request.
 Read the local guide when changing [Gradle](buildSrc/AGENTS.md), [platform entry points](platform/AGENTS.md)
 or [documentation](docs/AGENTS.md).
 
-- Desktop — `./gradlew runDev`
-- Android — `./gradlew :platform:android:assembleDebug`
-- Module tests (editor example) — `./gradlew :features:editor:impl:jvmTest`
-- Static checks — `./gradlew detektAll architectureCheck`
+- Desktop — `python -B scripts/coord.py gradle runDev`
+- Android — `python -B scripts/coord.py gradle :platform:android:assembleDebug`
+- Module tests (editor example) — `python -B scripts/coord.py gradle :features:editor:impl:jvmTest`
+- Static checks — `python -B scripts/coord.py gradle detektAll architectureCheck`
 
 Tests use `*Test.kt` and `kotlin.test` in `commonTest` or `jvmTest` (desktop `src/test/kotlin/`).
 Use Compose UI tests for interactions and Konsist in `architecture-tests/` for module boundaries.
@@ -92,18 +96,3 @@ Use short imperative subjects with prefixes such as `feat:`, `fix:`, `docs:` or 
 For workflows and PRs follow the [GitHub guide](.github/AGENTS.md) and
 [PR template](.github/pull_request_template.md). Link the issue when available. Include a design link and
 screenshots for UI changes. Leave checklist approvals and `/reviewed` to the owner.
-
-<!-- <aurora:instructions> -->
-## Aurora UI Kit
-
-Режим приложения — `full`. Для любой задачи об интерфейсе сначала прочитай
-`vendor/aurora_compose/AGENTS.md` и `vendor/aurora_compose/skills/aurora-integration/SKILL.md`.
-Применяй профильные скиллы этой версии. Перед выбором запусти в подмодуле `python3 scripts/catalog.py list`.
-Все новые элементы, их оформление, взаимодействия, анимации и документацию реализуй в Aurora.
-В приложении собирай экраны, передавай данные и обрабатывай действия. Проверяй `./gradlew checkAuroraUi` и `./gradlew check`.
-Сохраняй совместимость. Для несовместимых правок сначала объясни последствия и получи согласие.
-После проверок зафиксируй свои изменения Aurora локальным коммитом в именованной ветке.
-Не публикуй их без отдельного поручения.
-
-Скиллы закреплённой копии доступны в `.agents/skills`. `aurora-android-simulator`, `aurora-integration`, `aurora-browser-visual-test`, `aurora-catalog-component`, `aurora-component-specification`, `aurora-compose-animations`, `aurora-compose-catalog`, `aurora-compose-design-review`, `aurora-compose-preview`, `aurora-compose-ui-builder`, `aurora-jetpack-compose-performance`, `aurora-sandbox-reference-component`, `aurora-visual-self-check`.
-<!-- </aurora:instructions> -->

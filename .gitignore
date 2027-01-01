@@ -19,6 +19,7 @@ xcuserdata/
 *.xcuserstate
 
 # Local Codex runtime data
+/.codex/config.toml
 /.codex/auth.json
 /.codex/.codex-global-state.json*
 /.codex/*.sqlite*
