@@ -22,6 +22,33 @@ import kotlin.test.assertTrue
 class ExecutionActivityMapperTest {
 
     @Test
+    fun assistantKeepsTheSearchQueryWhenNoMatchesWereReported() {
+        val tool = ToolCall("s", "Search", ToolCallStatus.COMPLETED, kind = ToolCallKind.SEARCH,
+            searchPattern = "dropdown guidelines")
+        val event = tool.activity(null, "C:/project", AssistantPhase)
+        assertTrue("dropdown guidelines" in event.detail)
+        assertTrue("dropdown guidelines" in tool.copy(searchPattern = null).activity(event, "", AssistantPhase).detail)
+    }
+
+    @Test
+    fun assistantShowsCommandBehindEncodingAndOnlyMasksSensitiveArguments() {
+        val prefix = "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; " +
+            "\$OutputEncoding = [Console]::OutputEncoding; "
+        fun command(text: String) = ToolCall("cmd", prefix + text, ToolCallStatus.COMPLETED,
+            kind = ToolCallKind.EXECUTE).activity(null, "C:/project", AssistantPhase).detail
+        val script = "\$env:JAVA_HOME='C:/jdk'; rg --files"
+        assertEquals("$ $prefix$script", command(script))
+        val safe = command("curl --header 'Authorization: Bearer privateValue'")
+        assertEquals("$ ${prefix}curl --header 'Authorization: Bearer [скрыто]'", safe)
+        val long = "rg \"token\" src " + "x".repeat(350) + "\npython -c 'print(42)'"
+        assertEquals("$ $prefix" + long.replace("\n", "\n> "), command(long))
+        assertEquals("$ ${prefix}curl --token '[скрыто]' --output data",
+            command("curl --token 'private value' --output data"))
+        assertEquals("$ $prefix\$env:MY_SECRET='[скрыто]'; git status",
+            command("\$env:MY_SECRET='privateValue'; git status"))
+    }
+
+    @Test
     fun ripgrepExclusionIsNotTheSearchTermOrTheCauseOfFailure() {
         val command = "rg --files --hidden -g '!**/.git/**' -g '*.png' -g '*.log' -g '!**/caches/**' -g 'AGENTS.md'"
         val reason = "rg : Имя rg не распознано как имя командлета"

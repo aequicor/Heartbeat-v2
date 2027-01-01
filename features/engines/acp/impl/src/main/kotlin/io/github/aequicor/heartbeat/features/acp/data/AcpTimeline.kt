@@ -13,6 +13,7 @@ import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionTimelin
 import io.github.aequicor.heartbeat.features.aiengine.api.session.ToolCallKind
 import io.github.aequicor.heartbeat.features.aiengine.api.session.ToolCallStatus
 import io.github.aequicor.heartbeat.features.aiengine.api.session.ToolOutput
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -153,7 +154,7 @@ internal class AcpTimeline {
             workingDirectory = if (hasInput) {
                 rawInput.stringField("workdir") ?: rawInput.stringField("cwd")
             } else old?.workingDirectory,
-            searchPattern = if (hasInput) rawInput.stringField("pattern") else old?.searchPattern,
+            searchPattern = if (hasInput) searchPattern(rawInput, toolKind) else old?.searchPattern,
             timeoutMillis = if (hasInput) rawInput.timeoutMillis() else old?.timeoutMillis,
         ).withTerminalOutput(toolId, meta, old)
         if (old == null) {
@@ -188,6 +189,20 @@ internal class AcpTimeline {
 
 private fun JsonElement?.stringField(name: String): String? =
     textField(name)?.takeIf { it.isNotBlank() }
+
+// Search providers use different names for the public query. Never forward the raw payload.
+private fun searchPattern(input: JsonElement?, kind: ToolCallKind?): String? {
+    val pattern = input.stringField("pattern")
+    if (pattern != null || kind != ToolCallKind.SEARCH || input !is JsonObject) return pattern
+    val action = input["action"] as? JsonObject ?: input
+    val queries = (action["queries"] ?: action["search_query"]) as? JsonArray
+    return queries?.mapNotNull { query ->
+        (query as? JsonPrimitive)?.takeIf { it.isString }?.content ?: query.stringField("q")
+    }
+        ?.filter(String::isNotBlank)?.takeIf { it.isNotEmpty() }?.joinToString(" · ")
+        ?: action.stringField("query") ?: action.stringField("q") ?: action.stringField("search_query")
+        ?: action.stringField("url")
+}
 
 private fun JsonElement?.textField(name: String): String? =
     ((this as? JsonObject)?.get(name) as? JsonPrimitive)?.takeIf { it.isString }?.content

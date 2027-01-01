@@ -92,7 +92,7 @@ internal class GitWorktrees {
         }
 
         fun git(root: Path, vararg args: String): String {
-            val command = ProcessBuilder("git", "-C", root.toString(), *args)
+            val command = ProcessBuilder("git", "-c", "core.longpaths=true", "-C", root.toString(), *args)
             command.environment().apply {
                 keys.removeAll { it.startsWith("GIT_") }
                 put("GIT_TERMINAL_PROMPT", "0")

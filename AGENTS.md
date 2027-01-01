@@ -7,6 +7,8 @@
 и [правил интеграции](vendor/aurora_compose/skills/aurora-integration/SKILL.md).
 <!-- </aurora:instructions> -->
 
+Для проектирования, реализации и проверки UI/UX используй только правила и скиллы закреплённой версии Aurora.
+
 Для совместной работы и MCP следуй разделам «Несколько сессий Codex в одной папке» и «MCP и команда docktor»
 в харнессе Aurora. У приложения и подмодуля [отдельные очереди и резервы](scripts/README.md).
 
@@ -78,21 +80,9 @@ Obtain explicit user approval before making those changes.
   cancel it on destruction. Compose forwards typed actions through the component. Keep mutually
   exclusive screen states at the top level and nest each block's state where it appears.
 
-## UI and Figma
-
-Read the [UI guide](.agents/skills/coding-pipeline/references/ui-layout.md) before design or UI work.
-Use the official Figma MCP to read, edit and verify designs. Review the affected specification before
-editing UI code. If access is missing, ask the user for it and wait until you can review the spec.
-
-For mockups, follow the [design submodule guide](design/AGENTS.md) and the
-[Aurora DS template](https://www.figma.com/design/ivLmgulIBIkMzOw8sgvKxj/Aurora-DS?node-id=1044-7193&m=dev).
-Keep six distinctly colored blocks for the preamble, initial/shared state, main states, component
-details, Spec and development review register. Derive states from instances of the initial component.
-Update the single live copy and increment its Spec version in the same edit.
-
 ## Commits and PRs
 
 Use short imperative subjects with prefixes such as `feat:`, `fix:`, `docs:` or `chore:`.
 For workflows and PRs follow the [GitHub guide](.github/AGENTS.md) and
-[PR template](.github/pull_request_template.md). Link the issue when available. Include a design link and
-screenshots for UI changes. Leave checklist approvals and `/reviewed` to the owner.
+[PR template](.github/pull_request_template.md). Link the issue when available.
+Leave checklist approvals and `/reviewed` to the owner.

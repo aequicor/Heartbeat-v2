@@ -16,6 +16,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
@@ -46,6 +47,8 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import org.jetbrains.skia.Image
+import ru.aequicor.uikit.tokens.GalleryLanguage
+import ru.aequicor.uikit.tokens.LocalGalleryLanguage
 
 @OptIn(ExperimentalTestApi::class)
 class AssistantPanelTest {
@@ -200,6 +203,77 @@ class AssistantPanelTest {
     }
 
     @Test
+    fun activeStageAndLiveBadgeAtBothWidthsAndThemes() {
+        val calls = listOf(
+            Activity("shell", "Агент эксперимента", "tool", "Команда", "$ rg \"token\" src\n> git status"),
+            Activity("search", "Агент эксперимента", "tool", "Завершил поиск", "Запрос · dropdown guidelines"),
+        )
+        val question = AssistantMessage(text = "Проверь компоненты", user = true)
+        val waiting = AssistantChat(messages = listOf(question), running = true)
+        for (width in listOf(320, 1280)) runDesktopComposeUiTest(width, 740) {
+            var chat by mutableStateOf(waiting)
+            var appearance by mutableStateOf(HbAppearance.Light)
+            var language by mutableStateOf(GalleryLanguage.Russian)
+            setContent {
+                HbTheme(appearance = appearance) {
+                    CompositionLocalProvider(LocalGalleryLanguage provides language) {
+                        AssistantLayout(state.copy(assistant = chat), dispatchers, {}, {}) {}
+                    }
+                }
+            }
+            for (mode in listOf(HbAppearance.Light, HbAppearance.Dark)) {
+                runOnIdle { appearance = mode }
+                for (locale in GalleryLanguage.entries) {
+                    runOnIdle { language = locale }
+                    onNodeWithTag("request-dots", useUnmergedTree = true).assertExists()
+                    onNodeWithText("Готовлю ответ…").assertDoesNotExist()
+                }
+                runOnIdle { language = GalleryLanguage.Russian; chat = waiting.copy(activity = calls) }
+                onNodeWithTag("tool-search").performClick()
+                onNodeWithTag("tool-shell").performClick()
+                onNodeWithText("Запрос · dropdown guidelines").assertExists()
+                onNodeWithText("rg \"token\" src\ngit status", useUnmergedTree = true).assertExists()
+                onNodeWithTag("tool-search").performMouseInput { moveTo(center) }
+                mainClock.advanceTimeBy(1100)
+                waitForIdle()
+                onNodeWithTag("message-menu-live-assistant").assertExists()
+                System.getenv("HEARTBEAT_ASSISTANT_CAPTURE_DIR")?.let { dir ->
+                    val file = File(dir, "live-$width-$mode.png")
+                    file.parentFile.mkdirs()
+                    Image.makeFromBitmap(onRoot().captureToImage().asSkiaBitmap()).use { image ->
+                        checkNotNull(image.encodeToData()).use { data -> file.writeBytes(data.bytes) }
+                    }
+                }
+                onNodeWithTag("tool-search").performClick()
+                onNodeWithTag("tool-shell").performClick()
+                runOnIdle { chat = waiting }
+            }
+        }
+    }
+
+    @Test
+    fun hoveringOverLiveToolsOpensTheBadgeAndExpandsTheSearch() = runDesktopComposeUiTest(660, 1400) {
+        val calls = List(10) { index ->
+            Activity("q$index", "Агент эксперимента", "tool", "Завершил поиск", "Запрос номер $index")
+        }
+        val chat = AssistantChat(running = true, activity = calls)
+        setContent { HbTheme { AssistantLayout(state.copy(assistant = chat), dispatchers, {}, {}) {} } }
+        onNodeWithTag("tool-q3").performMouseInput { moveTo(center) }
+        mainClock.advanceTimeBy(1000)
+        waitForIdle()
+        onNodeWithTag("message-menu-live-assistant").performClick()
+        onNodeWithText("Развернуть полностью").performClick()
+        onNodeWithText("Запрос номер 3").assertExists()
+        onNodeWithTag("tool-q3").performMouseInput { moveTo(center) }
+        mainClock.advanceTimeBy(1000)
+        onNodeWithTag("message-menu-live-assistant").performClick()
+        onNodeWithText("Свернуть полностью").performClick()
+        mainClock.advanceTimeBy(800)
+        onNodeWithText("Запрос номер 3").assertDoesNotExist()
+        onNodeWithTag("tool-q3").assertExists()
+    }
+
+    @Test
     fun liveWorkShowsTheLatestThoughtAndTheWorkersSteps() = runDesktopComposeUiTest(640, 700) {
         val thought = Activity(
             "thought", "Агент эксперимента", "reasoning", "Сверяю вторую гипотезу с отчётом", status = "running",
@@ -219,7 +293,8 @@ class AssistantPanelTest {
             }
         }
 
-        onNodeWithText("Готовлю ответ…").assertExists()
+        onNodeWithText("Готовлю ответ…").assertDoesNotExist()
+        onNodeWithTag("request-dots", useUnmergedTree = true).assertExists()
         onNodeWithText("Ход работы").assertDoesNotExist()
         capture("idle")
         runOnIdle { chat = chat.copy(activity = listOf(thought)) }
@@ -244,7 +319,7 @@ class AssistantPanelTest {
         var chat by mutableStateOf(AssistantChat(running = true, status = "Готовлю ответ…"))
         setContent { HbTheme { AssistantLayout(wizard.copy(assistant = chat), dispatchers, {}, {}) {} } }
 
-        onNodeWithText("Готовлю ответ…").assertExists()
+        onNodeWithText("Готовлю ответ…").assertDoesNotExist()
         onNodeWithContentDescription("Остановить").assertIsEnabled()
         onNodeWithText(previous.title).assertDoesNotExist()
         onNodeWithText("Ход работы").assertDoesNotExist()
@@ -258,7 +333,7 @@ class AssistantPanelTest {
         onNodeWithText(previous.title).assertDoesNotExist()
 
         runOnIdle { chat = chat.copy(activity = listOf(), status = null) }
-        onNodeWithText("Агент работает…").assertExists()
+        onNodeWithText("Агент работает…").assertDoesNotExist()
         onNodeWithText("Оценка другой серии").assertDoesNotExist()
         onNodeWithText(previous.title).assertDoesNotExist()
         onNodeWithText("Ход работы").assertDoesNotExist()
@@ -283,7 +358,7 @@ class AssistantPanelTest {
             onNodeWithText("Левый край заголовка", substring = true).assertDoesNotExist()
         }
         onNodeWithText(question.text).assertExists()
-        onNodeWithText("Готовлю ответ…").assertExists()
+        onNodeWithText("Готовлю ответ…").assertDoesNotExist()
         assertNoEvaluation()
         onNodeWithText("Ход работы").assertDoesNotExist()
         val read = Activity("read", "Мастер", "tool", "Изучаю отчёт")

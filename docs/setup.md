@@ -29,7 +29,7 @@ git submodule status -- vendor/aurora_compose
 
 Git должен получить тот же коммит, что записан в Heartbeat. Если у версии пока есть только локальная
 копия, запроси её у владельца сборки. При переключении веток повтори обновление подмодуля после
-проверки его локальных изменений. Макеты в `design/` подключаются отдельно.
+проверки его локальных изменений.
 
 Открой в Android Studio корень репозитория — каталог с `settings.gradle.kts`. Выбери **Trust
 Project** и дождись окончания Gradle sync. IDE создаст `local.properties` с путём к Android SDK.
@@ -93,9 +93,11 @@ Gradle JDK на полный OpenJDK 26 с `bin/jpackage.exe`: упаковщи�
 
 iOS собирается из проекта Xcode, а не через Gradle.
 
-<a id="design"></a>
+## Интерфейс Aurora {#aurora}
 
-## Интерфейс Aurora
+Для задач UI/UX используй [харнесс Aurora](https://github.com/aequicor/aurora_compose/blob/master/AGENTS.md)
+и [правила интеграции](https://github.com/aequicor/aurora_compose/blob/master/skills/aurora-integration/SKILL.md)
+из закреплённой версии `vendor/aurora_compose`.
 
 Рабочая сборка подключает `vendor/aurora_compose/uikit` через `includeBuild`. Набор зависимостей
 определяют модули приложения. В `vendor/aurora.versions.properties` согласованы версии Compose,
@@ -119,28 +121,3 @@ python3 vendor/aurora_compose/integration/aurora.py connect --mode full
 инструкций. Третья проверяет использование Aurora, архитектуру модулей и импорты. Режим полной
 миграции исключает список разрешений для старого UI. При передаче сборки проверь доступность
 коммита Aurora в указанном источнике командой `python3 vendor/aurora_compose/integration/aurora.py availability`.
-
-## Работа с дизайном
-
-Макеты Heartbeat Lab хранятся в Figma. Подключи официальный Figma MCP в Codex и передай агенту
-ссылку на нужный кадр. Агент читает и изменяет макет через это подключение.
-
-Правила для агентов и спецификация дизайн-системы находятся в репозитории
-[Heartbeat-design](https://github.com/aequicor/Heartbeat-design). Для работы с ними используй общий локальный клон.
-
-1. Выполни `git worktree list` из любого worktree Heartbeat-v2. Первая строка показывает путь к
-   основному checkout.
-2. Из корня основного checkout выполни команду один раз, если общего клона ещё нет.
-
-   ```shell
-   git clone https://github.com/aequicor/Heartbeat-design.git ../Heartbeat-design
-   ```
-
-3. Из любого worktree используй правила и спецификацию из этого клона. Публикуй их изменения через PR
-   в `Heartbeat-design`.
-
-При первой инициализации подмодуля `design/` выполни `git submodule update --init -- design` из корня
-Heartbeat-v2. Git извлечёт закреплённый коммит. Для дальнейшей работы выбирай нужную ветку внутри
-`design/`, например `git -C design switch master`. Смена коммита подмодуля скрыта из обычного списка
-изменений Heartbeat-v2. Чтобы вручную закрепить другой коммит для новых checkout, выполни
-`git add --force -- design`.

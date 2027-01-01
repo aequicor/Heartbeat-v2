@@ -1,7 +1,8 @@
 package io.github.aequicor.heartbeat.features.aistudio.ui.components
 
+import io.github.aequicor.heartbeat.designsystem.chat.HbAuroraChatAdapter
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState as Screen
-import ru.aequicor.uikit.chat.ToolContent
+import ru.aequicor.uikit.chat.OutputKind
 import ru.aequicor.uikit.chat.ToolEvent
 import ru.aequicor.uikit.chat.ToolKind
 import ru.aequicor.uikit.chat.WorkStatus
@@ -28,8 +29,19 @@ private fun Screen.WorkEvent.hostedEvent(messageId: String, stepId: String,
     val child = subagents.firstOrNull { agent ->
         agent.work?.let { it.messageId == messageId && it.stepId == stepId && it.eventId == id } == true
     }
-    return ToolEvent(id, visibleTitle ?: summary, status.hostedStatus(), toolKind(), toolContent(messageId),
-        subagentId = child?.chatId, detailLabel = detailLabel)
+    return HbAuroraChatAdapter.event(
+        id, visibleTitle ?: summary, status.hostedStatus(), toolKind(), details,
+        format = when (detailsFormat) {
+            Screen.DetailFormat.Plain -> OutputKind.Text
+            Screen.DetailFormat.Markdown -> OutputKind.Markdown
+            Screen.DetailFormat.Code -> OutputKind.Code
+            Screen.DetailFormat.Diff -> OutputKind.Diff
+        },
+        command = command, directory = detailLabel,
+        summary = summary.takeUnless { it == visibleTitle || it == detailLabel },
+        files = files.map { it.hostedFile().copy(ownerMessageId = messageId) },
+        subagentId = child?.chatId, detailLabel = detailLabel,
+    )
 }
 
 private fun Screen.WorkEvent.toolKind(): ToolKind =
@@ -39,22 +51,3 @@ private fun Screen.WorkEvent.toolKind(): ToolKind =
         Screen.WorkEventKind.File -> ToolKind.Read
         Screen.WorkEventKind.Check -> if (command != null) ToolKind.Execute else ToolKind.Other
     }
-
-private fun Screen.WorkEvent.toolContent(messageId: String): List<ToolContent> = buildList {
-    val commandLine = command
-    if (commandLine != null) add(ToolContent.Console(commandLine, details, workingDirectory = detailLabel))
-    else if (details.isNotBlank()) add(formattedDetails())
-    val hasSeparateSummary = summary != details && summary != visibleTitle && summary != detailLabel
-    if (hasSeparateSummary && summary.isNotBlank()) add(ToolContent.Text(summary))
-    files.forEach { file ->
-        val mapped = file.hostedFile().copy(ownerMessageId = messageId)
-        add(if (mapped.image) ToolContent.Image(mapped) else ToolContent.File(mapped))
-    }
-}
-
-private fun Screen.WorkEvent.formattedDetails(): ToolContent = when (detailsFormat) {
-    Screen.DetailFormat.Plain -> ToolContent.Text(details)
-    Screen.DetailFormat.Markdown -> ToolContent.Markdown(details)
-    Screen.DetailFormat.Code -> ToolContent.Code(details)
-    Screen.DetailFormat.Diff -> ToolContent.Diff(details)
-}

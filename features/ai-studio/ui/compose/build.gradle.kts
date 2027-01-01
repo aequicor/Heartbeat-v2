@@ -18,7 +18,7 @@ kotlin {
         implementation(libs.androidx.core)
     }
     sourceSets.commonMain.dependencies {
-        implementation("ru.aequicor.aurora:ai-chat")
+        implementation(project(":designsystem:compose:chat"))
         implementation(compose.components.resources)
         implementation(project(":designsystem:compose:components"))
         implementation(project(":features:ai-studio:api"))

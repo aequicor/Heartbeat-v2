@@ -53,6 +53,7 @@ internal fun HostedAssistantChat(
         state = hosted, modifier = modifier, services = services,
         slots = ChatSlots(
             showDraftFileActions = true,
+            liveWorkActions = true,
             expandedWork = remember(snapshot.messages) { snapshot.skillWorkKeys() },
             autoFocus = !edit.editing && state.assistantAvailable,
             inputLabel = "Сообщение агенту",
@@ -71,9 +72,10 @@ internal fun HostedAssistantChat(
                 }
             },
             aboveComposer = {
-                Column(Modifier.fillMaxWidth().padding(Aurora.spacing.small),
-                    verticalArrangement = Arrangement.spacedBy(Aurora.spacing.small)) {
-                    state.assistantStatus()?.let { AssistantStatus(chat, it, onRequests) }
+                state.assistantStatus()?.let { status ->
+                    Column(Modifier.fillMaxWidth().padding(Aurora.spacing.small)) {
+                        AssistantStatus(chat, status, onRequests)
+                    }
                 }
             },
         ),

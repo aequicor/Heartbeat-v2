@@ -87,6 +87,7 @@ private fun hostedSlots(
     }
     return ChatSlots(
         showDraftFileActions = true,
+        liveWorkActions = true,
         contentWidth = chrome.contentWidth,
         transcriptOverlay = chrome.overlay,
         autoFocus = chrome.focusComposer,

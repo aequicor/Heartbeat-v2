@@ -14,6 +14,8 @@ import io.github.aequicor.heartbeat.features.aienginefacade.api.AcpSettingKey
 import io.github.aequicor.heartbeat.features.aiengine.api.session.ToolCallKind
 import io.github.aequicor.heartbeat.features.aiengine.api.session.ToolCallStatus
 import io.github.aequicor.heartbeat.features.aiengine.api.session.ToolOutput
+import io.github.aequicor.heartbeat.features.aiengine.api.session.chatSearchLinks
+import io.github.aequicor.heartbeat.features.aiengine.api.session.chatSearchQuery
 import io.github.aequicor.heartbeat.features.aistudio.domain.util.isSubagentToolName
 import io.github.aequicor.heartbeat.features.aistudio.domain.util.subagentNameFromOutput
 import io.github.aequicor.heartbeat.features.aistudio.data.dao.reasoningPreview
@@ -498,7 +500,7 @@ private fun SessionTimelineItem.ToolCall.toToolEvent(
     val target = diff?.path ?: read?.groupValues?.get(1) ?: paths.firstOrNull() ?: inputPath
     val label = when (eventKind) {
         ChatHistoryEntry.EventKind.File -> target?.substringAfterLast('/')?.substringAfterLast('\\')
-        ChatHistoryEntry.EventKind.Search -> searchPattern
+        ChatHistoryEntry.EventKind.Search -> chatSearchQuery()
         ChatHistoryEntry.EventKind.Thinking, ChatHistoryEntry.EventKind.Check -> null
     } ?: title
     val detailLabel = when {
@@ -513,7 +515,10 @@ private fun SessionTimelineItem.ToolCall.toToolEvent(
         else -> ChatHistoryEntry.DetailFormat.Plain
     }
     return ChatHistoryEntry.Event(
-        id, label, diff?.summary ?: label, details, eventKind, state, detailLabel, format, null, operation,
+        id, label, diff?.summary ?: label, details.ifBlank {
+            if (eventKind == ChatHistoryEntry.EventKind.Search) listOfNotNull(chatSearchQuery())
+                .plus(chatSearchLinks()).joinToString("\n") else ""
+        }, eventKind, state, detailLabel, format, null, operation,
         command.takeIf { operation == ChatHistoryEntry.ToolOperation.EXECUTE },
         files,
     )

@@ -4,7 +4,9 @@ import io.github.aequicor.heartbeat.features.aiengine.api.session.CommandDiagnos
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionTimelineItem.ToolCall
 import io.github.aequicor.heartbeat.features.aiengine.api.session.ToolCallStatus
 import io.github.aequicor.heartbeat.features.aiengine.api.session.ToolOutput
+import io.github.aequicor.heartbeat.features.aiengine.api.session.chatCommand
 import io.github.aequicor.heartbeat.features.aiengine.api.session.commandDiagnostics
+import io.github.aequicor.heartbeat.features.aiengine.api.session.maskCommandSecrets
 import io.github.aequicor.heartbeat.features.aiengine.api.session.safeCommandLine
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatAttachment
 import io.github.aequicor.heartbeat.features.aistudio.domain.model.ChatHistoryEntry
@@ -36,12 +38,12 @@ internal fun ToolCall.toCommandEvent(
         state == StepStatus.Stopped -> "Отменено"
         else -> null
     }
-    val label = title.safeLines()
+    val label = title.maskCommandSecrets()
     val details = diagnostics.details(visible, command != null, caption, pending)
     return Event(
         id, label, caption ?: label, details, ChatHistoryEntry.EventKind.Check, state,
         workingDirectory, ChatHistoryEntry.DetailFormat.Plain, null, ToolOperation.EXECUTE,
-        command?.safeLines(), files,
+        chatCommand(), files,
     )
 }
 

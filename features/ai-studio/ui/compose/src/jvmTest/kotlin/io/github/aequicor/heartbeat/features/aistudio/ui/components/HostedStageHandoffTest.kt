@@ -60,6 +60,7 @@ internal class HostedStageHandoffTest {
         val draft = MutableStateFlow(Screen.Draft(chat.id))
         val live = MutableStateFlow(Screen.LiveText())
         var axisColors = setOf<Int>()
+        var timeline = Color.Unspecified
         var markerColors = listOf<Color>()
         var panelColor = 0
     }
@@ -72,6 +73,7 @@ internal class HostedStageHandoffTest {
                 HbTheme(appearance = HbAppearance.Light, motion = HbMotionPreference.Full,
                     fontFamily = HbAuroraFont()) {
                     fixture.panelColor = Aurora.colors.chatWorkSurface.toArgb()
+                    fixture.timeline = Aurora.colors.chatTimeline
                     fixture.markerColors = listOf(Aurora.colors.chatStep, Aurora.colors.chatToolMarker,
                         Aurora.colors.primary, Aurora.colors.danger)
                     fixture.axisColors = setOf(Aurora.colors.chatTimeline.toArgb(), Aurora.colors.chatStep.toArgb(),
@@ -185,7 +187,12 @@ internal class HostedStageHandoffTest {
         val start = stepBounds.center.y.roundToInt()
         val end = resultBounds?.bottom?.roundToInt() ?: start
         val connected = (start until end).filter { y ->
-            (axisX - 1..axisX).any { x -> pixels[x, y].toArgb() in fixture.axisColors } ||
+            (axisX - 1..axisX).any { x ->
+                val pixel = pixels[x, y]
+                // The fading hollow marker composites white over the rail. Require the
+                // actual timeline hue on its two center pixels, not just any nonwhite ink.
+                pixel.toArgb() in fixture.axisColors || pixel.isMarkerInk(fixture.timeline)
+            } ||
                 // A hollow marker overlays the line with antialiased ink. Its
                 // ring is accepted only when an actual nearby marker pixel
                 // matches a token composited over the white message surface.

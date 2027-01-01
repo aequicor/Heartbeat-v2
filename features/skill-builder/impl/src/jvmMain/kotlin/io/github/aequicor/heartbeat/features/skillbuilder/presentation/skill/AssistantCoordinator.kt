@@ -128,9 +128,9 @@ internal class AssistantCoordinator(
         val safe = event.copy(title = title.redactSecrets(), detail = event.detail.redactSecrets())
         update { view ->
             val index = view.activity.indexOfFirst { it.id == event.id }
-            val rows = if (index >= 0 && event.subagent != null) {
+            val rows = if (index >= 0) {
                 view.activity.toMutableList().apply { this[index] = safe }
-            } else (view.activity.filterNot { it.id == event.id } + safe).takeLast(MaxAssistantEvents)
+            } else (view.activity + safe).takeLast(MaxAssistantEvents)
             view.copy(activity = rows)
         }
     }
@@ -279,7 +279,7 @@ internal class AssistantCoordinator(
             val input = state.current ?: return@coroutineScope
             if (!canStart(action, input)) return@coroutineScope
             if (!resetConfirmed && action is Assistant.Approve && requestReset(action.id)) return@coroutineScope
-            update { it.copy(running = true, error = null, status = "Готовлю ответ…", activity = listOf()) }
+            update { it.copy(running = true, error = null, status = null, activity = listOf()) }
             launch(dispatcher, start = CoroutineStart.LAZY) {
                 runCatching { handle(input, action) }.onFailure { cause ->
                     if (cause !is Exception) throw cause

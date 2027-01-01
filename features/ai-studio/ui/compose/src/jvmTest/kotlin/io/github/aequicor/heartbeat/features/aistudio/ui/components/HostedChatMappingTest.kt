@@ -23,6 +23,15 @@ import ru.aequicor.uikit.chat.UserMessage
 
 class HostedChatMappingTest {
     @Test
+    fun emptyLiveTurnStartsWithAnUnnamedStageAndNoFabricatedCalls() {
+        val reply = Screen.Reply("answer", "12:00", text = "", status = Screen.ReplyStatus.Working)
+        val message = assertIs<AgentMessage>(reply.hostedMessage(listOf(reply), Screen.LiveText()))
+        val first = message.steps.single()
+        assertTrue(first.title.isEmpty())
+        assertTrue(first.events.isEmpty())
+    }
+
+    @Test
     fun htmlUsesItsOwnAuthorizedSourceAndTheOriginalMessageIdentity() {
         val artifact = Screen.File(
             "artifact", "report.html", "text", "<p>ready</p>",

@@ -31,6 +31,7 @@ include(
     ":designsystem:compose:theme",
     ":designsystem:compose:resources",
     ":designsystem:compose:components",
+    ":designsystem:compose:chat",
     ":designsystem:compose:desktop",
 )
 // The review catalog and agent harness: it consumes the published kit and never ships in the app.

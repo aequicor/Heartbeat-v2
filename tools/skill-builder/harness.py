@@ -2,12 +2,10 @@
 
 import argparse
 import json
-import re
 import sys
 from pathlib import Path
 
 CATALOG = Path(__file__).with_name("scenarios.json")
-FIGMA = "https://www.figma.com/design/ivLmgulIBIkMzOw8sgvKxj/Aurora-DS?node-id="
 CRITERIA = [f"A{i}" for i in range(1, 16)]
 MISSING = "<unobserved>"
 
@@ -35,23 +33,17 @@ def read_json(path):
 
 def load_catalog():
     data = read_json(CATALOG)
-    frames = data["frames"]
-    for node in frames.values():
-        if not re.fullmatch(r"\d+-\d+", node):
-            raise ValueError(f"Invalid Figma node {node}")
     criteria = set()
-    referenced = set()
     for name, case in data["cases"].items():
         criterion, _, suffix = name.partition(".")
         criteria.add(criterion)
-        if not suffix or not case["steps"].strip() or not case["frames"]:
+        if not suffix or not case["steps"].strip():
             raise ValueError(f"Incomplete scenario {name}")
-        referenced.update(case["frames"])
         expected = case["expect"]
         if not isinstance(expected, dict) or not expected or MISSING in expected.values():
             raise ValueError(f"Invalid expectations for {name}")
-    if criteria != set(CRITERIA) or referenced != set(frames):
-        raise ValueError("Check coverage of A1–A15 and Figma frame references")
+    if criteria != set(CRITERIA):
+        raise ValueError("Check coverage of A1–A15")
     return data
 
 
@@ -110,7 +102,7 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--template", type=Path, help="create a blank observations file")
     mode.add_argument("--check", type=Path, help="compare observations for the selected scope")
-    mode.add_argument("--show", action="store_true", help="print steps, expected observations and Figma links")
+    mode.add_argument("--show", action="store_true", help="print steps and expected observations")
     args = parser.parse_args()
     try:
         catalog = load_catalog()
@@ -130,8 +122,6 @@ def main():
         elif args.show:
             for name, case in cases.items():
                 print(name, case["steps"])
-                for frame in case["frames"]:
-                    print(f"  {frame}  {FIGMA}{catalog['frames'][frame]}")
                 print(json.dumps(case["expect"], ensure_ascii=False, indent=2))
         else:
             print(f"Desktop v6 | {len(cases)} scenarios | catalog only, no feature checks run")

@@ -12,7 +12,7 @@ kotlin {
         implementation(project(":navigation:decompose-compose"))
     }
     sourceSets.jvmMain.dependencies {
-        implementation("ru.aequicor.aurora:ai-chat")
+        implementation(project(":designsystem:compose:chat"))
         implementation(libs.filekit.dialogs.compose)
         implementation(project(":di:api"))
         implementation(libs.jetbrains.markdown)

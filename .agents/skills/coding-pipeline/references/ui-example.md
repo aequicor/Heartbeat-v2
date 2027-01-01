@@ -1,6 +1,7 @@
 # Пример фичи аккаунта. Decompose и Compose
 
-В этом примере Decompose использует `FeatureComponent`, чтобы передать готовый `AccountComponent` в UI. Экран аккаунта принимает сам `AccountComponent` и может использоваться отдельно.
+`FeatureComponent` передаёт готовый `AccountComponent` в UI. `AccountScreen` передаёт состояние
+в `AccountContent` и отправляет действия через `AccountComponent`.
 
 ## `feature/presentation/decompose/FeatureComponent.kt`
 
@@ -89,19 +90,9 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun AccountScreen(component: AccountComponent) {
     val scope = rememberCoroutineScope()
-    when (val state = component.state.collectAsState().value) {
-        AccountScreenState.Loading -> Text("Загрузка…")
-        is AccountScreenState.Loaded -> Column {
-            Text(state.displayName)
-            val button = state.refreshButton
-            Button(onClick = {
-                scope.launch { component.dispatch(AccountScreenAction.ButtonClicked(button.action)) }
-            }) {
-                Text(button.label)
-            }
-            state.refreshBanner?.let { TODO("Показать баннер обновления") }
-        }
-        is AccountScreenState.Error -> TODO("Показать ошибку с доступными действиями")
-    }
+    AccountContent(
+        state = component.state.collectAsState().value,
+        onAction = { action -> scope.launch { component.dispatch(action) } },
+    )
 }
 ```

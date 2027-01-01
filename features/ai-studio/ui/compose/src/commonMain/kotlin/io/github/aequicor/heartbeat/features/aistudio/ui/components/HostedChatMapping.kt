@@ -1,6 +1,7 @@
 package io.github.aequicor.heartbeat.features.aistudio.ui.components
 
 import androidx.compose.ui.text.TextRange
+import io.github.aequicor.heartbeat.designsystem.chat.HbAuroraChatAdapter
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AiStudioScreenState as Screen
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AuroraDraftReferences
 import io.github.aequicor.heartbeat.features.aistudio.presentation.chat.AuroraMessageReference
@@ -175,11 +176,9 @@ private fun Screen.User.asHostedUser(messages: List<Screen.Message>): UserMessag
 private fun Screen.Reply.asHostedReply(
     live: Screen.LiveText,
     subagents: List<Screen.Subagent>,
-): AgentMessage = AgentMessage(
+): AgentMessage = HbAuroraChatAdapter.reply(
     id = id,
     text = live.textFor(id) ?: text,
-    time = time,
-    files = hostedArtifacts(),
     steps = steps.map { it.hostedStep(id, subagents) },
     status = when (status) {
         Screen.ReplyStatus.Working -> ReplyStatus.Running
@@ -188,6 +187,9 @@ private fun Screen.Reply.asHostedReply(
         Screen.ReplyStatus.Failed -> ReplyStatus.Failed
     },
     interim = interim,
+).copy(
+    time = time,
+    files = hostedArtifacts(),
     error = notice ?: failure?.let { "Слишком много запросов" },
     retryAllowed = retryAllowed && status == Screen.ReplyStatus.Failed,
     promptId = promptId,

@@ -5,6 +5,7 @@ import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionState
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionTimelineItem
 import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionTurn
 import io.github.aequicor.heartbeat.features.aiengine.api.session.ToolCallStatus
+import io.github.aequicor.heartbeat.features.aiengine.api.session.maskCommandSecrets
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource.Companion.AssistantPhase
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource.Companion.SubagentPhase
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.AgentRequest
@@ -48,8 +49,10 @@ internal class ExecutionActivityMapper(
                 request.permission -> "Запрашивает разрешение"
                 else -> "Ждёт ответа на вопрос"
             }
-            val command = request.command?.activityCommand(directory)
-            val text = if (command.isNullOrBlank()) request.title.activityTitle() else "$ $command"
+            val command = request.command?.let {
+                if (phase == AssistantPhase) it.maskCommandSecrets() else it.activityCommand(directory)
+            }
+            val text = if (command.isNullOrBlank()) request.title.activityTitle() else command.commandReceipt()
             val files = listOfNotNull(request.readPath?.activityPath(directory))
             val status = if (request.sending) "running" else "pending"
             update(request.id, Activity("", phase, "request", title, text, status, files = files))

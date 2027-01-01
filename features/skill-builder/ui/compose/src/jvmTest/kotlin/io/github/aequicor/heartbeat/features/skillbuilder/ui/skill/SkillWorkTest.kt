@@ -24,6 +24,32 @@ import ru.aequicor.uikit.chat.UserMessage
 import ru.aequicor.uikit.chat.WorkStatus
 
 internal class SkillWorkTest {
+    @Test
+    fun multilineCommandRemainsSelectableSeparatelyFromDiagnostics() {
+        val script = "rg \"token\" src\n" + "x".repeat(380) + "\nGet-ChildItem"
+        val receipt = "$ " + script.replace("\n", "\n> ") + "\nКод выхода · 0"
+        val activity = Activity("run", "Агент эксперимента", "tool", "Выполнил", receipt)
+        val event = listOf(activity).skillReply("answer").steps.single().events.single()
+        val console = assertIs<ToolContent.Console>(event.content.single())
+        assertEquals(script, console.command)
+        assertEquals("Код выхода · 0", console.output)
+    }
+
+    @Test
+    fun assistantStartsWithAnUnnamedStageAndKeepsItsIdentityWhenToolsArrive() {
+        val waiting = SkillState.AssistantChat(running = true)
+        fun SkillState.AssistantChat.step() =
+            assertIs<AgentMessage>(hostedMessages(emptyList(), emptySet()).single()).steps.single()
+        val first = waiting.step()
+        assertEquals(WorkStatus.Running, first.status)
+        assertTrue(first.title.isBlank())
+        assertTrue(first.events.isEmpty())
+        val search = waiting.copy(activity = listOf(events[2])).step()
+        assertEquals(first.id, search.id)
+        assertEquals("Поиск по проекту", search.title)
+        assertTrue(search.events.single().content.isNotEmpty())
+    }
+
     private val events = listOf(
         Activity("prep", "Исполнение", "message", "Проверю исходники"),
         Activity("read", "Исполнение", "tool", "Прочитал SKILL.md", "Порядок действий", files = listOf("SKILL.md")),

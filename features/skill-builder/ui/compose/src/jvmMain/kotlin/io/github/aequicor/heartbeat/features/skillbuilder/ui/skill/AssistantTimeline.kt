@@ -82,7 +82,7 @@ private fun ReportSourceDialog(title: String, report: AssistantReport, onClose: 
 
 internal fun SkillState.assistantStatus(): String? = when {
     assistant.requests.isNotEmpty() -> "Агент ждёт ответа"
-    assistant.running -> assistant.status ?: "Агент работает…"
+    assistant.running -> null
     assistant.error != null -> assistant.error
     blocked && !seriesRunning -> "Проверьте состояние рабочей папки."
     !assistantAvailable -> "Дождитесь завершения текущей операции."

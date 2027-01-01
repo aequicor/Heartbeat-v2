@@ -4,17 +4,19 @@ import io.github.aequicor.heartbeat.features.aiengine.api.session.SessionTimelin
 import io.github.aequicor.heartbeat.features.aiengine.api.session.ToolCallKind
 import io.github.aequicor.heartbeat.features.aiengine.api.session.ToolCallStatus
 import io.github.aequicor.heartbeat.features.aiengine.api.session.ToolOutput
+import io.github.aequicor.heartbeat.features.aiengine.api.session.chatCommand
+import io.github.aequicor.heartbeat.features.aiengine.api.session.chatSearchLinks
+import io.github.aequicor.heartbeat.features.aiengine.api.session.chatSearchQuery
+import io.github.aequicor.heartbeat.features.skillbuilder.domain.datasource.AgentDataSource.Companion.AssistantPhase
 import io.github.aequicor.heartbeat.features.skillbuilder.domain.model.ExecutionResult.Activity
 
 private const val ShortCommand = 86
 private val PowerShell = Regex("""(?i)^"?([a-z]:[\\/].*?[\\/])?(?:pwsh|powershell)(?:\.exe)?"?(?:\s|$)""")
 private val ListDirectory = Regex("""(?i)(?:^|\s)-(?:Command|c)\s+["']?Get-ChildItem(?:\s|$)""")
-private val Search = Regex("""^Search for '(.*)'(?: in .*)?$""")
 private val FileListing = Regex("""(?i)^rg(?:\.exe)?\s+--files(?:\s|$)""")
 private val ReadCommand = Regex("""^(?:cat|head|tail|sed|less|nl|bat)\s+""")
 private val FileArgument = Regex("""(?:^|/|\s)([\p{L}\p{N}_.-]+\.\w{1,12})(?=['"\s;|&]|$)""")
 private val SearchCommand = Regex("""^(?:rg|grep|ag)\s+(?:-[a-zA-Z-]+\s+)*(['"]?)([^'"|;&-][^'"|;&]*)\1""")
-private val Generic = setOf("bash", "shell", "powershell", "pwsh", "execute", "run command", "terminal")
 private val FileKinds = setOf(ToolCallKind.EDIT, ToolCallKind.MOVE, ToolCallKind.DELETE)
 
 /** Some ACP agents send a bare "thinking" placeholder without a THINK kind. */
@@ -27,10 +29,12 @@ internal fun ToolCall.isReasoningMarker(): Boolean {
 
 internal fun ToolCall.activity(previous: Activity?, directory: String, phase: String): Activity {
     val files = activityFiles(directory).ifEmpty { previous?.files.orEmpty() }
-    val command = displayCommand(directory)
+    val script = chatCommand().orEmpty()
+    val command = if (phase == AssistantPhase) script else script.activityCommand(directory)
     val output = activityOutput()
     val detail = buildList {
-        if (command.isNotEmpty()) add("$ $command")
+        if (command.isNotEmpty()) add(command.commandReceipt())
+        if (kind == ToolCallKind.SEARCH) addAll(searchDetails(previous))
         if (output.text.isNotEmpty()) add(output.text)
     }.joinToString("\n").ifBlank { previous?.detail.orEmpty() }
     val title = when {
@@ -39,7 +43,16 @@ internal fun ToolCall.activity(previous: Activity?, directory: String, phase: St
         else -> caption(files, command)
     }
     val state = if (output.warning) "" else activityStatus()
-    return Activity("", phase, "tool", title.activityTitle(), detail, state, files = files)
+    val label = if (phase == AssistantPhase && command.isNotEmpty()) {
+        title.lineSequence().first().bounded(ShortCommand)
+    } else title.activityTitle()
+    return Activity("", phase, "tool", label, detail, state, files = files)
+}
+
+private fun ToolCall.searchDetails(previous: Activity?): List<String> {
+    val query = chatSearchQuery()?.let { "Запрос · $it" }
+        ?: previous?.detail?.lineSequence()?.firstOrNull { it.startsWith("Запрос · ") }
+    return listOfNotNull(query) + chatSearchLinks()
 }
 
 private fun ToolCall.activityStatus(): String = when (status) {
@@ -50,14 +63,12 @@ private fun ToolCall.activityStatus(): String = when (status) {
     ToolCallStatus.CANCELLED -> "cancelled"
 }
 
-private fun ToolCall.displayCommand(directory: String): String {
-    val fallback = title.takeIf { kind == ToolCallKind.EXECUTE && it.lowercase() !in Generic && !it.startsWith("mcp.") }
-    return (command ?: fallback).orEmpty().activityCommand(directory)
-}
+// A continuation prompt distinguishes command lines from diagnostics in saved Activity.detail.
+internal fun String.commandReceipt(): String = "$ " + replace("\n", "\n> ")
 
 private fun ToolCall.caption(files: List<String>, command: String): String {
     val filename = files.firstOrNull()?.substringAfterLast('/')
-    val pattern = searchPattern ?: Search.matchEntire(title)?.groupValues?.get(1)
+    val pattern = chatSearchQuery()
         ?: SearchCommand.find(command)?.groupValues?.get(2)?.trim()
     return when {
         title == "mcp.cua_repl.js" -> action("Проверяет интерфейс", "Проверил интерфейс")
