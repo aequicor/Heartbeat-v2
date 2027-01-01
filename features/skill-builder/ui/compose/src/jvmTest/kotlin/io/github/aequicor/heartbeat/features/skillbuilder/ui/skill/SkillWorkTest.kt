@@ -39,7 +39,7 @@ internal class SkillWorkTest {
     fun assistantStartsWithAnUnnamedStageAndKeepsItsIdentityWhenToolsArrive() {
         val waiting = SkillState.AssistantChat(running = true)
         fun SkillState.AssistantChat.step() =
-            assertIs<AgentMessage>(hostedMessages(emptyList(), emptySet()).single()).steps.single()
+            assertIs<AgentMessage>(hostedMessages(listOf(), setOf()).single()).steps.single()
         val first = waiting.step()
         assertEquals(WorkStatus.Running, first.status)
         assertTrue(first.title.isBlank())

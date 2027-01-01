@@ -14,7 +14,8 @@ class ChatTimelineTest {
                 "git -c http.extraHeader='Authorization: Bearer [скрыто]' status",
             "curl --api-key=abc --retry 2" to "curl --api-key=[скрыто] --retry 2",
             "curl -H 'Cookie: a=1; b=2' --retry 2" to "curl -H 'Cookie: [скрыто]' --retry 2",
-            "curl https://user:pass@host/path?token=abcd&n=1" to "curl https://user:[скрыто]@host/path?token=[скрыто]&n=1",
+            "curl https://user:pass@host/path?token=abcd&n=1" to
+                "curl https://user:[скрыто]@host/path?token=[скрыто]&n=1",
             "run --password 'a b' --verbose" to "run --password '[скрыто]' --verbose",
             "echo '{\"secret\":\"a b\"}'" to "echo '{\"secret\":\"[скрыто]\"}'",
             "\$env:API_KEY=\"abc\"; rg token src" to "\$env:API_KEY=\"[скрыто]\"; rg token src",
